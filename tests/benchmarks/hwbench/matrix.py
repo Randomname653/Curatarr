@@ -296,6 +296,11 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
     # inherits the default run's score when its verdicts did not move.
     for q in sorted(quality, key=lambda q: q["settings"].get("server") != DEFAULT_SERVER):
         s = q["settings"]
+        # Only the scored 40-title subset ranks. A full 103-title run is a
+        # spread measurement; as the newest run of its key it replaced the
+        # scored one and left the MoE provisional (2026-11-28).
+        if s.get("items", "sub40") != "sub40":
+            continue
         ok, why = quality_ok(q["metrics"])
         degen = degenerate(q) if ok else ""
         if degen:

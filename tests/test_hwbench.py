@@ -203,6 +203,12 @@ check("export allowlist: a model outside the catalog never reaches a tier",
       mx_a["tiers"]["24"]["recommended"]["model"] == "gemma4:31b"
       and all(o is None or o["model"] == "gemma4:31b"
               for row in mx_a["tiers"].values() for o in [row["recommended"]] + row["alternatives"]))
+L.add_run(small, "quality", {"profile": "small", "server": matrix.DEFAULT_SERVER, "items": "full"},
+          env=env, metrics=qm, artifacts=[judge_file("smallfull", ["CUT"] * 3 + ["HARD_KEEP"] * 2)])
+mx_f = matrix.build(L)
+check("a newer unscored full-items run does not replace the scored sub40 run",
+      mx_f["tiers"]["8"]["recommended"]["quality_run"] == qs["id"]
+      and not mx_f["tiers"]["8"]["recommended"]["quality"]["provisional"])
 check("the matrix renders", "| 24 GB | gemma4:31b" in matrix.render_md(mx))
 
 # The layer split llama-server logs beats /api/ps.
