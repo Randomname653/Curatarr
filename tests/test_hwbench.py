@@ -209,6 +209,27 @@ mx_f = matrix.build(L)
 check("a newer unscored full-items run does not replace the scored sub40 run",
       mx_f["tiers"]["8"]["recommended"]["quality_run"] == qs["id"]
       and not mx_f["tiers"]["8"]["recommended"]["quality"]["provisional"])
+env_new = {**env, "ollama": "0.40.16"}
+L.add_run(small, "quality", {"profile": "small", "server": matrix.DEFAULT_SERVER, "items": "sub40"},
+          env=env_new, metrics=qm,
+          artifacts=[judge_file("smallrep", ["CUT", "HARD_KEEP", "CUT", "STAGNANT", "STAGNANT"])])
+mx_r = matrix.build(L)
+check("a newer unscored sub40 repeat (--force) does not replace the scored run",
+      mx_r["tiers"]["8"]["recommended"]["quality_run"] == qs["id"]
+      and not mx_r["tiers"]["8"]["recommended"]["quality"]["provisional"])
+L.add_run(small, "quality", {"profile": "small", "server": "fa-1_kv-q8_0", "items": "sub40"},
+          env=env_new, metrics=qm,
+          artifacts=[judge_file("smallq8new", ["CUT", "HARD_KEEP", "CUT", "STAGNANT", "STAGNANT"])])
+mx_v = matrix.build(L)
+check("a KV run is compared with the default run on the same Ollama, not across versions",
+      mx_v["tiers"]["4"]["recommended"] is not None
+      and mx_v["tiers"]["4"]["recommended"]["model"] == "tiny:4b")
+L.add_run(small, "quality", {"profile": "small", "server": "fa-1_kv-q8_0", "items": "sub40"},
+          env=env_new, metrics=qm,
+          artifacts=[judge_file("smallq8bad", ["HARD_KEEP"] * 5)])
+check("a newer KV run that moves the verdicts is not hidden behind the older pass",
+      matrix.build(L)["tiers"]["4"]["recommended"] is None
+      or matrix.build(L)["tiers"]["4"]["recommended"]["server"] != "fa-1_kv-q8_0")
 check("the matrix renders", "| 24 GB | gemma4:31b" in matrix.render_md(mx))
 
 # The layer split llama-server logs beats /api/ps.

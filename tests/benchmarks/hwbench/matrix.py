@@ -310,9 +310,20 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
         entry = {"ok": ok, "why": why, "agreement": agr, "run_id": q["id"],
                  **quality_score(scored.get(q["id"], {}))}
         score = entry["score25"]
+        slot = (q["model_key"], s.get("profile"), s.get("server"))
         base = qual_by.get((q["model_key"], s.get("profile"), DEFAULT_SERVER))
         if s.get("server") != DEFAULT_SERVER and base:
-            base_run = next(r for r in quality if r["id"] == base["run_id"])
+            # Compare against the default-server run on the same Ollama when
+            # there is one: across versions f16 alone moves 12-15 % of the
+            # verdicts (2026-11-28), which would be blamed on the KV cache.
+            same_env = [r for r in quality
+                        if r["model_key"] == q["model_key"]
+                        and r["settings"].get("profile") == s.get("profile")
+                        and r["settings"].get("server") == DEFAULT_SERVER
+                        and r["settings"].get("items", "sub40") == "sub40"
+                        and r["env"].get("ollama") == q["env"].get("ollama")]
+            base_run = same_env[-1] if same_env else next(
+                r for r in quality if r["id"] == base["run_id"])
             kv = agreement(q, base_run)
             entry["kv_agreement"] = kv
             if kv.get("exact_pct", 0) >= MIN_KV_AGREEMENT and score is None:
@@ -321,7 +332,14 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
             elif kv.get("exact_pct", 100) < MIN_KV_AGREEMENT:
                 entry.update(ok=False, why=f"KV quantisation moved verdicts "
                                           f"({kv.get('exact_pct')} % unchanged)")
-        qual_by[(q["model_key"], s.get("profile"), s.get("server"))] = entry
+        # A default-server repeat (--force, e.g. on a newer Ollama) is a
+        # spread measurement too: unscored, it must not push the scored run
+        # out. KV runs stay newest-wins, so a failed re-check is not hidden.
+        held = qual_by.get(slot)
+        if (s.get("server") == DEFAULT_SERVER and held
+                and held["score25"] is not None and entry["score25"] is None):
+            continue
+        qual_by[slot] = entry
 
     # Spot checks: the lowest tier at which a full-GPU cell was CONFIRMED.
     confirmed = defaultdict(lambda: 99)
