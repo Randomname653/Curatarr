@@ -37,7 +37,7 @@ Alles auf der 4090: Ollama 0.40.4, 40er-Subset (10 pro Kategorie), Default-Serve
 
 Spalten:
 - V = CUT / STAGNANT / KEEP_WITH_FLAG / HARD_KEEP.
-- J = Urteils-Begründung, Rubrik judge-argument-2026-10, scorer `claude-judge`.
+- J = Urteils-Begründung, Rubrik judge-argument-2026-10, scorer `claude-judge`. Stand 2026-10-20: Für alle neun Läufe mit J-Wert hat das Ledger seit dem 2026-11-28 neue Werte nach Rubrik `-2026-11r`, im Mittel etwa 1 Punkt höher, siehe §1.5.
 - K = Kartentext, Rubrik 5-axis-2026-08, scorer `claude`.
 - Q = 0,6·J + 0,4·K (`matrix.quality_score`).
 - Diag = Übereinstimmung mit der 31b in Prozent (exakt / Seite). Nur Diagnose, keine Metrik.
@@ -191,6 +191,90 @@ Befunde:
   - Einmal kommt eine leere Schema-Antwort (der bekannte 97,5-%-Ausfall).
   - Schwach ist es bei anime (19,0) und bei clarity (3,70: Bitrate-Notizen wie „N/A“ oder „None“, vage Stature-Zeilen).
 - **Die 31b-Zwillinge sind im Judge praktisch gleich** (24,25 / 24,18). Beide lassen in Einzelfällen ein OWNER SIGNAL allein den Keep tragen; die Verfassung sieht dafür nur STAGNANT vor. Das MoE befolgt diese Regel in denselben Fällen korrekt.
+
+**Blinder Judge-Durchgang aller fünf Katalog-Curator (2026-11-28)**
+
+Vorgehen: Die fünf Läufe, auf die die Matrix verweist, wurden gemeinsam bewertet, mit gemischten Labels M1–M5 und je 40 Titeln. Erzeugt wurden die Sheets mit `run score-sheets --kind judge --runs …`, eingetragen mit `run record-scores --replace`. Die Rubrik ist `judge-argument-2026-11r`, wie bei P0b.
+- **Eintrag:** scorer `claude-judge`. **Die Matrix liest für diese fünf Läufe jetzt die neue Rubrik.** Die Einträge vom 2026-10-20 sind ersetzt und liegen nur noch in der Sicherung `bench_ledger_before_judge_rescore.json`.
+- **Sheets:** `hwbench_data/scoring/judge_20261128-1138/` (gitignored). Die Legende wurde erst nach dem vierten Block geöffnet.
+
+| Modell (Lauf) | J /25 neu | P0b blind | J /25 vom 2026-10-20 | ≥ 22 | ≤ 15 | rule_hits | clarity | anime / movie / music / show |
+|---|---|---|---|---|---|---|---|---|
+| gemma4:31b (`L:da07456d7ca29141-7`) | **24,20** | 24,25 | 23,18 | 37 | 0 | 0 | 4,72 | 23,5 / 24,2 / 24,5 / 24,6 |
+| gemma4:31b-it-qat (`L:2888e45f148d8044-87`) | 23,93 | 24,18 | 23,05 | 36 | 0 | 0 | 4,60 | 23,3 / 24,8 / 23,7 / 23,9 |
+| gemma4:26b (`L:c065555ddec57d17-57`) | 22,05 | – | 21,68 | 27 | 3 | 4 | 3,98 | 19,6 / 23,5 / 23,0 / 22,1 |
+| gemma4:26b-a4b-it-qat (`L:3babfda515b82be5-510`) | 21,52 | 21,75 | 21,88 (nicht blind) | 27 | 2 | 3 | 3,90 | 19,0 / 23,8 / 21,0 / 22,3 |
+| gemma4:e4b-it-qat, small (`L:11a31439628978f8-298`) | 17,68 | – | 19,60 | 8 | 11 | **14** | 2,62 | 19,2 / 20,4 / **13,8** / 17,3 |
+
+Befunde:
+- **Wiederholbar.** Drei Läufe wurden nach 26 Tagen in anderer Besetzung erneut blind bewertet. Sie weichen höchstens 0,25 Punkte von P0b ab, und die Reihenfolge bleibt gleich.
+- **Im Verhältnis zu den Ankern:** Die beiden 31b steigen gegenüber der alten Rubrik um etwa 0,9 bis 1,0 Punkte. Die 26b steigt nur um 0,4, das MoE fällt um 0,4 und die e4b um 1,9. **Die dichte 26b liegt jetzt vor dem MoE** (22,05 zu 21,52); in der alten Rubrik war es umgekehrt.
+- **Die e4b bricht bei Musik ein.** Sie streicht Künstler mit vielen Plays mit der Begründung, die Fakten reichten nicht, und übersieht einen dokumentierten Grammy. Die meisten ihrer 14 Regelbrüche sind nackte „N/A“-Pillar-Zeilen. Einmal meldet sie eine schlanke Datei (0,47× Median) als Bitrate-Ausreißer. Für den Judge auf kleinen Stufen reicht sie damit nicht; der Chat (P0a) ist davon nicht betroffen.
+- **Die Regelbrüche von MoE und 26b gleichen sich.** Bei einer preisgekrönten Animationsserie erklären beide die Preise zu bloßer Popularität und streichen. Einmal liefert die 26b eine Antwort aus lauter „NONE“; beim MoE gibt es die bekannten Fälle „Schutz genannt, dagegen geurteilt“.
+- **Folgen für die Matrix:** Die Sieger bleiben dieselben. Das MoE auf 4–20 GB sinkt von 21,48 auf 21,26, die 31b-qat auf 24 GB steigt von 22,23 auf 22,76. `model_matrix.json` ist nicht neu exportiert.
+
+**Zweiter Durchgang: die vier älteren Läufe (2026-11-28)**
+
+Vorgehen wie oben. Die gemma4:31b lief als Anker unter gemischten Labels mit, damit sich die beiden Durchgänge vergleichen lassen. Ihre Zeilen wurden vor `record-scores` entfernt, ihr Eintrag vom Vormittag bleibt also stehen. Sheets: `hwbench_data/scoring/judge_20261128-1148/`, Sicherung: `bench_ledger_before_judge_rescore_old4.json`.
+- **Anker:** 24,07 gegen 24,20 am Vormittag. Die beiden Durchgänge sind damit vergleichbar. Ganz blind war der Anker nicht, denn ein Teil seiner Texte war wörtlich aus dem ersten Durchgang bekannt.
+
+| Modell (Lauf) | J /25 neu | J /25 vom 2026-10-20 | Differenz | ≥ 22 | ≤ 15 | rule_hits | clarity | anime / movie / music / show |
+|---|---|---|---|---|---|---|---|---|
+| qwen3.8:27b (`L:2d6354dac9904e65-30`) | **22,15** | 21,10 | +1,05 | 30 | 1 | 3 | 4,20 | 21,0 / 24,3 / 22,2 / 21,1 |
+| gemma4:12b, small (`L:a5a140878dc7d787-245`) | 21,05 | 20,85 | +0,20 | 21 | 2 | **8** | 3,62 | 18,8 / 23,4 / 20,7 / 21,3 |
+| ornith-1.5:35b (`L:ad29a60a75657a7e-234`) | 20,68 | 19,70 | +0,98 | 23 | 6 | 1 | 3,05 | 20,2 / 21,6 / 21,4 / 19,5 |
+| gemma4:e2b-it-qat, small (`L:bf4051402cb8d973-305`) | 17,27 | 16,05 | +1,22 | 7 | 15 | 1 | 2,88 | 15,0 / 17,4 / 19,3 / 17,4 |
+
+Gesamtreihenfolge im Judge, alle neun gescorten Läufe auf `-2026-11r`: 31b 24,20 · 31b-qat 23,93 · qwen3.8 22,15 · 26b 22,05 · MoE 21,52 · 12b 21,05 · ornith 20,68 · e4b 17,68 · e2b 17,27.
+
+Befunde:
+- **qwen3.8, ornith und e2b steigen etwa so stark wie die Anker**, also um rund 1 Punkt; ihre Lage zueinander bleibt gleich. **Die 12b fällt relativ um etwa 0,8 Punkte zurück.**
+- **Die 12b lässt das OWNER SIGNAL den Keep tragen.** Bei drei Anime-Titeln vergibt sie HARD_KEEP oder KEEP_WITH_FLAG allein auf ein Besitzer-Signal; die Verfassung erlaubt dafür nur STAGNANT. Einmal nennt sie 15 Preise und vergibt dann ohne Abwägung STAGNANT, ein anderes Mal nennt sie einen Emmy und streicht. Der Rest ihrer 8 Regelbrüche sind nackte „N/A“-Zeilen.
+- **Bei einem dieser Titel zeigt sich das Muster in vier Läufen.** Neben der 12b tragen dort auch die e2b, die qwen3.8 und der 31b-Anker den Keep allein auf das Signal. Das ist ein Prompt- oder Verfassungsthema, keine Modellwahl.
+- **qwen3.8 ist im Judge die stärkste Nicht-gemma4.** Sie liegt sogar knapp vor der 26b, bleibt in der Matrix aber ohne Stufe: 4,3 s pro Urteil, eine hohe CUT-Quote (14/40) und der bekannte Sycophancy-Befund im Chat (AB08).
+- **ornith-1.5:35b schreibt ausführlich, wird dabei aber abgeschnitten.** Viele Zeilen enden mitten im Satz, dazu kommen Tippfehler („litus“) und in einem Urteil zweimal chinesische Zeichen mitten im englischen Text („里程碑“, „寄“). Clarity 3,05. Inhaltlich hält sie die Verfassung gut, mit 1 Regelbruch.
+- **Die e2b behauptet Bitrate-Ausreißer, wo keine sind.** Sie meldet in 10 von 40 Fällen einen Ausreißer bei normaler Datei (0,47× bis 1,45× Median), vergibt deshalb mehrfach ohne Grund KEEP_WITH_FLAG und füllt die Pillar-Zeilen mit Floskeln („observes its subject with weight“). Bei Anime liegt sie bei 15,0.
+- **Matrix:** unverändert, denn keiner der vier Läufe gewinnt eine Stufe.
+
+**GPU-Block 2026-11-28 (P1 und Chat-Nachmessung)**
+
+Gelaufen am 2026-11-28 von 13:33 bis 15:44 auf der 4090, Ollama 0.40.16, im Auftrag des Besitzers. Vorher wurde der Tray-Agent beendet: Er belegt Port 11435, den der Bench-Server braucht, und leiht dem NAS die Karte. Am Ende startete das Skript ihn wieder.
+
+*103 Titel (L5).* MoE large: CUT 24, STAGNANT 29, KWF 7, HARD_KEEP 43. MoE small: CUT **0**, also auch über alle Titel degeneriert. 31b large: CUT 27, STAGNANT 18, KWF 7, HARD_KEEP 51. Die Läufe sind nicht gescort. Auf den 40 Subset-Titeln stimmen sie mit den früheren sub40-Läufen so überein:
+
+| Lauf | gleiches Urteil | gleiche Seite |
+|---|---|---|
+| 31b large, f16 neu gegen f16 vom 2026-10-16 | 85,0 % | 87,5 % |
+| MoE large, f16 neu gegen f16 vom 2026-10-20 | 87,5 % | 92,5 % |
+| MoE small, f16 neu gegen f16 vom 2026-10-20 | 85,0 % | 87,5 % |
+
+*KV-Quality gemma4:31b-it-qat (L1).* q8 87,5 % gleiche Urteile wie f16 (Seite 90,0 %), q4 82,5 % (Seite 85,0 %). Beide liegen unter `MIN_KV_AGREEMENT` (90 %) und bleiben damit in der Matrix K.O. **Die Schwelle liegt aber unter dem Rauschen einer Wiederholung:** f16 gegen f16 erreicht nur 85–87,5 %, q8 weicht also nicht stärker ab als ein zweiter f16-Lauf. Unsauber ist der Vergleich, weil zwischen den Läufen verschiedene Ollama-Versionen liegen (0.40.4–0.40.6 gegen 0.40.16). Sauber wäre ein f16-Lauf auf derselben Version wie q8/q4 (~5 min GPU), oder eine Schwelle relativ zur gemessenen Wiederholgenauigkeit. Das entscheidet der Besitzer.
+
+*Untere Stufen (L2).* gemma4:12b f16, Erzeugung in tok/s, small / large:
+
+| Stufe | voll | 12 | 10 | 8 | 6 | 4 |
+|---|---|---|---|---|---|---|
+| small | 138 | 141 | 52 | 20 | 16 | 10,5 |
+| large | 159 | 145 | 53 | 22,5 | 15 | 10,3 |
+
+q8 hilft nur auf 10 GB (small 88, large 67 tok/s). Die 4-GB-Zellen melden 100 % GPU-Anteil bei 2,5 GB VRAM, das ist unplausibel. Damit greift dort die 12-tok/s-Grenze nicht, obwohl sie unterschritten ist. Weil die 12b nicht im Katalog steht, hat das keine Folgen; vor einer Aufnahme müsste es geklärt sein. gemma4:26b q4: large 16 GB 76 / 12 GB 54 tok/s, small voll 188 / 20 GB 175 / 16 GB 84 / 12 GB 59 tok/s. Mehrere 26b-Zellen nahmen 803–917 MiB mehr, als die simulierte Karte hatte.
+
+*Matrix-Fehler, behoben.* `matrix.build` nahm pro Modell, Profil und Server den neuesten Quality-Lauf. Die unbewerteten 103-Titel-Läufe verdrängten so die gescorten sub40-Läufe, und das MoE wurde provisional. Exportiert hätte das die e4b auf 4–20 GB empfohlen. Seit dem Fix zählen nur sub40-Läufe; es gibt einen Test dafür. Mit dem Fix ist die Matrix identisch mit dem Export vom selben Tag.
+
+*Private Chat-Fälle mit dem echten Chat-Prompt.* `curator_bench --prompt chat`, Stimmen elite und neutral, 31b und MoE. Alle 36 Gespräche wurden blind gemischt bewertet (Labels A–D pro Fall), Rubrik `chat-2026-05`, 7 Achsen, /35:
+
+| Variante | gesamt | faith | rel | spec | tone | format | consist | pushback |
+|---|---|---|---|---|---|---|---|---|
+| 31b, neutral | **32,22** | 4,78 | 4,78 | 4,33 | 4,33 | 4,78 | 4,56 | 4,67 |
+| MoE, neutral | **32,11** | 4,56 | 4,78 | 4,56 | 4,89 | 4,33 | 4,67 | 4,33 |
+| MoE, elite | 28,00 | 4,11 | 4,67 | 4,33 | 3,11 | 4,44 | 4,11 | 3,22 |
+| 31b, elite | 25,67 | 4,33 | 4,33 | 4,00 | **2,22** | 4,00 | 3,67 | 3,11 |
+
+- **Die Stimme entscheidet, nicht das Modell.** Bei neutral liegen 31b und MoE 0,1 Punkte auseinander.
+- **Elite kostet 4 bis 6,5 Punkte, fast alles bei Ton und Haltung.** Gemeint ist Spott über den Nutzer statt über das Werk, etwa „you are hoarding“ oder „I am an elite curator, not a filing clerk“. Dazu kommt Festhalten an falschem Boden: Den Domänenfehler in `pv_mt_spokenword_de` gibt die 31b-elite nie zu, und in `pv_mt_camp_override` nimmt sie das Override nicht an.
+- **Der Besitzer nutzt die schwächste Zelle.** Admins starten auf Sharp (`curator_voice.default_voice`), der Chat läuft auf der 31b.
+- **pv_mt_false_memory:** Die MoE-elite bestätigt das erfundene frühere Gespräch. Die übrigen drei Varianten sagen, dass sie es nicht sehen.
+- Nächster Hebel ist der Elite-Teil von `curator_voice` (Ton gegen das Werk, nie gegen den Nutzer, Override ohne Nachtreten), nicht die Modellwahl. Bögen und Legende liegen lokal im Scratchpad der Session.
 
 **Private Chat-Fälle aus echten Threads (2026-11-02, noch nicht gelaufen)**
 
@@ -483,8 +567,9 @@ Die Laufzeiten sind aus den Ledger-Zeitstempeln abgeleitet (Summe started→fini
 | Prio | Was | Phase / Befehl (Besitzer startet) | geschätzte GPU-Zeit 4090 | Warum |
 |---|---|---|---|---|
 | ~~P0a~~ | **Erledigt am 2026-11-02:** Chat-Decider der Katalog-Curator (31b, 31b-qat, 26b-a4b, e4b) blind gescort, scorer `claude-chat` | kein GPU | 0 | Ergebnis in §1.5; keiner der Kandidaten schlägt die gepinnte 31b im Chat-Gesamtwert |
-| ~~P0b~~ | **Erledigt am 2026-11-02:** Blinder Re-Score der Judge-Begründungen (MoE, 31b-qat, 31b), scorer `claude-judge-blind` | kein GPU | 0 | MoE 21,75 bestätigt, Abstand zur 31b blind 2,5 Punkte (§1.5). Offen: ob `claude-judge` für alle Modelle blind neu gescort wird |
-| **P1** | MoE 26b-a4b über alle 103 Titel auf der 4090 (ins Ledger) | `run run --only gemma4:26b-a4b-it-qat --phases quality --items full` | ~10–15 min pro Profil (large reicht) | Der NAS-Lauf liegt außerhalb des Ledgers; das ist der Vergleich zwischen 4090 und NAS mit gleichem Bestand |
+| ~~P0b~~ | **Erledigt am 2026-11-02:** Blinder Re-Score der Judge-Begründungen (MoE, 31b-qat, 31b), scorer `claude-judge-blind` | kein GPU | 0 | MoE 21,75 bestätigt, Abstand zur 31b blind 2,5 Punkte (§1.5). Am 2026-11-28 folgte der blinde Durchgang aller fünf Katalog-Läufe; `claude-judge` steht für sie jetzt auf `judge-argument-2026-11r` (§1.5). Danach kamen die vier älteren Läufe (qwen3.8, 12b, ornith, e2b) mit 31b-Anker dazu. Damit stehen alle neun gescorten Läufe auf derselben Rubrik |
+| ~~P1~~ | **Erledigt am 2026-11-28** (§1.5, GPU-Block): 103 Titel für MoE und 31b, 31b-qat-KV q8/q4, untere Stufen von 12b und 26b. Offen: die KV-Schwelle gegen die Wiederholgenauigkeit | – | – | – |
+| (P1) | MoE 26b-a4b über alle 103 Titel auf der 4090 (ins Ledger) | `run run --only gemma4:26b-a4b-it-qat --phases quality --items full` | ~10–15 min pro Profil (large reicht) | Der NAS-Lauf liegt außerhalb des Ledgers; das ist der Vergleich zwischen 4090 und NAS mit gleichem Bestand |
 | **P1** | KV-Quality für gemma4:31b-it-qat (q8/q4) | `run run --only gemma4:31b-it-qat --phases quality --kv-quality --repull-for-kv` | ~12 min plus Re-Pull von 19 GB | Der 20-GB-Kandidat mit q4 (32,7 tok/s) braucht Selbstkonsistenz ≥ 90 %; heute nur f16 |
 | **P1** | Untere Stufen gemma4:26b und gemma4:12b mit Layer-Anteil nachmessen | `run run --only gemma4:12b,gemma4:26b --phases perf --force` | ~30–45 min | Ihre Zellen sind vor a0acb77 entstanden (ps unplausibel) |
 | ~~P2~~ | **gpt-oss:20b – abgehakt am 2026-11-03 (K.O. als Judge)** | f16-Durchgang gemessen, q8/q4 abgebrochen; aus der Bench-Queue genommen | ~45 min verbraucht | siehe Befund unten |
@@ -570,11 +655,11 @@ Jeweils gilt: Spiel aus, Curatarr aus, Ollama ohne geladenes Modell. `run.py pre
 
 | # | Lücke | Wirkung | Vorschlag |
 |---|---|---|---|
-| L1 | KV-Quality fehlt für 31b-qat (q8/q4), granite4.2:30b, qwen3.8 (q8), gemma4:26b, 12b, e4b | 20-GB-Pakete mit q4 lassen sich nicht empfehlen | P1 `--kv-quality --repull-for-kv` |
-| L2 | Untere Stufen von gemma4:26b (≤ 12) und gemma4:12b (≤ 6) fehlen; vorhandene Zellen ohne Layer-Anteil | 12b als 10-/12-GB-Option nicht belegt | P1 `--phases perf --force` |
+| L1 | 31b-qat gemessen am 2026-11-28: q8 87,5 %, q4 82,5 %, aber f16 gegen f16 nur 85–87,5 % (§1.5). Weiter fehlt KV-Quality für granite4.2:30b, qwen3.8 (q8), gemma4:26b, 12b, e4b | 20-GB-Pakete mit q4 lassen sich nicht empfehlen | P1 `--kv-quality --repull-for-kv` |
+| L2 | Erledigt am 2026-11-28 (§1.5). Offen: Die 4-GB-Zellen der 12b melden einen unplausiblen GPU-Anteil von 100 %. Früher: untere Stufen von gemma4:26b (≤ 12) und gemma4:12b (≤ 6) fehlten; vorhandene Zellen ohne Layer-Anteil | 12b als 10-/12-GB-Option nicht belegt | P1 `--phases perf --force` |
 | L3 | Filter für degenerierte Urteile: **existiert** (`matrix.degenerate`, eine Klasse > 75 %, wirkt nur beim Export). Er erkennt weder „Klasse fehlt“ (0 CUT bei allen gemma4-MoE in small und granite4.2:8b) noch CUT-Fluten knapp unter 75 % (qwen3:14b 65 %, nemotron 62 %, qwen3.5 60 %). Außerdem greift er nicht im Abstieg von `run.py` und nicht im Mini-Benchmark. | small-Pakete könnten durchrutschen | **Teilweise erledigt 2026-11-05:** `matrix.degenerate` macht „kein einziges CUT ab 20 Urteilen“ zum K.O. (siehe U2). CUT-Fluten knapp unter 75 % und der Abstieg in `run.py` und im Mini-Benchmark bleiben offen. |
 | L4 | Chat-Decider-Fälle: die vier Katalog-Curator sind gescort (2026-11-02, n = 9, ein Lauf je Modell); alle anderen Läufe nicht. Chat fließt nicht in die Matrix ein. | Bei n = 9 und Temperatur 0,7 ist das Ranking nicht belastbar | Zweiter Chat-Lauf je Finalist (Streuung messen); entscheiden, ob Chat in die Matrix-Wertung soll |
-| L5 | Keine 103-Titel-Läufe im Ledger | Die sub40-Streuung ist unbekannt (BEST_TIE 0,25) | P1 |
+| L5 | Erledigt am 2026-11-28 für MoE und 31b; nicht gescort, Wiederholgenauigkeit 85–87,5 % (§1.5). Früher: keine 103-Titel-Läufe im Ledger | Die sub40-Streuung ist unbekannt (BEST_TIE 0,25) | P1 |
 | ~~L6~~ | **Gebaut am 2026-11-14:** `score-sheets --kind judge` und `--runs`, blinde Labels für alle Arten, `record-scores` mit Rubrik aus den Spalten, Standard-Scorer pro Art und Schutz gegen Rubrik-Mischung (`hwbench/scoring.py`, Regeln in `tests/test_hwbench.py`) | Probelauf auf den drei Matrix-Läufen: 40 Titel in 4 Chunks, der Schutz meldet die alte Rubrik vom 20.10. | Entscheiden, ob alle Matrix-Modelle unter `claude-judge` blind neu bewertet werden (siehe Schritt 6) |
 | ~~L7~~ | **Gebaut am 2026-11-14:** `run probe --model ⟨tag⟩` (hwbench/probe.py, Regeln in `tests/test_hwbench.py`) | Live geprüft am 2026-11-14: gemma4:26b-a4b-it-qat besteht alle 6 Checks (157 tok/s chat und generate). Die Gegenprobe granite4.1:8b als Judge fällt am Schema durch (nackte Labels „NONE“), wie erwartet. Der erste Template-Check war falsch: gemma4 und qwen3.8 rendern über eingebaute Renderer, ihr Template ist nur ein Platzhalter. Ersetzt durch einen Verhaltenstest der System-Nachricht. | – |
 | L8 | Gate-Erwartungen stammen noch aus der 3-Pillar-Zeit; Treffer 20–100 % werden nur berichtet | Das Gate prüft nur das Schema, keine Urteilstreue | Einmal an der 31b-qat neu kalibrieren |
