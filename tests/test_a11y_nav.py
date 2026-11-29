@@ -498,6 +498,47 @@ let _plexPoll = null; const setInterval = () => 0;
                   out.get("drawn") == 1 and out.get("focusedId") == want)
 
 
+# ── 7. the bell panel takes focus when opened and keeps it after Skip ───────
+
+def test_bell_panel_focus():
+    """#msg-panel precedes #msg-bell in the DOM and nothing moved focus, so a
+    keyboard user who opened it stayed on the bell with the Respond/Skip
+    buttons behind them; Skip then redrew the list and focus fell to <body>
+    (WCAG 2.4.3). The panel is a labelled region, opening focuses its first
+    action, and a redraw after Skip refocuses."""
+    check("panel is a labelled region",
+          re.search(r'<div id="msg-panel" role="region" aria-label="[^"]+" data-i18n-aria-label="top.notifications"', markup()) is not None)
+    src = _read("notifications.js")
+    fns = "\n".join(_fn(src, n) for n in ("_focusPanel", "toggleMsgPanel", "skipMessage"))
+    out = _node("""
+let focused = null, open = false, ids = {};
+const mk = (name, conn) => ({name, isConnected: conn, focus() { focused = name; }, setAttribute() {}, textContent: '', disabled: false});
+let listBtn = mk('respond', true), closeBtn = mk('close', true);
+const panel = {classList: {contains: () => open, toggle() { open = !open; }},
+  querySelector: s => s === '#msg-list button' ? listBtn : closeBtn};
+globalThis.document = {getElementById: id => id === 'msg-panel' ? panel : id === 'msg-bell' ? mk('bell', true) : null};
+const api = async () => ({}), encodeURIComponent = x => x, _armPanelClose = () => {};
+async function loadUnreadMessages() { return; }
+%s
+(async () => {
+  toggleMsgPanel(); await new Promise(r => setTimeout(r, 0));
+  const afterOpen = focused;
+  listBtn = null; focused = null;                       // empty list: close button
+  await _focusPanel(); const empty = focused;
+  listBtn = mk('next', true); focused = null;
+  await skipMessage(1, mk('skip', false)); const gone = focused;   // pressed button was redrawn away
+  focused = null;
+  await skipMessage(1, mk('skip', true)); const kept = focused;     // still in the DOM: leave focus alone
+  console.log(JSON.stringify({afterOpen, empty, gone, kept}));
+})();
+""" % fns) if fns.strip() else {}
+    if out is not None:
+        check("opening focuses the first action", out.get("afterOpen") == "respond")
+        check("empty panel focuses the close button", out.get("empty") == "close")
+        check("Skip redraw refocuses the panel", out.get("gone") == "next")
+        check("Skip leaves focus alone when its button survives", out.get("kept") is None)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
