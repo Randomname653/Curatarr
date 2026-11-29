@@ -44,6 +44,7 @@ is the cruder signal.
 """
 from __future__ import annotations
 
+import json
 import logging
 from typing import Optional
 from src.services.http_client import tls_context
@@ -135,15 +136,24 @@ async def fetch_best(*, anidb_id=None, anilist_id=None, tvdb_id=None,
                                 "response for %s — not one episode's dialogue",
                                 size / 1e6, params)
                     return ""          # definitive: this is not usable data
-                await resp.aread()
+                # A chunked answer carries no Content-Length: count while
+                # reading and stop at the cap, so it is never held whole.
+                buf = bytearray()
+                async for chunk in resp.aiter_bytes():
+                    buf += chunk
+                    if len(buf) > _MAX_BYTES:
+                        break
+                too_big = len(buf) > _MAX_BYTES
             r = resp
+            body = bytes(buf)
+            text = body.decode(r.encoding or "utf-8", errors="replace")
             # A 404 that returns an HTML error PAGE is a misconfigured base
             # URL, not an answer about this title. Treating it as "definitively
             # no subtitles" would stamp the whole library on the strength of a
             # typo — so anything that smells like a web page is transient, and
             # says so loudly enough to be found.
             ctype = (r.headers.get("content-type") or "").lower()
-            if "html" in ctype or r.text[:200].lstrip().lower().startswith(
+            if "html" in ctype or text[:200].lstrip().lower().startswith(
                     ("<!doctype", "<html")):
                 logger.warning("[subtitle-provider] %s returned an HTML page, "
                                "not subtitle data — is SUBTITLE_PROVIDER_URL "
@@ -155,7 +165,7 @@ async def fetch_best(*, anidb_id=None, anilist_id=None, tvdb_id=None,
             # can be re-mapped later without meaning to change semantics.
             if r.status_code >= 400 and "json" in ctype:
                 try:
-                    err = r.json()
+                    err = json.loads(body)
                 except ValueError:
                     err = {}
                 if isinstance(err, dict) and "permanent" in err:
@@ -172,11 +182,11 @@ async def fetch_best(*, anidb_id=None, anilist_id=None, tvdb_id=None,
                                r.status_code)
                 return None
             r.raise_for_status()
-            txt = r.text or ""
-            if len(txt) > _MAX_BYTES:      # server sent no Content-Length
-                logger.info("[subtitle-provider] discarding a %.1f MB body "
-                            "for %s", len(txt) / 1e6, params)
+            if too_big:                    # server sent no Content-Length
+                logger.info("[subtitle-provider] refusing a body over %.1f MB "
+                            "for %s", _MAX_BYTES / 1e6, params)
                 return ""
+            txt = text
             # A byte-order mark trips naive parsers; strip it defensively even
             # though a well-behaved service already does.
             if txt.startswith("﻿"):
