@@ -22,6 +22,11 @@ Condensed release history, newest first.
   quantised KV cache is checked against a run on the same Ollama and against the model's own
   repeat noise (floor 80 %), and q4 must be 15 % faster than q8 to win. The recommendation per
   tier is unchanged (#380, #381).
+- **Fixed:** an artist you rated one star or less reaches Deletions. Its highest rating counts
+  (tracks, albums, the artist); such an artist passes the 90-day recent-play veto and the judge's
+  own protections (never yours), is judged first, and a judge keep on anything but the household
+  becomes "Your call" instead of a protection (#383).
+- A pull request carries its own changelog line under "Unreleased" (CONTRIBUTING.md) (#384).
 
 ---
 

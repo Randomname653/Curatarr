@@ -115,6 +115,13 @@ without one of the three (CI, dependency bumps, tests, internals) stays out
 of both lists. The merge commit keeps the title as it was at merge time, so
 fix it before merging, not after.
 
+The same pull request adds its line to `CHANGELOG.md` under
+`## Unreleased`, at the end of the section, in the format of the lines
+already there: `- **Fixed:** what a user notices (#PR)`, or `**New:**` /
+`**Security:**`; an internal change gets a plain `- … (#PR)`. Two open pull
+requests that both add a line conflict there on the second merge: rebase
+onto `main` and keep both lines.
+
 ## Style
 
 - Comments explain **why** (constraints, traps, history), not what the
