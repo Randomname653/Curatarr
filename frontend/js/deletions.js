@@ -158,7 +158,7 @@ export async function loadMoreDeletions(btn) {
   btnBusy(btn, t('common.loading'));
   try {
     const r = await api(`/api/recommendations/deletions?refresh=false&offset=${shown.length}&limit=${_DEL_PAGE}`
-                        + (category ? `&category=${category}` : '') + _delRecentParams());
+                        + (category ? `&category=${category}` : '') + _delRecentParams() + _delSortParam());
     if (category !== state.currentDelCategory) return;
     const seen = new Set(shown.map(p => String(p.id)));
     const fresh = (r.proposals || []).filter(p => !seen.has(String(p.id)));
@@ -257,6 +257,28 @@ export function _delRecentParams() {
   return `&recent_only=true&recent_days=${d}`;
 }
 
+// The sort select (Strongest case, Biggest first, Cut / Your call first,
+// Newest, Title). The server orders the whole pool, so "Show more" carries
+// it too; the choice is remembered per browser.
+const _SORT_KEY = 'curatarr_del_sort';
+export function _delSortParam() {
+  const v = document.getElementById('del-sort')?.value || 'case';
+  return v === 'case' ? '' : `&sort=${encodeURIComponent(v)}`;
+}
+
+export function restoreDelSort() {
+  let v = null;
+  try { v = localStorage.getItem(_SORT_KEY); } catch { /* private window */ }
+  const sel = document.getElementById('del-sort');
+  if (sel && v && [...sel.options].some(o => o.value === v)) sel.value = v;
+}
+
+export function onDelSortChange(el) {
+  try { localStorage.setItem(_SORT_KEY, el.value); } catch { /* private window */ }
+  state._delProposalsAll = null;
+  loadDeletions(state.currentDelCategory);
+}
+
 export function toggleRecentOnly(checked) {
   // Show/hide the days dropdown based on toggle state, then reload.
   const days = document.getElementById('del-recent-days');
@@ -301,6 +323,7 @@ export async function loadDeletions(category=null, btn=null, refresh=false) {
     b.classList.toggle('active', btn ? b === btn : match);
   });
   const el = document.getElementById('del-content');
+  restoreDelSort();
   _loadReturned(category);
 
   const recentParams = _delRecentParams();
@@ -335,7 +358,7 @@ export async function loadDeletions(category=null, btn=null, refresh=false) {
   try {
     const url = `/api/recommendations/deletions?refresh=${refresh}`
               + (category ? `&category=${category}` : '')
-              + recentParams;
+              + recentParams + _delSortParam();
 
     // Pass 25: if this is an Analyse, expose the promise so concurrent
     // view-switches can await it. The sidebar pulse turns on for the
@@ -499,7 +522,7 @@ export async function startArrPreEnrich(btn) {
 // ── Back after deletion ───────────────────────────────────────────────────────
 // Titles Curatarr deleted that are in the library again (an arr list, a
 // request, SoulSync's playlist sync). The daily custodian check finds them
-// (src/services/deletion_returns.py); Delete again or Keep closes each one.
+// (src/services/deletion_returns.py); Delete again, Keep or Dismiss closes each one.
 // A failed check used to read as "nothing came back" (the section vanished);
 // it says it could not check instead.
 export async function _loadReturned(category) {
@@ -541,7 +564,8 @@ export function _renderReturned(items) {
       <div class="panel-item-head">
         <div class="panel-item-title">${esc(it.title)} <span class="badge muted badge-sm">${esc(it.category || '')}</span>${it.match === 'title' ? `<span class="badge muted badge-sm" title="${th('del.ret.by_title_hint')}">${th('del.ret.by_title')}</span>` : ''}</div>
         <div class="panel-actions">
-          <button type="button" class="btn btn-secondary btn-sm" ${act('keepReturned', it.id, EL)}>${th('del.keep')}</button>
+          <button type="button" class="btn btn-ghost btn-sm" title="${th('del.ret.dismiss_title')}" ${act('dismissReturned', it.id, EL)}>${th('common.dismiss')}</button>
+          <button type="button" class="btn btn-secondary btn-sm ml-8" ${act('keepReturned', it.id, EL)}>${th('del.keep')}</button>
           <button type="button" class="btn btn-danger btn-sm ml-8" ${act('deleteReturned', it.id, EL)}>${th('del.delete_again')}</button>
         </div>
       </div>
@@ -596,6 +620,18 @@ export async function keepReturned(id, btn) {
     await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/returned/keep`, 'POST');
     _returnedRowGone(row);
     toast(t('del.ret.kept', {title: row?.dataset.title || t('del.it')}), 'success');
+  } catch (e) { toast(_errMsg(e), 'danger'); btnDone(btn); }
+}
+
+// No decision now: the title goes back to the analysis pool, and the next
+// Run analysis judges it like any other library item.
+export async function dismissReturned(id, btn) {
+  const row = btn.closest('.panel-item');
+  btnBusy(btn, t('common.loading'));
+  try {
+    await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/returned/dismiss`, 'POST');
+    _returnedRowGone(row);
+    toast(t('del.ret.dismissed', {title: row?.dataset.title || t('del.it')}), 'success');
   } catch (e) { toast(_errMsg(e), 'danger'); btnDone(btn); }
 }
 

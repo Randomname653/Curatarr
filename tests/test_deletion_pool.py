@@ -149,4 +149,32 @@ check("a finished run without a pool (the legacy pitch) replaces the category",
 check("the run banner counts what the pool kept", eng.DELETION_RUN_SUMMARY.get("anime", {}).get("kept") == 0)
 eng.DELETION_RUN_SUMMARY.clear()
 
+# ── the sort select ─────────────────────────────────────────────────────────
+def sized(mid, conf, mb, title, stagnant=False, age_days=0):
+    p = prop(mid, "movie", conf, title=title, age_days=age_days)
+    p.storage_mb, p.stagnant = mb, stagnant
+    return p
+
+
+seed([sized(1, 0.9, 500, "beta", age_days=3), sized(2, 0.5, 9000, "Alpha", stagnant=True, age_days=1),
+      sized(3, 0.7, 2000, "gamma", stagnant=True), sized(4, 0.6, 100, "delta", age_days=5)])
+
+
+def order(sort, recent=False):
+    return [p["title"] for p in rec._proposal_page(1, "movie", recent, 7, 0, 10, sort)["proposals"]]
+
+
+check("Strongest case is the default order", order("case") == ["beta", "gamma", "delta", "Alpha"])
+check("Biggest first", order("size") == ["Alpha", "gamma", "beta", "delta"])
+check("Cut first, then the strongest case", order("cut") == ["beta", "delta", "gamma", "Alpha"])
+check("Your call first", order("your_call") == ["gamma", "Alpha", "beta", "delta"])
+check("Newest proposals", order("newest") == ["gamma", "Alpha", "beta", "delta"])
+check("Title A-Z ignores case", order("title") == ["Alpha", "beta", "delta", "gamma"])
+names = [p["title"] for o in range(4) for p in rec._proposal_page(1, "movie", False, 7, o, 1, "size")["proposals"]]
+check("paging keeps the chosen order", names == order("size"))
+import inspect  # noqa: E402
+_q = inspect.signature(rec.get_deletion_proposals).parameters["sort"].default
+check("the endpoint takes exactly these sort keys, \"case\" by default",
+      _q == "case" and set(rec.PROPOSAL_SORTS) == {"case", "size", "cut", "your_call", "newest", "title"})
+
 check.done()

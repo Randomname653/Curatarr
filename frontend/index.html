@@ -409,6 +409,15 @@
           <button class="btn btn-secondary" data-action="reloadDeletions" data-i18n="del.view.last">Show last results</button>
           <span class="fs-12 t3" data-i18n="del.view.note_hint">A note on a card teaches Curatarr your reasoning; it saves when you click away.</span>
           <div class="toolbar-right">
+            <!-- The list's order, read server-side so "Show more" pages in the same order -->
+            <select id="del-sort" class="input" aria-label="Sort" data-i18n-aria-label="del.view.sort" data-on-change="onDelSortChange" data-args='["$el"]'>
+              <option value="case" selected data-i18n="del.view.sort_case">Strongest case</option>
+              <option value="size" data-i18n="del.view.sort_size">Biggest first</option>
+              <option value="cut" data-i18n="del.view.sort_cut">Cut first</option>
+              <option value="your_call" data-i18n="del.view.sort_your_call">Your call first</option>
+              <option value="newest" data-i18n="del.view.sort_newest">Newest proposals</option>
+              <option value="title" data-i18n="del.view.sort_title">Title A→Z</option>
+            </select>
             <!-- Pass 17: incoming-audit filter — flips proposal sort to "newest activity" -->
             <label class="chip" for="del-recent-only" title="Show only items whose latest file/episode/track was imported recently. Useful for catching auto-grabbed seasons or spurious downloads." data-i18n-title="del.view.recent_title">
               <input type="checkbox" id="del-recent-only" data-on-change="onRecentOnlyChange" data-args='["$el"]'> <span data-i18n="del.view.recent">Just-arrived only</span></label>
