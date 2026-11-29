@@ -81,11 +81,13 @@ export function _whyPanel(p) {
 // "Your call" has three causes: the curator found the title merely fine, or
 // it wanted a cut that a floor overruled (score_factors.guard, set by
 // recommendations_engine._with_guard) — someone else in the household engaged
-// with it, or the title carries a major honour (the stature floor).
+// with it, the title carries a major honour (the stature floor), or the
+// curator would keep an artist the owner rated one star or less.
 // Different reasons, different tooltips.
 export function _yourCallWhy(p) {
   if (p.score_factors?.guard === 'household_floor') return t('del.your_call.household');
   if (p.score_factors?.guard === 'stature_floor') return t('del.your_call.stature');
+  if (p.score_factors?.guard === 'owner_rating') return t('del.your_call.owner_rating');
   return t('del.your_call.fine');
 }
 export function toggleWhy(btn) {

@@ -354,6 +354,7 @@ out.btn = _whyButton(guardOnly);
 out.panel = _whyPanel(guardOnly);
 out.none = _whyButton({id: 8, score_factors: {factors: []}});
 out.stature = _yourCallWhy({score_factors: {guard: 'stature_floor'}});
+out.owner = _yourCallWhy({score_factors: {guard: 'owner_rating'}});
 // Escape from inside the open panel closes it and focuses the button
 const attrs = {'aria-expanded': 'true', 'aria-controls': 'why-7'};
 let focused = false;
@@ -374,6 +375,8 @@ console.log(JSON.stringify(out));
     check("no factors and no guard: still no button", out.get("none") == "")
     check("the stature floor says the curator leaned to a cut of an honoured title",
           "leaned toward cutting it, but it carries major honours" in out.get("stature", ""))
+    check("the owner-rating floor says the curator would keep what the owner rated one star",
+          "you rated them one star or less" in out.get("owner", ""))
     check("Escape inside an open panel closes it and returns focus", out.get("closed") is True)
 
 

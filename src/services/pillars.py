@@ -1313,7 +1313,7 @@ def major_honours(facts: str) -> list:
 # stance would argue the CUT it no longer is. GUARD_STANCE_VERSION rides in
 # the pitch cache's variant: bump it with the wording, or cached notes keep
 # the old one.
-GUARD_STANCE_VERSION = 2
+GUARD_STANCE_VERSION = 3
 _GUARD_STANCE = {
     "household_floor": "The judge would cut this title, but another member of "
                        "the household has genuinely watched it or asked to keep "
@@ -1327,6 +1327,12 @@ _GUARD_STANCE = {
                      "honours, so it is the owner's call - say what speaks "
                      "against keeping it, then what its honours put on the "
                      "other side: a case to weigh, not a recommendation",
+    # 2026-11-29: the judge kept artists the owner had rated one star
+    # (significance, resonance); the owner's own rating decides instead.
+    "owner_rating": "The judge would keep this artist, but the owner rated them one star "
+                    "or less, so it is the owner's call - say what speaks for keeping "
+                    "them, then say plainly that the owner's own rating speaks against: "
+                    "a case to weigh, not a recommendation",
 }
 
 

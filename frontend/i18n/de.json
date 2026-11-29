@@ -841,6 +841,7 @@
  "del.your_call": "Deine Entscheidung",
  "del.your_call.fine": "Curatarr findet es nur ganz okay, kein klarer Löschkandidat – die Entscheidung liegt bei dir",
  "del.your_call.household": "Der Kurator hätte es eher zum Löschen vorgeschlagen, aber jemand anderes in deinem Haushalt hat es gesehen oder gespielt oder wollte es behalten – deshalb entscheidest du",
+ "del.your_call.owner_rating": "Der Kurator würde es behalten, aber deine eigene Bewertung liegt bei höchstens einem Stern – deshalb entscheidest du",
  "del.your_call.stature": "Der Kurator hätte es eher zum Löschen vorgeschlagen, aber es trägt bedeutende Auszeichnungen – deshalb entscheidest du",
  "disc.ask_note": "Meine Notiz dazu: „{note}“. Lass uns darüber reden.",
  "disc.ask_stay": "Lass uns besprechen, ob das in meiner Bibliothek bleiben soll.",

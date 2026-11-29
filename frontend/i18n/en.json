@@ -841,6 +841,7 @@
  "del.your_call": "Your call",
  "del.your_call.fine": "Curatarr finds it merely fine, not a clear cut — the decision is yours",
  "del.your_call.household": "The curator leaned toward cutting it, but someone else in your household has watched or played it, or asked to keep it — so the decision is yours",
+ "del.your_call.owner_rating": "The curator would keep this artist, but you rated them one star or less — so the decision is yours",
  "del.your_call.stature": "The curator leaned toward cutting it, but it carries major honours — so the decision is yours",
  "disc.ask_note": "My note on this: \"{note}\". Let's discuss it.",
  "disc.ask_stay": "Let's discuss whether this should stay in my library.",
