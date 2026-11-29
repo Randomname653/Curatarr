@@ -17,7 +17,8 @@ install the next merge, each with the tag to pull.
 
 Like Sonarr and Radarr, the list is written while merging, not at release
 time: a pull request titled `New: …`, `Fixed: …` or `Security: …` is one
-line (CONTRIBUTING.md, "Pull request titles"). The dialog behind "Update
+line (CONTRIBUTING.md, "Pull request titles"), and the same pull request
+adds that line under "Unreleased" in the CHANGELOG. The dialog behind "Update
 available" lists the lines merged since the running build (a `:main` image,
 a desktop checkout) or the release notes of every version in between (a
 `:latest` image), read from GitHub by the hourly update check
@@ -41,16 +42,18 @@ logo alone).
 
 ## Steps
 
-1. Collect the lines since the last release, so nothing merged is missed:
+1. Check the "Unreleased" section against what was merged since the last
+   release, so nothing is missed:
 
    ```bash
    git log v1.2.1..main --first-parent --format='%s%n%b' | grep -E '^(New|Fixed|Security):'
    ```
 
    `--first-parent` reads the merges and squash commits on main, never a
-   pull request's own commits. Set `VERSION` in `src/config.py`, write the
-   CHANGELOG section from those lines (and the "Unreleased" notes), move
-   its heading to the version with today's date, merge that to `main`.
+   pull request's own commits. Every line it prints should already be under
+   "Unreleased"; add any that is missing. Set `VERSION` in `src/config.py`,
+   move the "Unreleased" heading to the version with today's date, merge
+   that to `main`.
 2. Tag the merge commit and push the tag:
 
    ```bash
