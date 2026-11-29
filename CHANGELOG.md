@@ -6,7 +6,14 @@ Condensed release history, newest first.
 
 ## Unreleased
 
-Nothing yet.
+- **New:** "Update available" lists what changed since the running build, the way Sonarr and
+  Radarr do: New, Fixed and Security, from the titles of the pull requests merged since (a `:main`
+  image, a desktop checkout), or the release notes of every version in between (a `:latest`
+  image). A pull request's title is its changelog line from now on (CONTRIBUTING.md).
+- **Fixed:** the bell panel takes keyboard focus when it opens and keeps it after Skip (#377).
+- **Security:** an answer from the own subtitle service is capped while it streams, not read whole
+  first (#378).
+- Chat openers read two columns of the music history instead of whole rows (#376).
 
 ---
 

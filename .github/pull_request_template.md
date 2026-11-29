@@ -6,6 +6,8 @@
 
 ## Checks
 
+- [ ] The title starts with `New:`, `Fixed:` or `Security:` when a user would notice the change (it is the changelog line, see CONTRIBUTING.md); otherwise no prefix
+
 - [ ] `python tests/run_all.py` is green (every suite runs on its own temp stores, so the app may keep running)
 - [ ] Behaviour changes come with a test that would have caught the old behaviour
 - [ ] No personal data, tokens or hardcoded local paths in the diff

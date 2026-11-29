@@ -14,6 +14,14 @@ one), not from inequality: a checkout running ahead of main (a dev branch)
 is not told to update. Unauthenticated GitHub API, at most every CHECK_EVERY_S
 (the anonymous limit is 60 requests an hour per address), the answer kept in
 app_state so a restart does not ask again. UPDATE_CHECK=false turns it off.
+
+What changed in between (2026-11-29), the way Sonarr and Radarr list it: a
+pull request whose title starts with ``New:``, ``Fixed:`` or ``Security:``
+is one line of the list, read from the merge commits the compare already
+returns (no extra request); a title without one of the three stays out (CI
+bumps, internals). A release image also gets the release notes of every
+release between its own version and the newest (one more request, only when
+an update is there).
 """
 from __future__ import annotations
 
@@ -92,7 +100,76 @@ def summarize(state: dict, build: dict) -> dict:
            "checked_at": state.get("checked_at")}
     if out["update_available"]:
         out["how"] = HOW.get(_how_key(build), "")
+        out["changes"] = state.get("changes") or []
+        out["releases"] = state.get("releases") or []
     return out
+
+
+# ── What changed in between ─────────────────────────────────────────────────
+KINDS = ("new", "fixed", "security")
+MAX_CHANGES = 60
+MAX_RELEASES = 5
+MAX_NOTES = 8000
+_PREFIX = re.compile(r"^\s*(new|fixed|security)\s*:\s*(\S.*)$", re.I)
+_PR_MERGE = re.compile(r"^Merge pull request #(\d+) from \S+$")
+_SQUASH = re.compile(r"^(.*\S)\s+\(#(\d+)\)$")
+
+
+def changes_from_commits(commits) -> list:
+    """The New/Fixed/Security lines of a compare's commits, newest first.
+
+    A merged pull request is its merge commit: the subject names the PR, the
+    first line after it is the PR's title at merge time. A squash merge is
+    "Title (#N)". Other commits (a PR's own commits, merges of main into a
+    branch) are never read, so a prefixed commit inside a PR cannot list the
+    same change twice."""
+    out, seen = [], set()
+    for c in commits or []:
+        msg = ((c or {}).get("commit") or {}).get("message") or ""
+        lines = [x.strip() for x in msg.splitlines()]
+        subject = lines[0] if lines else ""
+        title, pr = None, None
+        m = _PR_MERGE.match(subject)
+        if m:
+            pr = int(m.group(1))
+            title = next((x for x in lines[1:] if x), None)
+        else:
+            m = _SQUASH.match(subject)
+            if m:
+                title, pr = m.group(1), int(m.group(2))
+        p = _PREFIX.match(title or "")
+        if not p:
+            continue
+        kind, text = p.group(1).lower(), p.group(2).strip()[:300]
+        text = text[:1].upper() + text[1:]   # "Fixed: one song" reads as a line
+        if text.lower() in seen:
+            continue
+        seen.add(text.lower())
+        out.append({"kind": kind, "text": text, "pr": pr})
+    out.reverse()                      # compare lists oldest first
+    return out[:MAX_CHANGES]
+
+
+def _version(tag) -> Optional[tuple]:
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", str(tag or ""))
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def releases_between(releases, running: str) -> list:
+    """The published releases newer than ``running`` ("1.2.1"), newest
+    first, with their notes. Drafts, pre-releases and tags that are not
+    plain X.Y.Z stay out."""
+    own = _version(running)
+    picked = []
+    for r in releases or []:
+        v = _version((r or {}).get("tag_name"))
+        if not v or r.get("draft") or r.get("prerelease") or (own and v <= own):
+            continue
+        picked.append((v, {"tag": r.get("tag_name"), "name": (r.get("name") or r.get("tag_name") or "")[:200],
+                           "published_at": r.get("published_at"),
+                           "notes": (r.get("body") or "")[:MAX_NOTES]}))
+    picked.sort(key=lambda x: x[0], reverse=True)
+    return [p for _, p in picked[:MAX_RELEASES]]
 
 
 async def _get(client, path: str) -> dict:
@@ -160,6 +237,15 @@ async def refresh(build: dict, client=None) -> dict:
                              behind_by=int(cmp.get("ahead_by") or 0))
                 if not cmp:
                     state.update(update_available=None, error="this build is unknown upstream")
+                elif state["update_available"]:
+                    state["changes"] = changes_from_commits(cmp.get("commits"))
+                    if build["channel"] == "container" and build.get("track") == "release":
+                        try:
+                            rel = await _get(client, f"/repos/{REPO}/releases?per_page=20")
+                            state["releases"] = releases_between(
+                                rel if isinstance(rel, list) else [], build.get("version") or "")
+                        except Exception as e:  # noqa: BLE001 - the list without notes still stands
+                            logger.info("[update] release notes unread: %s", e)
         finally:
             if own:
                 await client.aclose()

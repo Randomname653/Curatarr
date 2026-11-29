@@ -2596,11 +2596,15 @@
  "version.build": "Build {sha}",
  "version.build_built": "Build {sha}, gebaut {built}",
  "version.build_unknown": "Build unbekannt",
+ "version.kind_fixed": "Behoben",
+ "version.kind_new": "Neu",
+ "version.kind_security": "Sicherheit",
  "version.published": "Ein neueres Curatarr ist erschienen{x}.",
  "version.published_behind": {
   "one": "Ein um {n} Commit neueres Curatarr ist erschienen{x}.",
   "other": "Ein um {n} Commits neueres Curatarr ist erschienen{x}."
  },
+ "version.since": "Seit diesem Build gemergt",
  "version.this_runs": "Hier läuft {x}.",
  "version.update_available": "Update verfügbar",
  "version.what_changed": "Was sich geändert hat",
