@@ -9,11 +9,19 @@ Condensed release history, newest first.
 - **New:** "Update available" lists what changed since the running build, the way Sonarr and
   Radarr do: New, Fixed and Security, from the titles of the pull requests merged since (a `:main`
   image, a desktop checkout), or the release notes of every version in between (a `:latest`
-  image). A pull request's title is its changelog line from now on (CONTRIBUTING.md).
+  image). A pull request's title is its changelog line from now on (CONTRIBUTING.md) (#379).
+- **Fixed:** the Sharp voice teases your pick, not you. It is no longer "uncompromising": dry wit
+  about titles and a playful jab at a pick stay, contempt for the user, their reasons or their
+  household does not. Re-benched blind on the 31b and the MoE: Sharp went from about 26 to about
+  29 of 35 on the 31b (the neutral voice scores about 32) (#380, #381).
 - **Fixed:** the bell panel takes keyboard focus when it opens and keeps it after Skip (#377).
 - **Security:** an answer from the own subtitle service is capped while it streams, not read whole
   first (#378).
 - Chat openers read two columns of the music history instead of whole rows (#376).
+- Hardware matrix (the model the setup recommends per graphics card): only scored runs rank, a
+  quantised KV cache is checked against a run on the same Ollama and against the model's own
+  repeat noise (floor 80 %), and q4 must be 15 % faster than q8 to win. The recommendation per
+  tier is unchanged (#380, #381).
 
 ---
 
