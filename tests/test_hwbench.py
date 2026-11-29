@@ -259,6 +259,18 @@ matrix.repeat_agreement = lambda *a, **k: None
 check("without a measured repeat the fixed 90 % applies and the same q8 fails",
       matrix.build(RL)["tiers"]["4"]["recommended"] is None)
 matrix.repeat_agreement = _real
+def _opt(kv, tok, model="moe:y", score=21.0):
+    return {"model": model, "profile": "large", "server": {"OLLAMA_KV_CACHE_TYPE": kv},
+            "expected": {"gen_tok_s": tok, "judge_s": 3.0, "gpu_share_pct": 87},
+            "quality": {"score25": score, "provisional": False}}
+check("q4 only 8 % faster than q8 of the same model: q8 wins (owner 2026-11-29)",
+      matrix.recommend([_opt("q8_0", 106.6), _opt("q4_0", 114.8)])["server"]["OLLAMA_KV_CACHE_TYPE"] == "q8_0")
+check("q4 at least 15 % faster: q4 wins",
+      matrix.recommend([_opt("q8_0", 50.0), _opt("q4_0", 60.0)])["server"]["OLLAMA_KV_CACHE_TYPE"] == "q4_0")
+check("the rule covers q4 against q8 only: q8 a little faster than f16 still wins",
+      matrix.recommend([_opt("f16", 100.0), _opt("q8_0", 105.0)])["server"]["OLLAMA_KV_CACHE_TYPE"] == "q8_0")
+check("the KV preference never hands the card to another model",
+      matrix.recommend([_opt("q4_0", 110.0), _opt("f16", 100.0, model="other:z")])["model"] == "moe:y")
 check("the matrix renders", "| 24 GB | gemma4:31b" in matrix.render_md(mx))
 
 # The layer split llama-server logs beats /api/ps.

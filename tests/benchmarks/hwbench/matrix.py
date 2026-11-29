@@ -78,6 +78,11 @@ JUDGE_WEIGHT = 0.6              # the judge decides deletions; the notes are wha
 QUALITY_WINDOW = 1.5            # points of 25 within which the faster package wins
 COMFORT_JUDGE_S = 20.0          # median seconds per judge verdict for a recommendation
 BEST_TIE = 0.25                 # scores this close count as the same quality
+# A coarser KV cache of the SAME model must buy real speed to win: q4 beat q8
+# on the MoE by 4-8 % at 12/16 GB while sitting exactly on the KV limit
+# (owner 2026-11-29: "q8 before q4 under 15 % speed gain").
+KV_PRECISION_GAIN = 1.15
+_KV_RANK = {"f16": 2, "q8_0": 1, "q4_0": 0}
 HOST_RAM_BASE_GB = 6.0          # OS + Curatarr + Ollama itself, before any offloaded layers
 MAX_VERDICT_SHARE = 0.75        # one verdict on more titles than this = a degenerate judge
 MIN_DEGENERATE_N = 10           # too few verdicts to call it either way
@@ -247,9 +252,26 @@ def recommend(opts: list[dict]) -> dict | None:
     top = [o for o in pool if (o["quality"]["score25"] or 0) >= best - BEST_TIE
            and o["comfortable"] and (o["expected"]["gpu_share_pct"] or 0) >= 100]
     if top:
-        return max(top, key=lambda o: o["expected"]["gen_tok_s"] or 0)
+        return _fastest(top)
     window = [o for o in pool if (o["quality"]["score25"] or 0) >= best - QUALITY_WINDOW]
-    return max(window, key=lambda o: o["expected"]["gen_tok_s"] or 0)
+    return _fastest(window)
+
+
+def _kv_rank(o: dict) -> int:
+    return _KV_RANK.get((o.get("server") or {}).get("OLLAMA_KV_CACHE_TYPE", "f16"), 2)
+
+
+def _fastest(cands: list[dict]) -> dict:
+    """The fastest package - unless it is a q4 cache and the q8 cache of the
+    same model and profile is within KV_PRECISION_GAIN of it. The owner's rule
+    covers q4 against q8 only; q8 against f16 stays fastest-wins."""
+    speed = lambda o: o["expected"]["gen_tok_s"] or 0
+    win = max(cands, key=speed)
+    if _kv_rank(win) != _KV_RANK["q4_0"]:
+        return win
+    q8 = [o for o in cands if o["model"] == win["model"] and o.get("profile") == win.get("profile")
+          and _kv_rank(o) == _KV_RANK["q8_0"] and speed(win) < speed(o) * KV_PRECISION_GAIN]
+    return max(q8, key=speed) if q8 else win
 
 
 def ram_need_gb(model: dict, gpu_share_pct) -> float | None:
@@ -433,12 +455,16 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
     tiers = {}
     for t in TIERS_GB:
         opts = sorted(options.get(t, []), key=rank, reverse=True)
-        # One entry per model: its best package at this tier.
+        # One entry per model: its best package at this tier. Among packages
+        # of the same quality (KV variants inherit one score) the KV
+        # preference applies, so q4 must be KV_PRECISION_GAIN faster than q8.
         seen, uniq = set(), []
         for o in opts:
             if o["model"] not in seen:
                 seen.add(o["model"])
-                uniq.append(o)
+                same = [x for x in opts if x["model"] == o["model"]
+                        and rank(x)[:2] == rank(o)[:2]]
+                uniq.append(_fastest(same))
         rec = recommend(uniq)
         tiers[str(t)] = {"recommended": rec,
                          "alternatives": [o for o in uniq if o is not rec][:3]}

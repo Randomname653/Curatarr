@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-28T11:55:57",
+ "generated": "2026-11-29T15:03:31",
  "bench_version": "2026-10.1",
  "reference": "gemma4:31b",
  "footprints": {
@@ -1096,6 +1096,46 @@
     "measured_on": "NVIDIA GeForce RTX 4090",
     "kv_mib_per_1k_ctx": 25.0
    }
+  },
+  "qwen3.6:35b-a3b": {
+   "fa-auto_kv-f16": {
+    "mib_by_ctx": {
+     "2048": 22398,
+     "4096": 22446,
+     "8192": 22542,
+     "12288": 22634,
+     "16384": 22722,
+     "24576": 22906
+    },
+    "max_resident_ctx": 24576,
+    "max_resident_ctx_lower_bound": false,
+    "measured_on": "NVIDIA GeForce RTX 4090",
+    "kv_mib_per_1k_ctx": 23.1
+   },
+   "fa-1_kv-q8_0": {
+    "mib_by_ctx": {
+     "2048": 22384,
+     "4096": 22414,
+     "8192": 22472,
+     "12288": 22526,
+     "16384": 22576,
+     "24576": 22686,
+     "32768": 22814
+    },
+    "max_resident_ctx": 32768,
+    "max_resident_ctx_lower_bound": false,
+    "measured_on": "NVIDIA GeForce RTX 4090",
+    "kv_mib_per_1k_ctx": 14.3
+   },
+   "fa-1_kv-q4_0": {
+    "mib_by_ctx": {
+     "2048": 22371
+    },
+    "max_resident_ctx": 2048,
+    "max_resident_ctx_lower_bound": false,
+    "measured_on": "NVIDIA GeForce RTX 4090",
+    "kv_mib_per_1k_ctx": null
+   }
   }
  },
  "thresholds": {
@@ -1142,7 +1182,7 @@
      }
     },
     "perf_run": "74d4b02646af7abf-439",
-    "quality_run": "d3b3d94a22f2f76c-512",
+    "quality_run": "d3b3d94a22f2f76c-608",
     "measured_on": {
      "gpu": "NVIDIA GeForce RTX 4090",
      "driver": "617.14",
@@ -1323,7 +1363,7 @@
      }
     },
     "perf_run": "0417fe5f52747874-437",
-    "quality_run": "d3b3d94a22f2f76c-512",
+    "quality_run": "d3b3d94a22f2f76c-608",
     "measured_on": {
      "gpu": "NVIDIA GeForce RTX 4090",
      "driver": "617.14",
@@ -1414,7 +1454,7 @@
      }
     },
     "perf_run": "e750b5c38e8b860b-436",
-    "quality_run": "d3b3d94a22f2f76c-512",
+    "quality_run": "d3b3d94a22f2f76c-608",
     "measured_on": {
      "gpu": "NVIDIA GeForce RTX 4090",
      "driver": "617.14",
@@ -1505,7 +1545,7 @@
      }
     },
     "perf_run": "11c86a6fb4a50652-435",
-    "quality_run": "d3b3d94a22f2f76c-512",
+    "quality_run": "d3b3d94a22f2f76c-608",
     "measured_on": {
      "gpu": "NVIDIA GeForce RTX 4090",
      "driver": "617.14",
@@ -1596,7 +1636,7 @@
      }
     },
     "perf_run": "55cf2460131941a2-434",
-    "quality_run": "d3b3d94a22f2f76c-512",
+    "quality_run": "d3b3d94a22f2f76c-608",
     "measured_on": {
      "gpu": "NVIDIA GeForce RTX 4090",
      "driver": "617.14",
@@ -1687,7 +1727,7 @@
      }
     },
     "perf_run": "c5d11d00f83be7e3-127",
-    "quality_run": "d3b3d94a22f2f76c-512",
+    "quality_run": "d3b3d94a22f2f76c-608",
     "measured_on": {
      "gpu": "NVIDIA GeForce RTX 4090",
      "driver": "617.14",
@@ -1779,6 +1819,50 @@
       "gpu": "NVIDIA GeForce RTX 4090",
       "driver": "617.14",
       "ollama": "0.40.6"
+     },
+     "comfortable": true
+    },
+    {
+     "model": "gemma4:26b",
+     "weights_digest": "sha256:a8bdd07a49b895083bb1420bb895ad9ab3e3b8f7d5cc42c7582ca0fa765eede2",
+     "profile": "large",
+     "num_ctx": 16384,
+     "num_gpu": -1,
+     "server": {
+      "OLLAMA_NUM_PARALLEL": "1",
+      "OLLAMA_MAX_LOADED_MODELS": "1",
+      "OLLAMA_KV_CACHE_TYPE": "q4_0",
+      "OLLAMA_FLASH_ATTENTION": "1"
+     },
+     "derived": false,
+     "expected": {
+      "gen_tok_s": 192.0,
+      "judge_s": 1.9,
+      "monologue_s": 0.62,
+      "vram_gb": 18.7,
+      "gpu_share_pct": 100,
+      "sysmem_fallback": false,
+      "speed_unstable": false,
+      "ram_taken_gb": 3.0,
+      "ram_need_gb": 6.0
+     },
+     "quality": {
+      "score25": null,
+      "judge25": null,
+      "notes25": null,
+      "provisional": true,
+      "agreement": {
+       "n": 40,
+       "exact_pct": 80.0,
+       "side_pct": 82.5
+      }
+     },
+     "perf_run": "8524e103c93c424e-563",
+     "quality_run": "15a52ff622e2c6f4-670",
+     "measured_on": {
+      "gpu": "NVIDIA GeForce RTX 4090",
+      "driver": "617.14",
+      "ollama": "0.40.16"
      },
      "comfortable": true
     }
@@ -1908,7 +1992,7 @@
       }
      },
      "perf_run": "c5d11d00f83be7e3-127",
-     "quality_run": "d3b3d94a22f2f76c-512",
+     "quality_run": "d3b3d94a22f2f76c-608",
      "measured_on": {
       "gpu": "NVIDIA GeForce RTX 4090",
       "driver": "617.14",
