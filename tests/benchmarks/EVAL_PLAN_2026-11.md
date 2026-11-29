@@ -30,7 +30,7 @@ Jedes Modell, das einmal im Bench war, steht hier, auch die durchgefallenen, mit
 | gemma4:26b-a4b-it-qat (MoE) | ✅ 4–20-GB-Paket | large | 150,4 · 1,9 · 15,9 | 9/13/4/13 | 21,52 · 20,88 · 21,26 | Reparaturquote 45 % (bare labels); small: 0 CUT in allen Läufen → K.O. in small |
 | gemma4:26b | ✅ im Katalog, ohne Stufe | large | 205,3 · 1,7 · 18,9 | 6/7/4/23 | 22,05 · 20,93 · 21,60 | im Judge vor dem MoE; untere Stufen überziehen die Karte um 700–900 MiB; small: 0 CUT → K.O. |
 | gemma4:e4b-it-qat | ✅ Alternative 6–8 GB | small | 152,5 · 1,8 · 4,6 | 14/0/7/19 | 17,68 · 19,82 · 18,54 | Judge bricht bei Musik ein (14 Regelbrüche, „N/A“-Zeilen) |
-| gemma4:12b | 🟡 Kandidat für 6–20 GB | large | 158,7 · 2,4 · 9,3 | 9/4/7/20 | **23,25** · 20,15 · 22,01 | blind gleichauf mit der 31b, 0 Regelbrüche; unter 12 GB langsamer als das MoE; ⏳ Chat und KV in Block D |
+| gemma4:12b | 🟡 nicht im Katalog (Chat durchgefallen) | large | 158,7 · 2,4 · 9,3 | 9/4/7/20 | **23,25** · 20,15 · 22,01 | Judge blind gleichauf mit der 31b, 0 Regelbrüche. **Chat** (2026-11-29, je 2 Läufe, blind mit 31b-Anker): Sharp 29,7 / 27,4, neutral 29,1 / 28,7, gut 3 Punkte unter 31b und MoE in neutral; gibt bloßer Rhetorik nach, bestätigte einmal ein erfundenes früheres Gespräch, kaum Witz. Swap-Regel (Q *und* Chat) damit nicht erfüllt. KV (0.40.19): large q8/q4 90 %, small q8 87,5 %, q4 75 % |
 | gemma4:12b | 🟡 | small | – | 8/9/7/16 | 21,05 · 19,82 · 20,56 | in small 8 Regelbrüche (Besitzer-Signal trägt Keeps) |
 | gemma4:12b-it-qat | 🟡 | small | 80,8 · 3,3 · 8,2 | 13/6/5/16 | 21,43 · 20,40 · 21,02 | langsamer als die 12b bei gleicher Größe |
 | qwen3.8:27b | 🟡 Pitcher-Basis, kein Curator | large | 70,7 · 5,5 · 18,5 | 14/4/5/17 | 22,15 · 19,73 · 21,18 | stärkste Nicht-gemma4 im Judge; Chat: Sycophancy (AB08); q4 K.O. (70 %) |
@@ -48,7 +48,7 @@ Jedes Modell, das einmal im Bench war, steht hier, auch die durchgefallenen, mit
 | granite4.2:8b | ❌ | small | 110,1 · 4,0 · 6,6 | 0/17/4/19 | – | nie CUT; Gate 40 % repariert |
 | granite4.2:3b | ❌ | small | 201,7 · 1,2 · 3,1 | 0/34/0/6 | – | degeneriert (85 % STAGNANT) |
 | llama3.2:3b | ❌ | small | 235,1 · 1,5 · 3,3 | 1/8/31/0 | – | degeneriert (78 % KWF) |
-| inkling-2-mini:26b-a5b-iq4_NL | ⏳ Block E | – | – | – | – | MoE 26B/A5.4B, Apache-2.0, braucht Ollama ≥ 0.40.18 |
+| inkling-2-mini:26b-a5b-iq4_NL | ❌ vorerst (Probe 2026-11-29, Ollama 0.40.19) | – | 64 tok/s laut Probe | – | – | MoE 26B/A5.4B mit Loop-Layern, Apache-2.0, 1M Kontext. Probe in large und small: `think:false` greift, Deutsch ok, aber **0/2 Judge-Urteile** (das JSON bricht mitten im String mit `done_reason=stop` ab, Felder als „...“) und der System-Check fällt durch. Direkt nachgemessen: Die System-Nachricht wird befolgt, aber jede Antwort verbraucht rund 80 unsichtbare Tokens (`eval_count` 83 für „PINEAPPLE Hello!“), die das 20-Token-Budget des Checks auffressen. Vermutlich ein Problem des `inkling2`-Renderers/Parsers in Ollama, nicht des Modells. Voller Bench deshalb nicht gelaufen; nach dem nächsten Ollama-Release erneut proben |
 
 **Summarizer (nur perf, Qualität im `tournament_bench`)**
 
