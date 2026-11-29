@@ -27,6 +27,9 @@ Condensed release history, newest first.
   own protections (never yours), is judged first, and a judge keep on anything but the household
   becomes "Your call" instead of a protection (#383).
 - A pull request carries its own changelog line under "Unreleased" (CONTRIBUTING.md) (#384).
+- **New:** Deletions can be sorted: strongest case, biggest first, "Cut" or "Your call" first,
+  newest proposals, title. "Back after deletion" gains Dismiss: the title goes back to the next
+  analysis like any other; Keep there now holds it off like a Keep on a card (#385).
 
 ---
 

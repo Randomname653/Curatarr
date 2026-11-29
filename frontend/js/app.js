@@ -1,7 +1,7 @@
 import { _setNotifPref, cleanupOrphans, clearIntegrationSecret, decideModelUpdate, evaluateModelUpdate, loadDepsStatus, loadIntegrations, loadModelUpdates, loadNotificationPreferences, openModelUpdates, openSettingsPane, reattributeHistory, rebuildModels, rerunModelCompare, saveIntegrations, setCuratorVoice, setUiLanguage, showJellyfinWebhook, showSettingsAccount, startModelCompare, testIntegration } from './settings.js';
 import { applyBenchValues, onAdviceModelChange, onAdviceSizeChange, runSpeedCheck } from './host_advice.js';
 import { addArrItem, addBacklogArtist, debouncedAddSearch, goToLibrarySettings, loadArrPage, openLibraryItem, reEnrich, renderSpotifyBacklog, renderSynopsisBrowser, setArrTab, setBacklogNotAddedOnly, setBacklogOnlyResolved, setBrowserFilter, setBrowserSearch, setBrowserSort, onBrowserSort, onBrowserFilter, onBrowserSearch, onBacklogOnlyResolved, onBacklogNotAddedOnly, wishArtist, renderWanted, removeWish, sendWantedToSoulSync } from './arr.js';
-import { _syncDelPosterVisual, approveDelete, bulkDelete, toggleWhy, delClearSelection, delToggleAll, loadDeletions, loadMoreDeletions, onFixMatch, onReevaluateDeletion, rejectDelete, reloadDeletions, startArrPreEnrich, toggleDelSelect, toggleRecentOnly, updateDelBulkCount, onRecentOnlyChange, onDelCheckbox, blurOnCtrlEnter, deleteReturned, keepReturned } from './deletions.js';
+import { _syncDelPosterVisual, approveDelete, bulkDelete, toggleWhy, delClearSelection, delToggleAll, loadDeletions, loadMoreDeletions, onFixMatch, onReevaluateDeletion, rejectDelete, reloadDeletions, startArrPreEnrich, toggleDelSelect, toggleRecentOnly, updateDelBulkCount, onRecentOnlyChange, onDelCheckbox, blurOnCtrlEnter, deleteReturned, keepReturned, dismissReturned, onDelSortChange } from './deletions.js';
 import { auditRequeueEnrichments, computeTaste, loadMusicStatus, omdbBackfill, startEnrichForce, startEnrichNew, startMusicPipeline, stopMusicPipeline } from './music.js';
 import { submitSetupCode, setupCodeKey, useOllama, hideOnboarding, onSetupCuratorChange, jellyfinConnectAgain, logout, logoutHere, pickPlexServer, plexConnectAgain, refreshModelRecs, renderSetupStep, retryOnboardingStep, saveOnboardingLibraries, setupModelChanged, setupNav, toggleOllamaEdit, loadSetupPrograms, setupServerKind, startOnboardingSync, startPlexConnect, testConn, togglePitcherWrap } from './setup.js';
 import { activityTabKey, cancelTask, loadScheduled, loadTaskHistory, reloadPage, runScheduledJob, setHistoryFilter, showActivityTab, showNoopRuns, toggleHideNoop } from './activity.js';
@@ -211,6 +211,7 @@ const actions = {
   kbRetry,
   kbUnignore,
   keepReturned,
+  dismissReturned,
   keyActivate,
   liftProtection,
   loadArrPage,
@@ -293,6 +294,7 @@ const actions = {
   onBrowserSearch,
   onBrowserSort,
   onDelCheckbox,
+  onDelSortChange,
   onDiscussDeletion,
   onDiscussRec,
   onFixMatch,

@@ -363,6 +363,43 @@ def test_keep_and_delete_again_endpoints():
         assert e.status_code == 404
 
 
+def test_dismiss_closes_the_return_and_leaves_the_title_to_the_next_analysis():
+    db = _db()
+    info = {"state": "open", "kind": "returned", "service": "radarr", "media_id": "501",
+            "title": "Dune", "size_mb": 2048, "match": "id"}
+    p = _p(db, 1, "Dune", "movie", "radarr", tmdb_id=438631, returned_info=json.dumps(info))
+    db.commit()
+    assert recs.dismiss_returned(1, user=types.SimpleNamespace(id=1), db=db) == {"ok": True}
+    assert json.loads(p.returned_info)["state"] == "dismissed"
+    assert db.query(DeletionProposal).count() == 1, "no keep row: no cooldown"
+    assert dr.apply_matches([p], _radarr(_movie(1, "Dune", 438631, "2026-06-01T00:00:00Z"))) == []
+    assert json.loads(p.returned_info)["state"] == "dismissed", "never reported again"
+    assert dr.open_returns(db, 1) == []
+
+
+def test_keep_on_a_return_starts_the_keep_cooldown():
+    db = _db()
+    info = {"state": "open", "kind": "returned", "service": "radarr", "media_id": "501",
+            "title": "Dune", "size_mb": 2048, "match": "id"}
+    _p(db, 1, "Dune", "movie", "radarr", tmdb_id=438631, returned_info=json.dumps(info))
+    _p(db, 2, "Heat", "movie", "radarr", returned_info=json.dumps({**info, "title": "Heat"}))
+    # the engine already re-proposed Heat; a same-named show is another title
+    _p(db, 3, "Heat", "movie", "radarr", status="pending", resolved_at=None)
+    _p(db, 4, "Heat", "show", "sonarr", status="pending", resolved_at=None)
+    db.commit()
+    user = types.SimpleNamespace(id=1)
+    recs.keep_returned(1, user=user, db=db)
+    row = (db.query(DeletionProposal)
+           .filter(DeletionProposal.title == "Dune", DeletionProposal.status == "rejected").one())
+    # the shape the engine's keep cooldown reads: rejected, recent, category, tmdb id
+    assert (row.category, row.tmdb_id, row.media_id) == ("movie", 438631, "501")
+    assert (datetime.utcnow() - row.resolved_at).total_seconds() < 60
+    recs.keep_returned(2, user=user, db=db)
+    assert db.get(DeletionProposal, 3).status == "rejected", "the open proposal is the keep"
+    assert db.get(DeletionProposal, 4).status == "pending", "another category is untouched"
+    assert db.query(DeletionProposal).count() == 5, "one new row (Dune), none for Heat"
+
+
 def test_a_successful_music_delete_bans_and_warns_when_the_ban_failed():
     db = _db()
     _p(db, 1, "Bishop Briggs", "music", "plex", status="pending", resolved_at=None)

@@ -952,8 +952,27 @@ async def get_redundancy(_user: User = Depends(require_admin)):
 PROPOSAL_PAGE = 10
 
 
+# The Deletions list's sort select: key -> ORDER BY. "case" (the strongest
+# case first) is the default; with Just-arrived on, the default is the
+# newest activity instead. Every order ends on the id, so paging is stable.
+def _proposal_order(sort: str, recent_only: bool) -> tuple:
+    from sqlalchemy import func
+    P = DeletionProposal
+    your_call = func.coalesce(P.stagnant, False)
+    return {
+        "size": (P.storage_mb.desc(),),
+        "cut": (your_call.asc(), P.confidence.desc()),
+        "your_call": (your_call.desc(), P.confidence.desc()),
+        "newest": (P.created_at.desc(),),
+        "title": (func.lower(P.title).asc(),),
+    }.get(sort) or ((P.latest_activity_at.desc(),) if recent_only else (P.confidence.desc(),))
+
+
+PROPOSAL_SORTS = ("case", "size", "cut", "your_call", "newest", "title")
+
+
 def _proposal_page(user_id: int, category: Optional[str], recent_only: bool,
-                   recent_days: int, offset: int, limit: int) -> dict:
+                   recent_days: int, offset: int, limit: int, sort: str = "case") -> dict:
     """One page of the open proposals, and what the whole filter holds.
 
     The limit used to be 30 across ALL categories with the tab slicing that
@@ -990,21 +1009,20 @@ def _proposal_page(user_id: int, category: Optional[str], recent_only: bool,
         total, total_mb, oldest = q.with_entities(
             func.count(), func.coalesce(func.sum(DeletionProposal.storage_mb), 0.0),
             func.min(DeletionProposal.created_at)).one()
-        order = (DeletionProposal.latest_activity_at.desc() if recent_only
-                 else DeletionProposal.confidence.desc())
-        rows = q.order_by(order, DeletionProposal.id).offset(offset).limit(limit).all()
+        rows = (q.order_by(*_proposal_order(sort, recent_only), DeletionProposal.id)
+                .offset(offset).limit(limit).all())
         return {"proposals": [_proposal_dict(p) for p in rows], "total": total,
                 "total_mb": total_mb or 0.0, "oldest": oldest, "counts": counts}
 
 
 async def _serve_proposals(user_id: int, category: Optional[str], recent_only: bool,
                            recent_days: int, offset: int = 0, limit: int = PROPOSAL_PAGE,
-                           **extra) -> dict:
+                           sort: str = "case", **extra) -> dict:
     """The Deletions view's answer: one page of the stored proposals."""
     from src.services.recommendations_engine import deletion_run_summary
     from src.services import deletion_queue
     page = await run_read(_proposal_page, user_id, category, recent_only, recent_days,
-                          offset, limit)
+                          offset, limit, sort)
     cached = page["proposals"]
 
     # Mark cache as stale (but still serve) when the underlying data has
@@ -1058,6 +1076,7 @@ async def get_deletion_proposals(
     # Annotated, so a direct call (the tests, deletion_queue) gets plain ints.
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=50)] = PROPOSAL_PAGE,
+    sort: Annotated[str, Query(pattern="^(" + "|".join(PROPOSAL_SORTS) + ")$")] = "case",
     user: User = Depends(require_admin),   # deletions = admin curation only
 ):
     from src.services.recommendations_engine import generate_deletion_proposals, deletion_run_summary
@@ -1075,7 +1094,8 @@ async def get_deletion_proposals(
 
     if not refresh:
         # Always return on non-refresh — never fall through to a live ARR fetch.
-        return await _serve_proposals(user.id, category, recent_only, recent_days, offset, limit)
+        return await _serve_proposals(user.id, category, recent_only, recent_days, offset, limit,
+                                      sort)
 
     arr_items = await _fetch_arr_candidates(category)
     if not arr_items:
@@ -1347,7 +1367,7 @@ async def get_deletion_proposals(
     # the run wrote, which is why a fresh run showed a full tab that a
     # reload then cut to the global top 30.
     return await _serve_proposals(user.id, category, recent_only, recent_days, offset, limit,
-                                  added=len(proposals_with_ids))
+                                  sort, added=len(proposals_with_ids))
 
 
 @router.post("/deletions/{proposal_id}/comment")
@@ -1802,10 +1822,28 @@ def keep_returned(
     user: User = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    """The owner wants it back: this return is not reported again."""
-    from src.services.deletion_returns import close_return
+    """The owner wants it back: this return is not reported again, and the
+    title gets the same keep cooldown as a Keep on a card, so the next
+    analysis does not propose it again right away."""
+    from src.services.deletion_returns import close_return, keep_cooldown
     p = _open_return(db, user.id, proposal_id)
     close_return(p, "kept")
+    keep_cooldown(db, p)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/deletions/{proposal_id}/returned/dismiss")
+def dismiss_returned(
+    proposal_id: int,
+    user: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """No decision now: the return is not reported again and the title is an
+    ordinary library item, which the next analysis judges like any other."""
+    from src.services.deletion_returns import close_return
+    p = _open_return(db, user.id, proposal_id)
+    close_return(p, "dismissed")
     db.commit()
     return {"ok": True}
 

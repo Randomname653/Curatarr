@@ -23,8 +23,10 @@ Two jobs here, both in the custodian's daily deletion_returns task:
   match counts only when the title is unique and was added after the
   delete, because same-named films are common (2026-10-09: Skin Deep, The
   Enforcer and Ghost in the Shell matched other films of the same name).
-  An open return shows in the Deletions view until the owner keeps it or
-  deletes it again; one that leaves the library again is cleared.
+  An open return shows in the Deletions view until the owner keeps it,
+  deletes it again or dismisses it; one that leaves the library again is
+  cleared. Keep also starts the keep cooldown (keep_cooldown); Dismiss
+  leaves the title to the next analysis like any other library item.
 """
 from __future__ import annotations
 
@@ -41,7 +43,7 @@ logger = logging.getLogger(__name__)
 # index while Lidarr is switched off (src/routers/library._fetch_arr_library)
 _LIBRARY_OF = {"movie": "radarr", "show": "sonarr", "anime": "sonarr", "music": "lidarr"}
 _CATEGORY_OF_SERVICE = {"radarr": "movie", "sonarr": "show", "lidarr": "music", "plex": "music"}
-CLOSED_STATES = ("kept", "deleted_again")
+CLOSED_STATES = ("kept", "deleted_again", "dismissed")
 
 
 def _json(raw) -> dict:
@@ -346,12 +348,45 @@ def open_returns(db, user_id: int, category: Optional[str] = None) -> list:
 
 
 def close_return(p, state: str, new_proposal_id: Optional[int] = None) -> None:
-    """Keep (no more reports) or deleted again (a new proposal took over)."""
+    """Kept or dismissed (no more reports), or deleted again (a new proposal
+    took over)."""
     info = _json(p.returned_info)
     info["state"] = state
     if new_proposal_id:
         info["new_proposal_id"] = new_proposal_id
     p.returned_info = json.dumps(info)
+
+
+def keep_cooldown(db, p) -> None:
+    """Keep on a returned title = Keep on a card: the engine's keep cooldown
+    reads rejected proposals (recommendations_engine, KEEP_COOLDOWN_DAYS).
+    An open proposal the engine already wrote for the title is rejected;
+    otherwise a rejected row records the keep. The caller commits."""
+    now = datetime.utcnow()
+    info = _json(p.returned_info)
+    title = info.get("title") or p.title
+    cat = _category(p)
+    q = db.query(DeletionProposal).filter(
+        DeletionProposal.user_id == p.user_id,
+        DeletionProposal.status.in_(("pending", "limbo")),
+        DeletionProposal.title.in_({title, p.title}),
+    )
+    if cat:
+        q = q.filter((DeletionProposal.category == cat) | (DeletionProposal.category.is_(None)))
+    open_rows = q.all()
+    for row in open_rows:
+        row.status, row.resolved_at = "rejected", now
+        row.user_comment = row.user_comment or "Kept after it came back"
+    if open_rows:
+        return
+    db.add(DeletionProposal(
+        user_id=p.user_id, media_id=str(info.get("media_id") or p.media_id or ""),
+        title=title, service=info.get("service") or p.service, category=cat,
+        reason="Kept after it came back to the library.", confidence=p.confidence,
+        storage_mb=float(info.get("size_mb") or 0), status="rejected",
+        resolved_at=now, user_comment="Kept after it came back",
+        tvdb_id=p.tvdb_id, tmdb_id=p.tmdb_id,
+    ))
 
 
 def _cli(argv: list) -> int:
