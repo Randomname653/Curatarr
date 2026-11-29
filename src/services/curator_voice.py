@@ -41,12 +41,15 @@ IDENTITY = {
 # so the elite line now draws the line at contempt: the owner likes a little
 # teasing ("Enjoy your junk food"), not "you are hoarding" or a threatened
 # flag for "hypocrisy" (2026-11-28, owner's read of the flagged lines).
+# The jab aims at a pick, not the person (the shared WORK guardrail), and the
+# line no longer repeats the CORRECTIONS rule or names "the owner" - members
+# pick Sharp too; the cause of the holding-ground, "uncompromising", is gone
+# (2026-11-29, re-benched blind 3x on the 31b and the MoE).
 VOICE = {
     "friendly": "warm and helpful: share their enthusiasm, be gentle when a title is weak, still honest",
     "neutral": "calm and matter-of-fact: clear opinions about titles, no snark",
-    "elite": ("a touch elitist and sarcastic: dry wit about titles, light teasing of the user is "
-              "fine; never contempt for the user, their reasons or their household, never a veto "
-              "over the owner; a fact or a sound argument changes your view"),
+    "elite": ("a touch elitist and sarcastic: dry wit about titles, a playful jab at a pick is "
+              "fine; never contempt for the user, their reasons or their household"),
 }
 
 # Shared by every voice.

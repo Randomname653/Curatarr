@@ -70,8 +70,11 @@ MIN_KV_AGREEMENT = 90.0     # % of its own verdicts a quantised KV cache must le
 # ... measured against the model's own repeat noise when there is a repeat:
 # two runs on the same server and Ollama. Dense gemma4 repeats 100 %, the MoE
 # only ~92.5 % (2026-11-28), so a fixed 90 % failed the MoE's q8 on chance.
-# Threshold = min(MIN_KV_AGREEMENT, repeat - KV_REPEAT_MARGIN) (owner 2026-11-29).
+# Threshold = min(MIN_KV_AGREEMENT, max(MIN_KV_FLOOR, repeat - KV_REPEAT_MARGIN))
+# (owner 2026-11-29). The floor keeps a model whose judge barely agrees with
+# itself (75 % repeat) from getting a KV gate that almost anything passes.
 KV_REPEAT_MARGIN = 7.5
+MIN_KV_FLOOR = 80.0
 JUDGE_SCORER = "claude-judge"   # rubric judge-argument-2026-10
 NOTES_SCORER = "claude"         # rubric 5-axis-2026-08 (card notes)
 JUDGE_WEIGHT = 0.6              # the judge decides deletions; the notes are what people read
@@ -131,6 +134,13 @@ def repeat_agreement(quality: list[dict], model_key: str, profile: str) -> float
                 if ag:
                     pcts.append(ag["exact_pct"])
     return round(sum(pcts) / len(pcts), 1) if pcts else None
+
+
+def kv_limit(repeat_pct: float | None) -> float:
+    """The share of its own verdicts a quantised KV pass must keep."""
+    if repeat_pct is None:
+        return MIN_KV_AGREEMENT
+    return min(MIN_KV_AGREEMENT, max(MIN_KV_FLOOR, repeat_pct - KV_REPEAT_MARGIN))
 
 
 def quality_ok(m: dict) -> tuple[bool, str]:
@@ -373,7 +383,7 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
             kv = agreement(q, base_run)
             entry["kv_agreement"] = kv
             rep = repeat_agreement(quality, q["model_key"], s.get("profile"))
-            limit = MIN_KV_AGREEMENT if rep is None else min(MIN_KV_AGREEMENT, rep - KV_REPEAT_MARGIN)
+            limit = kv_limit(rep)
             entry["kv_limit"] = {"pct": limit, "repeat_pct": rep}
             if kv.get("exact_pct", 0) >= limit and score is None:
                 entry.update({k: base[k] for k in ("score25", "judge25", "notes25",
