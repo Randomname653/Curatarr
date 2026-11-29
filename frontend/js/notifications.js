@@ -158,6 +158,16 @@ export async function skipMessage(id, btn) {
   await api(`/api/messages/${encodeURIComponent(id)}/read`, 'POST')
     .catch(e => console.warn('[bell] skip (mark-read) failed', id, e));
   await loadUnreadMessages(true);   // panel still open: the next one is shown
+  if (!btn.isConnected) _focusPanel();   // the list was redrawn: Skip is gone, focus would fall to <body>
+}
+
+// Keyboard users: the panel precedes the bell in the DOM, so opening it left
+// focus on the bell with the panel's buttons behind it. Land on the first
+// action, or on the close button when the list is empty.
+function _focusPanel() {
+  const p = document.getElementById('msg-panel');
+  if (!p?.classList.contains('open')) return;
+  (p.querySelector('#msg-list button') || p.querySelector('.mp-header button'))?.focus();
 }
 
 export function toggleMsgPanel() {
@@ -168,7 +178,7 @@ export function toggleMsgPanel() {
   // Refresh on open so the list is never the boot-time snapshot — shadow
   // principles land in the background long after the page loaded.
   if (opening) {
-    loadUnreadMessages(true);
+    loadUnreadMessages(true).then(_focusPanel);
     _armPanelClose();
   }
 }
