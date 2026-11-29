@@ -262,6 +262,49 @@ def _taste_section(summary_text: str, category: str) -> str:
 # an artist, so counting it as devotion had the sign backwards.
 REAL_LISTEN_MS = 120_000
 
+# An artist the owner rated one star or less (Plex 0-10 scale, the HIGHEST
+# rating across the artist's tracks, albums and the artist itself): the
+# owner's own verdict. It outranks three signals that only guess at the
+# owner's opinion (2026-11-29, owner's call after a data check: 31 of 47
+# such artists were held out by recent plays, ~10 never reached the judge on
+# +18 points, three were kept for significance despite "1/5 stars"):
+# - the 90-day recent-play veto (hearing an artist is how a track gets rated),
+# - a judge protection (source "judge"; the owner's manual protection stays),
+# - the pre-rank: they are judged first, ahead of the score order;
+# and a judge keep on anything but the household pillar becomes the
+# owner's call (guard "owner_rating") instead of a protection.
+OWNER_LOW_RATING = 2.0
+
+
+def _judge_order(c: dict) -> tuple:
+    """Sort key (reverse): owner-rated one-star artists first, then score."""
+    return (bool(c.get("owner_low")), c["score"])
+
+
+def owner_rating_floor(verdict: dict, cand: dict, household_claim=None) -> dict | None:
+    """The verdict as the owner's call ("Your call", guard "owner_rating")
+    when the judge KEEPS an artist the owner rated one star or less, else
+    None. A keep on significance, resonance or taste must not overrule the
+    owner's own rating, nor become a protection (a STAGNANT is a proposal,
+    never persisted). The household pillar still keeps: another member's
+    engagement is not the owner's taste."""
+    v = (verdict or {}).get("verdict")
+    if (v not in ("HARD_KEEP", "KEEP_WITH_FLAG") or not cand.get("owner_low")
+            or household_claim
+            or (verdict.get("protecting_pillar") or "").upper() == "HOUSEHOLD"):
+        return None
+    stars = (cand.get("user_rating") or 0) / 2.0
+    return {**verdict, "verdict": "STAGNANT", "protecting_pillar": "NONE",
+            "_guard": "owner_rating", "_guard_detail": f"{stars:g}/5 stars"}
+
+
+def owner_low_rated(category: str, title, ratings_by_artist: dict) -> bool:
+    """True for a music artist whose highest owner rating is <= one star."""
+    if category != "music" or not title:
+        return False
+    r = ratings_by_artist.get(str(title).lower())
+    return r is not None and 0 < r <= OWNER_LOW_RATING
+
 # How long a Keep on a deletion card holds a title out of the proposal pool.
 # The Deletions view states this number in its Keep copy;
 # tests/test_keep_and_delete_feedback.py pins the two together.
@@ -1800,13 +1843,15 @@ async def generate_deletion_proposals(
             # Prada" must not shield the same-named FILM from ever being
             # pitched. NULL category = legacy rows → still protect everywhere.
             from sqlalchemy import or_ as _or
-            protected = {
-                p.identifier for p in db.query(ProtectedMedia).filter(
-                    ProtectedMedia.user_id == user_id,
-                    _or(ProtectedMedia.category == category,
-                        ProtectedMedia.category.is_(None)),
-                ).all()
-            }
+            _prot_rows = db.query(ProtectedMedia.identifier, ProtectedMedia.source).filter(
+                ProtectedMedia.user_id == user_id,
+                _or(ProtectedMedia.category == category,
+                    ProtectedMedia.category.is_(None)),
+            ).all()
+            protected = {p.identifier for p in _prot_rows}
+            # The judge's own protections apart: an owner rating of one star
+            # or less outranks them (OWNER_LOW_RATING); a manual one never.
+            judge_protected = {p.identifier for p in _prot_rows if p.source == "judge"}
 
             # 2b. KEEP-COOLDOWN: titles the user explicitly kept (clicked "Keep" →
             # proposal status 'rejected') stay out of the pool for a while. A bare
@@ -1995,6 +2040,7 @@ async def generate_deletion_proposals(
             "taste_clusters": taste_clusters,
             "ts_genres": ts_genres,
             "protected": protected,
+            "judge_protected": judge_protected,
             "rejected_recent": rejected_recent,
             "candidate_titles": candidate_titles,
             "curator_positioned": curator_positioned,
@@ -2022,6 +2068,7 @@ async def generate_deletion_proposals(
     taste_clusters = _ctx["taste_clusters"]
     ts_genres = _ctx["ts_genres"]
     protected = _ctx["protected"]
+    judge_protected = _ctx.get("judge_protected") or set()
     rejected_recent = _ctx["rejected_recent"]
     candidate_titles = _ctx["candidate_titles"]
     curator_positioned = _ctx["curator_positioned"]
@@ -2149,8 +2196,12 @@ async def generate_deletion_proposals(
                 await asyncio.sleep(0)
         title = item.get("title")
         tmdb_id = str(item.get("tmdb_id")) if item.get("tmdb_id") is not None else ""
+        owner_low = owner_low_rated(category, title, user_rating_by_artist)
 
-        if title in protected or tmdb_id in protected:
+        _hit = {x for x in (title, tmdb_id) if x and x in protected}
+        # A judge protection gives way to the owner's own one-star rating; a
+        # manual one never does.
+        if _hit and not (owner_low and _hit <= judge_protected):
             continue
 
         if followed and _ss_norm(title) in followed:
@@ -2178,7 +2229,9 @@ async def generate_deletion_proposals(
         # consumed in the last 90 days — recent engagement is the
         # strongest "this matters to me" signal, and the cold-metadata
         # mismatch score has no way to see it.
-        if title and title in recent_watched:
+        # The owner's one-star rating is the stronger statement: hearing an
+        # artist is how its tracks get rated (OWNER_LOW_RATING).
+        if title and title in recent_watched and not owner_low:
             continue
 
         # Pass 39: skip kids/family/children content. Items like Tom and
@@ -2476,10 +2529,14 @@ async def generate_deletion_proposals(
             if _sfit >= HOUSEHOLD_TASTE_STRONG_FIT:
                 p["item"]["_household_taste"] = {"name": _sn, "fit": round(_sfit, 2)}
         del_score = mismatch * 80 + size_pts - rating_swing - user_rating_swing + feedback_swing + drop_penalty - play_prot - hh_pts
-        if del_score > SHORTLIST_SCORE:
+        _owner_low = owner_low_rated(category, p["item"].get("title"), user_rating_by_artist)
+        if del_score > SHORTLIST_SCORE or _owner_low:
             scored_candidates.append({
                 "item": p["item"],
                 "score": del_score,
+                # The owner's one-star rating: shortlisted whatever the
+                # score, judged first (OWNER_LOW_RATING).
+                "owner_low": _owner_low,
                 # The same terms, kept apart for the card's "Why?" (the
                 # keep-rules term is added below, once it is known).
                 "score_terms": dict(
@@ -2516,7 +2573,7 @@ async def generate_deletion_proposals(
             ", ".join(f"{t} ({n} plays, -{pts})" for t, n, pts in _play_protected[:8]),
         )
 
-    scored_candidates.sort(key=lambda x: x["score"], reverse=True)
+    scored_candidates.sort(key=_judge_order, reverse=True)
 
     # ── Learned considerations (the "three pillars" and beyond) ───────────────
     # Let the user's standing "keep / value" preferences — kept franchises,
@@ -2580,9 +2637,10 @@ async def generate_deletion_proposals(
         scored_candidates = [c for c in scored_candidates
                              if not c.get("considerations_failed")]
     if any(c.get("keep_value_pts") for c in _consider_slice):
-        scored_candidates.sort(key=lambda x: x["score"], reverse=True)
+        scored_candidates.sort(key=_judge_order, reverse=True)
         _before = len(scored_candidates)
-        scored_candidates = [c for c in scored_candidates if c["score"] > SHORTLIST_SCORE]
+        scored_candidates = [c for c in scored_candidates
+                             if c["score"] > SHORTLIST_SCORE or c.get("owner_low")]
         _dropped = _before - len(scored_candidates)
         _protected = [(c["item"].get("title"), c["keep_value_pts"])
                       for c in _consider_slice if c.get("keep_value_pts")]
@@ -2699,7 +2757,7 @@ async def generate_deletion_proposals(
         # EVALUATE is not in here: the model looked and could not decide.
         fail_kinds: Counter = Counter()
         consecutive_outages = 0
-        household_floored = stature_floored = 0
+        household_floored = stature_floored = owner_floored = 0
         stopped = ""
         _msg(f"{category}: scoring done ({len(scored_candidates):,} above threshold) "
              f"— pillar-judging the ranking…")
@@ -3045,6 +3103,14 @@ async def generate_deletion_proposals(
                                "_guard": "stature_floor",
                                "_guard_detail": ", ".join(_honours)}
                     v = "STAGNANT"
+                # OWNER-RATING FLOOR (owner_rating_floor): a keep of an artist
+                # the owner rated one star or less becomes the owner's call.
+                elif (_floored := owner_rating_floor(verdict, cand, _claim)) is not None:
+                    owner_floored += 1
+                    logger.info("[deletions] %s: %s on %r turned into the owner's call - "
+                                "rated %s by the owner (owner-rating floor)",
+                                category, v, item.get("title"), _floored["_guard_detail"])
+                    verdict, v = _floored, "STAGNANT"
                 # Kept past the verdict cache's 30 days (services/judge_record):
                 # the Wrap-Up's court record reads the whole year.
                 await judge_record.keep_verdict(
@@ -3144,6 +3210,8 @@ async def generate_deletion_proposals(
                 f"household member engaged)" if household_floored else "")
              + (f" ({stature_floored} turned into 'Your call': major honours)"
                 if stature_floored else "")
+             + (f" ({owner_floored} turned into 'Your call': rated one star or less "
+                f"by the owner)" if owner_floored else "")
              + (f" ({sum(fail_kinds.values())} failed: "
                 f"{_failure_sentence(dict(fail_kinds))})" if fail_kinds else "")
              + (f" — stopped early: {stopped}" if stopped else "")
