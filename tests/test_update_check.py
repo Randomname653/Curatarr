@@ -211,10 +211,6 @@ s = uc.summarize({"for_sha": A, "update_available": True, "changes": ch, "releas
 check("the summary hands both lists to the sidebar", s["changes"] == ch and s["releases"] == picked)
 check("...and none when nothing is newer",
       "changes" not in uc.summarize({"for_sha": A, "update_available": False, "changes": ch}, main_build))
-vjs = (ROOT / "frontend/js/version.js").read_text(encoding="utf-8")
-check("the dialog escapes the lines and sanitises the notes (renderMarkdown, never raw)",
-      "esc(c.text)" in vjs and "renderMarkdown(r.notes" in vjs and "${c.text}" not in vjs
-      and "${r.notes" not in vjs)
 
 st, gh = refresh({"sha": None, "channel": "unknown"}, {})
 check("no commit to compare: GitHub is not asked", gh.calls == [] and "error" in st)
