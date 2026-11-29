@@ -231,7 +231,7 @@ check("a newer KV run that moves the verdicts is not hidden behind the older pas
       matrix.build(L)["tiers"]["4"]["recommended"] is None
       or matrix.build(L)["tiers"]["4"]["recommended"]["server"] != "fa-1_kv-q8_0")
 # Relative KV threshold: a model that repeats itself only 80 % of the time
-# is held to 72.5 %, not 90 % (owner 2026-11-29).
+# is held to the 80 % floor (80 - 7.5 would be 72.5), not 90 % (owner 2026-11-29).
 RL = Ledger(tmp / "rel.json")
 noisy = RL.upsert_model("moe:x", "sha256:ccc")
 base8 = ["CUT", "HARD_KEEP", "STAGNANT", "CUT", "KEEP_WITH_FLAG"] * 8   # 40 titles
@@ -252,12 +252,24 @@ RL.add_run(noisy, "perf", {"profile": "large", "server": "fa-1_kv-q8_0", "num_ct
                            "tier_gb": 4, "num_gpu": None, "tier_method": matrix.TIER_METHOD},
            env=e9, metrics={**ok, "vram_model_mib": 3000})
 rec = matrix.build(RL)["tiers"]["4"]["recommended"]
-check("q8 at 80 % passes against a model that repeats itself 80 % (limit 72.5)",
+check("q8 at 80 % passes against a model that repeats itself 80 % (limit = the 80 % floor)",
       rec is not None and rec["model"] == "moe:x")
 _real = matrix.repeat_agreement
 matrix.repeat_agreement = lambda *a, **k: None
 check("without a measured repeat the fixed 90 % applies and the same q8 fails",
       matrix.build(RL)["tiers"]["4"]["recommended"] is None)
+matrix.repeat_agreement = _real
+check("KV limit: fixed 90 % without a repeat, repeat - 7.5 between, floor 80 %",
+      (matrix.kv_limit(None), matrix.kv_limit(100.0), matrix.kv_limit(92.5), matrix.kv_limit(75.0))
+      == (90.0, 90.0, 85.0, 80.0))
+drift = [("HARD_KEEP" if i in (10, 12, 13) else x) for i, x in enumerate(base8)]   # 3 more moves
+n4 = RL.add_run(noisy, "quality", {**dflt, "server": "fa-1_kv-q8_0"}, env=e9, metrics=qm,
+                artifacts=[judge_file("n4", drift)])
+n2run = [r for r in RL.runs(phase="quality") if r["artifacts"][0].endswith("n2_judge.jsonl")][0]
+matrix.repeat_agreement = lambda *a, **k: 75.0
+check("a 75 %-repeat model is held to the floor: its q8 pass at 72.5 % fails",
+      matrix.agreement(n4, n2run)["exact_pct"] == 72.5
+      and matrix.build(RL)["tiers"]["4"]["recommended"] is None)
 matrix.repeat_agreement = _real
 def _opt(kv, tok, model="moe:y", score=21.0):
     return {"model": model, "profile": "large", "server": {"OLLAMA_KV_CACHE_TYPE": kv},
