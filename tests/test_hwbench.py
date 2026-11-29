@@ -203,6 +203,74 @@ check("export allowlist: a model outside the catalog never reaches a tier",
       mx_a["tiers"]["24"]["recommended"]["model"] == "gemma4:31b"
       and all(o is None or o["model"] == "gemma4:31b"
               for row in mx_a["tiers"].values() for o in [row["recommended"]] + row["alternatives"]))
+L.add_run(small, "quality", {"profile": "small", "server": matrix.DEFAULT_SERVER, "items": "full"},
+          env=env, metrics=qm, artifacts=[judge_file("smallfull", ["CUT"] * 3 + ["HARD_KEEP"] * 2)])
+mx_f = matrix.build(L)
+check("a newer unscored full-items run does not replace the scored sub40 run",
+      mx_f["tiers"]["8"]["recommended"]["quality_run"] == qs["id"]
+      and not mx_f["tiers"]["8"]["recommended"]["quality"]["provisional"])
+env_new = {**env, "ollama": "0.40.16"}
+L.add_run(small, "quality", {"profile": "small", "server": matrix.DEFAULT_SERVER, "items": "sub40"},
+          env=env_new, metrics=qm,
+          artifacts=[judge_file("smallrep", ["CUT", "HARD_KEEP", "CUT", "STAGNANT", "STAGNANT"])])
+mx_r = matrix.build(L)
+check("a newer unscored sub40 repeat (--force) does not replace the scored run",
+      mx_r["tiers"]["8"]["recommended"]["quality_run"] == qs["id"]
+      and not mx_r["tiers"]["8"]["recommended"]["quality"]["provisional"])
+L.add_run(small, "quality", {"profile": "small", "server": "fa-1_kv-q8_0", "items": "sub40"},
+          env=env_new, metrics=qm,
+          artifacts=[judge_file("smallq8new", ["CUT", "HARD_KEEP", "CUT", "STAGNANT", "STAGNANT"])])
+mx_v = matrix.build(L)
+check("a KV run is compared with the default run on the same Ollama, not across versions",
+      mx_v["tiers"]["4"]["recommended"] is not None
+      and mx_v["tiers"]["4"]["recommended"]["model"] == "tiny:4b")
+L.add_run(small, "quality", {"profile": "small", "server": "fa-1_kv-q8_0", "items": "sub40"},
+          env=env_new, metrics=qm,
+          artifacts=[judge_file("smallq8bad", ["HARD_KEEP"] * 5)])
+check("a newer KV run that moves the verdicts is not hidden behind the older pass",
+      matrix.build(L)["tiers"]["4"]["recommended"] is None
+      or matrix.build(L)["tiers"]["4"]["recommended"]["server"] != "fa-1_kv-q8_0")
+# Relative KV threshold: a model that repeats itself only 80 % of the time
+# is held to 72.5 %, not 90 % (owner 2026-11-29).
+RL = Ledger(tmp / "rel.json")
+noisy = RL.upsert_model("moe:x", "sha256:ccc")
+base8 = ["CUT", "HARD_KEEP", "STAGNANT", "CUT", "KEEP_WITH_FLAG"] * 8   # 40 titles
+moved = ["HARD_KEEP" if i < 10 and x != "HARD_KEEP" else x for i, x in enumerate(base8)]  # 8 of 40
+e9 = {**env, "ollama": "9"}
+dflt = {"profile": "large", "server": matrix.DEFAULT_SERVER, "items": "sub40"}
+r1 = RL.add_run(noisy, "quality", dflt, env=e9, metrics=qm, artifacts=[judge_file("n1", base8)])
+RL.add_score(r1["id"], scorer=matrix.JUDGE_SCORER, rubric="j", aggregate={"mean25": 22.0})
+RL.add_score(r1["id"], scorer=matrix.NOTES_SCORER, rubric="n", aggregate={"mean25": 20.0})
+check("no repeat pair yet: no repeat agreement",
+      matrix.repeat_agreement(RL.runs(phase="quality"), noisy, "large") is None)
+RL.add_run(noisy, "quality", dflt, env=e9, metrics=qm, artifacts=[judge_file("n2", moved)])
+check("a same-server same-Ollama pair measures the repeat agreement",
+      matrix.repeat_agreement(RL.runs(phase="quality"), noisy, "large") == 80.0)
+RL.add_run(noisy, "quality", {**dflt, "server": "fa-1_kv-q8_0"}, env=e9, metrics=qm,
+           artifacts=[judge_file("n3", base8)])          # 80 % against the newest default run
+RL.add_run(noisy, "perf", {"profile": "large", "server": "fa-1_kv-q8_0", "num_ctx": 16384,
+                           "tier_gb": 4, "num_gpu": None, "tier_method": matrix.TIER_METHOD},
+           env=e9, metrics={**ok, "vram_model_mib": 3000})
+rec = matrix.build(RL)["tiers"]["4"]["recommended"]
+check("q8 at 80 % passes against a model that repeats itself 80 % (limit 72.5)",
+      rec is not None and rec["model"] == "moe:x")
+_real = matrix.repeat_agreement
+matrix.repeat_agreement = lambda *a, **k: None
+check("without a measured repeat the fixed 90 % applies and the same q8 fails",
+      matrix.build(RL)["tiers"]["4"]["recommended"] is None)
+matrix.repeat_agreement = _real
+def _opt(kv, tok, model="moe:y", score=21.0):
+    return {"model": model, "profile": "large", "server": {"OLLAMA_KV_CACHE_TYPE": kv},
+            "expected": {"gen_tok_s": tok, "judge_s": 3.0, "gpu_share_pct": 87},
+            "quality": {"score25": score, "provisional": False}}
+check("q4 only 8 % faster than q8 of the same model: q8 wins (owner 2026-11-29)",
+      matrix.recommend([_opt("q8_0", 106.6), _opt("q4_0", 114.8)])["server"]["OLLAMA_KV_CACHE_TYPE"] == "q8_0")
+check("q4 at least 15 % faster: q4 wins",
+      matrix.recommend([_opt("q8_0", 50.0), _opt("q4_0", 60.0)])["server"]["OLLAMA_KV_CACHE_TYPE"] == "q4_0")
+check("the rule covers q4 against q8 only: q8 a little faster than f16 still wins",
+      matrix.recommend([_opt("f16", 100.0), _opt("q8_0", 105.0)])["server"]["OLLAMA_KV_CACHE_TYPE"] == "q8_0")
+check("the KV preference never hands the card to another model",
+      matrix.recommend([_opt("q4_0", 110.0), _opt("f16", 100.0, model="other:z")])["model"] == "moe:y")
 check("the matrix renders", "| 24 GB | gemma4:31b" in matrix.render_md(mx))
 
 # The layer split llama-server logs beats /api/ps.

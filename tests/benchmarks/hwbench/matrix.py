@@ -24,9 +24,10 @@ Rules, in order:
    that took more than the simulated card had (TIER_OVERRUN_TOL_MIB) is a
    performance K.O. — that card would spill or fail the load.
 4. A quantised KV cache (q8_0 / q4_0) is only judged, not re-scored: it
-   inherits the SAME model's default-server quality when >= MIN_KV_AGREEMENT
-   % of its own verdicts are unchanged (self-consistency, not agreement with
-   another model), and is a K.O. when fewer are.
+   inherits the SAME model's default-server quality when enough of its own
+   verdicts are unchanged (self-consistency, not agreement with another
+   model), and is a K.O. when fewer are. "Enough" is MIN_KV_AGREEMENT, or the
+   model's measured repeat agreement minus KV_REPEAT_MARGIN when lower.
 5. Ranking: the scored quality of the model's own reasoning, never its
    agreement with the current production model (Don, 2026-10-20: "a new
    model may be RIGHT where the old one is wrong"). Quality = JUDGE_WEIGHT x
@@ -66,12 +67,22 @@ MAX_JUDGE_P90_S = 90.0
 MAX_ESCALATION = 3.0
 FIT_MARGIN_MIB = 512
 MIN_KV_AGREEMENT = 90.0     # % of its own verdicts a quantised KV cache must leave unchanged
+# ... measured against the model's own repeat noise when there is a repeat:
+# two runs on the same server and Ollama. Dense gemma4 repeats 100 %, the MoE
+# only ~92.5 % (2026-11-28), so a fixed 90 % failed the MoE's q8 on chance.
+# Threshold = min(MIN_KV_AGREEMENT, repeat - KV_REPEAT_MARGIN) (owner 2026-11-29).
+KV_REPEAT_MARGIN = 7.5
 JUDGE_SCORER = "claude-judge"   # rubric judge-argument-2026-10
 NOTES_SCORER = "claude"         # rubric 5-axis-2026-08 (card notes)
 JUDGE_WEIGHT = 0.6              # the judge decides deletions; the notes are what people read
 QUALITY_WINDOW = 1.5            # points of 25 within which the faster package wins
 COMFORT_JUDGE_S = 20.0          # median seconds per judge verdict for a recommendation
 BEST_TIE = 0.25                 # scores this close count as the same quality
+# A coarser KV cache of the SAME model must buy real speed to win: q4 beat q8
+# on the MoE by 4-8 % at 12/16 GB while sitting exactly on the KV limit
+# (owner 2026-11-29: "q8 before q4 under 15 % speed gain").
+KV_PRECISION_GAIN = 1.15
+_KV_RANK = {"f16": 2, "q8_0": 1, "q4_0": 0}
 HOST_RAM_BASE_GB = 6.0          # OS + Curatarr + Ollama itself, before any offloaded layers
 MAX_VERDICT_SHARE = 0.75        # one verdict on more titles than this = a degenerate judge
 MIN_DEGENERATE_N = 10           # too few verdicts to call it either way
@@ -102,6 +113,24 @@ def agreement(run: dict, ref: dict) -> dict:
     sides = sum(side(a[k]["verdict"]) == side(b[k]["verdict"]) for k in common)
     return {"n": len(common), "exact_pct": round(100 * exact / len(common), 1),
             "side_pct": round(100 * sides / len(common), 1)}
+
+
+def repeat_agreement(quality: list[dict], model_key: str, profile: str) -> float | None:
+    """How well the model agrees with ITSELF: the mean exact agreement over
+    pairs of sub40 runs on the same server and the same Ollama version. The
+    floor a quantised KV cache is held against; None while no pair exists."""
+    runs = [r for r in quality if r["model_key"] == model_key
+            and r["settings"].get("profile") == profile
+            and r["settings"].get("items", "sub40") == "sub40"]
+    pcts = []
+    for i, a in enumerate(runs):
+        for b in runs[i + 1:]:
+            if (a["settings"].get("server") == b["settings"].get("server")
+                    and a["env"].get("ollama") == b["env"].get("ollama")):
+                ag = agreement(a, b)
+                if ag:
+                    pcts.append(ag["exact_pct"])
+    return round(sum(pcts) / len(pcts), 1) if pcts else None
 
 
 def quality_ok(m: dict) -> tuple[bool, str]:
@@ -223,9 +252,26 @@ def recommend(opts: list[dict]) -> dict | None:
     top = [o for o in pool if (o["quality"]["score25"] or 0) >= best - BEST_TIE
            and o["comfortable"] and (o["expected"]["gpu_share_pct"] or 0) >= 100]
     if top:
-        return max(top, key=lambda o: o["expected"]["gen_tok_s"] or 0)
+        return _fastest(top)
     window = [o for o in pool if (o["quality"]["score25"] or 0) >= best - QUALITY_WINDOW]
-    return max(window, key=lambda o: o["expected"]["gen_tok_s"] or 0)
+    return _fastest(window)
+
+
+def _kv_rank(o: dict) -> int:
+    return _KV_RANK.get((o.get("server") or {}).get("OLLAMA_KV_CACHE_TYPE", "f16"), 2)
+
+
+def _fastest(cands: list[dict]) -> dict:
+    """The fastest package - unless it is a q4 cache and the q8 cache of the
+    same model and profile is within KV_PRECISION_GAIN of it. The owner's rule
+    covers q4 against q8 only; q8 against f16 stays fastest-wins."""
+    speed = lambda o: o["expected"]["gen_tok_s"] or 0
+    win = max(cands, key=speed)
+    if _kv_rank(win) != _KV_RANK["q4_0"]:
+        return win
+    q8 = [o for o in cands if o["model"] == win["model"] and o.get("profile") == win.get("profile")
+          and _kv_rank(o) == _KV_RANK["q8_0"] and speed(win) < speed(o) * KV_PRECISION_GAIN]
+    return max(q8, key=speed) if q8 else win
 
 
 def ram_need_gb(model: dict, gpu_share_pct) -> float | None:
@@ -296,6 +342,11 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
     # inherits the default run's score when its verdicts did not move.
     for q in sorted(quality, key=lambda q: q["settings"].get("server") != DEFAULT_SERVER):
         s = q["settings"]
+        # Only the scored 40-title subset ranks. A full 103-title run is a
+        # spread measurement; as the newest run of its key it replaced the
+        # scored one and left the MoE provisional (2026-11-28).
+        if s.get("items", "sub40") != "sub40":
+            continue
         ok, why = quality_ok(q["metrics"])
         degen = degenerate(q) if ok else ""
         if degen:
@@ -305,18 +356,39 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
         entry = {"ok": ok, "why": why, "agreement": agr, "run_id": q["id"],
                  **quality_score(scored.get(q["id"], {}))}
         score = entry["score25"]
+        slot = (q["model_key"], s.get("profile"), s.get("server"))
         base = qual_by.get((q["model_key"], s.get("profile"), DEFAULT_SERVER))
         if s.get("server") != DEFAULT_SERVER and base:
-            base_run = next(r for r in quality if r["id"] == base["run_id"])
+            # Compare against the default-server run on the same Ollama when
+            # there is one: across versions f16 alone moves 12-15 % of the
+            # verdicts (2026-11-28), which would be blamed on the KV cache.
+            same_env = [r for r in quality
+                        if r["model_key"] == q["model_key"]
+                        and r["settings"].get("profile") == s.get("profile")
+                        and r["settings"].get("server") == DEFAULT_SERVER
+                        and r["settings"].get("items", "sub40") == "sub40"
+                        and r["env"].get("ollama") == q["env"].get("ollama")]
+            base_run = same_env[-1] if same_env else next(
+                r for r in quality if r["id"] == base["run_id"])
             kv = agreement(q, base_run)
             entry["kv_agreement"] = kv
-            if kv.get("exact_pct", 0) >= MIN_KV_AGREEMENT and score is None:
+            rep = repeat_agreement(quality, q["model_key"], s.get("profile"))
+            limit = MIN_KV_AGREEMENT if rep is None else min(MIN_KV_AGREEMENT, rep - KV_REPEAT_MARGIN)
+            entry["kv_limit"] = {"pct": limit, "repeat_pct": rep}
+            if kv.get("exact_pct", 0) >= limit and score is None:
                 entry.update({k: base[k] for k in ("score25", "judge25", "notes25",
                                                    "provisional", "agreement")})
-            elif kv.get("exact_pct", 100) < MIN_KV_AGREEMENT:
+            elif kv.get("exact_pct", 100) < limit:
                 entry.update(ok=False, why=f"KV quantisation moved verdicts "
                                           f"({kv.get('exact_pct')} % unchanged)")
-        qual_by[(q["model_key"], s.get("profile"), s.get("server"))] = entry
+        # A default-server repeat (--force, e.g. on a newer Ollama) is a
+        # spread measurement too: unscored, it must not push the scored run
+        # out. KV runs stay newest-wins, so a failed re-check is not hidden.
+        held = qual_by.get(slot)
+        if (s.get("server") == DEFAULT_SERVER and held
+                and held["score25"] is not None and entry["score25"] is None):
+            continue
+        qual_by[slot] = entry
 
     # Spot checks: the lowest tier at which a full-GPU cell was CONFIRMED.
     confirmed = defaultdict(lambda: 99)
@@ -383,12 +455,16 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
     tiers = {}
     for t in TIERS_GB:
         opts = sorted(options.get(t, []), key=rank, reverse=True)
-        # One entry per model: its best package at this tier.
+        # One entry per model: its best package at this tier. Among packages
+        # of the same quality (KV variants inherit one score) the KV
+        # preference applies, so q4 must be KV_PRECISION_GAIN faster than q8.
         seen, uniq = set(), []
         for o in opts:
             if o["model"] not in seen:
                 seen.add(o["model"])
-                uniq.append(o)
+                same = [x for x in opts if x["model"] == o["model"]
+                        and rank(x)[:2] == rank(o)[:2]]
+                uniq.append(_fastest(same))
         rec = recommend(uniq)
         tiers[str(t)] = {"recommended": rec,
                          "alternatives": [o for o in uniq if o is not rec][:3]}

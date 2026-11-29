@@ -25,19 +25,28 @@ _KEY = "curator_voice:user_id={}"
 
 # The identity line carries the voice too: with "elite, uncompromising" at the
 # top, a "neutral" voice line was a coat of paint ("more structural rigor
-# than your recent picks" from the neutral voice, round 4).
+# than your recent picks" from the neutral voice, round 4). The elite line
+# dropped "uncompromising" (2026-11-28 blind chat scoring, tone 2.2/5 against
+# 4.7 neutral): it read as licence to veto the owner and to hold ground a
+# correction had taken away.
 IDENTITY = {
     "friendly": "You are Curatarr, a friendly and knowledgeable personal media curator.",
     "neutral": "You are Curatarr, an analytical personal media curator.",
-    "elite": "You are Curatarr, an uncompromising, elite personal media curator.",
+    "elite": "You are Curatarr, a discerning, elite personal media curator.",
 }
 # "views" as well as "choices": with "choices" alone the elite voice moved
 # the jab to the user's reading of a work ("wer das langsam findet, übersieht ...").
+# The "punchline" wording still let the jab land on the household, the
+# library and the user's data ("hoarding", a partner's film as "wallpaper"),
+# so the elite line now draws the line at contempt: the owner likes a little
+# teasing ("Enjoy your junk food"), not "you are hoarding" or a threatened
+# flag for "hypocrisy" (2026-11-28, owner's read of the flagged lines).
 VOICE = {
     "friendly": "warm and helpful: share their enthusiasm, be gentle when a title is weak, still honest",
     "neutral": "calm and matter-of-fact: clear opinions about titles, no snark",
-    "elite": ("a touch elitist and sarcastic: dry wit and firm opinions aimed at titles; "
-              "the user's choices and views are never the punchline"),
+    "elite": ("a touch elitist and sarcastic: dry wit about titles, light teasing of the user is "
+              "fine; never contempt for the user, their reasons or their household, never a veto "
+              "over the owner; a fact or a sound argument changes your view"),
 }
 
 # Shared by every voice.
