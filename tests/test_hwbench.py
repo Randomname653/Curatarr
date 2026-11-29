@@ -230,6 +230,35 @@ L.add_run(small, "quality", {"profile": "small", "server": "fa-1_kv-q8_0", "item
 check("a newer KV run that moves the verdicts is not hidden behind the older pass",
       matrix.build(L)["tiers"]["4"]["recommended"] is None
       or matrix.build(L)["tiers"]["4"]["recommended"]["server"] != "fa-1_kv-q8_0")
+# Relative KV threshold: a model that repeats itself only 80 % of the time
+# is held to 72.5 %, not 90 % (owner 2026-11-29).
+RL = Ledger(tmp / "rel.json")
+noisy = RL.upsert_model("moe:x", "sha256:ccc")
+base8 = ["CUT", "HARD_KEEP", "STAGNANT", "CUT", "KEEP_WITH_FLAG"] * 8   # 40 titles
+moved = ["HARD_KEEP" if i < 10 and x != "HARD_KEEP" else x for i, x in enumerate(base8)]  # 8 of 40
+e9 = {**env, "ollama": "9"}
+dflt = {"profile": "large", "server": matrix.DEFAULT_SERVER, "items": "sub40"}
+r1 = RL.add_run(noisy, "quality", dflt, env=e9, metrics=qm, artifacts=[judge_file("n1", base8)])
+RL.add_score(r1["id"], scorer=matrix.JUDGE_SCORER, rubric="j", aggregate={"mean25": 22.0})
+RL.add_score(r1["id"], scorer=matrix.NOTES_SCORER, rubric="n", aggregate={"mean25": 20.0})
+check("no repeat pair yet: no repeat agreement",
+      matrix.repeat_agreement(RL.runs(phase="quality"), noisy, "large") is None)
+RL.add_run(noisy, "quality", dflt, env=e9, metrics=qm, artifacts=[judge_file("n2", moved)])
+check("a same-server same-Ollama pair measures the repeat agreement",
+      matrix.repeat_agreement(RL.runs(phase="quality"), noisy, "large") == 80.0)
+RL.add_run(noisy, "quality", {**dflt, "server": "fa-1_kv-q8_0"}, env=e9, metrics=qm,
+           artifacts=[judge_file("n3", base8)])          # 80 % against the newest default run
+RL.add_run(noisy, "perf", {"profile": "large", "server": "fa-1_kv-q8_0", "num_ctx": 16384,
+                           "tier_gb": 4, "num_gpu": None, "tier_method": matrix.TIER_METHOD},
+           env=e9, metrics={**ok, "vram_model_mib": 3000})
+rec = matrix.build(RL)["tiers"]["4"]["recommended"]
+check("q8 at 80 % passes against a model that repeats itself 80 % (limit 72.5)",
+      rec is not None and rec["model"] == "moe:x")
+_real = matrix.repeat_agreement
+matrix.repeat_agreement = lambda *a, **k: None
+check("without a measured repeat the fixed 90 % applies and the same q8 fails",
+      matrix.build(RL)["tiers"]["4"]["recommended"] is None)
+matrix.repeat_agreement = _real
 check("the matrix renders", "| 24 GB | gemma4:31b" in matrix.render_md(mx))
 
 # The layer split llama-server logs beats /api/ps.

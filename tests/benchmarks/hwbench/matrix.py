@@ -24,9 +24,10 @@ Rules, in order:
    that took more than the simulated card had (TIER_OVERRUN_TOL_MIB) is a
    performance K.O. — that card would spill or fail the load.
 4. A quantised KV cache (q8_0 / q4_0) is only judged, not re-scored: it
-   inherits the SAME model's default-server quality when >= MIN_KV_AGREEMENT
-   % of its own verdicts are unchanged (self-consistency, not agreement with
-   another model), and is a K.O. when fewer are.
+   inherits the SAME model's default-server quality when enough of its own
+   verdicts are unchanged (self-consistency, not agreement with another
+   model), and is a K.O. when fewer are. "Enough" is MIN_KV_AGREEMENT, or the
+   model's measured repeat agreement minus KV_REPEAT_MARGIN when lower.
 5. Ranking: the scored quality of the model's own reasoning, never its
    agreement with the current production model (Don, 2026-10-20: "a new
    model may be RIGHT where the old one is wrong"). Quality = JUDGE_WEIGHT x
@@ -66,6 +67,11 @@ MAX_JUDGE_P90_S = 90.0
 MAX_ESCALATION = 3.0
 FIT_MARGIN_MIB = 512
 MIN_KV_AGREEMENT = 90.0     # % of its own verdicts a quantised KV cache must leave unchanged
+# ... measured against the model's own repeat noise when there is a repeat:
+# two runs on the same server and Ollama. Dense gemma4 repeats 100 %, the MoE
+# only ~92.5 % (2026-11-28), so a fixed 90 % failed the MoE's q8 on chance.
+# Threshold = min(MIN_KV_AGREEMENT, repeat - KV_REPEAT_MARGIN) (owner 2026-11-29).
+KV_REPEAT_MARGIN = 7.5
 JUDGE_SCORER = "claude-judge"   # rubric judge-argument-2026-10
 NOTES_SCORER = "claude"         # rubric 5-axis-2026-08 (card notes)
 JUDGE_WEIGHT = 0.6              # the judge decides deletions; the notes are what people read
@@ -102,6 +108,24 @@ def agreement(run: dict, ref: dict) -> dict:
     sides = sum(side(a[k]["verdict"]) == side(b[k]["verdict"]) for k in common)
     return {"n": len(common), "exact_pct": round(100 * exact / len(common), 1),
             "side_pct": round(100 * sides / len(common), 1)}
+
+
+def repeat_agreement(quality: list[dict], model_key: str, profile: str) -> float | None:
+    """How well the model agrees with ITSELF: the mean exact agreement over
+    pairs of sub40 runs on the same server and the same Ollama version. The
+    floor a quantised KV cache is held against; None while no pair exists."""
+    runs = [r for r in quality if r["model_key"] == model_key
+            and r["settings"].get("profile") == profile
+            and r["settings"].get("items", "sub40") == "sub40"]
+    pcts = []
+    for i, a in enumerate(runs):
+        for b in runs[i + 1:]:
+            if (a["settings"].get("server") == b["settings"].get("server")
+                    and a["env"].get("ollama") == b["env"].get("ollama")):
+                ag = agreement(a, b)
+                if ag:
+                    pcts.append(ag["exact_pct"])
+    return round(sum(pcts) / len(pcts), 1) if pcts else None
 
 
 def quality_ok(m: dict) -> tuple[bool, str]:
@@ -326,10 +350,13 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
                 r for r in quality if r["id"] == base["run_id"])
             kv = agreement(q, base_run)
             entry["kv_agreement"] = kv
-            if kv.get("exact_pct", 0) >= MIN_KV_AGREEMENT and score is None:
+            rep = repeat_agreement(quality, q["model_key"], s.get("profile"))
+            limit = MIN_KV_AGREEMENT if rep is None else min(MIN_KV_AGREEMENT, rep - KV_REPEAT_MARGIN)
+            entry["kv_limit"] = {"pct": limit, "repeat_pct": rep}
+            if kv.get("exact_pct", 0) >= limit and score is None:
                 entry.update({k: base[k] for k in ("score25", "judge25", "notes25",
                                                    "provisional", "agreement")})
-            elif kv.get("exact_pct", 100) < MIN_KV_AGREEMENT:
+            elif kv.get("exact_pct", 100) < limit:
                 entry.update(ok=False, why=f"KV quantisation moved verdicts "
                                           f"({kv.get('exact_pct')} % unchanged)")
         # A default-server repeat (--force, e.g. on a newer Ollama) is a
