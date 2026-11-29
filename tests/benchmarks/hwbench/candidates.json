@@ -9,6 +9,7 @@
   {"ref": "gemma4:26b-a4b-it-qat",   "role": "curator",    "profiles": ["large", "small"], "why": "QAT of the MoE fallback, 16 GB"},
   {"ref": "qwen3.6:27b-q4_K_M",      "role": "curator",    "profiles": ["large"],          "why": "dense 27B; the DISQUALIFIED qwen3.6 was :latest = the 35B MoE, this one is untested"},
   {"ref": "qwen3.6:35b-a3b",         "role": "curator",    "profiles": ["large", "small"], "why": "the 35B/A3B MoE DISQUALIFIED in 2026-08 for f16 KV starvation at 24 GB; re-measured with q8/q4 KV and the fit simulation (owner's OK 2026-11-05). Stays DISQUALIFIED in the catalog until it passes"},
+  {"ref": "inkling-2-mini:26b-a5b-iq4_NL", "role": "curator", "profiles": ["large", "small"], "why": "Thinking Machines MoE 26B/A5.4B, Apache-2.0, 19 GB, Ollama >= 0.40.18 (released 2026-11); owner OK 2026-11-28. iq4_NL, not nvfp4 (a Blackwell format, the 4090 is Ada)"},
   {"ref": "granite4.2:30b",          "role": "curator",    "profiles": ["large"],          "why": "new IBM family (Apache-2.0, German, native structured JSON), 18 GB"},
   {"ref": "nemotron-3.5-lightning:30b", "role": "curator", "profiles": ["large", "small"], "why": "NVIDIA MoE 30B/A3B, 25 GB: offload candidate for 12-16 GB cards"},
   {"ref": "ornith-1.5:35b",          "role": "curator",    "profiles": ["large", "small"], "why": "35B-A3B MoE (per its eval heading), 23 GB: offload candidate"},

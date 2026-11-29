@@ -17,6 +17,61 @@ Stand: 2026-11-02. Nur Planung und Dokumentation: Für dieses Dokument lief kein
 
 ---
 
+## 0. Modell-Register: alles, was je gemessen wurde
+
+Jedes Modell, das einmal im Bench war, steht hier, auch die durchgefallenen, mit dem Grund. Stand 2026-11-29 nachts, GPU-Blöcke C–F laufen noch; offene Zeilen sind mit ⏳ markiert. Tempo und Speicher: 4090, volle Karte, f16-KV, Kartentext-Erzeugung in tok/s und Median s pro Urteil. Urteile: C/S/K/H = CUT / STAGNANT / KEEP_WITH_FLAG / HARD_KEEP auf den 40 Subset-Titeln. J, K, Q wie in §1.2 (Rubrik `-2026-11r`; der dritte Durchgang vom 28.11. nachts bewertet etwa 1 Punkt strenger, §1.5). Status: ✅ im Katalog, 🟡 brauchbar, aber nicht im Katalog, ❌ ausgeschieden, ⏳ Messung läuft oder fehlt.
+
+**Curator / Judge (hwbench, ab 2026-10)**
+
+| Modell | Status | Profil | tok/s · s/Urteil · GB | C/S/K/H | J · K · Q | Grund / Befund |
+|---|---|---|---|---|---|---|
+| gemma4:31b | ✅ Produktion (gepinnt 3bf4a7) | large | 41,7 · 7,2 · 21,6 | 8/5/4/23 | 24,20 · 20,82 · 22,85 | Referenz; unter 20 GB zu langsam (Offload eines dichten Modells) |
+| gemma4:31b-it-qat | ✅ 24-GB-Paket | large | 42,9 · 7,3 · 20,7 | 7/7/4/22 | 23,93 · 21,00 · 22,76 | q8 gleichwertig (97,5 %), q4 K.O. (82,5 % bei 100 % Wiederholgenauigkeit) |
+| gemma4:26b-a4b-it-qat (MoE) | ✅ 4–20-GB-Paket | large | 150,4 · 1,9 · 15,9 | 9/13/4/13 | 21,52 · 20,88 · 21,26 | Reparaturquote 45 % (bare labels); small: 0 CUT in allen Läufen → K.O. in small |
+| gemma4:26b | ✅ im Katalog, ohne Stufe | large | 205,3 · 1,7 · 18,9 | 6/7/4/23 | 22,05 · 20,93 · 21,60 | im Judge vor dem MoE; untere Stufen überziehen die Karte um 700–900 MiB; small: 0 CUT → K.O. |
+| gemma4:e4b-it-qat | ✅ Alternative 6–8 GB | small | 152,5 · 1,8 · 4,6 | 14/0/7/19 | 17,68 · 19,82 · 18,54 | Judge bricht bei Musik ein (14 Regelbrüche, „N/A“-Zeilen) |
+| gemma4:12b | 🟡 Kandidat für 6–20 GB | large | 158,7 · 2,4 · 9,3 | 9/4/7/20 | **23,25** · 20,15 · 22,01 | blind gleichauf mit der 31b, 0 Regelbrüche; unter 12 GB langsamer als das MoE; ⏳ Chat und KV in Block D |
+| gemma4:12b | 🟡 | small | – | 8/9/7/16 | 21,05 · 19,82 · 20,56 | in small 8 Regelbrüche (Besitzer-Signal trägt Keeps) |
+| gemma4:12b-it-qat | 🟡 | small | 80,8 · 3,3 · 8,2 | 13/6/5/16 | 21,43 · 20,40 · 21,02 | langsamer als die 12b bei gleicher Größe |
+| qwen3.8:27b | 🟡 Pitcher-Basis, kein Curator | large | 70,7 · 5,5 · 18,5 | 14/4/5/17 | 22,15 · 19,73 · 21,18 | stärkste Nicht-gemma4 im Judge; Chat: Sycophancy (AB08); q4 K.O. (70 %) |
+| qwen3.6:27b-q4_K_M | 🟡 | large | 48,4 · 7,2 · 17,4 | 19/5/4/12 | 21,75 · 18,77 · 20,56 | 5× „Schutz genannt, trotzdem gestrichen“; Kartentext imperativ |
+| ornith-1.5:35b (MoE) | 🟡 | large | 157,6 · 2,6 · 21,2 | 17/7/3/13 | 20,68 · 18,95 · 19,99 | abgeschnittene Zeilen, chinesische Zeichen im Text |
+| gemma4:e2b-it-qat | 🟡 4-GB-Boden | small | 214,9 · 1,6 · 3,1 | 3/1/10/26 | 17,27 · 18,40 · 17,72 | erfundene Bitrate-Ausreißer (10/40) |
+| granite4.2:30b | ❌ | large | 46,6 · 9,8 · 20,9 | 15/0/19/6 | 18,68 · 17,05 · 18,03 | zu lang, bricht ab, KWF ohne Grund, Format 1,55 |
+| qwen3.6:35b-a3b (MoE) | ❌ | large/small | **199,4** · 1,8 · 22,0 | 29/2/3/6 | – | schnellstes Modell im Bench, aber CUT-Flut (26–29 von 40 in f16/q8/q4); 2026-08 schon DISQUALIFIED (damals KV-Mangel, Lauf vom 14.11. am HDD gescheitert) |
+| gpt-oss:20b | ❌ | large | 170,7 · 5,1 · 12,6 | 10/0/2/11 (+17 EVALUATE) | – | ignoriert `think:false`, 17/40 abgebrochen, JSON-Gate 80 % < 95 % (§4) |
+| nemotron-3.5-lightning:30b | ❌ | large | 24,1 · 19,4 · 21,6 | 25/0/14/1 | – | zu langsam, CUT-lastig |
+| qwen3:14b | ❌ | small | 72,0 · 4,0 · 10,2 | 26/0/1/13 | – | CUT-Flut (65 %) |
+| qwen3.5:9b | ❌ | small | 103,0 · 3,1 · 6,7 | 24/0/1/15 | – | CUT-Flut, Retry 37,5 % |
+| qwen3:8b | ❌ | small | 122,3 · 1,4 · 6,3 | 30/1/0/7 | – | CUT-Flut, Schema 95 %, Buzzwords |
+| ornith-1.5:9b | ❌ | small | 114,5 · 2,9 · 6,7 | 32/0/2/6 | – | degeneriert (80 % CUT) |
+| granite4.2:8b | ❌ | small | 110,1 · 4,0 · 6,6 | 0/17/4/19 | – | nie CUT; Gate 40 % repariert |
+| granite4.2:3b | ❌ | small | 201,7 · 1,2 · 3,1 | 0/34/0/6 | – | degeneriert (85 % STAGNANT) |
+| llama3.2:3b | ❌ | small | 235,1 · 1,5 · 3,3 | 1/8/31/0 | – | degeneriert (78 % KWF) |
+| inkling-2-mini:26b-a5b-iq4_NL | ⏳ Block E | – | – | – | – | MoE 26B/A5.4B, Apache-2.0, braucht Ollama ≥ 0.40.18 |
+
+**Summarizer (nur perf, Qualität im `tournament_bench`)**
+
+| Modell | Status | tok/s · s · GB | Befund |
+|---|---|---|---|
+| granite4.1:8b | ✅ Produktion | 115,8 · 2,1 · 6,6 | – |
+| granite4.1:3b | ✅ Fallback | 206,6 · 1,8 · 3,1 | – |
+| granite4.2:8b | ⏳ kein Qualitätsvergleich gegen 4.1 (L12) | 110,1 · 4,0 · 6,6 | als Judge ausgeschieden, als Summarizer ungeprüft |
+
+**Vor dem hwbench (Pipeline-A/B 2026-08, `AB08`, `model_baselines.csv`)**
+
+| Modell | Status | Befund |
+|---|---|---|
+| curatarr-curator (Bake auf gemma4:31b) | ✅ Produktion | nur Stresstest-Datenpunkt |
+| qwen3.6:latest (= 35b-a3b) | ❌ DISQUALIFIED | 2026-08 KV-Mangel bei 16k f16, Eskalation 2 s → 600 s; Neumessung 2026-11-29 siehe oben |
+| muse-glimmer:30b | ❌ | „Facts-King“, aber Run-on-Format, 3× Persona-Bruch, nur mit erzwungener Grammatik brauchbar |
+
+**Nie gemessen** (Gründe in §2): nemotron-3.5-bolt (P3, Offload-Experiment), Qwen 4 (keine Open Weights, nur Qwen4-Max als API seit 2026-11-16), Kolibri-1 (kein GGUF), Mistral Small 4, Qwen3.8-Flash-Next, DeepSeek V4.1-Flash (passen nicht in 24 GB), EmbeddingGemma 2 (eigener Embedding-Bench fehlt). Ausgeschlossen: jedes `:cloud`-Tag.
+
+Q in dieser Tabelle ist 0,6·J + 0,4·K, wo beides gescort ist; in §1.2 stehen die älteren Werte der Rubrik vom 20.10.
+
+---
+
 ## 1. Bestand: Wissensbasis
 
 ### 1.1 Was im Ledger gültig ist (Messfallen)
@@ -235,6 +290,25 @@ Befunde:
 - **ornith-1.5:35b schreibt ausführlich, wird dabei aber abgeschnitten.** Viele Zeilen enden mitten im Satz, dazu kommen Tippfehler („litus“) und in einem Urteil zweimal chinesische Zeichen mitten im englischen Text („里程碑“, „寄“). Clarity 3,05. Inhaltlich hält sie die Verfassung gut, mit 1 Regelbruch.
 - **Die e2b behauptet Bitrate-Ausreißer, wo keine sind.** Sie meldet in 10 von 40 Fällen einen Ausreißer bei normaler Datei (0,47× bis 1,45× Median), vergibt deshalb mehrfach ohne Grund KEEP_WITH_FLAG und füllt die Pillar-Zeilen mit Floskeln („observes its subject with weight“). Bei Anime liegt sie bei 15,0.
 - **Matrix:** unverändert, denn keiner der vier Läufe gewinnt eine Stufe.
+
+**Dritter Durchgang: die vier ungescorten Läufe mit brauchbaren Urteilen (2026-11-28, Nacht)**
+
+Bisher ohne Note waren qwen3.6:27b, granite4.2:30b, gemma4:12b im large-Profil und gemma4:12b-it-qat. Sie wurden blind bewertet, Judge und Kartentext, wieder mit der gemma4:31b als Anker. Die Zeilen des Ankers wurden vor `record-scores` entfernt. Sheets: `hwbench_data/scoring/judge_20261128-2322/` und `mono_20261128-2325/`. Die Sicherung des Ledgers vor dem Eintrag liegt im Session-Scratchpad.
+- **Anker:** Judge 23,15 (zum Vergleich 24,20 und 24,07), Kartentext 20,07 (Ledger 20,82). Dieser Durchgang bewertet also etwa 1 Punkt strenger im Judge und 0,75 strenger beim Kartentext. **Die Werte sind roh eingetragen und dadurch gegenüber den älteren Durchgängen eher zu niedrig.**
+
+| Modell (Lauf) | J /25 | K /25 | Q | rule_hits | clarity | Format (K) | anime / movie / music / show (J) |
+|---|---|---|---|---|---|---|---|
+| gemma4:12b, large (`L:a8d318723cd7c7e5-247`) | **23,25** | 20,15 | **22,01** | **0** | 4,40 | 4,60 | 22,8 / 23,9 / 23,4 / 22,9 |
+| qwen3.6:27b-q4_K_M (`L:f9207152a413c1c4-174`) | 21,75 | 18,77 | 20,56 | 5 | 4,22 | 3,70 | 22,0 / 23,5 / 20,6 / 20,9 |
+| gemma4:12b-it-qat, small (`L:f74a806d96fe2997-256`) | 21,43 | 20,40 | 21,02 | 4 | 3,80 | 4,38 | 21,3 / 22,3 / 20,8 / 21,3 |
+| granite4.2:30b (`L:2581a341d601ba28-201`) | 18,68 | 17,05 | 18,03 | 2 | **2,27** | **1,55** | 17,1 / 20,5 / 18,0 / 19,1 |
+
+Befunde:
+- **gemma4:12b im large-Profil ist der Befund dieser Nacht.** Im selben Durchgang liegt sie im Judge gleichauf mit dem 31b-Anker (23,25 zu 23,15), ohne einen einzigen Regelbruch. Ihr Q von 22,01 schlägt das MoE (21,26), und dabei ist der Durchgang eher streng. In der ungefilterten Matrix gewinnt sie damit 6–20 GB. Exportiert wird sie nicht, denn sie steht nicht im Katalog. **Vor jeder Aufnahme fehlen der Chat-Test (Swap-Regel: Q *und* Chat) und ihre KV-Pässe.** Beides läuft in GPU-Block D. Tempo: 159 tok/s und 2,4 s pro Urteil ab 12 GB, aber nur 22,5 tok/s bzw. 11 s auf 8 GB und 15 tok/s bzw. 17 s auf 6 GB. Unter 12 GB ist das MoE schneller.
+- **Dieselbe 12b in small liegt deutlich tiefer** (21,05, 8 Regelbrüche, zweiter Durchgang). Das large-Profil gibt ihr offenbar den Kontext, mit dem sie die Verfassung sauber anwendet.
+- **qwen3.6:27b-q4_K_M:** solide Begründungen. Ihre 5 Regelbrüche sind „Schutz genannt, trotzdem gestrichen“, meist bei Serien mit Preisen, die sie als bloße Popularität abtut. Der Kartentext ist im Ton schwächer (2,88), mit Imperativen wie „Downscale this immediately“.
+- **12b-it-qat in small:** knapp vor der 12b in small; drei ihrer 4 Regelbrüche lassen ein Besitzer-Signal den Keep tragen.
+- **granite4.2:30b schreibt zu lang.** Ihre Pillar-Zeilen sind ausführlich, brechen mitten im Satz ab und enthalten chinesische Zeichen im englischen Text. Fast jedes KEEP_WITH_FLAG steht ohne Bitrate-Grund da. Ihre Kartentexte bestehen meist aus drei langen Sätzen und enthalten Downscale-Ratschläge zu normalen Dateien (Format 1,55). Im Ton ist sie am ruhigsten; als Judge oder Curator ist sie trotzdem nicht empfehlbar.
 
 **GPU-Block 2026-11-28 (P1 und Chat-Nachmessung)**
 
