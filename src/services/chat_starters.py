@@ -207,7 +207,11 @@ def collect_facts(user_id: int, now: Optional[datetime] = None,
         logger.warning("[starters] Shoko episode types unreadable: %s", e)
         not_episodes = set()
     with get_db_session() as db:
-        vq = db.query(WatchHistoryEntry).filter(
+        vq = db.query(
+            WatchHistoryEntry.title, WatchHistoryEntry.series_title,
+            WatchHistoryEntry.media_type, WatchHistoryEntry.season,
+            WatchHistoryEntry.episode, WatchHistoryEntry.viewed_at,
+            WatchHistoryEntry.completed).filter(
             WatchHistoryEntry.user_id == user_id,
             WatchHistoryEntry.media_type.in_(("movie", "show", "anime")))
         if not_episodes:
@@ -220,7 +224,8 @@ def collect_facts(user_id: int, now: Optional[datetime] = None,
             for r in vq.order_by(WatchHistoryEntry.viewed_at.desc()).limit(200).all()]
         music = [
             {"series_title": r.series_title, "viewed_at": r.viewed_at}
-            for r in (db.query(WatchHistoryEntry)
+            for r in (db.query(WatchHistoryEntry.series_title,
+                               WatchHistoryEntry.viewed_at)
                       .filter(WatchHistoryEntry.user_id == user_id,
                               WatchHistoryEntry.media_type == "music",
                               WatchHistoryEntry.viewed_at
