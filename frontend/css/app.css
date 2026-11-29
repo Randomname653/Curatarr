@@ -964,6 +964,13 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .modal-close:hover { color: var(--amber); }
 .modal-body { padding: 16px 18px; overflow-y: auto; font-size: var(--fs-base); line-height: 1.55; }
 .modal-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 18px; border-top: 1px solid var(--border); }
+/* Update available: what changed in between (js/version.js) */
+.update-between h4 { font-size: var(--fs-base); font-weight: 600; margin: 0 0 4px; }
+.update-between ul { margin: 0; padding-left: 18px; }
+.update-release + .update-release { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.update-notes { font-size: var(--fs-sm); color: var(--text2); }
+.update-notes h1, .update-notes h2, .update-notes h3, .update-notes h4 { font-size: var(--fs-base); color: var(--text); margin: 10px 0 4px; }
+.update-notes p, .update-notes ul { margin: 0 0 6px; }
 .confirm-count { font-size: 32px; font-weight: 700; color: var(--danger-fg); text-align: center; min-height: 40px; margin-top: 8px; }
 /* Toasts: bottom right, newest last, click to dismiss */
 #toast-stack { position: fixed; bottom: 20px; right: 20px; z-index: 300; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }

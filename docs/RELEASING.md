@@ -13,6 +13,18 @@ Each image knows its track (`CURATARR_BUILD_TRACK`): "Update available"
 under the sidebar offers a `:latest` install the next release and a `:main`
 install the next merge, each with the tag to pull.
 
+## What changed, as the app shows it
+
+Like Sonarr and Radarr, the list is written while merging, not at release
+time: a pull request titled `New: …`, `Fixed: …` or `Security: …` is one
+line (CONTRIBUTING.md, "Pull request titles"). The dialog behind "Update
+available" lists the lines merged since the running build (a `:main` image,
+a desktop checkout) or the release notes of every version in between (a
+`:latest` image), read from GitHub by the hourly update check
+(`src/services/update_check.py`). Before merging, give a pull request
+without a fitting title (a bot's, say) one; afterwards the merge commit
+cannot change.
+
 ## The version
 
 `VERSION` in `src/config.py` is the version the app shows in its sidebar.
@@ -29,8 +41,16 @@ logo alone).
 
 ## Steps
 
-1. Set `VERSION` in `src/config.py`, move the CHANGELOG's "Unreleased"
-   heading to the version with today's date, merge that to `main`.
+1. Collect the lines since the last release, so nothing merged is missed:
+
+   ```bash
+   git log v1.2.1..main --first-parent --format='%s%n%b' | grep -E '^(New|Fixed|Security):'
+   ```
+
+   `--first-parent` reads the merges and squash commits on main, never a
+   pull request's own commits. Set `VERSION` in `src/config.py`, write the
+   CHANGELOG section from those lines (and the "Unreleased" notes), move
+   its heading to the version with today's date, merge that to `main`.
 2. Tag the merge commit and push the tag:
 
    ```bash

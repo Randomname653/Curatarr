@@ -5,7 +5,7 @@
 // the version and opens how to install it. The server asks GitHub at most
 // once an hour; this re-reads the stored answer every 15 minutes.
 import { api } from './api.js';
-import { act, esc, openModal } from './ui.js';
+import { act, esc, escAttr, loc, openModal, renderMarkdown } from './ui.js';
 import { state } from './state.js';
 import { t, th } from './i18n.js';
 
@@ -34,13 +34,43 @@ export function showUpdateInfo() {
   // the build ids go in as markup: the words around them are escaped first
   const published = (u.behind_by ? th('version.published_behind', {n: u.behind_by, x: '\u0001'}) : th('version.published', {x: '\u0001'}))
     .replace('\u0001', u.latest_short ? ` (${code(u.latest_short)})` : '');
+  const between = _changesHtml(u);
   openModal({
     title: t('version.update_available'),
-    size: 'narrow',
+    size: between ? '' : 'narrow',
     body: `<p>${published}
         ${th('version.this_runs', {x: '\u0001'}).replace('\u0001', code(v.short || '?'))}</p>
+      ${between}
       <p class="t2 mt-8">${esc(u.how || '')}</p>
       <p class="t3 fs-12 mt-8"><a href="https://github.com/Randomname653/Curatarr/blob/main/CHANGELOG.md" target="_blank" rel="noopener">${th('version.what_changed')}</a></p>`,
     foot: `<button class="btn btn-primary w-full" ${act('closeModal')}>${th('common.got_it')}</button>`,
   });
+}
+
+// What happened between this build and the published one (services/
+// update_check): a release image reads the release notes of each version in
+// between; a :main image (and a checkout) the New / Fixed / Security lines
+// of the pull requests merged since. The notes are markdown and go through
+// the sanitiser; the lines are text.
+const REPO_URL = 'https://github.com/Randomname653/Curatarr';
+const KINDS = ['new', 'fixed', 'security'];
+
+function _changesHtml(u) {
+  const rel = (u.releases || []).filter(r => r && (r.notes || r.name));
+  if (rel.length) {
+    return `<div class="update-between mt-12">${rel.map(r => {
+      const when = r.published_at ? new Date(r.published_at).toLocaleDateString(loc()) : '';
+      return `<section class="update-release">
+        <h4>${esc(r.name || r.tag || '')}${when ? ` <span class="t3 fs-12">${esc(when)}</span>` : ''}</h4>
+        <div class="update-notes">${renderMarkdown(r.notes || '')}</div></section>`;
+    }).join('')}</div>`;
+  }
+  const changes = u.changes || [];
+  if (!changes.length) return '';
+  const groups = KINDS.map(k => [k, changes.filter(c => c.kind === k)]).filter(([, cs]) => cs.length);
+  return `<div class="update-between mt-12">
+    <h4>${th('version.since')}</h4>
+    ${groups.map(([k, cs]) => `<div class="mt-8"><b class="fs-13">${th(`version.kind_${k}`)}</b>
+      <ul class="mt-4">${cs.map(c => `<li>${esc(c.text)}${c.pr ? ` <a class="t3 fs-12" href="${escAttr(`${REPO_URL}/pull/${Number(c.pr)}`)}" target="_blank" rel="noopener">#${Number(c.pr)}</a>` : ''}</li>`).join('')}</ul></div>`).join('')}
+  </div>`;
 }

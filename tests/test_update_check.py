@@ -150,6 +150,68 @@ ok_state = {"for_sha": A, "update_available": True}
 check("the hint names the tag to pull: :latest for a release image, :main for a main image",
       ":latest" in uc.summarize(ok_state, b_rel)["how"] and ":main" in uc.summarize(ok_state, b_old)["how"])
 
+# ── what changed in between (Sonarr-style New / Fixed / Security) ──────────
+def commit(msg):
+    return {"commit": {"message": msg}}
+
+
+compare_commits = [   # GitHub lists them oldest first
+    commit("Fixed: a typo inside a PR branch"),                          # a PR's own commit: never read
+    commit("Merge pull request #10 from me/a\n\nNew: the bell lists what changed"),
+    commit("Merge pull request #11 from me/b\n\n🛡️ Sentinel: [LOW] internal title"),
+    commit("Merge remote-tracking branch 'origin/main' into me/c"),
+    commit("Merge pull request #12 from me/c\n\nfixed:  one song is one play"),
+    commit("Security: tokens stay out of backups (#13)"),               # a squash merge
+    commit("Merge pull request #14 from me/d\n\nFixed: one song is one play"),  # same text again
+]
+ch = uc.changes_from_commits(compare_commits)
+check("only prefixed PR titles count, newest first, kind lower-case, text trimmed and capitalised",
+      ch == [{"kind": "security", "text": "Tokens stay out of backups", "pr": 13},
+             {"kind": "fixed", "text": "One song is one play", "pr": 12},
+             {"kind": "new", "text": "The bell lists what changed", "pr": 10}], ch)
+check("nothing usable: an empty list, no error", uc.changes_from_commits(None) == []
+      and uc.changes_from_commits([{}, {"commit": None}]) == [])
+
+rels = [{"tag_name": "v1.2.3", "name": "Curatarr v1.2.3", "body": "**b**", "published_at": "p3"},
+        {"tag_name": "v1.2.2", "name": "Curatarr v1.2.2", "body": "a"},
+        {"tag_name": "v1.3.0-beta", "name": "beta", "prerelease": True},
+        {"tag_name": "v1.2.4", "draft": True},
+        {"tag_name": "v1.2.1", "name": "own"},
+        {"tag_name": "v1.10.0", "name": "Curatarr v1.10.0", "body": "x" * 9000}]
+picked = uc.releases_between(rels, "1.2.1")
+check("releases newer than the running one, newest first by number (1.10 > 1.2), "
+      "no drafts or betas, notes capped",
+      [r["tag"] for r in picked] == ["v1.10.0", "v1.2.3", "v1.2.2"]
+      and len(picked[0]["notes"]) == uc.MAX_NOTES, [r["tag"] for r in picked])
+
+main_build = {"sha": A, "channel": "container", "version": "1.2.1"}
+st, gh = refresh(main_build, {"/actions/workflows/docker.yml/runs": runs(B),
+                              f"/compare/{A}...{B}": (200, {"status": "ahead", "ahead_by": 7,
+                                                            "commits": compare_commits})})
+check("a :main image: the lines come from the compare, no extra request",
+      [c["pr"] for c in st["changes"]] == [13, 12, 10] and "releases" not in st and len(gh.calls) == 2)
+rel_build = dict(main_build, track="release")
+st, gh = refresh(rel_build, {"/actions/workflows/docker.yml/runs": (200, {"workflow_runs": [
+                                 {"head_branch": "v1.2.3", "head_sha": B, "updated_at": "t"}]}),
+                             f"/compare/{A}...{B}": (200, {"status": "ahead", "ahead_by": 7,
+                                                           "commits": compare_commits}),
+                             "/releases?": (200, rels)})
+check("a release image: the release notes in between too (one request more)",
+      [r["tag"] for r in st["releases"]] == ["v1.10.0", "v1.2.3", "v1.2.2"] and len(gh.calls) == 3
+      and st["changes"])
+st, _ = refresh(rel_build, {"/actions/workflows/docker.yml/runs": (200, {"workflow_runs": [
+                                {"head_branch": "v1.2.3", "head_sha": B, "updated_at": "t"}]}),
+                            f"/compare/{A}...{B}": (200, {"status": "ahead", "commits": compare_commits}),
+                            "/releases?": (403, {"message": "rate limit"})})
+check("release notes unreadable: the update and its lines still stand",
+      st["update_available"] is True and st["changes"] and "releases" not in st and "error" not in st)
+st, gh = refresh(main_build, {"/actions/workflows/docker.yml/runs": runs(A)})
+check("nothing newer: no lines asked for", "changes" not in st and len(gh.calls) == 1)
+s = uc.summarize({"for_sha": A, "update_available": True, "changes": ch, "releases": picked}, main_build)
+check("the summary hands both lists to the sidebar", s["changes"] == ch and s["releases"] == picked)
+check("...and none when nothing is newer",
+      "changes" not in uc.summarize({"for_sha": A, "update_available": False, "changes": ch}, main_build))
+
 st, gh = refresh({"sha": None, "channel": "unknown"}, {})
 check("no commit to compare: GitHub is not asked", gh.calls == [] and "error" in st)
 

@@ -100,6 +100,21 @@ That keeps every version the lock already holds and changes only what
 has to change. To move everything to the newest versions the pins allow,
 add `--upgrade`.
 
+## Pull request titles
+
+The title is the changelog line. A title that starts with `New:`,
+`Fixed:` or `Security:` is listed under **Update available** in every
+install that runs an older build, and in the next release's notes:
+
+- `New: the bell lists what changed since this build`
+- `Fixed: one song played is one play`
+- `Security: backups carry no tokens`
+
+Write it for a user (what they notice, not how it was built). A title
+without one of the three (CI, dependency bumps, tests, internals) stays out
+of both lists. The merge commit keeps the title as it was at merge time, so
+fix it before merging, not after.
+
 ## Style
 
 - Comments explain **why** (constraints, traps, history), not what the
