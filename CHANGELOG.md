@@ -21,6 +21,9 @@ Condensed release history, newest first.
   none, because its gemma4:31b judges deletions better itself. Deletion runs wait for the PC only
   while its model judges clearly better than the server's. With the 12b on the server they no
   longer wait for a PC that is off or running a game (#393).
+- **Fixed:** after the deletion model switch the bell now says it is done, as it promised: what
+  judges deletions where now, whether runs still wait for the PC, and which old model still
+  takes disk space. Before, the "Changing the deletion model" notice only disappeared.
 
 ---
 

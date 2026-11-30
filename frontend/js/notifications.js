@@ -113,16 +113,18 @@ const SYS_ACTIONS = {
   run_job: a => act('retryJobFromBell', a.arg, EL),
   pitcher_switch: () => act('answerPitcherSwitch', 'switch', EL),
   pitcher_keep: () => act('answerPitcherSwitch', 'keep', EL),
+  pitcher_ack: () => act('answerPitcherSwitch', 'ack', EL),
 };
 
 // "A better deletion model setup is available" (services/pitcher_switch):
-// Switch builds only the deletion model in the background; Keep is remembered.
+// Switch builds only the deletion model in the background; Keep is
+// remembered; OK clears the "Deletion model changed" notice.
 export async function answerPitcherSwitch(action, btn) {
   btnBusy(btn, t(action === 'switch' ? 'activity.starting' : 'bell.saving'));
   try {
     await api('/api/setup/pitcher-switch', 'POST', {action});
-    toast(action === 'switch' ? t('bell.pitcher_switch_started')
-                              : t('bell.pitcher_kept'), action === 'switch' ? 'info' : 'success');
+    if (action === 'switch') toast(t('bell.pitcher_switch_started'), 'info');
+    else if (action === 'keep') toast(t('bell.pitcher_kept'), 'success');
     btnDone(btn, null, {keepDisabled: true});
   } catch (e) {
     toast(_errMsg(e), e.status === 409 ? 'info' : 'danger');

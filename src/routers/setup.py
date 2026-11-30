@@ -601,7 +601,7 @@ async def build_models_endpoint(
 
 
 class PitcherSwitchRequest(BaseModel):
-    action: Literal["switch", "keep"]
+    action: Literal["switch", "keep", "ack"]
 
 
 @router.post("/pitcher-switch")
@@ -609,10 +609,13 @@ async def pitcher_switch_endpoint(req: PitcherSwitchRequest, _admin=Depends(requ
     """The bell's answer to "a better deletion model is available"
     (services/pitcher_switch): ``switch`` rebuilds only the pitcher bake from
     the recommended base, in the background, and writes .env once it stands;
-    ``keep`` remembers the decision."""
+    ``keep`` remembers the decision; ``ack`` is OK on the "changed" notice."""
     from src.services import pitcher_switch as ps
     if req.action == "keep":
         return {"ok": True, "kept": await asyncio.to_thread(ps.keep)}
+    if req.action == "ack":
+        await asyncio.to_thread(ps.ack)
+        return {"ok": True}
     try:
         todo = await asyncio.to_thread(ps.start)
     except ValueError as e:

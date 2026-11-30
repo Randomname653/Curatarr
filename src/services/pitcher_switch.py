@@ -57,9 +57,11 @@ def save_state(state: dict) -> None:
     set_state(STATE_KEY, json.dumps(state, ensure_ascii=False))
 
 
-def _record_error(err: str | None) -> None:
+def _record_result(err: str | None, done: dict | None) -> None:
     state = load_state()
     state["error"] = err
+    if done:
+        state["done"] = done
     save_state(state)
 
 
@@ -198,15 +200,53 @@ def _no_wait_after(todo: list[dict]) -> bool:
     return (None not in scores.values()) and scores["main"] >= scores["pc"] - JUDGE_TIE
 
 
+def _done_line(c: dict) -> str:
+    who = _label(c["host"])
+    if c["desired"]:
+        was = f" (was {c['current']})" if c["current"] else ""
+        return f"{who} judges deletions with {c['desired']} now{was}."
+    return f"{who} judges deletions with its chat model {c['curator']} now."
+
+
+def _done_items(state: dict) -> list[dict]:
+    """The switch finished: what changed, until the owner clicks OK. The
+    running item promised that the bell says so (2026-12-01: it only
+    disappeared)."""
+    done = state.get("done")
+    if not done:
+        return []
+    text = " ".join(done.get("lines") or [])
+    if done.get("no_wait"):
+        from src.services.pc_host import node_name
+        text += f" Deletion runs no longer wait for {node_name()} while it is busy."
+    for host, old in sorted((done.get("unused") or {}).items()):
+        text += (f" {old} stays on {_label(host)}'s disk until you remove it there "
+                 f"(ollama rm {old}).")
+    return [{"id": f"pitcher-switch-done:{done.get('at', '')}", "kind": "pitcher_switch",
+             "severity": "info", "title": "Deletion model changed", "text": text.strip(),
+             "action": {"key": "pitcher_ack", "label": "OK"}}]
+
+
 def bell_items() -> list[dict]:
-    """At most one item: the offer, the running switch, or what failed."""
+    """The running switch, or what the last one did plus any offer left."""
     state = load_state()
     if _running["on"]:
         return [{"id": "pitcher-switch:running", "kind": "pitcher_switch", "severity": "info",
                  "title": "Changing the deletion model",
                  "text": "Downloading and building it. Chat keeps working; deletion runs use "
-                         "the old setup until this is done.",
+                         "the old setup until this is done. The bell says when it is done.",
                  "action": None}]
+    return _done_items(state) + _offer_items(state)
+
+
+def ack() -> None:
+    """OK on the finished switch: the notice goes."""
+    state = load_state()
+    state.pop("done", None)
+    save_state(state)
+
+
+def _offer_items(state: dict) -> list[dict]:
     todo = _cached_changes()
     if not todo or _key(todo) in (state.get("kept") or []):
         return []
@@ -307,7 +347,17 @@ async def switch(todo: list[dict]) -> dict:
             forget_judge_scores()
         err = (f"building on {', '.join(_label(c['host']) for c in failed)} failed - see the log"
                if failed else None)
-        await asyncio.to_thread(_record_error, err)
+        result = None
+        if done:
+            from datetime import datetime
+            from src.services.ollama_hosts import judge_waits_for_pc, split
+            result = {"at": datetime.now().isoformat(timespec="seconds"),
+                      "lines": [_done_line(c) for c in done],
+                      "no_wait": split() and not judge_waits_for_pc(),
+                      # The old base is no longer used on that host; its file stays.
+                      "unused": {c["host"]: c["current"] for c in done
+                                 if c["current"] and c["current"] != c["desired"]}}
+        await asyncio.to_thread(_record_result, err, result)
         logger.info("[pitcher switch] done: %s%s", _key(done) or "nothing",
                     f"; failed {_key(failed)}" if failed else "")
         return {"switched": [c["host"] for c in done], "failed": [c["host"] for c in failed]}
