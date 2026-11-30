@@ -31,7 +31,7 @@ Condensed release history, newest first.
   newest proposals, title. "Back after deletion" gains Dismiss: the title goes back to the next
   analysis like any other; Keep there now holds it off like a Keep on a card (#385).
 - **Security:** the live task list in an open tab stops after a sign-out or deactivation and drops
-  the server's tasks when the admin role is taken away, instead of running on until it reconnects (#PR).
+  the server's tasks when the admin role is taken away, instead of running on until it reconnects (#387).
 
 ---
 
