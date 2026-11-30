@@ -760,16 +760,23 @@ def _plex_music_library() -> "tuple[list, list, dict] | None":
 async def _live_arr_library(service: str, url: str, api_key: str,
                             hit: Optional[dict]) -> tuple[list, list]:
     """One live fetch of an arr's library and tags into L1 and L2. Raises
-    on failure."""
+    on failure. Every outcome goes to sync_health: a run of failures longer
+    than six hours is a notice in the admin's bell."""
+    from src.services import sync_health
     now = time.time()
     client = _make_client(service, url, api_key)
     async with client:
-        if service == "sonarr":
-            items_raw = await client.get_series()
-        elif service == "radarr":
-            items_raw = await client.get_movies()
-        else:
-            items_raw = await client.get_artists()
+        try:
+            if service == "sonarr":
+                items_raw = await client.get_series()
+            elif service == "radarr":
+                items_raw = await client.get_movies()
+            else:
+                items_raw = await client.get_artists()
+        except Exception as e:
+            await _note_health(sync_health.failed, service, _format_arr_error(service, e))
+            raise
+        await _note_health(sync_health.ok, service)
         try:
             tags = await client.list_tags()
         except Exception as e:
@@ -781,6 +788,14 @@ async def _live_arr_library(service: str, url: str, api_key: str,
     _LIB_CACHE[service]= {"items_raw": items_raw, "tags": tags, "at": now}
     await asyncio.to_thread(_persist_lib_cache, service, items_raw, tags, now)
     return items_raw, tags
+
+
+async def _note_health(fn, *args) -> None:
+    """Report to sync_health; a failed write never fails the fetch."""
+    try:
+        await run_write(fn, *args)
+    except Exception as e:  # noqa: BLE001 - the notice is best-effort; logged
+        logger.warning("[library] sync health not recorded: %s", e)
 
 
 _LIB_REFRESHING: dict = {}   # service -> the background refresh in flight

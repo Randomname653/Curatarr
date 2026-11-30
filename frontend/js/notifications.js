@@ -1,7 +1,7 @@
 // ── NOTIFICATION CENTER (bell: proactive messages + system notifications) ────
 import { api } from './api.js';
 import { state } from './state.js';
-import { EL, _errHtml, act, esc, escAttr, loc, setBadge } from './ui.js';
+import { EL, _errHtml, _errMsg, act, btnBusy, btnDone, esc, escAttr, loc, setBadge, toast } from './ui.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { t, th } from './i18n.js';
 // seen === true only when the panel is open and the message is on screen —
@@ -110,7 +110,24 @@ const SYS_ACTIONS = {
   game_yes: a => act('answerGameQuestion', a.arg, true),
   game_no: a => act('answerGameQuestion', a.arg, false),
   pc_update: () => act('updateNode'),
+  run_job: a => act('retryJobFromBell', a.arg, EL),
 };
+
+// "Curatarr can't reach Plex" (services/sync_health): run the job that talks
+// to it now, the Scheduled tab's Run now. The notice goes by itself once a
+// run gets through; the bell re-reads shortly after to show that.
+export async function retryJobFromBell(jobId, btn) {
+  btnBusy(btn, t('activity.starting'));
+  try {
+    const r = await api(`/api/tasks/scheduled/${encodeURIComponent(jobId)}/run`, 'POST');
+    toast(t(r.state === 'queued' ? 'activity.queued_toast' : 'activity.started_toast'), 'info');
+    btnDone(btn, t('activity.in_queue'), {keepDisabled: true});
+    setTimeout(() => loadUnreadMessages(), 60000);
+  } catch (e) {
+    toast(e.status === 409 ? t('activity.already_running') : _errMsg(e), e.status === 409 ? 'info' : 'danger');
+    btnDone(btn);
+  }
+}
 
 // Bell → chat: review a learned principle WITH the curator. The backend gets
 // both sides (the new rule + the active rule-set) via discuss_context; the
