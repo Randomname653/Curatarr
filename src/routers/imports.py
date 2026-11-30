@@ -10,7 +10,8 @@ pending files simply wait until then.
 import asyncio
 import logging
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from starlette.datastructures import UploadFile as _FormFile
 
 from src.routers.auth import require_admin, require_admin_or_first_run
 from src.services import spotify_import
@@ -29,6 +30,24 @@ _last_result: dict = {}
 _MAX_FILE_MB = 200
 # An extended-history export is a zip, or a handful of JSON files.
 _MAX_FILES = 20
+# What BodySizeLimitMiddleware lets through on the two upload routes.
+UPLOAD_BODY_MAX_BYTES = _MAX_FILES * _MAX_FILE_MB * 1024 * 1024 + 1024 * 1024
+
+
+async def _gated_files(request: Request, handler):
+    """Parse the multipart body only after the route's gate has passed.
+
+    A ``File(...)`` parameter makes FastAPI read the whole upload into
+    temp files before any dependency runs, so a refused caller was still
+    spooled to disk first."""
+    form = await request.form(max_files=_MAX_FILES + 1)
+    try:
+        files = [f for f in form.getlist("files") if isinstance(f, _FormFile)]
+        if not files:
+            raise HTTPException(status_code=422, detail="no files in the upload")
+        return await handler(files=files)
+    finally:
+        await form.close()
 
 
 @router.get("/spotify/status")
@@ -41,6 +60,11 @@ def spotify_status(_gate=Depends(require_admin_or_first_run)):
 
 
 @router.post("/spotify/files")
+async def spotify_upload_route(request: Request,
+                         _gate=Depends(require_admin_or_first_run)):
+    return await _gated_files(request, spotify_upload)
+
+
 async def spotify_upload(files: list[UploadFile] = File(...),
                          _gate=Depends(require_admin_or_first_run)):
     if len(files) > _MAX_FILES:
@@ -134,6 +158,11 @@ def netflix_status(_gate=Depends(require_admin_or_first_run)):
 
 
 @router.post("/netflix/files")
+async def netflix_upload_route(request: Request,
+                         _gate=Depends(require_admin_or_first_run)):
+    return await _gated_files(request, netflix_upload)
+
+
 async def netflix_upload(files: list[UploadFile] = File(...),
                          _gate=Depends(require_admin_or_first_run)):
     from src.services import netflix_import

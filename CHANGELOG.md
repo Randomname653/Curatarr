@@ -34,6 +34,8 @@ Condensed release history, newest first.
   the server's tasks when the admin role is taken away, instead of running on until it reconnects (#387).
 - **Fixed:** Back after deletion keeps keyboard focus when a title is dismissed, kept or
   deleted again, instead of dropping it to the top of the page (#386).
+- **Security:** request bodies are capped before sign-in is checked: 16 MB, and 20 files of
+  200 MB for the Spotify and Netflix imports, whose files are read only after the admin check (#389).
 
 ---
 

@@ -15,6 +15,8 @@ X-XSS-Protection (deprecated; modern browsers dropped the auditor).
 import logging
 import time
 
+from starlette.exceptions import HTTPException
+
 logger = logging.getLogger(__name__)
 
 # One number to answer "which pages are actually slow?" — the page-switch
@@ -215,6 +217,81 @@ def host_allowed(host: str, allowed: list[str]) -> bool:
         if pat.startswith("*.") and host.endswith(pat[1:]) and len(host) > len(pat) - 1:
             return True
     return False
+
+
+class _BodyTooLarge(HTTPException):
+    # An HTTPException, so a route's body parser passes it on as the 413
+    # it is instead of turning it into "error parsing the body" (400).
+    def __init__(self):
+        super().__init__(status_code=413, detail="Request body too large")
+
+
+class BodySizeLimitMiddleware:
+    """Refuse a request body past ``max_bytes`` with 413, while it streams.
+
+    FastAPI reads a route's body (JSON into memory, multipart into temp
+    files) BEFORE it runs the route's dependencies, so auth answers 401
+    only after the whole upload has been taken in. Without a cap an
+    anonymous client's one large POST held its body several times over in
+    memory. ``limits`` maps a path prefix to a larger cap (the import
+    uploads); the Content-Length is checked up front, a chunked body as it
+    arrives. Pure ASGI like the others.
+    """
+
+    def __init__(self, app, max_bytes: int, limits: dict | None = None):
+        self.app = app
+        self.max_bytes = max_bytes
+        self.limits = sorted((limits or {}).items(), key=lambda kv: -len(kv[0]))
+
+    def _cap(self, path: str) -> int:
+        return next((n for p, n in self.limits if path.startswith(p)), self.max_bytes)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        cap = self._cap(scope.get("path", ""))
+        raw = next((v for k, v in scope.get("headers", []) if k == b"content-length"), None)
+        try:
+            declared = int(raw) if raw is not None else None
+        except ValueError:
+            declared = None
+        if declared is not None and declared > cap:
+            await _send_413(send)
+            return
+        seen = 0
+        started = False
+
+        async def counted_receive():
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > cap:
+                    raise _BodyTooLarge()
+            return message
+
+        async def tracked_send(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, counted_receive, tracked_send)
+        except _BodyTooLarge:
+            if started:
+                raise
+            await _send_413(send)
+
+
+async def _send_413(send) -> None:
+    body = b"Request body too large"
+    await send({"type": "http.response.start", "status": 413,
+                "headers": [(b"content-type", b"text/plain; charset=utf-8"),
+                            (b"content-length", str(len(body)).encode()),
+                            (b"connection", b"close")]})
+    await send({"type": "http.response.body", "body": body})
 
 
 class HostAllowListMiddleware:
