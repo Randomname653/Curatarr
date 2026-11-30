@@ -580,10 +580,19 @@ export function _renderReturned(items) {
 }
 
 function _returnedRowGone(row) {
+  // The pressed button lives in the row (disabled while busy, so focus may
+  // already read as <body>): remember that, so focus can move on afterwards.
+  const ae = document.activeElement;
+  const lostFocus = !!row && (row.contains(ae) || ae === document.body || !ae);
+  const rows = [...document.querySelectorAll('#del-returned .panel-item')];
+  const next = rows[rows.indexOf(row) + 1] || rows[rows.indexOf(row) - 1];
   row?.remove();
   const box = document.getElementById('del-returned');
   if (!box) return;
   const n = box.querySelectorAll('.panel-item').length;
+  // Without this a keyboard user lands on <body> and tabs back from the top
+  // of the page (WCAG 2.4.3): the next row's first action, else the sort select.
+  if (lostFocus) (next?.querySelector('button') || document.getElementById('del-sort'))?.focus();
   if (!n) { box.remove(); return; }
   const badge = box.querySelector('.section-head .badge');
   if (badge) badge.textContent = String(n);

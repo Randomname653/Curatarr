@@ -539,6 +539,43 @@ async function loadUnreadMessages() { return; }
         check("Skip leaves focus alone when its button survives", out.get("kept") is None)
 
 
+# ── 8. Back after deletion: removing a row keeps keyboard focus ─────────────
+
+def test_returned_row_focus():
+    """Dismiss / Keep / Delete again remove their row, taking the focused
+    button with it: focus fell to <body> (WCAG 2.4.3). It moves to the next
+    row's first action, else the previous one's, else the sort select."""
+    src = _read("deletions.js")
+    fn = _fn(src, "_returnedRowGone")
+    out = _node("""
+let focused = null, body = {};
+const mkBtn = n => ({focus() { focused = n; }});
+const mkRow = (n, active) => ({btn: mkBtn(n), contains: e => e === (active ? body : null) || e === mkRow.cur,
+  remove() { rows.splice(rows.indexOf(this), 1); }, querySelector() { return this.btn; }});
+let rows = [], activeEl = null;
+const sel = {focus() { focused = 'sort'; }};
+const box = {querySelectorAll: () => rows, querySelector: () => null, remove() {}};
+globalThis.document = {body, get activeElement() { return activeEl; },
+  querySelectorAll: () => rows.slice(),
+  getElementById: id => id === 'del-returned' ? box : id === 'del-sort' ? sel : null};
+%s
+const run = (n, idx, active) => {
+  rows = Array.from({length: n}, (_, i) => mkRow('row' + i));
+  const row = rows[idx]; activeEl = active === 'in' ? {} : body;
+  row.contains = e => active === 'in' && e === activeEl;
+  focused = null; _returnedRowGone(row); return focused;
+};
+console.log(JSON.stringify({first: run(3, 0, 'in'), last: run(2, 1, 'in'), only: run(1, 0, 'in'),
+  bodyAfterBusy: run(2, 0, 'body'), elsewhere: (() => { rows = [mkRow('a'), mkRow('b')]; activeEl = {}; rows[0].contains = () => false; focused = null; _returnedRowGone(rows[0]); return focused; })()}));
+""" % fn) if fn.strip() else {}
+    if out is not None:
+        check("focus moves to the next row", out.get("first") == "row1")
+        check("last row falls back to the previous row", out.get("last") == "row0")
+        check("the only row falls back to the sort select", out.get("only") == "sort")
+        check("a busy (disabled) button that read as body still moves focus", out.get("bodyAfterBusy") == "row1")
+        check("focus elsewhere is left alone", out.get("elsewhere") is None)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
