@@ -142,6 +142,17 @@ class Settings(BaseSettings):
     # the curator bake (graceful degradation for installs without the bake).
     # The 4090 (24 GB) can never co-host both bakes — llm_priority's
     # evict_others choreographs the swaps.
+    # 2026-11-30: the recommended base is gemma4:12b. On all 103 bench
+    # titles it agrees with the gemma4:31b reference on 80 % of verdicts
+    # (qwen3.8: 69 %), cuts a title the 31b keeps hard once (qwen3.8: 4x),
+    # scores higher in the blind judge pass with no rule breaks, and needs
+    # 9 GB instead of 18 at 2.2 s a verdict. It too failed the chat bench.
+    # The default HERE stays qwen3.8:27b on purpose: it only applies to an
+    # .env without the line, i.e. installs that run a qwen3.8 pitcher bake
+    # today, and an update must not change their configured base under
+    # them. New installs get the 12b from the setup (which always writes
+    # the line); existing ones are offered the switch once in the bell
+    # (notifications._pitcher_switch_items).
     PITCHER_MODEL: str = ""
     BASE_PITCHER_MODEL: str = "qwen3.8:27b"
     # ── Why granite4.1:8b again (after Phase A briefly used 3b)? ──────────

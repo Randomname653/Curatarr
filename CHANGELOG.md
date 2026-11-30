@@ -9,6 +9,13 @@ Condensed release history, newest first.
 - **New:** the bell says when Curatarr cannot reach Plex, Jellyfin, Radarr, Sonarr or Lidarr
   for six hours and more: since when, how many attempts, the last error (tokens blanked) and
   Retry now. It goes away by itself once the service answers again (#391).
+- **New:** the setup suggests a separate deletion model where it judges better than the chat
+  model: gemma4:12b on cards from 4 to 20 GB, switched on and preselected. It also replaces
+  qwen3.8:27b as the recommended deletion model: on 103 test titles it agreed more often with
+  the reference, wrongly cut a title the reference keeps once instead of four times, and needs
+  9 GB instead of 18. An update changes nothing on a running install: if you use a separate
+  deletion model on qwen3.8, the bell offers the switch once (Switch rebuilds only the deletion
+  model; Keep current is remembered) (#392).
 
 ---
 

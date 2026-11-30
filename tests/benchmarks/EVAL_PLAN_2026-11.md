@@ -578,7 +578,8 @@ Spalten wie in hwbench. „Chat“ = 9 Decider-Fälle aus `curator_test_prompts.
 | curator+judge | 6 | gemma4:26b-a4b-it-qat | large | 16384 | −1 | f16 | 34,9 | 10,0 | 19 | 100/0 | 21,88 | 20,88 | 9/13/17 | – | `MX:6` |
 | curator+judge | 4–8 (Alt.) | gemma4:e4b-it-qat | small | 8192 | 99 / −1 | f16 | 152–157 (4 GB: 17) | 1,7 (4 GB: 11,5) | 100 (4 GB: 19–21) | 100/0 | 19,60 | 19,82 | 14/0/26 | 16,1 · 24,0 | `MX:4–8 alt` |
 | curator+judge | 4 | gemma4:26b-a4b-it-qat | large | 16384 | −1 | q8_0 | 15,2 | 19,5 | 8 | 100/0 | 21,88 | 20,88 | 9/11/19 | – | `MX:4` (Host-RAM ≥ 19,4 GB) |
-| pitcher (nur Judge) | 20–24 | qwen3.8:27b | large | 16384 | 99 | q4_0 / f16 | 71,8 / 70,7 | 4,6 / 5,5 | 100 | 100/0 | 21,10 | 19,73 | 14/4/22 | AB08 durchgefallen | `L:2d6354dac9904e65-30` |
+| pitcher (nur Judge, Export) | 4–20 | gemma4:12b | large | 16384 | wie Curator | wie Curator (q8_0; 6 GB f16) | 158,7 (voll) | 2,2–2,5 ab 12 GB; 4,6 / 11,7 / 17,4 / 23,8 auf 10 / 8 / 6 / 4 GB | 100 ab 12 GB | 100/0 | 23,25 | 20,15 | 9/4/7/20 | Chat durchgefallen (2026-11-29) | `L:a8d318723cd7c7e5-247`, voll `L:79c071107c7a62a5-687` |
+| pitcher (früherer Default) | 20–24 | qwen3.8:27b | large | 16384 | 99 | q4_0 / f16 | 71,8 / 70,7 | 4,6 / 5,5 | 100 | 100/0 | 21,10 | 19,73 | 14/4/22 | AB08 durchgefallen | `L:2d6354dac9904e65-30` |
 | summarizer | 10–24 | granite4.1:8b | – | 8192 | – | f16 | 114 | – | 100 | – | – | – | – | – | `L:` granite4.1:8b perf |
 | summarizer | 4–8 | granite4.1:3b | – | 8192 | – | f16 | 207 (4 GB: 28) | – | 100 (4 GB: 38) | – | – | – | – | – | dto. |
 | embedding | alle | nomic-embed-text-v2-moe | – | 2048 | CPU | – | – | – | 0 (CPU) | – | – | – | – | – | `model_catalog.EMBEDDING_MODELS` |
@@ -628,6 +629,31 @@ Spalten wie in hwbench. „Chat“ = 9 Decider-Fälle aus `curator_test_prompts.
 Diagnose pro Zeile (nicht rankend): Übereinstimmung mit der 31b (exakt/Seite) ⟨⟩; CUTs auf Referenz-HARD_KEEP ⟨n⟩; KV-Selbstkonsistenz ⟨%⟩; degeneriert ⟨ja/nein⟩; Reparaturquote ⟨%⟩.
 
 ---
+
+### 3.3 gemma4:12b als Pitcher (2026-11-30)
+
+Auf Wunsch des Besitzers geprüft: die 12b als eigenes Lösch-Modell statt qwen3.8. Volle Läufe über alle 103 Titel auf Ollama 0.40.19, Referenz ist der volle Lauf der gemma4:31b (`L:392e19ab0afffa77-546`).
+
+| Lauf | gleiches Urteil wie 31b | streicht 31b-HARD_KEEP | fängt 31b-CUTs | CUT gesamt | JSON repariert | Kartentext neu | s/Urteil | GB |
+|---|---|---|---|---|---|---|---|---|
+| gemma4:12b large (`-687`) | **79,6 %** | **1** | 22/27 | 29 | 1 % | 0 % | 2,2 | 9,3 |
+| qwen3.8:27b large (`-688`) | 68,9 % | 4 | 21/27 | 34 | 1,9 % | 9,7 % | 3,8 | 17,7 |
+| MoE 26b-a4b-qat large (`-544`) | 80,6 % | 2 | 20/27 | – | 32 % | – | 2,0 | 15,9 |
+| gemma4:12b small (`-686`) | 74,8 % | 3 | 18/27 | 23 | 1,9 % | 1 % | 1,8 | – |
+| MoE small (`-545`) | 58,3 % | 0 | 0/27 | – | 61 % | – | 2,6 | – |
+
+Blind bewertet von Sonnet-Agenten (scorer `sonnet-judge-blind` / `sonnet-mono-blind`, je Titel alle drei Labels in einer Hand, Sheets `hwbench_data/scoring/judge_20261130-2015/` und `mono_20261130-2015/`). Sonnet bewertet strenger als die früheren Durchgänge, gültig sind nur die Abstände:
+
+| Lauf | Judge /25 | Regelbrüche | Kartentext /25 |
+|---|---|---|---|
+| gemma4:12b | **21,16** | **0** | 15,54 |
+| qwen3.8:27b | 20,48 | 6 | 15,47 |
+| gemma4:31b (Anker) | 20,43 | 5 | 16,65 |
+
+- Die 12b schlägt qwen3.8 in jeder Spalte. Sie wird erster Eintrag in `PITCHER_MODELS` und Vorgabe des Setups (`.env.example`, Wizard); qwen3.8 bleibt als „Previous default“ im Katalog. Der Code-Default in `config.py` bleibt bewusst qwen3.8: Er gilt nur für eine `.env` ohne die Zeile, also für Installationen, die heute eine qwen3.8-Bake fahren.
+- **Matrix:** `matrix.pick_pitcher` gibt jeder Stufe einen Pitcher, wenn ein Katalog-Pitcher unter den Server-Einstellungen, dem Profil und dem Kontext des Stufen-Curators besser bewertet ist als der Curator selbst (`score25`, nur gescorte sub40-Läufe). Ergebnis: 12b auf 4–20 GB (22,01 gegen MoE 21,26), auf 24 GB keiner (31b-qat 22,76). Die Setup-Seite schaltet den Pitcher dort ein und wählt ihn vor, solange der Nutzer den Schalter nicht selbst bedient hat.
+- Auf 4–8 GB läuft die 12b ausgelagert (11,7–23,8 s pro Urteil gegen 7,9–19,5 s beim MoE). Für einen nächtlichen Löschlauf ist das vertretbar; die bessere Urteilsqualität wiegt mehr.
+- Bestehende Installationen: Das Update ändert nichts. Wer den Pitcher auf qwen3.8 fährt, bekommt den Wechsel einmal in der Glocke angeboten (`services/pitcher_switch.py`): „Switch“ baut nur `curatarr-pitcher` neu und schreibt die `.env` erst danach, „Keep current“ wird je Paar alt→neu gemerkt.
 
 ## 4. Empfehlung und Roadmap
 

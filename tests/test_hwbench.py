@@ -649,4 +649,29 @@ check("scoring: filled sheets resolve labels through the legend",
       _kind == "judge" and set(_per) == {"run-a", "run-b"}
       and _sc.aggregate("judge", _per["run-a"])["mean25"] == 24.0)
 
+
+# ── pitcher pick: the dedicated deletion judge per tier ───────────────────
+def _pk(model, score, kv="q8_0", profile="large", tok=100, provisional=False):
+    return {"model": model, "profile": profile, "num_ctx": 16384,
+            "server": {"OLLAMA_KV_CACHE_TYPE": kv},
+            "quality": {"score25": score, "provisional": provisional},
+            "expected": {"gen_tok_s": tok}}
+
+
+_cur = _pk("moe", 21.26)
+_opts = [_cur, _pk("p12", 22.01), _pk("p12", 22.01, kv="f16", tok=150), _pk("q38", 21.18),
+         _pk("p12", 22.01, profile="small"), _pk("other", 23.5)]
+_pp = matrix.pick_pitcher(_opts, _cur, {"p12", "q38"})
+check("pitcher: the best catalog pitcher that out-judges the curator, under the curator's server",
+      _pp["model"] == "p12" and _pp["server"]["OLLAMA_KV_CACHE_TYPE"] == "q8_0"
+      and _pp["profile"] == "large")
+check("pitcher: none when no catalog pitcher judges better than the curator",
+      matrix.pick_pitcher(_opts, _pk("big", 22.76), {"p12", "q38"}) is None)
+check("pitcher: a model outside the pitcher catalog never qualifies",
+      matrix.pick_pitcher(_opts, _cur, {"q38"}) is None)
+check("pitcher: a provisional (unscored) package never qualifies",
+      matrix.pick_pitcher([_cur, _pk("p12", 22.01, provisional=True)], _cur, {"p12"}) is None)
+check("pitcher: none without a curator package or a pitcher catalog",
+      matrix.pick_pitcher(_opts, None, {"p12"}) is None and matrix.pick_pitcher(_opts, _cur, None) is None)
+
 check.done()

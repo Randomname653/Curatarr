@@ -190,7 +190,7 @@ check("thin skip happens BEFORE adjudicate (no LLM spent)",
 cfg = (root / "src/config.py").read_text(encoding="utf-8")
 check("config: PITCHER_MODEL default empty (split off)",
       'PITCHER_MODEL: str = ""' in cfg)
-check("config: BASE_PITCHER_MODEL default qwen3.8:27b",
+check("config: BASE_PITCHER_MODEL default stays qwen3.8:27b (installs whose .env predates the line)",
       'BASE_PITCHER_MODEL: str = "qwen3.8:27b"' in cfg)
 
 pm = (root / "src/services/process_monitor.py").read_text(encoding="utf-8")
