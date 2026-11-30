@@ -122,7 +122,7 @@ def forget_game_questions() -> None:
 
 
 _pc_update_hidden = {"until": 0.0}
-_BELL_ONLY = frozenset({"game_question", "pc_update"})
+_BELL_ONLY = frozenset({"game_question", "pc_update", "sync_down"})
 
 
 def _pc_update_items() -> list[dict]:
@@ -183,9 +183,18 @@ def _ollama_down_items() -> list[dict]:
              "action": None}]
 
 
+def _sync_down_items() -> list[dict]:
+    """Plex/Jellyfin or an arr failing for six hours and more (sync_health).
+    Retry now runs the job that talks to it; the notice goes by itself with
+    the next success."""
+    from src.services.sync_health import notice_items
+    return notice_items()
+
+
 # (provider, admin_only) — append new kinds here.
 PROVIDERS = [(_model_update_items, True), (_game_question_items, True),
-             (_pc_update_items, True), (_ollama_down_items, True)]
+             (_pc_update_items, True), (_ollama_down_items, True),
+             (_sync_down_items, True)]
 
 
 def system_notifications(user) -> dict:

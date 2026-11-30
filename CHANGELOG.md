@@ -6,7 +6,9 @@ Condensed release history, newest first.
 
 ## Unreleased
 
-Nothing yet.
+- **New:** the bell says when Curatarr cannot reach Plex, Jellyfin, Radarr, Sonarr or Lidarr
+  for six hours and more: since when, how many attempts, the last error (tokens blanked) and
+  Retry now. It goes away by itself once the service answers again (#391).
 
 ---
 

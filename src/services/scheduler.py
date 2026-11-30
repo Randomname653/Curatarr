@@ -617,6 +617,25 @@ async def _resume_enrichment_if_needed(user_id: int):
         logger.warning("[startup] Enrichment resume check failed: %s", e, exc_info=True)
 
 
+def _every_user_failed(result: dict) -> bool:
+    users = result.get("users") or {}
+    return bool(users) and all(isinstance(u, dict) and u.get("error") for u in users.values())
+
+
+async def _note_media_health(ok: bool, error: str = "") -> None:
+    """The media-server sync's outcome for sync_health (the bell's "not
+    answering" notice after six hours of failures). Never raises."""
+    from src.database.runner import run_write
+    from src.services import sync_health
+    try:
+        if ok:
+            await run_write(sync_health.ok, "media_server")
+        else:
+            await run_write(sync_health.failed, "media_server", error)
+    except Exception as e:  # noqa: BLE001 - the notice is best-effort; logged
+        logger.warning("[scheduler] sync health not recorded: %s", e)
+
+
 async def job_plex_sync(chain_llm: bool = True):
     """Daily Plex sync. If new items found, chains taste recompute + recs cache.
 
@@ -645,6 +664,8 @@ async def job_plex_sync(chain_llm: bool = True):
             result = (await sync_plex_history(force=False) if chain_llm
                       else await sync_plex_history(force=False, recompute_taste=False))
         if result.get("error"):
+            # Not configured yet (no address, no libraries): a setup step,
+            # not an outage, so sync_health hears nothing.
             logger.warning("[scheduler] Plex sync not run: %s", result["error"])
             ok = False
         elif result.get("busy"):
@@ -652,6 +673,14 @@ async def job_plex_sync(chain_llm: bool = True):
             # nothing, so it must not count as today's sync.
             logger.info("[scheduler] Plex sync skipped: %s", result.get("reason"))
             ok = False
+        elif jellyfin and _every_user_failed(result):
+            # Jellyfin's sync catches each member's error itself: a server
+            # that is down shows as every member failing, not as a raise.
+            ok = False
+            await _note_media_health(False, "every member's history failed: "
+                                     + ", ".join(sorted({u["error"] for u in result["users"].values()})))
+        else:
+            await _note_media_health(True)
         synced = result.get("synced", 0)
         if ok and not result.get("skipped"):
             logger.info("[scheduler] Plex sync complete: %d new entries", synced)
@@ -672,6 +701,7 @@ async def job_plex_sync(chain_llm: bool = True):
     except Exception as e:
         logger.error("[scheduler] Plex sync failed: %s", e)
         ok = False
+        await _note_media_health(False, str(e) or type(e).__name__)
 
     # Size-outlier intelligence: refresh per-item tech profiles (resolution /
     # codec / size / runtime) for the whole library, then recompute the
