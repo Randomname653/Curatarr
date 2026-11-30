@@ -6,6 +6,15 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+Nothing yet.
+
+---
+
+## 2026-11-30 — v1.3.0: what changed since your build, sortable Deletions, request bodies capped
+
+Merged since 1.2.1: the update dialog lists what changed, Deletions sorts and takes one-star
+artists seriously, and three security fixes:
+
 - **New:** "Update available" lists what changed since the running build, the way Sonarr and
   Radarr do: New, Fixed and Security, from the titles of the pull requests merged since (a `:main`
   image, a desktop checkout), or the release notes of every version in between (a `:latest`
