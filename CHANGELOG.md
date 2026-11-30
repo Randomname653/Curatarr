@@ -20,7 +20,7 @@ Condensed release history, newest first.
   looks at each machine's card and chat model. A 16 GB server gets gemma4:12b; a 24 GB PC needs
   none, because its gemma4:31b judges deletions better itself. Deletion runs wait for the PC only
   while its model judges clearly better than the server's. With the 12b on the server they no
-  longer wait for a PC that is off or running a game.
+  longer wait for a PC that is off or running a game (#393).
 
 ---
 
