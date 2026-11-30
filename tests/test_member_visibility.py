@@ -6,10 +6,7 @@ server's task names, not the LAN addresses (audit residual, closed 2026-09-25).
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
-import pathlib
 from types import SimpleNamespace
-
-_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 import src.routers.library as lib  # noqa: E402
 import src.routers.tasks as tasks  # noqa: E402
@@ -50,10 +47,8 @@ snapshot = task_monitor.get_all()
 check("the stream applies the same filter to each snapshot",
       {t["id"] for t in tasks._visible(snapshot, 2, False)} == member_ids
       and tasks._visible(snapshot, 2, True) is snapshot)
-src = (_ROOT / "src/routers/tasks.py").read_text(encoding="utf-8")
-gen = src[src.index("async def stream_tasks"):]
-check("wiring: the SSE generator filters both the first snapshot and every event",
-      gen.count("_visible(") == 2 and "is_admin = await run_read(_is_admin, user_id)" in gen)
+# The stream itself (first snapshot and every event) is driven for real in
+# tests/test_task_stream_revocation.py.
 
 # ── library status ───────────────────────────────────────────────────────────
 lib.get_state = lambda k: "2026-09-25T10:00:00" if k.endswith(":last") else None

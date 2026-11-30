@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -41,12 +42,25 @@ def _visible(tasks: list, user_id: int, is_admin: bool) -> list:
     return [t for t in tasks if _owner_of(t.get("id", "")) == user_id]
 
 
-def _is_admin(user_id: int) -> bool:
+def _stream_access(user_id: int, token_version: int):
+    """What the stream may show this account right now: None when it may
+    show nothing (gone, deactivated, signed out since the ticket), else
+    whether it is an admin. Bearer requests re-check this on every call
+    (auth._user_from_bearer); an open stream has to re-check it itself."""
     from src.database.connection import get_db_session
     with get_db_session() as db:
-        # ⚡ Bolt: Query specific column and use .scalar() to avoid full ORM object instantiation overhead
-        val = db.query(User.is_admin).filter(User.id == user_id).scalar()
-    return bool(val)
+        row = (db.query(User.is_active, User.is_admin, User.token_version)
+               .filter(User.id == user_id).first())
+    if not row or not row.is_active or int(row.token_version or 0) != token_version:
+        return None
+    return bool(row.is_admin)
+
+
+# How often an open stream re-reads the account. Every frame would be a
+# read per progress tick per open tab; once a second still ends a revoked
+# or demoted session before its next frame in practice.
+_RECHECK_S = 1.0
+_clock = time.monotonic
 
 
 @router.get("/")
@@ -105,7 +119,7 @@ async def run_scheduled(job_id: str, _admin: User = Depends(require_admin)):
 @router.get("/ticket")
 def get_stream_ticket(user: User = Depends(get_current_user)):
     """Issue a short-lived one-time ticket for the SSE stream (avoids JWT in URL)."""
-    ticket = create_ticket(user.id)
+    ticket = create_ticket(user.id, user.token_version or 0)
     return {"ticket": ticket}
 
 
@@ -133,21 +147,24 @@ async def stream_tasks(ticket: str = Query(None)):
     string was an unnecessary attack surface (proxies/access logs persist
     URLs).
     """
-    user_id = redeem_ticket(ticket) if ticket else None
+    redeemed = redeem_ticket(ticket) if ticket else None
 
-    if not user_id:
+    from src.database.runner import run_read
+    is_admin = await run_read(_stream_access, *redeemed) if redeemed else None
+    if is_admin is None:
         # 401 is the right answer; an SSE client treats it as a normal HTTP
         # error and surfaces it on `EventSource.onerror`. Returning a 200
         # SSE frame containing {"error": "auth_failed"} (the previous
         # behavior) made the failure look like a successful stream.
         raise HTTPException(status_code=401, detail="missing_or_invalid_ticket")
 
-    from src.database.runner import run_read
-    is_admin = await run_read(_is_admin, user_id)
+    user_id, token_version = redeemed
     queue = task_monitor.subscribe()
 
     async def generate():
         from src.services.task_monitor import shutdown_event
+        nonlocal is_admin
+        checked = _clock()
         try:
             snapshot = _visible(task_monitor.get_live(), user_id, is_admin)
             yield f"data: {json.dumps(snapshot)}\n\n"
@@ -170,6 +187,13 @@ async def stream_tasks(ticket: str = Query(None)):
                     p.cancel()
                 if shut_t in done:
                     break
+                if _clock() - checked >= _RECHECK_S:
+                    # Deactivated, signed out or demoted while the stream
+                    # was open: stop, or show only what the role still may.
+                    is_admin = await run_read(_stream_access, user_id, token_version)
+                    checked = _clock()
+                    if is_admin is None:
+                        break
                 if get_t in done:
                     yield f"data: {json.dumps(_visible(get_t.result(), user_id, is_admin))}\n\n"
                 else:

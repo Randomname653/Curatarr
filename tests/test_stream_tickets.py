@@ -15,7 +15,7 @@ class TestStreamTickets(unittest.TestCase):
         self.assertIn(ticket, _tickets)
 
         redeemed_user_id = redeem_ticket(ticket)
-        self.assertEqual(user_id, redeemed_user_id)
+        self.assertEqual((user_id, 0), redeemed_user_id)
         self.assertNotIn(ticket, _tickets)
 
     def test_single_use(self):
