@@ -100,6 +100,12 @@ bumps the version, so the token dies on every device at once, and an
 admin deactivating an account ends its sessions immediately instead of at
 expiry. (Before 2026-09 both were cosmetic — a deactivated member kept
 working, and only rotating `JWT_SECRET` could revoke anything.)
+The live task stream authenticates once, with a one-minute ticket, and
+then stays open: the ticket carries the token version of the session that
+asked for it, and the open stream re-reads the account before its next
+frame once a second has passed —
+it ends on a sign-out or deactivation and narrows to a member's view when
+the admin role is taken away.
 
 ## First-run setup
 
