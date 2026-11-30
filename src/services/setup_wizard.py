@@ -436,6 +436,7 @@ def current_env_config() -> dict:
         "embedding_model":       s.EMBEDDING_MODEL,
         "pitcher_model":         s.PITCHER_MODEL or "",
         "base_pitcher_model":    s.BASE_PITCHER_MODEL,
+        "pitcher_hosts":         str(getattr(s, "PITCHER_HOSTS", "") or ""),
         "llm_profile":           str(getattr(s, "LLM_PROFILE", "large") or "large"),
         "curator_num_ctx":       int(getattr(s, "CURATOR_NUM_CTX", 0) or 0),
         "curator_num_gpu":       int(getattr(s, "CURATOR_NUM_GPU", 99)),
@@ -597,6 +598,7 @@ def write_env(config: dict) -> None:
         # separate follow-up.)
         f"PITCHER_MODEL={config.get('pitcher_model', _live_settings().PITCHER_MODEL)}",
         f"BASE_PITCHER_MODEL={config.get('base_pitcher_model', _live_settings().BASE_PITCHER_MODEL)}",
+        f"PITCHER_HOSTS={_given(config, 'pitcher_hosts', 'PITCHER_HOSTS', '')}",
         # The curator package for this card (the bench's pick in the wizard,
         # Settings afterwards): which constitution and window, how many layers
         # on the card. They were only shown as lines to copy by hand, so a

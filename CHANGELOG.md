@@ -16,6 +16,11 @@ Condensed release history, newest first.
   9 GB instead of 18. An update changes nothing on a running install: if you use a separate
   deletion model on qwen3.8, the bell offers the switch once (Switch rebuilds only the deletion
   model; Keep current is remembered) (#392).
+- **New:** with a second machine, the deletion model goes where it helps: the bell's offer now
+  looks at each machine's card and chat model. A 16 GB server gets gemma4:12b; a 24 GB PC needs
+  none, because its gemma4:31b judges deletions better itself. Deletion runs wait for the PC only
+  while its model judges clearly better than the server's. With the 12b on the server they no
+  longer wait for a PC that is off or running a game (#393).
 
 ---
 

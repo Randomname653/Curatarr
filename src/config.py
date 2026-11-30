@@ -154,6 +154,11 @@ class Settings(BaseSettings):
     # the line); existing ones are offered the switch once in the bell
     # (notifications._pitcher_switch_items).
     PITCHER_MODEL: str = ""
+    # Which hosts bake and use the deletion model on a split install: "main"
+    # (this server), "pc" (the node) or "main,pc". Blank = the PC, the rule
+    # before this existed (ollama_hosts.pitcher_hosts). A host without one
+    # judges with its own curator.
+    PITCHER_HOSTS: str = ""
     BASE_PITCHER_MODEL: str = "qwen3.8:27b"
     # ── Why granite4.1:8b again (after Phase A briefly used 3b)? ──────────
     # Phase A (2026-05-24 finale, single v5 prompt, 200 items × 4 models)

@@ -204,11 +204,16 @@ check("write_env persists the pitcher keys with live-settings fallback",
       "PITCHER_MODEL={config.get('pitcher_model'" in sw)
 
 bm = (root / "build_models.py").read_text(encoding="utf-8")
-_mc = (root / "src/services/model_check.py").read_text(encoding="utf-8")
+from src.services.model_check import host_plan  # noqa: E402
+
+_orig_pm = settings.PITCHER_MODEL
+settings.PITCHER_MODEL = ""
+_off = host_plan("main")["pitcher"]
+settings.PITCHER_MODEL = "curatarr-pitcher"
+_on = host_plan("main")["pitcher"]
+settings.PITCHER_MODEL = _orig_pm
 check("build_models gates the pitcher on PITCHER_MODEL, not the base",
-      'plan["pitcher"]' in bm
-      and 'pitcher_on = bool((settings.PITCHER_MODEL or "").strip())' in _mc
-      and "settings.BASE_PITCHER_MODEL if (pitcher_on and not split) else None" in _mc)
+      'plan["pitcher"]' in bm and _off is None and _on == settings.BASE_PITCHER_MODEL)
 
 st = (root / "tests/pillar_json_stresstest.py").read_text(encoding="utf-8")
 check("stresstest gate includes the pitcher bake", '"curatarr-pitcher"' in st)

@@ -115,13 +115,13 @@ const SYS_ACTIONS = {
   pitcher_keep: () => act('answerPitcherSwitch', 'keep', EL),
 };
 
-// "A better deletion model is available" (services/pitcher_switch): Switch
-// rebuilds only the deletion model in the background; Keep is remembered.
+// "A better deletion model setup is available" (services/pitcher_switch):
+// Switch builds only the deletion model in the background; Keep is remembered.
 export async function answerPitcherSwitch(action, btn) {
   btnBusy(btn, t(action === 'switch' ? 'activity.starting' : 'bell.saving'));
   try {
-    const r = await api('/api/setup/pitcher-switch', 'POST', {action});
-    toast(action === 'switch' ? t('bell.pitcher_switch_started', {model: r.model || ''})
+    await api('/api/setup/pitcher-switch', 'POST', {action});
+    toast(action === 'switch' ? t('bell.pitcher_switch_started')
                               : t('bell.pitcher_kept'), action === 'switch' ? 'info' : 'success');
     btnDone(btn, null, {keepDisabled: true});
   } catch (e) {

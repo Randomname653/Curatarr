@@ -676,6 +676,11 @@ async def resolve_pitcher_model(url: str = None) -> str:
     fallback = settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL
     if not pitcher:
         return fallback
+    # A host without the deletion model judges with its own curator - even
+    # when an old pitcher bake is still on its disk (PITCHER_HOSTS moved it).
+    from src.services.ollama_hosts import host_name, pitcher_hosts
+    if host_name(url) not in pitcher_hosts():
+        return fallback
     try:
         async with ollama_client(timeout=5) as client:
             r = await client.get(f"{url or ollama_for('judge')}/api/tags")

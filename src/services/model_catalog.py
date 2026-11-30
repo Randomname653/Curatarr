@@ -121,11 +121,6 @@ PITCHER_MODELS = [
                   "(80 % same verdicts, one cut of a title the 31b keeps hard), "
                   "no rule breaks in the blind pass, 2.2 s a verdict. Fails the "
                   "chat bench, so it judges deletions ONLY and never chats."),
-        # What the bell says to an install that still runs an older pitcher
-        # (services/pitcher_switch) - plain words, no bench jargon.
-        "why": ("on 103 test titles it agreed more often with the reference model, "
-                "wrongly cut a title the reference keeps once instead of four times, "
-                "and needs about 9 GB of graphics memory instead of 18"),
     },
     {
         "model": "qwen3.8:27b",
@@ -306,6 +301,27 @@ def load_matrix(path: Path = MATRIX_PATH) -> dict | None:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+
+
+def _norm_model(name: str | None) -> str:
+    n = (name or "").strip()
+    return n[:-len(":latest")] if n.endswith(":latest") else n
+
+
+def judge_score(model: str | None, profile: str | None, matrix: dict | None = None) -> float | None:
+    """The bench's quality score (of 25) for ``model`` judging with
+    ``profile``: the best scored package of it anywhere in the matrix
+    (curator, alternative or pitcher), None when the bench never scored it.
+    Quality does not depend on the card; only speed does."""
+    matrix = matrix if matrix is not None else load_matrix()
+    want, best = _norm_model(model), None
+    for row in ((matrix or {}).get("tiers") or {}).values():
+        for e in [row.get("recommended"), row.get("pitcher"), *(row.get("alternatives") or [])]:
+            q = (e or {}).get("quality") or {}
+            if (e and e.get("model") == want and e.get("profile") == profile
+                    and q.get("score25") is not None and not q.get("provisional")):
+                best = q["score25"] if best is None else max(best, q["score25"])
+    return best
 
 
 def bandwidth(gpu_name: str | None) -> int | None:

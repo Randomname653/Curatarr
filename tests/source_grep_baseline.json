@@ -116,7 +116,7 @@
   "test_parallel_hosts.py": 6,
   "test_pc_agent.py": 6,
   "test_pc_guard.py": 3,
-  "test_pitcher_routing.py": 22,
+  "test_pitcher_routing.py": 20,
   "test_play_protection.py": 12,
   "test_playlist_reconcile.py": 7,
   "test_plex_history_safety.py": 2,
