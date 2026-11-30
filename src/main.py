@@ -461,10 +461,18 @@ app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 # Slow-request telemetry: logs any endpoint taking >300ms to response
 # start, so "the page feels slow" can be answered from the log instead of
 # guessed at. Time-to-first-byte, so SSE streams don't count as slow.
-from src.middleware import (CloudflareAccessMiddleware, HostAllowListMiddleware,
+from src.middleware import (BodySizeLimitMiddleware, CloudflareAccessMiddleware, HostAllowListMiddleware,
                             SecurityHeadersMiddleware, SlowRequestLogMiddleware,
                             TokenRefreshMiddleware, parse_allowed_hosts)
 app.add_middleware(SlowRequestLogMiddleware)
+
+# Body cap: auth runs after FastAPI has read the body, so this is what
+# bounds an anonymous POST. The import uploads get their documented
+# 20 files x 200 MB (plus multipart framing); everything else is JSON.
+from src.routers.imports import UPLOAD_BODY_MAX_BYTES
+app.add_middleware(BodySizeLimitMiddleware, max_bytes=16 * 1024 * 1024,
+                   limits={"/api/import/spotify/files": UPLOAD_BODY_MAX_BYTES,
+                           "/api/import/netflix/files": UPLOAD_BODY_MAX_BYTES})
 
 # Sliding sessions: a used session never expires mid-click; an idle one
 # dies after 7 days. See TokenRefreshMiddleware.

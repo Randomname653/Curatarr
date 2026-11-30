@@ -221,6 +221,12 @@ carries `Content-Security-Policy: sandbox`, 2026-10-10) and, since
 checked before the first connection and before every redirect hop, so a
 rebinding CDN name cannot turn the proxy into a LAN fetcher.
 
+A request body is capped before sign-in is checked (2026-11-30): 16 MB for
+every route, 20 x 200 MB for the two import uploads, refused with 413 as soon
+as it passes the cap. The import uploads read their files only after the
+admin (or setup-code) check, so a refused caller's upload is never written
+to disk.
+
 ## The container and a second machine
 
 **The container** runs as a non-root user (uid 568) on a digest-pinned
