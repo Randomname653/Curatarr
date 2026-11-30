@@ -15,7 +15,7 @@ Condensed release history, newest first.
   the reference, wrongly cut a title the reference keeps once instead of four times, and needs
   9 GB instead of 18. An update changes nothing on a running install: if you use a separate
   deletion model on qwen3.8, the bell offers the switch once (Switch rebuilds only the deletion
-  model; Keep current is remembered).
+  model; Keep current is remembered) (#392).
 
 ---
 
