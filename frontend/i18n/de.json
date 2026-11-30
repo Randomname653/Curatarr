@@ -416,7 +416,7 @@
  "auth.waiting_approval": "Warte auf Bestätigung…",
  "auth.waiting_auth": "Warte auf die Anmeldung…",
  "bell.saving": "Speichere…",
- "bell.pitcher_switch_started": "Das Löschmodell wird im Hintergrund auf {model} umgestellt – die Glocke sagt Bescheid, wenn es fertig ist.",
+ "bell.pitcher_switch_started": "Das Löschmodell wird im Hintergrund umgestellt – die Glocke sagt Bescheid, wenn es fertig ist.",
  "bell.pitcher_kept": "Behalten. Die Glocke fragt erst wieder, wenn ein anderes Modell empfohlen wird.",
  "bell.close": "Benachrichtigungen schließen",
  "bell.contradiction": "Widerspruch",

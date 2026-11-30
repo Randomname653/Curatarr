@@ -27,7 +27,8 @@ from src.services import ollama_hosts as oh  # noqa: E402
 from src.services import pc_host  # noqa: E402
 from src.services import process_monitor as pm  # noqa: E402
 
-KEYS = ("OLLAMA_PC_ENDPOINT", "PC_AGENT_URL", "PC_AGENT_TOKEN", "JUDGE_FALLBACK_HOURS")
+KEYS = ("OLLAMA_PC_ENDPOINT", "PC_AGENT_URL", "PC_AGENT_TOKEN", "JUDGE_FALLBACK_HOURS",
+        "BASE_CURATOR_MODEL", "PC_BASE_CURATOR_MODEL", "PITCHER_MODEL")
 saved = {k: getattr(settings, k) for k in KEYS}
 saved_state, saved_free, saved_kick = dict(pc_host._state), dict(pc_host._free), dq.kick
 main = settings.effective_ollama
@@ -66,6 +67,11 @@ try:
     check("not split: the server judges, no fallback involved",
           judge_url() == main and oh.judge_ready() and not oh.judge_fallback())
 
+    # The NAS a split install has: a 16 GB card's curator, which judges
+    # clearly below the PC's 31b in the bench (so the run waits for the PC).
+    settings.BASE_CURATOR_MODEL, settings.PC_BASE_CURATOR_MODEL = "gemma4:26b-a4b-it-qat", "gemma4:31b"
+    settings.PITCHER_MODEL = ""
+    oh.forget_judge_scores()
     settings.OLLAMA_PC_ENDPOINT = "http://pc:11434"
     settings.PC_AGENT_URL, settings.PC_AGENT_TOKEN = "http://pc:11435", "t" * 24
     pc_host._state.update(available=False, draining=False, misses=0, busy=False, snapshot=None)

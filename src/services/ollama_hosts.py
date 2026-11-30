@@ -13,7 +13,9 @@ what the routing decides on:
     role       PC on and free     PC off, asleep, shutting down or gaming
     chat       PC                 OLLAMA_ENDPOINT (the NAS)
     curator    PC                 NAS
-    judge      PC                 raises PcUnavailable - deletion runs wait;
+    judge      PC                 NAS when its judge scores within JUDGE_TIE
+                                  of the PC's (judge_waits_for_pc); else
+                                  raises PcUnavailable - deletion runs wait;
                                   NAS once the PC has not been free for
                                   JUDGE_FALLBACK_HOURS (judge_fallback)
     enrich     NAS, always (ENRICH_ON_PC=true: PC when free, else NAS)
@@ -165,7 +167,7 @@ def host_for(role: str) -> OllamaHost:
         return main_host()
     if pc_usable():
         return pc
-    if role in PC_ONLY and not judge_fallback():
+    if role in PC_ONLY and judge_waits_for_pc() and not judge_fallback():
         from src.services.pc_host import node_name
         raise PcUnavailable(f"'{role}' waits for {node_name()} (off, busy or shutting down)")
     return main_host()
@@ -215,9 +217,92 @@ def routed_host(role: str) -> Optional[OllamaHost]:
 
 
 def judge_ready() -> bool:
-    """A deletion run can start now: not split, the PC is free, or it has
-    been away long enough for the NAS to judge (judge_fallback)."""
-    return not split() or pc_usable() or judge_fallback()
+    """A deletion run can start now: not split, the PC is free, the NAS
+    judges as well as the PC (judge_waits_for_pc), or the PC has been away
+    long enough for the NAS to judge (judge_fallback)."""
+    return not split() or pc_usable() or not judge_waits_for_pc() or judge_fallback()
+
+
+# ── which host judges, and with which model (2026-11-30) ────────────────────
+# The judge waited for the PC because the NAS's model judged worse. With a
+# dedicated deletion model on the NAS (gemma4:12b fits its 16 GB card) that
+# is no longer certain, so it is decided from the bench's scores: the PC is
+# still first while it is free (faster), but a busy PC makes the run wait
+# only when its judge is clearly better than the NAS's. JUDGE_TIE: the 12b
+# trails the 31b by 0.84 on the 40-title pass and leads it on the blind
+# 103-title pass - a gap that size is not a reason to hold deletions back.
+JUDGE_TIE = 1.0
+_HOSTS = ("main", "pc")
+
+
+def pitcher_hosts() -> frozenset:
+    """The hosts that bake and use the dedicated deletion model.
+    ``PITCHER_HOSTS`` ("main", "pc" or "main,pc"); blank keeps the rule from
+    before it existed: the PC on a split install, else this server. Empty
+    without PITCHER_MODEL (the split is off)."""
+    from src.config import settings
+    if not (getattr(settings, "PITCHER_MODEL", "") or "").strip():
+        return frozenset()
+    if not split():
+        return frozenset({"main"})
+    raw = (getattr(settings, "PITCHER_HOSTS", "") or "").strip().lower()
+    if not raw:
+        return frozenset({"pc"})
+    return frozenset(h.strip() for h in raw.split(",") if h.strip() in _HOSTS)
+
+
+def host_name(url: Optional[str]) -> str:
+    """"pc" for the node's Ollama, "main" for everything else."""
+    pc = pc_host()
+    if pc is not None and url and url.rstrip("/") == pc.url:
+        return "pc"
+    return "main"
+
+
+def judge_model(host: str) -> tuple:
+    """(base model, profile) that judges on ``host``: its deletion model
+    where one is set up there, else its curator."""
+    from src.config import settings
+    if host == "pc":
+        pc = pc_host()
+        base = (settings.PC_BASE_PITCHER_MODEL if "pc" in pitcher_hosts()
+                else settings.PC_BASE_CURATOR_MODEL)
+        return base, (pc.profile if pc else None)
+    base = (settings.BASE_PITCHER_MODEL if "main" in pitcher_hosts()
+            else settings.BASE_CURATOR_MODEL)
+    return base, main_host().profile
+
+
+_WAIT_CACHE = {"at": float("-inf"), "wait": True}
+
+
+def judge_waits_for_pc() -> bool:
+    """A busy PC holds deletion runs back: unless the NAS's judge scores
+    within JUDGE_TIE of the PC's in the bench matrix. Unknown scores keep
+    the wait (the rule before this existed). Cached for a minute: every
+    judge call routes through here."""
+    if not split():
+        return False
+    now = time.monotonic()
+    if now - _WAIT_CACHE["at"] < 60:
+        return _WAIT_CACHE["wait"]
+    from src.services.model_catalog import judge_score
+    try:
+        main_s, pc_s = judge_score(*judge_model("main")), judge_score(*judge_model("pc"))
+    except Exception as e:  # noqa: BLE001 - no matrix, no settings: wait as before
+        logger.debug("[deletions] judge scores unreadable: %s", e)
+        main_s = pc_s = None
+    wait = main_s is None or pc_s is None or main_s < pc_s - JUDGE_TIE
+    if not wait and _WAIT_CACHE["wait"]:
+        logger.info("[deletions] the server judges as well as the node (%s vs %s of 25): "
+                    "deletion runs no longer wait for it", main_s, pc_s)
+    _WAIT_CACHE.update(at=now, wait=wait)
+    return wait
+
+
+def forget_judge_scores() -> None:
+    """Settings changed (a deletion model switched): decide again."""
+    _WAIT_CACHE["at"] = float("-inf")
 
 
 def ollama_for(role: str) -> str:

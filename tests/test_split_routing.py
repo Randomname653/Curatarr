@@ -30,7 +30,8 @@ from src.services import process_monitor as pm  # noqa: E402
 
 TOKEN = "t" * 24
 KEYS = ("OLLAMA_PC_ENDPOINT", "PC_LLM_PROFILE", "PC_CURATOR_NUM_CTX", "PC_CURATOR_NUM_GPU",
-        "PC_AGENT_URL", "PC_AGENT_TOKEN")
+        "PC_AGENT_URL", "PC_AGENT_TOKEN", "BASE_CURATOR_MODEL", "PC_BASE_CURATOR_MODEL",
+        "PITCHER_MODEL", "PITCHER_HOSTS", "BASE_PITCHER_MODEL", "PC_BASE_PITCHER_MODEL")
 saved = {k: getattr(settings, k) for k in KEYS}
 main = settings.effective_ollama
 
@@ -61,6 +62,11 @@ try:
           all(oh.ollama_for(r) == main for r in oh.ROLES) and oh.judge_ready())
 
     # ── split, but no agent: the PC is never used blind ─────────────────────
+    # A 16 GB NAS's curator judges clearly below the PC's 31b (bench matrix),
+    # so the deletion run waits for the PC; the 12b case is further down.
+    settings.BASE_CURATOR_MODEL, settings.PC_BASE_CURATOR_MODEL = "gemma4:26b-a4b-it-qat", "gemma4:31b"
+    settings.PITCHER_MODEL = ""
+    oh.forget_judge_scores()
     settings.OLLAMA_PC_ENDPOINT = "http://pc:11434/"
     settings.PC_AGENT_URL, settings.PC_AGENT_TOKEN = "", None
     check("split without an agent: chat stays on the NAS", oh.ollama_for("chat") == main)
@@ -100,6 +106,24 @@ try:
     pc_host.goodbye("shutdown")
     check("goodbye: everything back on the NAS at once, the run waits",
           oh.ollama_for("curator") == main and raises_pc_unavailable("judge"))
+
+    # ── the deletion model on the NAS (2026-11-30) ──────────────────────────
+    # gemma4:12b on the NAS judges within JUDGE_TIE of the PC's 31b in the
+    # bench (22.01 vs 22.85), so a PC that is away no longer holds the run.
+    settings.PITCHER_MODEL, settings.PITCHER_HOSTS = "curatarr-pitcher", "main"
+    settings.BASE_PITCHER_MODEL = "gemma4:12b"
+    oh.forget_judge_scores()
+    check("12b on the NAS: the run judges on the NAS while the PC is away",
+          oh.ollama_for("judge") == main and oh.judge_ready() and not oh.judge_waits_for_pc())
+    check("...the NAS judges with the deletion model, the PC with its own curator",
+          oh.judge_model("main")[0] == "gemma4:12b" and oh.judge_model("pc")[0] == "gemma4:31b"
+          and oh.pitcher_hosts() == {"main"})
+    settings.PITCHER_HOSTS = ""
+    oh.forget_judge_scores()
+    check("blank PITCHER_HOSTS on a split install: the pitcher is the PC's, as before",
+          oh.pitcher_hosts() == {"pc"} and raises_pc_unavailable("judge"))
+    settings.PITCHER_MODEL = ""
+    oh.forget_judge_scores()
     poll(QUIET)
     poll(OSError("timed out"))
     check("one missed poll keeps the PC", oh.ollama_for("chat") == "http://pc:11434")

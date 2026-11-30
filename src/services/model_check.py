@@ -119,9 +119,9 @@ def curator_fit_warning() -> str:
 def host_plan(which: str = "main") -> dict:
     """What host ``which`` ("main" = OLLAMA_ENDPOINT, "pc" = OLLAMA_PC_ENDPOINT)
     is meant to run: its url and curator window, the bases to bake from, and
-    the model names the runtime will ask it for. On a split install the
-    pitcher lives on the PC only (deletion runs wait for it) and only the
-    main host embeds."""
+    the model names the runtime will ask it for. The pitcher lives on the
+    hosts ollama_hosts.pitcher_hosts names (blank PITCHER_HOSTS: the PC on a
+    split install) and only the main host embeds."""
     from src.config import settings
     from src.services import ollama_hosts
     try:
@@ -129,8 +129,9 @@ def host_plan(which: str = "main") -> dict:
         emb = effective_embedding_model()
     except Exception:  # noqa: BLE001 - no profile yet (fresh install, tests)
         emb = settings.EMBEDDING_MODEL
-    pitcher_on = bool((settings.PITCHER_MODEL or "").strip())
-    split = ollama_hosts.split()
+    # Which hosts carry the deletion model (PITCHER_HOSTS; blank = the PC
+    # on a split install, this server otherwise - the rule before it).
+    where = ollama_hosts.pitcher_hosts()
     if which == "pc":
         pc = ollama_hosts.pc_host()
         if pc is None:
@@ -138,7 +139,7 @@ def host_plan(which: str = "main") -> dict:
         plan = {"url": pc.url, "num_ctx": pc.num_ctx,
                 "curator": settings.PC_BASE_CURATOR_MODEL,
                 "summarizer": settings.PC_BASE_SUMMARIZER_MODEL,
-                "pitcher": settings.PC_BASE_PITCHER_MODEL if pitcher_on else None,
+                "pitcher": settings.PC_BASE_PITCHER_MODEL if "pc" in where else None,
                 "embedding": None}
     else:
         main = ollama_hosts.main_host()
@@ -149,7 +150,7 @@ def host_plan(which: str = "main") -> dict:
         plan = {"url": main.url, "num_ctx": _resolve_num_ctx(),
                 "curator": settings.BASE_CURATOR_MODEL,
                 "summarizer": settings.BASE_SUMMARIZER_MODEL,
-                "pitcher": settings.BASE_PITCHER_MODEL if (pitcher_on and not split) else None,
+                "pitcher": settings.BASE_PITCHER_MODEL if "main" in where else None,
                 "embedding": emb}
     bakes = [settings.CURATOR_MODEL, settings.SUMMARIZER_MODEL]
     if plan["pitcher"]:

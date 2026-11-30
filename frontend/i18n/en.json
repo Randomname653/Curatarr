@@ -416,7 +416,7 @@
  "auth.waiting_approval": "Waiting for approval…",
  "auth.waiting_auth": "Waiting for authentication…",
  "bell.saving": "Saving…",
- "bell.pitcher_switch_started": "Switching the deletion model to {model} in the background - the bell says when it is done.",
+ "bell.pitcher_switch_started": "Changing the deletion model in the background - the bell says when it is done.",
  "bell.pitcher_kept": "Kept. The bell asks again only when another model is recommended.",
  "bell.close": "Close notifications",
  "bell.contradiction": "contradiction",

@@ -622,7 +622,7 @@ async def pitcher_switch_endpoint(req: PitcherSwitchRequest, _admin=Depends(requ
     task = asyncio.create_task(ps.switch(todo))
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
-    return {"ok": True, "started": [t["host"] for t in todo], "model": ps.recommended()}
+    return {"ok": True, "started": [t["host"] for t in todo]}
 
 
 # Strong references: a bare create_task can be collected mid-run.

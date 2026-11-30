@@ -1,10 +1,14 @@
-"""The bell offers an existing install the recommended deletion model once.
+"""The bell offers an existing install the deletion-model setup the bench
+recommends for each of its hosts, once.
 
-2026-11-30: gemma4:12b replaced qwen3.8:27b as the recommended pitcher. An
-update must not change what an install runs (the config default stays
-qwen3.8 for .env files without the line), so the switch is offered in the
-bell: Switch rebuilds only curatarr-pitcher and writes .env after the bake
-stands; Keep is remembered.
+2026-11-30: gemma4:12b became the recommended pitcher. An update must not
+change what an install runs, so the switch is offered in the bell. Per host
+the advice is the first catalog pitcher that out-judges the host's curator
+in the bench matrix and fits; on a split install with a 16 GB NAS (MoE
+curator) and a 24 GB PC (31b curator, qwen3.8 pitcher) that is: the 12b on
+the NAS, no pitcher on the PC - and then deletion runs stop waiting for the
+PC. Switch builds only curatarr-pitcher and writes .env after the bake
+stands; Keep is remembered for exactly that change.
 
     python tests/test_pitcher_switch.py
 """
@@ -14,142 +18,170 @@ import asyncio
 
 app_db()
 
-import src.services.model_check as mc  # noqa: E402
+from src.config import settings  # noqa: E402
+import src.services.host_advice as ha  # noqa: E402
 import src.services.notifications as nf  # noqa: E402
 import src.services.ollama_hosts as oh  # noqa: E402
 import src.services.pitcher_switch as ps  # noqa: E402
 import src.services.setup_wizard as sw  # noqa: E402
 
-REC, OLD = "gemma4:12b", "qwen3.8:27b"
-
-# A fake world: the bases each host bakes its pitcher from, what .env holds.
-env = {"base_pitcher_model": OLD, "pc_base_pitcher_model": OLD}
-world = {"split": False, "pc_free": True, "build_ok": {"main": True, "pc": True}, "built": []}
-URL = {"main": "http://main:11434", "pc": "http://pc:11434"}
-
-
-def fake_plan(which="main"):
-    key = "base_pitcher_model" if which == "main" else "pc_base_pitcher_model"
-    return {"url": URL[which], "num_ctx": 16384, "pitcher": env[key]}
+TWELVE, QWEN, MOE, BIG = "gemma4:12b", "qwen3.8:27b", "gemma4:26b-a4b-it-qat", "gemma4:31b"
+KEYS = ("OLLAMA_PC_ENDPOINT", "PITCHER_MODEL", "PITCHER_HOSTS", "BASE_PITCHER_MODEL",
+        "PC_BASE_PITCHER_MODEL", "BASE_CURATOR_MODEL", "PC_BASE_CURATOR_MODEL",
+        "LLM_PROFILE", "PC_LLM_PROFILE")
+saved = {k: getattr(settings, k) for k in KEYS}
+world = {"pc_free": True, "pc_card": 24.0, "build_ok": {}, "built": []}
+writes = []
+ENV_ATTR = {"base_pitcher_model": "BASE_PITCHER_MODEL", "pc_base_pitcher_model": "PC_BASE_PITCHER_MODEL",
+            "pitcher_hosts": "PITCHER_HOSTS", "pitcher_model": "PITCHER_MODEL"}
 
 
 async def fake_build(url, base, num_ctx):
-    host = "main" if url == URL["main"] else "pc"
-    world["built"].append((host, base, num_ctx))
-    return world["build_ok"][host]
-
-
-writes = []
+    host = oh.host_name(url)
+    world["built"].append((host, base))
+    return world["build_ok"].get(host, True)
 
 
 def fake_write_env(cfg):
     writes.append(dict(cfg))
-    env.update({k: cfg[k] for k in ("base_pitcher_model", "pc_base_pitcher_model") if k in cfg})
+    for k, attr in ENV_ATTR.items():
+        if k in cfg:
+            setattr(settings, attr, cfg[k])
 
 
-mc.host_plan = fake_plan
-oh.split = lambda: world["split"]
-oh.pc_usable = lambda: world["pc_free"]
 sw.build_pitcher_bake = fake_build
 sw.write_env = fake_write_env
-sw.current_env_config = lambda: dict(env)
+sw.current_env_config = lambda: {k: getattr(settings, a) for k, a in ENV_ATTR.items()}
+ps._reload = lambda: None
+oh.pc_usable = lambda: world["pc_free"]
+ha.node_card = lambda: {"vram_gb": world["pc_card"]}
 
 
-def reset(**kw):
-    env.update(base_pitcher_model=OLD, pc_base_pitcher_model=OLD)
-    world.update(split=False, pc_free=True, build_ok={"main": True, "pc": True}, built=[])
+def setup(split=True, nas_curator=MOE, pc_curator=BIG, pitcher=True, hosts="",
+          base=QWEN, pc_base=QWEN, **kw):
+    """A configured install. Defaults: the owner's - split, MoE on the NAS,
+    31b on the PC, the qwen3.8 pitcher on the PC (PITCHER_HOSTS blank)."""
+    settings.OLLAMA_PC_ENDPOINT = "http://pc:11434" if split else ""
+    settings.BASE_CURATOR_MODEL, settings.PC_BASE_CURATOR_MODEL = nas_curator, pc_curator
+    settings.LLM_PROFILE = settings.PC_LLM_PROFILE = "large"
+    settings.PITCHER_MODEL = "curatarr-pitcher" if pitcher else ""
+    settings.PITCHER_HOSTS, settings.BASE_PITCHER_MODEL, settings.PC_BASE_PITCHER_MODEL = hosts, base, pc_base
+    world.update(pc_free=True, pc_card=24.0, build_ok={}, built=[])
     world.update(kw)
     writes.clear()
+    ps._running["on"] = False
     ps.save_state({})
     ps.forget()
+    oh.forget_judge_scores()
 
 
-print("targets")
-reset()
-check("the catalog recommends gemma4:12b", ps.recommended() == REC)
-check("a qwen3.8 pitcher on the main host is a target",
-      [t["host"] for t in ps.targets()] == ["main"] and ps.targets()[0]["base"] == OLD)
-env["base_pitcher_model"] = None
-check("no pitcher (split off): nothing to offer", ps.targets() == [])
-env["base_pitcher_model"] = "mistral-small3.2:24b"
-check("a custom base outside the catalog is the owner's choice: never offered",
-      ps.targets() == [])
-env["base_pitcher_model"] = REC + ":latest"
-check("already on the recommended base (with :latest): nothing to offer", ps.targets() == [])
-reset(split=True)
-check("on a split install the node's pitcher is a target too",
-      sorted(t["host"] for t in ps.targets()) == ["main", "pc"])
+def by_host(changes):
+    return {c["host"]: (c["current"], c["desired"]) for c in changes}
 
-print("the bell")
-reset()
-items = ps.bell_items()
-check("one offer with Switch and Keep", len(items) == 1
-      and items[0]["action"]["key"] == "pitcher_switch"
-      and items[0]["secondary"]["key"] == "pitcher_keep"
-      and items[0]["kind"] == "pitcher_switch")
-check("...that names both models and says chat stays", OLD in items[0]["text"]
-      and REC in items[0]["text"] and "chat stays" in items[0]["text"])
-check("the provider is registered for admins, answered in the bell",
-      (nf._pitcher_switch_items, True) in nf.PROVIDERS and "pitcher_switch" in nf._BELL_ONLY)
 
-print("keep")
-reset()
-ps.keep()
-check("Keep is remembered: the bell is quiet", ps.bell_items() == [])
-check("...and a switch is not started by it", world["built"] == [] and writes == [])
-ps.save_state({"kept": [f"{OLD}->some-older:7b"]})
-ps.forget()
-check("Keep holds for its pair only: another recommendation asks again",
-      len(ps.bell_items()) == 1)
-
-print("switch")
-reset()
-todo = ps.start()
-check("start marks the switch running; the bell shows it without a button",
-      ps.bell_items()[0]["action"] is None and "Switching" in ps.bell_items()[0]["title"])
 try:
-    ps.start()
-    check("a second start while running is refused", False)
-except RuntimeError:
-    check("a second start while running is refused", True)
-res = asyncio.run(ps.switch(todo))
-check("only the pitcher bake is built, from the recommended base, at the host's window",
-      world["built"] == [("main", REC, 16384)])
-check(".env gets the new base after the bake stood", writes
-      and writes[-1]["base_pitcher_model"] == REC and res["switched"] == ["main"])
-check("done: the bell is quiet and the switch is no longer running",
-      ps.bell_items() == [] and not ps._running["on"])
+    print("advice")
+    setup()
+    check("owner's split: the NAS gets the 12b, the PC drops qwen3.8 (its 31b judges better)",
+          by_host(ps.changes()) == {"main": (None, TWELVE), "pc": (QWEN, None)})
+    setup(split=False, nas_curator=MOE, base=QWEN)
+    check("one 16 GB host with the MoE and a qwen3.8 pitcher: the 12b instead",
+          by_host(ps.changes()) == {"main": (QWEN, TWELVE)})
+    setup(split=False, nas_curator=BIG, base=QWEN)
+    check("one 24 GB host with the 31b: drop the pitcher, the curator judges best",
+          by_host(ps.changes()) == {"main": (QWEN, None)})
+    setup(split=False, nas_curator=MOE, base=TWELVE)
+    check("already as advised: nothing to offer", ps.changes() == [])
+    setup(split=False, nas_curator=MOE, base="mistral-small3.2:24b")
+    check("a pitcher outside the catalog is the owner's choice: left alone", ps.changes() == [])
+    setup(pitcher=False)
+    check("split off (no PITCHER_MODEL): no second model is talked into", ps.changes() == [])
+    setup(split=False, nas_curator="llama3.3:70b", base=QWEN)
+    check("a curator the bench never scored: no advice", ps.changes() == [])
+    setup(pc_curator=MOE, pc_base=QWEN, pc_card=8.0)
+    check("a node whose card is too small for the 12b keeps no pitcher there",
+          by_host(ps.changes()).get("pc") == (QWEN, None))
 
-reset()
-world["build_ok"]["main"] = False
-res = asyncio.run(ps.switch(ps.start()))
-check("a failed build leaves .env alone", writes == [] and res["failed"] == ["main"])
-items = ps.bell_items()
-check("...and the bell offers it again, saying the last switch did not finish",
-      len(items) == 1 and items[0]["severity"] == "warn" and "did not finish" in items[0]["text"])
+    print("the bell")
+    setup()
+    items = ps.bell_items()
+    check("one offer with Switch and Keep current", len(items) == 1
+          and items[0]["action"]["key"] == "pitcher_switch"
+          and items[0]["secondary"]["key"] == "pitcher_keep")
+    text = items[0]["text"]
+    check("...naming both hosts' changes with the bench scores",
+          TWELVE in text and QWEN in text and "22.01" in text and "21.26" in text and "22.85" in text)
+    check("...and that deletion runs then stop waiting for the node", "no longer wait" in text)
+    setup(pc_free=False)
+    check("a busy node does not hide the offer: dropping its pitcher needs no build",
+          len(ps.bell_items()) == 1 and "waits until it is free" not in ps.bell_items()[0]["text"])
+    check("the provider is registered for admins, answered in the bell",
+          (nf._pitcher_switch_items, True) in nf.PROVIDERS and "pitcher_switch" in nf._BELL_ONLY)
 
-reset(split=True)
-world["build_ok"]["pc"] = False
-res = asyncio.run(ps.switch(ps.start()))
-check("split: the host that built is switched, the one that failed is not",
-      env["base_pitcher_model"] == REC and env["pc_base_pitcher_model"] == OLD
-      and res == {"switched": ["main"], "failed": ["pc"]})
+    print("keep")
+    setup()
+    ps.keep()
+    check("Keep is remembered: the bell is quiet, nothing built or written",
+          ps.bell_items() == [] and world["built"] == [] and writes == [])
+    ps.save_state({"kept": ["main:none->other:7b"]})
+    ps.forget()
+    check("Keep holds for its change only: another change asks again", len(ps.bell_items()) == 1)
 
-reset(split=True, pc_free=False)
-try:
-    ps.start()
-    check("a busy node refuses the switch (it would build on a gaming card)", False)
-except RuntimeError as e:
-    check("a busy node refuses the switch (it would build on a gaming card)",
-          "busy" in str(e) and not ps._running["on"])
+    print("switch")
+    setup(pc_free=False)
+    todo = ps.start()
+    check("start marks it running; the bell shows that without a button",
+          ps.bell_items()[0]["action"] is None)
+    try:
+        ps.start()
+        check("a second start while running is refused", False)
+    except RuntimeError:
+        check("a second start while running is refused", True)
+    res = asyncio.run(ps.switch(todo))
+    check("only the NAS builds - the 12b; the busy PC needs no build",
+          world["built"] == [("main", TWELVE)] and res["switched"] == ["main", "pc"])
+    check(".env: the deletion model now lives on the NAS, the PC's base untouched",
+          writes[-1]["pitcher_hosts"] == "main" and writes[-1]["base_pitcher_model"] == TWELVE
+          and settings.PC_BASE_PITCHER_MODEL == QWEN and settings.PITCHER_MODEL == "curatarr-pitcher")
+    oh.forget_judge_scores()
+    check("afterwards nothing is left to offer, and the run no longer waits for the PC",
+          ps.changes() == [] and not oh.judge_waits_for_pc() and not ps._running["on"])
 
-reset()
-env["base_pitcher_model"] = REC
-try:
-    ps.start()
-    check("nothing to switch is a ValueError (404)", False)
-except ValueError:
-    check("nothing to switch is a ValueError (404)", True)
+    setup()
+    world["build_ok"]["main"] = False
+    res = asyncio.run(ps.switch(ps.start()))
+    check("a failed NAS build: nothing is written - the PC keeps its pitcher for now",
+          writes == [] and res["switched"] == [] and settings.PITCHER_MODEL == "curatarr-pitcher")
+    items = ps.bell_items()
+    check("...and the bell offers it again, saying the last switch did not finish",
+          len(items) == 1 and items[0]["severity"] == "warn" and "did not finish" in items[0]["text"])
+
+    setup(split=False, nas_curator=BIG, base=QWEN)
+    asyncio.run(ps.switch(ps.start()))
+    check("one 24 GB host: dropping the last pitcher switches the split off",
+          writes[-1].get("pitcher_model") == "" and world["built"] == [])
+
+    # The NAS is already as advised; the PC (MoE curator) should get the 12b.
+    setup(pc_curator=MOE, pc_card=24.0, pc_free=False, nas_curator=MOE, hosts="main,pc",
+          base=TWELVE, pc_base=QWEN)
+    try:
+        ps.start()
+        check("only a build on the busy node left: refused until it is free", False)
+    except RuntimeError as e:
+        check("only a build on the busy node left: refused until it is free",
+              "busy" in str(e) and not ps._running["on"])
+    check("...and the bell says that part waits", "waits until it is free" in ps.bell_items()[0]["text"])
+
+    setup(split=False, nas_curator=MOE, base=TWELVE)
+    try:
+        ps.start()
+        check("nothing to change is a ValueError (404)", False)
+    except ValueError:
+        check("nothing to change is a ValueError (404)", True)
+finally:
+    for k, v in saved.items():
+        setattr(settings, k, v)
+    oh.forget_judge_scores()
 
 print("wiring")
 import inspect  # noqa: E402
@@ -172,6 +204,6 @@ except ValidationError:
     check("...and takes only switch or keep",
           PitcherSwitchRequest(action="keep").action == "keep")
 check("new installs: the setup's default pitcher is the recommended one",
-      SetupCompleteRequest.model_fields["base_pitcher_model"].default == REC)
+      SetupCompleteRequest.model_fields["base_pitcher_model"].default == TWELVE)
 
 check.done()
