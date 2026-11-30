@@ -650,10 +650,10 @@ Blind bewertet von Sonnet-Agenten (scorer `sonnet-judge-blind` / `sonnet-mono-bl
 | qwen3.8:27b | 20,48 | 6 | 15,47 |
 | gemma4:31b (Anker) | 20,43 | 5 | 16,65 |
 
-- Die 12b schlägt qwen3.8 in jeder Spalte. Sie wird Default-Basis des Pitchers (`BASE_PITCHER_MODEL`, `PC_BASE_PITCHER_MODEL`) und erster Eintrag in `PITCHER_MODELS`; qwen3.8 bleibt als „Previous default“ im Katalog.
+- Die 12b schlägt qwen3.8 in jeder Spalte. Sie wird erster Eintrag in `PITCHER_MODELS` und Vorgabe des Setups (`.env.example`, Wizard); qwen3.8 bleibt als „Previous default“ im Katalog. Der Code-Default in `config.py` bleibt bewusst qwen3.8: Er gilt nur für eine `.env` ohne die Zeile, also für Installationen, die heute eine qwen3.8-Bake fahren.
 - **Matrix:** `matrix.pick_pitcher` gibt jeder Stufe einen Pitcher, wenn ein Katalog-Pitcher unter den Server-Einstellungen, dem Profil und dem Kontext des Stufen-Curators besser bewertet ist als der Curator selbst (`score25`, nur gescorte sub40-Läufe). Ergebnis: 12b auf 4–20 GB (22,01 gegen MoE 21,26), auf 24 GB keiner (31b-qat 22,76). Die Setup-Seite schaltet den Pitcher dort ein und wählt ihn vor, solange der Nutzer den Schalter nicht selbst bedient hat.
 - Auf 4–8 GB läuft die 12b ausgelagert (11,7–23,8 s pro Urteil gegen 7,9–19,5 s beim MoE). Für einen nächtlichen Löschlauf ist das vertretbar; die bessere Urteilsqualität wiegt mehr.
-- Bestehende Installationen: Ein Pitcher-Bake aus qwen3.8 meldet nach dem Update Drift im Log, der Neubau bleibt Sache des Besitzers.
+- Bestehende Installationen: Das Update ändert nichts. Wer den Pitcher auf qwen3.8 fährt, bekommt den Wechsel einmal in der Glocke angeboten (`services/pitcher_switch.py`): „Switch“ baut nur `curatarr-pitcher` neu und schreibt die `.env` erst danach, „Keep current“ wird je Paar alt→neu gemerkt.
 
 ## 4. Empfehlung und Roadmap
 

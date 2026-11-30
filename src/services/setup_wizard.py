@@ -971,6 +971,57 @@ async def pull_ollama_model(ollama_endpoint: str, model_name: str) -> bool:
         return False
 
 
+async def create_bake(ollama_endpoint: str, name: str, base_model: str, system_prompt: str,
+                      num_ctx: int = 8192) -> bool:
+    """One curatarr-* bake via Ollama /api/create: True only on its "success"."""
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=300) as client:
+            async with client.stream(
+                "POST",
+                f"{ollama_endpoint.rstrip('/')}/api/create",
+                json={
+                    # "model" is the current field; "name" is what older
+                    # Ollama builds read.
+                    "model": name,
+                    "name": name,
+                    "from": base_model,
+                    "system": system_prompt,
+                    "parameters": {
+                        "temperature": 0.7,
+                        "num_ctx": num_ctx,
+                    },
+                },
+            ) as resp:
+                if resp.status_code != 200:
+                    body = await resp.aread()
+                    logger.error("ollama create %s: HTTP %s — %s", name, resp.status_code, body.decode()[:200])
+                    return False
+                async for line in resp.aiter_lines():
+                    if not line:
+                        continue
+                    try:
+                        import json as _json
+                        data = _json.loads(line)
+                        if data.get("error"):
+                            logger.error("ollama create %s error: %s", name, data["error"])
+                            return False
+                        if data.get("status") == "success":
+                            return True
+                    except (ValueError, AttributeError):   # non-JSON / non-object line
+                        continue
+        # The stream ended without Ollama ever saying "success" — a dropped
+        # connection, not a finished build. build_models.py used to print
+        # "ready" for it.
+        logger.error("ollama create %s: stream ended without success", name)
+        return False
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        _safe_print(f"\n  ⚠️  Could not connect to Ollama at {ollama_endpoint}. Is it running?", flush=True)
+        return False
+    except Exception as e:
+        logger.error("Failed to create %s: %s", name, e)
+        return False
+
+
 async def build_ollama_models(ollama_endpoint: str,
                                base_curator: str,
                                base_summarizer: str,
@@ -1046,52 +1097,7 @@ async def build_ollama_models(ollama_endpoint: str,
 
     async def create_model(name: str, base_model: str, system_prompt: str,
                            num_ctx: int = 8192) -> bool:
-        try:
-            async with httpx.AsyncClient(verify=tls_context(), timeout=300) as client:
-                async with client.stream(
-                    "POST",
-                    f"{ollama_endpoint.rstrip('/')}/api/create",
-                    json={
-                        # "model" is the current field; "name" is what older
-                        # Ollama builds read.
-                        "model": name,
-                        "name": name,
-                        "from": base_model,
-                        "system": system_prompt,
-                        "parameters": {
-                            "temperature": 0.7,
-                            "num_ctx": num_ctx,
-                        },
-                    },
-                ) as resp:
-                    if resp.status_code != 200:
-                        body = await resp.aread()
-                        logger.error("ollama create %s: HTTP %s — %s", name, resp.status_code, body.decode()[:200])
-                        return False
-                    async for line in resp.aiter_lines():
-                        if not line:
-                            continue
-                        try:
-                            import json as _json
-                            data = _json.loads(line)
-                            if data.get("error"):
-                                logger.error("ollama create %s error: %s", name, data["error"])
-                                return False
-                            if data.get("status") == "success":
-                                return True
-                        except (ValueError, AttributeError):   # non-JSON / non-object line
-                            continue
-            # The stream ended without Ollama ever saying "success" — a dropped
-            # connection, not a finished build. build_models.py used to print
-            # "ready" for it.
-            logger.error("ollama create %s: stream ended without success", name)
-            return False
-        except (httpx.ConnectError, httpx.ConnectTimeout):
-            _safe_print(f"\n  ⚠️  Could not connect to Ollama at {ollama_endpoint}. Is it running?", flush=True)
-            return False
-        except Exception as e:
-            logger.error("Failed to create %s: %s", name, e)
-            return False
+        return await create_bake(ollama_endpoint, name, base_model, system_prompt, num_ctx)
 
     logger.info("Building curatarr-curator from %s...", base_curator)
     results["curator"] = await create_model(
@@ -1125,6 +1131,20 @@ async def build_ollama_models(ollama_endpoint: str,
             results["pitcher"] = False
 
     return results
+
+
+async def build_pitcher_bake(ollama_endpoint: str, base_pitcher: str, num_ctx: int) -> bool:
+    """Only curatarr-pitcher, from *base_pitcher* (pulled when missing): the
+    bell's deletion-model switch. The curator and the summariser bakes stay
+    as they are - a rebuild there is the owner's call (model_autobuild). On
+    failure the old pitcher bake stays, /api/create only replaces on success."""
+    if not await model_exists(ollama_endpoint, base_pitcher):
+        if not await pull_ollama_model(ollama_endpoint, base_pitcher):
+            logger.error("pitcher switch: pull of %s failed", base_pitcher)
+            return False
+    logger.info("Building curatarr-pitcher from %s...", base_pitcher)
+    return await create_bake(ollama_endpoint, "curatarr-pitcher", base_pitcher,
+                             CURATOR_SYSTEM_PROMPT, int(num_ctx))
 
 
 # ── SETUP QUESTIONS SCHEMA ────────────────────────────────────────────────────

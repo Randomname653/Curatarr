@@ -111,7 +111,25 @@ const SYS_ACTIONS = {
   game_no: a => act('answerGameQuestion', a.arg, false),
   pc_update: () => act('updateNode'),
   run_job: a => act('retryJobFromBell', a.arg, EL),
+  pitcher_switch: () => act('answerPitcherSwitch', 'switch', EL),
+  pitcher_keep: () => act('answerPitcherSwitch', 'keep', EL),
 };
+
+// "A better deletion model is available" (services/pitcher_switch): Switch
+// rebuilds only the deletion model in the background; Keep is remembered.
+export async function answerPitcherSwitch(action, btn) {
+  btnBusy(btn, t(action === 'switch' ? 'activity.starting' : 'bell.saving'));
+  try {
+    const r = await api('/api/setup/pitcher-switch', 'POST', {action});
+    toast(action === 'switch' ? t('bell.pitcher_switch_started', {model: r.model || ''})
+                              : t('bell.pitcher_kept'), action === 'switch' ? 'info' : 'success');
+    btnDone(btn, null, {keepDisabled: true});
+  } catch (e) {
+    toast(_errMsg(e), e.status === 409 ? 'info' : 'danger');
+    btnDone(btn);
+  }
+  loadUnreadMessages();
+}
 
 // "Curatarr can't reach Plex" (services/sync_health): run the job that talks
 // to it now, the Scheduled tab's Run now. The notice goes by itself once a

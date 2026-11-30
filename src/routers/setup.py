@@ -18,7 +18,7 @@ import logging
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional
+from typing import Literal, Optional
 
 from src.config import settings
 from src.routers.auth import require_admin_or_first_run, require_admin
@@ -598,6 +598,35 @@ async def build_models_endpoint(
         "summarizer": results.get("summarizer", False),
         "pitcher": results.get("pitcher"),
     }
+
+
+class PitcherSwitchRequest(BaseModel):
+    action: Literal["switch", "keep"]
+
+
+@router.post("/pitcher-switch")
+async def pitcher_switch_endpoint(req: PitcherSwitchRequest, _admin=Depends(require_admin)):
+    """The bell's answer to "a better deletion model is available"
+    (services/pitcher_switch): ``switch`` rebuilds only the pitcher bake from
+    the recommended base, in the background, and writes .env once it stands;
+    ``keep`` remembers the decision."""
+    from src.services import pitcher_switch as ps
+    if req.action == "keep":
+        return {"ok": True, "kept": await asyncio.to_thread(ps.keep)}
+    try:
+        todo = await asyncio.to_thread(ps.start)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    task = asyncio.create_task(ps.switch(todo))
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+    return {"ok": True, "started": [t["host"] for t in todo], "model": ps.recommended()}
+
+
+# Strong references: a bare create_task can be collected mid-run.
+_bg_tasks: set = set()
 
 
 # ── post-setup: see and change what the wizard configured ───────────────────

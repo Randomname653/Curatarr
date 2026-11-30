@@ -121,6 +121,11 @@ PITCHER_MODELS = [
                   "(80 % same verdicts, one cut of a title the 31b keeps hard), "
                   "no rule breaks in the blind pass, 2.2 s a verdict. Fails the "
                   "chat bench, so it judges deletions ONLY and never chats."),
+        # What the bell says to an install that still runs an older pitcher
+        # (services/pitcher_switch) - plain words, no bench jargon.
+        "why": ("on 103 test titles it agreed more often with the reference model, "
+                "wrongly cut a title the reference keeps once instead of four times, "
+                "and needs about 9 GB of graphics memory instead of 18"),
     },
     {
         "model": "qwen3.8:27b",
