@@ -23,7 +23,7 @@ Condensed release history, newest first.
   longer wait for a PC that is off or running a game (#393).
 - **Fixed:** after the deletion model switch the bell now says it is done, as it promised: what
   judges deletions where now, whether runs still wait for the PC, and which old model still
-  takes disk space. Before, the "Changing the deletion model" notice only disappeared.
+  takes disk space. Before, the "Changing the deletion model" notice only disappeared (#394).
 
 ---
 
