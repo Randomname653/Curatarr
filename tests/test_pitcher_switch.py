@@ -146,6 +146,17 @@ try:
     oh.forget_judge_scores()
     check("afterwards nothing is left to offer, and the run no longer waits for the PC",
           ps.changes() == [] and not oh.judge_waits_for_pc() and not ps._running["on"])
+    items = ps.bell_items()
+    check("the bell says it is done (it promised to): one notice with OK",
+          len(items) == 1 and items[0]["title"] == "Deletion model changed"
+          and items[0]["action"]["key"] == "pitcher_ack")
+    done = items[0]["text"] if items else ""
+    check("...naming what judges where now", f"with {TWELVE} now" in done
+          and f"chat model {BIG} now" in done)
+    check("...that runs no longer wait for the PC, and which old model still takes disk",
+          "no longer wait" in done and f"ollama rm {QWEN}" in done)
+    ps.ack()
+    check("OK clears it", ps.bell_items() == [])
 
     setup()
     world["build_ok"]["main"] = False
@@ -199,10 +210,11 @@ check("...and is admin-only",
       is require_admin)
 try:
     PitcherSwitchRequest(action="delete")
-    check("...and takes only switch or keep", False)
+    check("...and takes only switch, keep or ack", False)
 except ValidationError:
-    check("...and takes only switch or keep",
-          PitcherSwitchRequest(action="keep").action == "keep")
+    check("...and takes only switch, keep or ack",
+          PitcherSwitchRequest(action="keep").action == "keep"
+          and PitcherSwitchRequest(action="ack").action == "ack")
 check("new installs: the setup's default pitcher is the recommended one",
       SetupCompleteRequest.model_fields["base_pitcher_model"].default == TWELVE)
 
