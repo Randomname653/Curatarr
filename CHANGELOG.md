@@ -32,6 +32,8 @@ Condensed release history, newest first.
   analysis like any other; Keep there now holds it off like a Keep on a card (#385).
 - **Security:** the live task list in an open tab stops after a sign-out or deactivation and drops
   the server's tasks when the admin role is taken away, instead of running on until it reconnects (#387).
+- **Fixed:** Back after deletion keeps keyboard focus when a title is dismissed, kept or
+  deleted again, instead of dropping it to the top of the page (#386).
 
 ---
 
