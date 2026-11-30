@@ -329,12 +329,33 @@ def quality_score(by_scorer: dict) -> dict:
     return {"score25": score, "judge25": judge, "notes25": notes, "provisional": judge is None}
 
 
+def pick_pitcher(opts: list[dict], rec: dict | None, pitchers: set[str] | None) -> dict | None:
+    """The dedicated deletion judge a card gets with its curator package, or
+    None. A pitcher shares the Ollama server and LLM_PROFILE with the curator
+    (the deletion run reads the same settings), so only packages measured
+    with the curator's profile, context and server settings count. It must
+    judge better than the curator itself: the split costs a second model and
+    a swap per run, so a pitcher that only matches the curator is not worth
+    it (24 GB: the 31b-qat curator out-judges every pitcher, 2026-11-30)."""
+    if not rec or not pitchers:
+        return None
+    same = [o for o in opts if o["model"] in pitchers and o["model"] != rec["model"]
+            and o.get("profile") == rec.get("profile") and o.get("num_ctx") == rec.get("num_ctx")
+            and o.get("server") == rec.get("server") and not o["quality"]["provisional"]
+            and (o["quality"]["score25"] or 0) > (rec["quality"]["score25"] or 0)]
+    if not same:
+        return None
+    best = max(o["quality"]["score25"] for o in same)
+    return dict(_fastest([o for o in same if o["quality"]["score25"] == best]))
+
+
 def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
-          allowed: set[str] | None = None) -> dict:
+          allowed: set[str] | None = None, pitchers: set[str] | None = None) -> dict:
     """``allowed``: the models the wizard may offer (the catalog's curator
     entries). A model reaches the setup only through a deliberate catalog
     entry, so everything else stays out of the tiers - qwen3.8 benches well
-    but failed the chat bench and is a pitcher-only option."""
+    but failed the chat bench and is a pitcher-only option. ``pitchers``: the
+    catalog's pitcher entries, offered per tier through ``pick_pitcher``."""
     runs = ledger.runs()
     quality = [r for r in runs if r["phase"] == "quality"]
     perf = [r for r in runs if r["phase"] == "perf"
@@ -414,8 +435,6 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
         q = qual_by.get((p["model_key"], s.get("profile"), s.get("server")))
         if not q or not q["ok"]:
             continue
-        if allowed is not None and ledger.model(p["model_key"])["ref"] not in allowed:
-            continue
         ok, _ = perf_ok(m)
         if not ok:
             continue
@@ -464,7 +483,8 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
 
     tiers = {}
     for t in TIERS_GB:
-        opts = sorted(options.get(t, []), key=rank, reverse=True)
+        opts = sorted((o for o in options.get(t, [])
+                       if allowed is None or o["model"] in allowed), key=rank, reverse=True)
         # One entry per model: its best package at this tier. Among packages
         # of the same quality (KV variants inherit one score) the KV
         # preference applies, so q4 must be KV_PRECISION_GAIN faster than q8.
@@ -477,7 +497,8 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
                 uniq.append(_fastest(same))
         rec = recommend(uniq)
         tiers[str(t)] = {"recommended": rec,
-                         "alternatives": [o for o in uniq if o is not rec][:3]}
+                         "alternatives": [o for o in uniq if o is not rec][:3],
+                         "pitcher": pick_pitcher(options.get(t, []), rec, pitchers)}
     # Measured footprints for the catalog: MiB per context window, per model
     # and server setting — what the wizard checks a card against.
     footprints: dict = {}

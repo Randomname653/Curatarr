@@ -607,7 +607,7 @@ def write_env(config: dict) -> None:
         # The node's own package (a split install; unused without one).
         f"PC_BASE_CURATOR_MODEL={_given(config, 'pc_base_curator_model', 'PC_BASE_CURATOR_MODEL', 'gemma4:31b')}",
         f"PC_BASE_SUMMARIZER_MODEL={_given(config, 'pc_base_summarizer_model', 'PC_BASE_SUMMARIZER_MODEL', 'granite4.1:8b')}",
-        f"PC_BASE_PITCHER_MODEL={_given(config, 'pc_base_pitcher_model', 'PC_BASE_PITCHER_MODEL', 'qwen3.8:27b')}",
+        f"PC_BASE_PITCHER_MODEL={_given(config, 'pc_base_pitcher_model', 'PC_BASE_PITCHER_MODEL', 'gemma4:12b')}",
         f"PC_LLM_PROFILE={_given(config, 'pc_llm_profile', 'PC_LLM_PROFILE', 'large')}",
         f"PC_CURATOR_NUM_CTX={_given(config, 'pc_curator_num_ctx', 'PC_CURATOR_NUM_CTX', 0)}",
         f"PC_CURATOR_NUM_GPU={_given(config, 'pc_curator_num_gpu', 'PC_CURATOR_NUM_GPU', 99)}",
@@ -1264,7 +1264,7 @@ SETUP_FIELDS = [
     {
         "id": "base_pitcher_model",
         "label": "Judge model",
-        "placeholder": "qwen3.8:27b",
+        "placeholder": "gemma4:12b",
         "required": False,
         "help": "Base model for the deletion judge bake.",
         "category": "ollama",

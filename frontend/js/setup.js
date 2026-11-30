@@ -275,7 +275,7 @@ function aiStepHtml() {
       <div class="wiz-card">
         <label class="row pointer"><input type="checkbox" class="switch" id="s-pitcher-enable" ${actOn('change', 'togglePitcherWrap', EL)} ${d.enable_pitcher ? 'checked' : ''}><b class="grow">${th('setup.v2.judge_title')}</b></label>
         <p class="fs-12 t2 mt-6">${th('setup.v2.pitcher_hint')}</p>
-        <div id="s-pitcher-wrap" class="row mt-8"${d.enable_pitcher ? '' : ' hidden'}>${sel('s-pitcher-model', 'qwen3.8:27b', th('setup.pitcher_model'), changed)}<span class="wiz-have" data-have="s-pitcher-model"></span></div>
+        <div id="s-pitcher-wrap" class="row mt-8"${d.enable_pitcher ? '' : ' hidden'}>${sel('s-pitcher-model', 'gemma4:12b', th('setup.pitcher_model'), changed)}<span class="wiz-have" data-have="s-pitcher-model"></span></div>
         <div id="pitcher-note" class="hint"></div>
       </div>
     </div>
@@ -602,7 +602,7 @@ export function collectStep() {
     d.base_summarizer_model = document.getElementById('s-summarizer-model')?.value || 'granite4.1:8b';
     d.embedding_model = document.getElementById('s-embed-model')?.value || 'nomic-embed-text-v2-moe';
     state.setupData.enable_pitcher = !!document.getElementById('s-pitcher-enable')?.checked;
-    d.base_pitcher_model = document.getElementById('s-pitcher-model')?.value || 'qwen3.8:27b';
+    d.base_pitcher_model = document.getElementById('s-pitcher-model')?.value || 'gemma4:12b';
     d.vram_gb = parseFloat(document.getElementById('s-vram')?.value) || d.vram_gb || null;
     state.setupData.llm_cpu_lane = !!document.getElementById('s-cpu-lane')?.checked;
     state.setupData.llm_cpu_threads = parseInt(document.getElementById('s-cpu-threads')?.value, 10) || 6;
@@ -753,7 +753,7 @@ export async function refreshModelRecs() {
     renderRecSelect('s-embed-model', r.embedding, r.installed, 'embed');
     renderRecSelect('s-pitcher-model', r.pitcher, r.installed, 'chat');
     const pn = document.getElementById('pitcher-note');
-    if (pn) pn.textContent = r.pitcher_note || '';
+    if (pn) pn.textContent = _applyPackagePitcher(r.package) || r.pitcher_note || '';
     if (panel) panel.innerHTML = (r.floor_note
       ? `<div class="t-amber test-status">${SVG_WARN} ${esc(r.floor_note)}</div>`
       : '') + renderHardwarePackage(r.package);
@@ -783,6 +783,30 @@ export function onSetupCuratorChange() {
       ? t('setup.bench_values', {model, gb: pkg.tier_gb})
       : t('setup.bench_unmeasured', {model: model || t('setup.this_model'), gb: pkg.tier_gb});
   }
+}
+
+// The bench's dedicated deletion judge for this card (matrix pick_pitcher):
+// preselected, and the split switched on unless the user already set the
+// switch themselves. Returns the note that says why, or '' without one.
+export function _applyPackagePitcher(pkg) {
+  const p = pkg?.pitcher, rec = pkg?.recommended;
+  const box = document.getElementById('s-pitcher-enable');
+  const auto = box && !state.setupData.pitcher_touched;
+  const show = on => {
+    box.checked = on;
+    document.getElementById('s-pitcher-wrap').hidden = !on;
+    state.setupData.pitcher_auto = on;
+  };
+  if (!p || !rec) {
+    // Another card size without a pitcher undoes only what we switched on.
+    if (auto && state.setupData.pitcher_auto) show(false);
+    return '';
+  }
+  const sel = document.getElementById('s-pitcher-model');
+  if (sel && [...sel.options].some(o => o.value === p.model)) sel.value = p.model;
+  if (auto) show(true);
+  return t('setup.v2.pitcher_recommended', {model: p.model,
+    p: p.quality?.score25 ?? '?', c: rec.quality?.score25 ?? '?'});
 }
 
 export function _applyPackageProfile(rec) {
@@ -1132,7 +1156,11 @@ export function logoutHere() {
 }
 
 // The Pitcher checkbox shows or hides the model picker beneath it.
-export function togglePitcherWrap(el) { document.getElementById('s-pitcher-wrap').hidden = !el.checked; renderAiPlan(); }
+export function togglePitcherWrap(el) {
+  state.setupData.pitcher_touched = true;
+  document.getElementById('s-pitcher-wrap').hidden = !el.checked;
+  renderAiPlan();
+}
 
 // A select in the advanced section changed: the plan above follows it.
 export function setupModelChanged() { renderAiPlan(); }

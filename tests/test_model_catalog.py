@@ -58,8 +58,30 @@ for e in PITCHER_MODELS:
               row is not None and "pipeline" in (row.get("verdict_role") or "").lower())
 check("recommendation carries the pitcher role",
       "pitcher" in recommend_models(24.0) and recommend_models(24.0)["pitcher"][0]["fits"] is True)
-check("12 GB: the pitcher note explains single-bake mode",
-      recommend_models(12.0)["pitcher_note"] is not None)
+check("8 GB: the pitcher note explains single-bake mode",
+      recommend_models(8.0)["pitcher_note"] is not None)
+check("the catalog's first pitcher is gemma4:12b (2026-11-30 judge bench)",
+      PITCHER_MODELS[0]["model"] == "gemma4:12b")
+_mx = load_matrix() or {}
+for _t, _row in (_mx.get("tiers") or {}).items():
+    _p = _row.get("pitcher")
+    if _p:
+        check(f"matrix {_t} GB: the pitcher is a catalog pitcher that out-judges the curator "
+              f"under the curator's server settings",
+              _p["model"] in {e["model"] for e in PITCHER_MODELS}
+              and _p["quality"]["score25"] > _row["recommended"]["quality"]["score25"]
+              and _p["server"] == _row["recommended"]["server"]
+              and _p["profile"] == _row["recommended"]["profile"])
+_pkg16 = hardware_package(16.0, "NVIDIA GeForce RTX 4080", set(), matrix=_mx, ram_gb=64.0)
+check("16 GB package carries the bench's pitcher",
+      bool(_pkg16) and (_pkg16.get("pitcher") or {}).get("model") == "gemma4:12b"
+      and _pkg16["pitcher"]["installed"] is False)
+_pkg24 = hardware_package(24.0, "NVIDIA GeForce RTX 4090", set(), matrix=_mx, ram_gb=64.0)
+check("24 GB package has no pitcher: the 31b-qat curator judges best itself",
+      bool(_pkg24) and _pkg24.get("pitcher") is None)
+_low = hardware_package(4.0, None, None, matrix=_mx, ram_gb=8.0)
+check("a host without RAM for the pitcher's offload gets none",
+      bool(_low) and _low.get("pitcher") is None)
 
 check("the production base is the catalog's first curator entry",
       CURATOR_MODELS[0]["model"] == "gemma4:31b"

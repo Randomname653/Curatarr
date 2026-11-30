@@ -350,7 +350,7 @@ class SetupCompleteRequest(BaseModel):
     # Two-bake split: a dedicated deletion-judge bake (benchmarked better
     # at pitches than the chat curator). Off unless the wizard turns it on.
     enable_pitcher: bool = False
-    base_pitcher_model: str = "qwen3.8:27b"
+    base_pitcher_model: str = "gemma4:12b"
     # Sharing the card with another program (src/services/llm_lane.py).
     gpu_pressure_gate: bool = True
     llm_cpu_lane: bool = True

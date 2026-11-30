@@ -142,8 +142,13 @@ class Settings(BaseSettings):
     # the curator bake (graceful degradation for installs without the bake).
     # The 4090 (24 GB) can never co-host both bakes — llm_priority's
     # evict_others choreographs the swaps.
+    # 2026-11-30: the default base moved to gemma4:12b. On all 103 bench
+    # titles it agrees with the gemma4:31b reference on 80 % of verdicts
+    # (qwen3.8: 69 %), cuts a title the 31b keeps hard once (qwen3.8: 4x),
+    # scores higher in the blind judge pass with no rule breaks, and needs
+    # 9 GB instead of 18 at 2.2 s a verdict. It too failed the chat bench.
     PITCHER_MODEL: str = ""
-    BASE_PITCHER_MODEL: str = "qwen3.8:27b"
+    BASE_PITCHER_MODEL: str = "gemma4:12b"
     # ── Why granite4.1:8b again (after Phase A briefly used 3b)? ──────────
     # Phase A (2026-05-24 finale, single v5 prompt, 200 items × 4 models)
     # picked granite4.1:3b based on best curated pass-rate at the time.
@@ -372,7 +377,7 @@ class Settings(BaseSettings):
     AUTO_BUILD_MODELS: bool = False
     PC_BASE_CURATOR_MODEL: str = "gemma4:31b"
     PC_BASE_SUMMARIZER_MODEL: str = "granite4.1:8b"
-    PC_BASE_PITCHER_MODEL: str = "qwen3.8:27b"
+    PC_BASE_PITCHER_MODEL: str = "gemma4:12b"
     # Ask GitHub (anonymously, hourly) whether a newer build is published;
     # admins then see "Update available" under the sidebar (services/update_check.py).
     UPDATE_CHECK: bool = True

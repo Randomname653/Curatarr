@@ -113,14 +113,23 @@ EMBEDDING_MODELS = [
 # alone, exactly like the curator - but it is an OPTION, never a floor.
 PITCHER_MODELS = [
     {
+        "model": "gemma4:12b",
+        "vram_gb": 8.0,
+        "verified": True,
+        "label": "Recommended for the two-bake split",
+        "notes": ("Closest to the 31b reference on the 103-title judge bench "
+                  "(80 % same verdicts, one cut of a title the 31b keeps hard), "
+                  "no rule breaks in the blind pass, 2.2 s a verdict. Fails the "
+                  "chat bench, so it judges deletions ONLY and never chats."),
+    },
+    {
         "model": "qwen3.8:27b",
         "vram_gb": 17.7,
         "verified": True,
-        "label": "Recommended for the two-bake split",
-        "notes": ("Pipeline-bench winner for deletion pitches: collision "
-                  "flagging, data-bound refusals, 2.4x the curator's speed. "
-                  "Fails the chat bench (sycophancy, confabulation) - which is "
-                  "why it judges deletions ONLY and never chats."),
+        "label": "Previous default",
+        "notes": ("The 2026-08 pipeline-bench winner. On the 103-title judge "
+                  "bench (2026-11-30) it cuts more than the 12b and four times "
+                  "a title the 31b keeps hard, at twice the VRAM."),
     },
 ]
 
@@ -376,8 +385,19 @@ def hardware_package(vram_gb: float | None, gpu_name: str | None = None,
         out["estimate"] = {"gen_tok_s": round(gen * mine / theirs, 1),
                            "basis": f"measured {gen} tok/s on {measured_on}, "
                                     f"scaled by memory bandwidth ({mine} vs {theirs} GB/s)"}
+    # The bench's dedicated deletion judge for this card, when one judges
+    # better than the curator (hwbench.matrix.pick_pitcher). It is measured
+    # against the matrix's own recommendation, so a RAM fallback curator
+    # gets none, and neither does a host without RAM for its offload.
+    pitcher = row.get("pitcher") if not ram_fallback else None
+    p_need = ((pitcher or {}).get("expected") or {}).get("ram_need_gb")
+    if pitcher and ram_gb is not None and p_need is not None and p_need > ram_gb + 0.25:
+        pitcher = None
+    out["pitcher"] = dict(pitcher) if pitcher else None
     if installed is not None:
         norm = {m.split(":", 1)[0] if m.endswith(":latest") else m for m in installed}
         out["recommended"]["installed"] = rec["model"] in norm
+        if out["pitcher"]:
+            out["pitcher"]["installed"] = out["pitcher"]["model"] in norm
     out["example"] = model_example(rec["model"])
     return out

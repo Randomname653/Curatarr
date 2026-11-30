@@ -628,11 +628,12 @@ def cmd_status(args) -> None:
 def cmd_matrix(args) -> None:
     led = Ledger()
     _, ref = load_candidates()
-    allowed = None
+    allowed = pitchers = None
     if args.export:
-        from src.services.model_catalog import CURATOR_MODELS
+        from src.services.model_catalog import CURATOR_MODELS, PITCHER_MODELS
         allowed = {e["model"] for e in CURATOR_MODELS}
-    mx = matrix.build(led, reference_ref=ref, allowed=allowed)
+        pitchers = {e["model"] for e in PITCHER_MODELS}
+    mx = matrix.build(led, reference_ref=ref, allowed=allowed, pitchers=pitchers)
     md = matrix.render_md(mx)
     (DATA / "matrix.md").parent.mkdir(parents=True, exist_ok=True)
     (DATA / "matrix.md").write_text(md, encoding="utf-8")
