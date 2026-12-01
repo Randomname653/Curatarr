@@ -31,7 +31,7 @@ UNDO_DAYS = 7
 # Until this machine has been measured (probe() below): embeddinggemma on
 # the CPU over a copy of the owner's library, 2026-12-01 (Ryzen desktop).
 DOCS_PER_S = 10.7
-PHRASES_PER_S = 34.0
+PHRASES_PER_S = 46.0
 # The recommended model's speed against the one it replaces, both timed on
 # the same CPU (embedding bench, 2026-12-01). Used when only the current
 # model can be timed because the new one is not downloaded yet.
