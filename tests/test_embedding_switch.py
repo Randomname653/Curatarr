@@ -55,11 +55,12 @@ sw._probe["on"] = True
 timed: list = []
 
 
-def fake_rate(url, model, texts, fmt):
+def fake_rate(url, model, texts, fmt, seconds=None):
     timed.append((model, fmt, len(texts)))
     return 20.0
 
 
+_real_rate = sw._rate
 sw._rate = fake_rate
 installed = {"models": [{"name": "nomic-embed-text-v2-moe:latest"}]}
 
@@ -71,6 +72,34 @@ class _Tags:
 
 import httpx  # noqa: E402
 httpx.get = lambda url, timeout=None: _Tags()
+
+
+# _rate itself: batches round and round for the time budget, at least
+# three counted, the model-loading first call not among them.
+posts: list = []
+
+
+class _Client:
+    def __init__(self, **kw):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def post(self, url, json=None):
+        posts.append(len(json["input"]))
+        return type("R", (), {"raise_for_status": lambda s: None})()
+
+
+_real_client = httpx.Client
+httpx.Client = _Client
+r = _real_rate("http://x", "m", [f"t{i}" for i in range(40)], "{}", seconds=0)
+httpx.Client = _real_client
+check("probe rate: the median of at least three timed batches after an uncounted warm-up",
+      r > 0 and posts == [32, 32, 8, 32])
 
 
 # ── a new install starts on the recommended model ────────────────────────────

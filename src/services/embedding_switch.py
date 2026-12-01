@@ -37,7 +37,12 @@ PHRASES_PER_S = 34.0
 # model can be timed because the new one is not downloaded yet.
 SPEED_RATIO = {("nomic-embed-text-v2-moe", "embeddinggemma"): 1.2}
 CALIBRATION_DAYS = 7
-_PROBE_DOCS, _PROBE_PHRASES = 64, 128
+# The probe embeds for a fixed time, not a fixed count: one or two batches
+# on a NAS that is also running other containers say more about that moment
+# than about the hours a switch takes. The median batch rate ignores a few
+# slow (or fast) batches.
+_PROBE_DOCS, _PROBE_PHRASES = 320, 640
+PROBE_SECONDS = 30            # per kind: documents, then phrases
 _probe = {"on": False}
 # Runs that lean on the vector store: the migration waits for them.
 _BUSY = ("curation", "recs")
@@ -86,9 +91,13 @@ def minutes(docs: int, phrases: int, rates: dict | None = None) -> int:
     return max(1, round((docs / d + phrases / p) / 60))
 
 
-def _rate(url: str, model: str, texts: list, fmt: str) -> float:
+def _rate(url: str, model: str, texts: list, fmt: str, seconds: float = PROBE_SECONDS) -> float:
     """Texts per second for ``model`` on ``url``, the way production embeds
-    (CPU, 32 a call). The first call loads the model and is not counted."""
+    (CPU, 32 a call): batches over the sample, round and round, for
+    ``seconds`` (at least three), and the median of their rates. The first
+    call loads the model and is not counted."""
+    import itertools
+    import statistics
     import time
 
     import httpx
@@ -96,25 +105,29 @@ def _rate(url: str, model: str, texts: list, fmt: str) -> float:
     from src.services.http_client import tls_context
     batches = [texts[i:i + 32] for i in range(0, len(texts), 32)]
     with httpx.Client(verify=tls_context(), timeout=300) as cl:
-        def call(batch):
+        def call(batch) -> float:
+            t0 = time.perf_counter()
             r = cl.post(f"{url}/api/embed", json={
                 "model": model, "input": [embed_models.apply(fmt, t) for t in batch],
                 "keep_alive": "2m", "options": {"num_gpu": 0, "num_ctx": 512}})
             r.raise_for_status()
+            return len(batch) / max(1e-6, time.perf_counter() - t0)
         call(batches[0])
-        t0 = time.perf_counter()
-        n = 0
-        for b in batches[1:] or batches:
-            call(b)
-            n += len(b)
-        return n / max(1e-6, time.perf_counter() - t0)
+        rates: list = []
+        end = time.monotonic() + seconds
+        for b in itertools.cycle(batches):
+            rates.append(call(b))
+            if len(rates) >= 3 and time.monotonic() >= end:
+                break
+        return statistics.median(rates)
 
 
 def probe(c: dict) -> dict:
     """Time the embedder on the machine that will do the work, over a few
-    of this library's own documents and phrases, and store the rates.
+    of this library's own documents and phrases (PROBE_SECONDS each, the
+    median batch rate), and store the rates.
     The new model when it is downloaded, else the current one scaled by
-    SPEED_RATIO. Blocking (a few seconds of CPU)."""
+    SPEED_RATIO. Blocking (about a minute of CPU, once a week)."""
     import httpx
     from src.services import embed_models
     from src.services.embed_service import get_profile
