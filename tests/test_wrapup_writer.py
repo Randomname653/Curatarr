@@ -364,4 +364,28 @@ check("the generation task writes through the writer, with the user's voice",
       "await write(facts, sheet, idx, cards, quotes=quotes, lang=lang)" in st_src
       and "quotes_allowed(user_id)" in st_src and "def write_story" not in st_src)
 
+# ── the prose the member reads: no ids (2026-12-01, owner's November story) ──
+refs = {"T4": {"title": "The Lantern Choir"}, "U1": {"title": "Harbour Lights"}, "T9": {"title": "U5 Collective"},
+        "U5": {"title": "Quiet Field"}}
+check("a citation with a fact id in it is stripped too, not left on the page",
+      ww.strip_cites("The server got lighter by 883 GB [I07, F53].") == "The server got lighter by 883 GB.")
+check("...and a title's id written as a word gets the title's name back",
+      ww.strip_cites("U1 is a dust collector; try pressing play [F44, U1].", refs)
+      == "Harbour Lights is a dust collector; try pressing play.")
+check("...but an id that is a word of a title stays: it may be the band",
+      ww.strip_cites("U5 played 40 times [I03].", refs) == "U5 played 40 times.")
+check("...and an id nobody knows stays as written (F1, the race)",
+      ww.strip_cites("Every F1 weekend [I05].", refs) == "Every F1 weekend.")
+check("an F id in a group is no citation of a card (it is checked against the I/U ones only)",
+      ww._sentences("Six hours [I02, F50].")[0][1] == ["I02"])
+stored = {"refs": refs, "slides": [{"headline": "Obsession", "text": "Five plays [I05, F24]."}],
+          "era_chapters": [{"title": "Obsession", "commentary": "Five plays [I05, F24]."}],
+          "roast_and_toast": {"roast": "Ruthless [I07, F38].", "toast": "Kind [I01]."},
+          "look_ahead_hook": {"challenge": "U1 is a dust collector [F44, U1].", "item_ref": "U1"}}
+c = ww.clean_story(json.loads(json.dumps(stored)))
+check("a stored story is cleaned when loaded: chapters, slides, roast and toast, the hook",
+      c["slides"][0]["text"] == "Five plays." and c["era_chapters"][0]["commentary"] == "Five plays."
+      and c["roast_and_toast"]["roast"] == "Ruthless." and c["look_ahead_hook"]["challenge"] == "Harbour Lights is a dust collector."
+      and ww.clean_story(c) == c)
+
 check.done()

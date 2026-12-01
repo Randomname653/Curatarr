@@ -427,6 +427,16 @@ async def _fetch_tmdb(
         return None, None
 
 
+# Deezer's stand-ins for an artist without a photo: the "default_artist"
+# silhouette, and a picture path named by the MD5 of an empty string - a
+# blank grey square on a wrap-up chapter (2026-12-01).
+_DEEZER_BLANK = ("default_artist", "/images/artist//", "d41d8cd98f00b204e9800998ecf8427e")
+
+
+def _deezer_pic(pic: Optional[str]) -> Optional[str]:
+    return pic if pic and not any(b in pic for b in _DEEZER_BLANK) else None
+
+
 async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Optional[str]:
     """Fetch artist image from Deezer (free, no key). Returns picture_medium URL or None.
 
@@ -447,8 +457,8 @@ async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Opt
                     r = await client.get(f"https://api.deezer.com/artist/{deezer_id}")
                 if r.status_code == 200:
                     d = r.json()
-                    pic = d.get("picture_medium") or d.get("picture")
-                    if pic and "default_artist" not in pic:
+                    pic = _deezer_pic(d.get("picture_medium") or d.get("picture"))
+                    if pic:
                         return pic
             # No Deezer link / lookup whiffed — fall through to name search.
         except Exception as e:
@@ -466,9 +476,9 @@ async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Opt
         data = r.json().get("data", [])
         if not data:
             return None
-        pic = data[0].get("picture_medium") or data[0].get("picture")
-        # Deezer returns a generic silhouette for unknown artists — skip it
-        if pic and "default_artist" not in pic:
+        # Deezer returns a generic silhouette or a blank for unknown artists — skip it
+        pic = _deezer_pic(data[0].get("picture_medium") or data[0].get("picture"))
+        if pic:
             return pic
     except Exception as e:
         log_topup_failure(logger, "[recs] deezer search", artist_name, e)

@@ -53,10 +53,11 @@ console.log(JSON.stringify(html.split('<article').slice(1)));
     cards = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else []
     check("a chapter with its own titles shows them",
           len(cards) == 4 and "asp.jpg" in cards[2])
-    check("chapters about a number take the next top titles no chapter shows, one each",
-          "el.jpg" in cards[0] and "ig.jpg" in cards[1] and "asp.jpg" not in cards[0])
-    check("...a title without a picture is skipped, and with none left the column goes",
-          "<img" not in cards[3] and "wu-chapter-bare" in cards[3] and 'class="wu-fan"' not in cards[3])
+    # 2026-12-01: a chapter about a number borrowed the next top title's
+    # picture, which the owner read as the wrong artwork for the chapter.
+    check("a chapter about a number shows no borrowed picture: one bare column",
+          all("<img" not in cards[k] and "wu-chapter-bare" in cards[k] and 'class="wu-fan"' not in cards[k]
+              for k in (0, 1, 3)))
 else:
     print("  (node not installed - checked statically)")
 check("a bare chapter is one column", ".wu-chapter.wu-chapter-bare { grid-template-columns: 1fr; }" in CSS)
@@ -119,5 +120,12 @@ from src.services import wrapup_facts as wf  # noqa: E402
 
 check("stored wrap-ups are rebuilt with the new pictures", wf.FACTS_VERSION >= 8)
 check("no inline style in the chapters", not re.search(r'style="', story_fn))
+
+from src.routers.recommendations import _deezer_pic  # noqa: E402
+check("Deezer's blank (an empty-string MD5 as the picture) and its silhouette count as no picture",
+      _deezer_pic("https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/250x250-000000-80-0-0.jpg") is None
+      and _deezer_pic("https://e-cdns-images.dzcdn.net/images/artist//250x250.jpg") is None
+      and _deezer_pic("https://cdn-images.dzcdn.net/images/default_artist.jpg") is None
+      and _deezer_pic("https://cdn-images.dzcdn.net/images/artist/d654d66921e0e197a6c5c799fb64e93d/250x250.jpg"))
 
 check.done()

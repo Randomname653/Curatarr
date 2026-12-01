@@ -466,14 +466,12 @@ function _story(f, d) {
   const refs = s.refs || {};
   const fan = it => `<div class="wu-fan-item">${_posterImg(it.poster || _poster(f, it.title), 84, _isMusic(it.media_type) ? 84 : 126, _isMusic(it.media_type))}</div>`;
   const own = s.era_chapters.map(c => (c.item_refs || []).map(r => refs[r]).filter(Boolean).slice(0, 4));
-  // A chapter about a number (hours, a streak, a day) names no title: it
-  // shows the next of the period's top titles no other chapter shows, so
-  // no card keeps an empty picture column; with none left, the column goes.
-  const shown = new Set(own.flat().map(it => it.title));
-  const spare = (f.top || []).filter(x => !shown.has(x.title) && _poster(f, x.title));
+  // A chapter shows only the titles it is about. One about a number (hours,
+  // a streak, a day) names none and goes without a picture column: it used
+  // to borrow the next top title's picture, which read as the wrong artwork
+  // for the chapter (2026-12-01).
   const ch = s.era_chapters.map((c, i) => {
-    const items = own[i].length ? own[i] : spare.splice(0, 1);
-    const posters = items.map(fan).join('');
+    const posters = own[i].filter(it => it.poster || _poster(f, it.title)).map(fan).join('');
     return `<article class="card wu-chapter${posters ? '' : ' wu-chapter-bare'}">
       ${posters ? `<div class="wu-fan" aria-hidden="true">${posters}</div>` : ''}
       <div class="wu-ch-body"><div class="wu-ch-n">${th('wrapup.chapter', {n: i + 1})}</div>

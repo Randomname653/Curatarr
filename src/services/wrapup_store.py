@@ -30,12 +30,15 @@ def _loads(text: Optional[str]):
 
 
 def load(user_id: int, scope: str, period_key: str) -> Optional[dict]:
+    # The prose as the member reads it: the writer's id brackets and stray
+    # ids go here, for stories written before that was caught as well.
+    from src.services.wrapup_writer import clean_story
     with get_db_session() as db:
         row = _row(db, user_id, scope, period_key)
         if row is None:
             return None
         return {"facts": _loads(row.facts_json), "facts_hash": row.facts_hash,
-                "facts_at": row.facts_at, "story": _loads(row.story_json),
+                "facts_at": row.facts_at, "story": clean_story(_loads(row.story_json)),
                 "story_hash": row.story_hash,
                 "story_at": row.story_at.isoformat() if row.story_at else None,
                 "story_source": row.story_source, "story_model": row.story_model,
