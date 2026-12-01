@@ -24,6 +24,8 @@ Condensed release history, newest first.
 - **Fixed:** after the deletion model switch the bell now says it is done, as it promised: what
   judges deletions where now, whether runs still wait for the PC, and which old model still
   takes disk space. Before, the "Changing the deletion model" notice only disappeared (#394).
+- **Fixed:** the nightly backup no longer fails on a database that still holds sign-in session rows;
+  the backup copy now has them emptied, as it already had the Plex tokens blanked (#PR).
 
 ---
 
