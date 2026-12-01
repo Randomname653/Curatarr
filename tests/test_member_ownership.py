@@ -156,6 +156,8 @@ NOT_OWNED = {
     "setup GET /logo/{key}": "a fixed list of services, admin or first run",
     "library GET /items/{service}": "an arr service name",
     "library GET /search/{service}": "an arr service name",
+    "wrapup GET /audio/{kind}/{key}": "signed for one member, item and two hours, the member still active "
+                                      "(services/wrapup_sound.verify, pinned in tests/test_wrapup_sound.py)",
 }
 OWNED_ROUTES = {
     "chat POST /starters/{starter_id}/used",
