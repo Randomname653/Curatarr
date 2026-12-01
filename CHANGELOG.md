@@ -24,7 +24,7 @@ Condensed release history, newest first.
 - **Fixed:** after the deletion model switch the bell now says it is done, as it promised: what
   judges deletions where now, whether runs still wait for the PC, and which old model still
   takes disk space. Before, the "Changing the deletion model" notice only disappeared (#394).
-- **Fixed:** the setup's step bar marks finished steps with a check mark and "done" for screen readers, not only a slightly different colour (#PR).
+- **Fixed:** the setup's step bar marks finished steps with a check mark and "done" for screen readers, not only a slightly different colour (#395).
 
 ---
 
