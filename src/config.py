@@ -394,9 +394,9 @@ class Settings(BaseSettings):
     UPDATE_CHECK: bool = True
     # The Wrap-Up story's outside sources (services/wrapup_openings): anime
     # openings from animethemes.moe, character art from AniList and scene
-    # stills from TMDB. Only ids leave; off, nothing is asked.
+    # stills from TMDB. Only ids leave (docs/EXTERNAL_SERVICES.md); off, nothing is asked.
     # Off until AnimeThemes confirms that apps may stream its videos (its API
-    # docs say nothing on it).
+    # docs say nothing on it; docs/EXTERNAL_SERVICES.md).
     WRAPUP_OPENINGS: bool = False
     WRAPUP_CHARACTERS: bool = True
     # The nightly DB backup (data/backups) holds no tokens: users' Plex tokens

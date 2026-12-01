@@ -1227,7 +1227,7 @@ SETUP_FIELDS = [
         "default": False,
         "type": "toggle",
         "help": ("An anime's slide plays its opening, from animethemes.moe. Sent: the anime's AniList "
-                 "id, nothing else."),
+                 "id, nothing else (docs/EXTERNAL_SERVICES.md)."),
         "category": "metadata",
     },
     {
@@ -1237,7 +1237,7 @@ SETUP_FIELDS = [
         "default": True,
         "type": "toggle",
         "help": ("A title's slide shows its characters as AniList draws them, or its scenes from "
-                 "TMDB - never a cast photo. Sent: the AniList or TMDB id."),
+                 "TMDB - never a cast photo. Sent: the AniList or TMDB id (docs/EXTERNAL_SERVICES.md)."),
         "category": "metadata",
     },
     {

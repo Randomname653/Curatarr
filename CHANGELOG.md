@@ -91,6 +91,12 @@ Condensed release history, newest first.
   the curator's source codes ("[I02, F50]") or a title's code where its name belongs; stories
   already written are cleaned too. A chapter about a number no longer borrows another title's
   picture, and Deezer's blank artist picture counts as none (#403).
+- **New:** "Where your data goes" in the setup wizard and Settings → Integrations, and
+  [docs/EXTERNAL_SERVICES.md](docs/EXTERNAL_SERVICES.md): every outside service Curatarr
+  talks to, what it is for, exactly what it receives, where its key comes from, its terms
+  and how to support it. A test now fails when the code reaches a service the list does not
+  name. The README's privacy notes are corrected: an imported Spotify history does send its
+  tracks' ids to Spotify (never who listened or when).
 
 ---
 

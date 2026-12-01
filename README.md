@@ -531,13 +531,25 @@ These are the options most people change:
 - **No hosted LLM.** Every prompt goes to your own Ollama instance.
 - **Your history stays local.** SQLite and ChromaDB live under `data/`;
   that directory, `.env` and personal exports are all gitignored.
-- **Titles go out, behaviour does not.** Enrichment queries public
+- **Titles go out, people do not.** Enrichment queries public
   metadata APIs — TMDB, Wikipedia, Wikidata, MyAnimeList (or Jikan), AniList, MusicBrainz,
   Last.fm, Deezer, Spotify — and most are searched by *name*, so those
   services learn which titles and artists your library holds. OMDb,
-  OpenSubtitles and ListenBrainz are queried purely by id. What is never
-  sent: what you watched, when, how often, your ratings, your taste
-  profile, or anything you typed.
+  OpenSubtitles and ListenBrainz are queried purely by id. One exception
+  for music: an imported Spotify listening history sends its tracks'
+  Spotify ids to Spotify (and their names to Last.fm, for tracks Spotify
+  does not know) to learn their genres. What is never sent: who in your
+  household watched or listened, when, how often, your ratings, your
+  taste profile, or anything you typed.
+- **Every outside service, listed.** [docs/EXTERNAL_SERVICES.md](docs/EXTERNAL_SERVICES.md)
+  names each one, what it is for, exactly what it receives, where its
+  key comes from, its terms and how to support it; the setup wizard and
+  Settings → Integrations show the same list ("Where your data goes").
+  The Wrap-Up story's extras ask by id only: anime openings from
+  animethemes.moe (off by default), character art from AniList and
+  scene stills from TMDB — each a switch.
+- **TMDB:** this product uses the TMDB API but is not endorsed or
+  certified by TMDB.
 - **The setup wizard shows the services' logos** by fetching them from
   each service's own website (or from your arr apps on the LAN) while it
   runs; nothing about you goes with the request, and none ships with

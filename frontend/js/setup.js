@@ -408,20 +408,62 @@ function metadataStepHtml() {
     <h3 class="wiz-sub mt-20">${th('setup.v2.wrapup_heading')}</h3>
     <p class="fs-12 t2 mb-12">${th('setup.v2.wrapup_lead')}</p>
     <div class="wiz-grid">
-      ${switchCard('s-wrapup-openings', 'wrapup_openings', 'animethemes', 'AnimeThemes', th('setup.v2.openings_why'), th('setup.v2.openings_sends'), false)}
-      ${switchCard('s-wrapup-characters', 'wrapup_characters', 'anilist', ['AniList', 'TMDB'].join(' · '), th('setup.v2.characters_why'), th('setup.v2.characters_sends'))}
-    </div>`;
+      ${switchCard('s-wrapup-openings', 'wrapup_openings', 'animethemes', 'AnimeThemes', th('setup.v2.openings_why'), 'animethemes', false)}
+      ${switchCard('s-wrapup-characters', 'wrapup_characters', 'anilist', ['AniList', 'TMDB'].join(' · '), th('setup.v2.characters_why'), 'anilist')}
+    </div>
+    <details class="section mt-20" id="wiz-services">
+      <summary class="section-head"><h3>${th('ext.heading')}</h3></summary>
+      <p class="fs-12 t2 mt-8">${th('ext.lead')}</p>
+      <div id="wiz-services-list" class="mt-8"></div>
+    </details>`;
 }
 
-// A switch for one of the Wrap-Up's outside sources, with what it sends.
-function switchCard(id, field, logo, name, why, sends, on = true) {
+// A switch for an outside source, with what it sends and who it is
+// (services/external_services: the same words the notes list shows).
+function switchCard(id, field, logo, name, why, serviceId, on = true) {
   const d = state.setupData;
   return `<div class="wiz-card">
       <label class="row pointer">${logoImg(logo)}<b class="grow">${esc(name)}</b>
         <input type="checkbox" class="switch" id="${id}" ${(d[field] ?? on) ? 'checked' : ''} aria-label="${esc(name)}"></label>
       <p class="fs-12 t2 mt-4">${why}</p>
-      <p class="fs-12 t3 mt-4">${sends}</p>
+      <p class="fs-12 t3 mt-4" data-ext-sends="${esc(serviceId)}"></p>
     </div>`;
+}
+
+// ── where your data goes (services/external_services) ───────────────────
+/** One row per outside service: logo, name (its site), what for, what it
+ *  sends, where a key comes from, its attribution and how to support it. */
+export function servicesHtml(list) {
+  const word = (k, fallback) => { const v = t(k); return v === k ? fallback : v; };
+  return `<ul class="ext-list">${(list || []).map(sv => `<li class="ext-row">
+      <div class="row">${sv.logo ? logoImg(sv.logo) : ''}<a class="t-amber" href="${esc(sv.site)}" target="_blank" rel="noopener noreferrer"><b>${esc(sv.name)}</b></a></div>
+      <p class="fs-12 t2 mt-4">${esc(word(`ext.${sv.id}.purpose`, sv.purpose))}</p>
+      <p class="fs-12 t3 mt-4">${th('ext.sends')} ${esc(word(`ext.${sv.id}.sends`, sv.sends))}</p>
+      ${sv.attribution ? `<p class="fs-12 t3 mt-4">${esc(sv.attribution)}</p>` : ''}
+      <p class="fs-12 mt-4 ext-links">${[
+        sv.key_url ? `<a class="t-amber" href="${esc(sv.key_url)}" target="_blank" rel="noopener noreferrer">${th('ext.get_key')}</a>` : '',
+        sv.terms_url ? `<a href="${esc(sv.terms_url)}" target="_blank" rel="noopener noreferrer">${th('ext.terms')}</a>` : '',
+        sv.support_url ? `<a href="${esc(sv.support_url)}" target="_blank" rel="noopener noreferrer">${th('ext.support')}</a>` : '',
+      ].filter(Boolean).join(' · ')}</p>
+    </li>`).join('')}</ul>`;
+}
+let _services = null;
+export async function loadServicesNote(listId) {
+  const el = document.getElementById(listId);
+  if (!el) return null;
+  try {
+    _services = _services || (await api('/api/setup/services')).services || [];
+  } catch (e) {
+    el.innerHTML = `<span class="test-status err">${esc(_errMsg(e))}</span>`;
+    return null;
+  }
+  el.innerHTML = servicesHtml(_services);
+  hydratePics(el);
+  for (const n of document.querySelectorAll('[data-ext-sends]')) {
+    const sv = _services.find(x => x.id === n.dataset.extSends);
+    if (sv) { const k = `ext.${sv.id}.sends`, v = t(k); n.textContent = `${t('ext.sends')} ${v === k ? sv.sends : v}`; }
+  }
+  return _services;
 }
 
 // ── step 4: arr apps ────────────────────────────────────────────────────────
@@ -598,6 +640,7 @@ export function renderSetupStep(step) {
   document.getElementById('setup-back').classList.toggle('invisible', step === 0);
   document.getElementById('setup-next').hidden = step === SETUP_STEPS.length - 1;
 
+  if (key === 'metadata') loadServicesNote('wiz-services-list');
   if (key === 'ollama') {
     // Detection runs by itself: the endpoint's models, this machine's card,
     // the programs open now.
