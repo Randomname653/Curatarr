@@ -42,9 +42,9 @@ Condensed release history, newest first.
   bell asks where: on the GPU it takes minutes instead of hours, and the card is used only while
   no other model needs it, so a chat or a curation run takes it back at once. The time left is
   now right (documents and phrases no longer counted at one rate), and Cancel in Activity is
-  shown in the bell at once and leaves the offer as it was.
+  shown in the bell at once and leaves the offer as it was (#398).
 - **New:** a tab left open across an update says so and offers a reload, as the *arr apps do.
-  Before, it kept the old version's buttons and new bell notices showed up without any.
+  Before, it kept the old version's buttons and new bell notices showed up without any (#398).
 
 ---
 
