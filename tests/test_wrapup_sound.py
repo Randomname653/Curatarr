@@ -22,6 +22,15 @@ from src.routers import wrapup as router  # noqa: E402
 from src.services import wrapup_sound as ws  # noqa: E402
 from src.services.media_server.plex_adapter import PlexAdapter  # noqa: E402
 
+# The CDN hops are checked to resolve to public addresses; the fake hosts
+# below answer as public ones, and one named host stands for a LAN address.
+import src.services.setup_icons as _icons  # noqa: E402
+
+
+async def _fake_resolve(host):
+    return ["192.168.1.20"] if host.startswith("lan.") else ["93.184.216.34"]
+_icons._resolve = _fake_resolve
+
 # ── where in the song ───────────────────────────────────────────────────────
 curve = [-40.0] * 128
 for i in range(70, 82):                       # the loud stretch: 55 % to 64 % in
@@ -120,6 +129,8 @@ def plex(request: httpx.Request) -> httpx.Response:
     if request.url.host == "d1.cloudfront.net":
         assert "x-plex-token" not in {k.lower() for k in request.headers}, "the token left the server"
         return httpx.Response(206, content=b"....ftyp", headers={"Content-Type": "video/mp4", "Content-Range": "bytes 0-7/28903440"})
+    if path == "/services/iva/assets/79/video.mp4":     # a CDN name that resolves to the LAN
+        return httpx.Response(302, headers={"Location": "https://lan.cloudfront.net/x.mp4"})
     if path == "/services/iva/assets/78/video.mp4":     # a redirect somewhere else
         return httpx.Response(302, headers={"Location": "http://192.168.1.10/admin"})
     if path == "/library/metadata/300/theme/1700":
@@ -146,7 +157,7 @@ asyncio.run(ws.resolve(picks, adapter=adapter))
 check("asked once: the answers are kept for hours", len(asked) == n_before)
 nobody = asyncio.run(ws.resolve(picks, adapter=SimpleNamespace(kind="plex", _client=lambda: (_ for _ in ()).throw(OSError("down")))))
 check("a server that is away: an empty plan, the story plays silent",
-      nobody == {"hero": None, "titles": {}, "trailers": {}}, nobody)
+      nobody == {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}}, nobody)
 
 # ── Jellyfin: no loudness curve, theme songs where the files exist ─────────
 from src.services.media_server.jellyfin_adapter import JellyfinAdapter  # noqa: E402
@@ -224,6 +235,9 @@ _resolved_key = ("plex", "trailer", "445")
 ws._resolved[_resolved_key] = (__import__("time").monotonic(), {"path": "/services/iva/assets/78/video.mp4?fmt=4&bitrate=900", "start": 20.0})
 check("a trailer redirected anywhere but the trailer service and its CDN streams nothing",
       asyncio.run(ws.open_stream("trailer", "445", None, adapter=adapter)) is None)
+ws._resolved[("plex", "trailer", "446")] = (__import__("time").monotonic(), {"path": "/services/iva/assets/79/video.mp4?fmt=4&bitrate=900", "start": 20.0})
+check("...nor to a CDN name that resolves to a LAN address",
+      asyncio.run(ws.open_stream("trailer", "446", None, adapter=adapter)) is None)
 check("...and only a trailer's shape: a theme path is not a trailer",
       adapter.audio_request("trailer", "/library/metadata/300/theme/1700") is None
       and adapter.audio_request("trailer", "/services/iva/assets/77/video.mp4?fmt=4&bitrate=900") is not None)
@@ -267,15 +281,26 @@ if node:
     body = re.sub(r"^import .*$", "", js, flags=re.M).replace("export function", "function").replace("export async function", "async function")
     script = "const window = {}; const localStorage = {getItem: () => null};\n" + body + r"""
 const plan = {hero: {url: 'H'}, titles: {'Mira Vale': {url: 'M'}, 'Starfall Archive': {url: 'S'}}};
+let REPLY = {hero: null, titles: {}, trailers: {}, openings: {}, art: {'Harbour Lights': ['a.jpg']}};
+const api = async () => REPLY;
+(async () => {
+const artOnly = await loadSoundPlan('all', 'year:2026');
+REPLY = {hero: null, titles: {}, trailers: {}, openings: {}, art: {}};
+const nothing = await loadSoundPlan('all', 'year:2026');
+console.log(JSON.stringify([!!artOnly, nothing]));
 console.log(JSON.stringify([
   musicFor({cls: 'open'}, 0, plan), musicFor({cls: 'quiz'}, 1, plan),
   musicFor({cls: 'reveal', title: 'Starfall Archive'}, 2, plan), musicFor({cls: 'rhythm'}, 3, plan),
   musicFor({cls: 'beat', title: 'The Lantern Room'}, 4, plan), musicFor({cls: 'identity'}, 8, plan),
   musicFor({cls: 'end', title: 'Mira Vale'}, 9, plan), musicFor({cls: 'end'}, 9, null),
 ]));
+})();
 """
     r = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8")
-    got = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else r.stderr[:500]
+    lines = r.stdout.strip().splitlines() if r.returncode == 0 else []
+    got = json.loads(lines[-1]) if lines else r.stderr[:500]
+    check("a plan with only pictures or videos (no music) is kept; an empty one is not",
+          json.loads(lines[0]) == [True, None] if len(lines) > 1 else False, lines[:1])
     check("a title's slide plays its music; the opening, 'who you were' and the end the hero; "
           "other slides (and a film without music) keep what plays",
           got == [{"url": "H"}, None, {"url": "S"}, None, None, {"url": "H"}, {"url": "M"}, None], got)

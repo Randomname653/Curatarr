@@ -63,7 +63,9 @@ export function unlockSound() {
 export async function loadSoundPlan(scope, period) {
   try {
     const plan = await api(`/api/wrapup/soundtrack?scope=${encodeURIComponent(scope)}&period=${encodeURIComponent(period)}`);
-    snd.plan = plan && (plan.hero || Object.keys(plan.titles || {}).length) ? plan : null;
+    // music, or only what moves behind a slide (openings, trailers, art)
+    snd.plan = plan && (plan.hero || ['titles', 'openings', 'trailers', 'art']
+      .some(k => Object.keys(plan[k] || {}).length)) ? plan : null;
   } catch {
     snd.plan = null;                 // no server, no soundtrack: the story plays silent
   }
@@ -78,7 +80,7 @@ function _ramp(g, to, s) {
 }
 
 function _switch(entry) {
-  if (!snd.ctx || !soundOn()) return;
+  if (!snd.ctx || !soundOn() || snd.quiet) return;
   if (snd.cur?.url === entry.url && !snd.cur.a.paused) return;
   snd.ctx.resume?.().catch(() => {});
   const old = snd.cur;
@@ -123,6 +125,22 @@ export function setSoundOn(on) {
   }
 }
 
+/** An anime's opening plays with its own sound: the music steps aside
+ *  while it runs, and comes back with the next slide. */
+export function quietMusic(on) {
+  if (!snd.ctx) return;
+  if (on && !snd.quiet) {
+    snd.quiet = true;
+    clearTimeout(snd.settle);
+    const d = snd.cur;
+    if (d) { _ramp(d.g, 0, FADE_OUT_S); setTimeout(() => { if (snd.quiet) d.a.pause(); }, FADE_OUT_S * 1000 + 50); }
+  } else if (!on && snd.quiet) {
+    snd.quiet = false;
+    if (snd.cur) snd.cur.url = null;   // start it again
+    if (snd.wanted && soundOn()) _switch(snd.wanted);
+  }
+}
+
 /** A hidden tab is quiet; back, it plays on. */
 export function holdSound(on) {
   if (!snd.ctx) return;
@@ -137,7 +155,7 @@ export function stopSound() {
     for (const d of decks) { d.a.pause(); d.a.removeAttribute('src'); }
     ctx?.close?.().catch(() => {});
   }, FADE_OUT_S * 1000 + 80);
-  Object.assign(snd, {ctx: null, master: null, decks: [], cur: null, wanted: null, plan: null});
+  Object.assign(snd, {ctx: null, master: null, decks: [], cur: null, wanted: null, plan: null, quiet: false});
 }
 
 // ── small sounds, made in the browser (no files) ────────────────────────────

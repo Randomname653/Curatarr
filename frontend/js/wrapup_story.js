@@ -11,7 +11,7 @@
 import { _posterImg, act, countTo, esc, haptic, hydrateStyles, loc, proxyImg } from './ui.js';
 import { brandMark } from './brand.js';
 import { t, th } from './i18n.js';
-import { cueSound, holdSound, loadSoundPlan, musicFor, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
+import { cueSound, holdSound, loadSoundPlan, musicFor, quietMusic, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
 
 // How long a slide stays: long enough to read it. A fixed 7 s cut the
 // curator's longer slides off mid-sentence (2026-10-25). About three words a
@@ -596,7 +596,6 @@ function _show(dir) {
   slide.querySelectorAll('.wus-ring, .wus-dot').forEach((n, k) => _vars(n, {'--i': k}));
   if (!REDUCED.matches) slide.querySelectorAll('.wus-h, .wus-arch').forEach(splitWords);
   _paint(slide, sl.art);
-  _trailer(slide, sl);
   const gone = () => old.forEach(o => o.remove());
   if (!old.length || REDUCED.matches) gone();
   else {
@@ -622,22 +621,54 @@ function _show(dir) {
   if (st.answered != null && sl.cls === 'quiz') _quizResult();
   if (!sl.hold && !REDUCED.matches) _arm(dwellMs(sl.html));
   if (dir) whoosh();
+  quietMusic(_backdrop(slide, sl));
   _music();
 }
 
-// A film's slide: its trailer from the member's server, muted, behind the
-// words (the Netflix look); the music plan goes on over it.
-function _trailer(slide, sl) {
-  const tr = slide && sl?.title && st.plan?.trailers?.[sl.title];
-  if (!tr || REDUCED.matches || slide.querySelector('.wus-bgvid')) return;
-  const v = document.createElement('video');
-  v.className = 'wus-bgvid';
-  v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
-  v.setAttribute('aria-hidden', 'true');
-  v.src = `${tr.url}#t=${Math.max(0, +tr.start || 0)}`;
-  slide.classList.add('has-video');
-  slide.querySelector('.wus-deco')?.prepend(v);
-  if (!st.paused) v.play().catch(() => { /* no autoplay: the colours stand */ });
+// What moves behind a slide about a title (services/wrapup_openings,
+// wrapup_sound): an anime's opening, full-bleed WITH its sound - the music
+// steps aside; a film's trailer, muted, the music going on; otherwise the
+// title's characters as AniList draws them, or its scenes, as a collage of
+// five tilted cards. Never a cast photo. Returns whether an opening plays.
+function _backdrop(slide, sl) {
+  if (!slide || !sl?.title || !st.plan || slide.dataset.backdrop) return slide?.dataset.backdrop === 'opening';
+  const op = st.plan.openings?.[sl.title], tr = st.plan.trailers?.[sl.title], art = st.plan.art?.[sl.title];
+  const deco = slide.querySelector('.wus-deco');
+  if (!deco) return false;
+  if ((op || tr) && !REDUCED.matches) {
+    const v = document.createElement('video');
+    v.className = 'wus-bgvid';
+    v.loop = true; v.playsInline = true; v.preload = 'auto';
+    v.muted = !op || !soundOn();
+    v.setAttribute('aria-hidden', 'true');
+    v.src = `${(op || tr).url}#t=${Math.max(0, +(op || tr).start || 0)}`;
+    slide.classList.add('has-video', op ? 'is-opening-video' : 'is-trailer');
+    slide.dataset.backdrop = op ? 'opening' : 'trailer';
+    deco.prepend(v);
+    if (!st.paused) {
+      v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });   // no sound allowed: muted
+    }
+    return !!op && !v.muted;
+  }
+  if (art?.length) {
+    slide.dataset.backdrop = 'art';
+    slide.classList.add('has-art');
+    const wrap = document.createElement('div');
+    wrap.className = 'wus-collage';
+    wrap.setAttribute('aria-hidden', 'true');
+    art.slice(0, 5).forEach((u, k) => {
+      const img = document.createElement('img');
+      img.className = 'wus-card';
+      img.alt = '';
+      img.decoding = 'async';
+      img.src = proxyImg(u);
+      img.dataset.style = `--i:${k}`;
+      wrap.appendChild(img);
+    });
+    deco.prepend(wrap);
+    hydrateStyles(wrap);
+  }
+  return false;
 }
 
 // This slide's music (wrapup_sound.musicFor), and a moment's "now playing"
@@ -842,8 +873,8 @@ export function playStory(data) {
     loadSoundPlan(f.scope, f.period.key).then(plan => {
       if (st.data !== data || !st.el) return;
       st.plan = plan;
+      quietMusic(_backdrop(_current(), st.slides[st.i]));
       _music();
-      _trailer(_current(), st.slides[st.i]);
     });
   }
   const el = document.createElement('div');

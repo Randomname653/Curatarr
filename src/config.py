@@ -392,6 +392,13 @@ class Settings(BaseSettings):
     # Ask GitHub (anonymously, hourly) whether a newer build is published;
     # admins then see "Update available" under the sidebar (services/update_check.py).
     UPDATE_CHECK: bool = True
+    # The Wrap-Up story's outside sources (services/wrapup_openings): anime
+    # openings from animethemes.moe, character art from AniList and scene
+    # stills from TMDB. Only ids leave (docs/EXTERNAL_SERVICES.md); off, nothing is asked.
+    # Off until AnimeThemes confirms that apps may stream its videos (its API
+    # docs say nothing on it; docs/EXTERNAL_SERVICES.md).
+    WRAPUP_OPENINGS: bool = False
+    WRAPUP_CHARACTERS: bool = True
     # The nightly DB backup (data/backups) holds no tokens: users' Plex tokens
     # are blanked in the copy. Its files are 0600 like the live database;
     # true makes them 0640, readable by the app's group - for a NAS user in

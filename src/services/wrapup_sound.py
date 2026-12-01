@@ -48,7 +48,7 @@ _resolved: dict = {}                # (server kind, item kind, key) -> (monotoni
 
 _PLEX_KEY = re.compile(r"\d{1,12}")
 _JF_KEY = re.compile(r"[0-9a-f]{32}")
-KINDS = ("track", "theme", "trailer")
+KINDS = ("track", "theme", "trailer", "opening")
 
 
 # ── where in the song ───────────────────────────────────────────────────────
@@ -97,7 +97,7 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
     period = resolve_period(period_key, now, user_zone_by_id(user_id))
     types = scope_types(scope)
     base = (W.user_id == user_id, W.viewed_at >= period.start, W.viewed_at < period.end, a_play(W))
-    out: dict = {"hero": None, "artists": {}, "shows": {}, "films": {}}
+    out: dict = {"hero": None, "artists": {}, "shows": {}, "films": {}, "ids": {}}
     with get_db_session() as db:
         if "music" in types:
             rows = (db.query(W.title, W.series_title, func.max(W.plex_item_id), func.count())
@@ -128,6 +128,21 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
             for title, key, _n in rows:
                 if _server_key(key):
                     out["films"][title] = key
+        # the ids the outside sources are asked by (services/wrapup_openings)
+        from src.services.wrapup_facts import _identities
+        vt = [t for t in types if t in ("show", "anime", "movie")]
+        if vt:
+            key = func.coalesce(W.series_title, W.title)
+            total = func.sum(func.coalesce(W.view_offset_ms, W.duration_ms, 0))
+            rows = (db.query(key, W.media_type, total).filter(*base, W.media_type.in_(vt))
+                    .group_by(key, W.media_type).order_by(total.desc()).limit(_MAX_SHOWS).all())
+            items = [{"title": t, "media_type": mt} for t, mt, _n in rows if t]
+            idents = _identities(db, items)
+            for it in items:
+                mi = idents.get((it["title"].lower(), it["media_type"]))
+                if mi and (mi.anilist_id or mi.tmdb_id):
+                    out["ids"][it["title"]] = {"media_type": it["media_type"], "anilist_id": mi.anilist_id,
+                                               "tmdb_id": mi.tmdb_id}
     return out
 
 
@@ -158,12 +173,42 @@ async def _resolve_one(adapter, client, kind: str, key: str) -> Optional[dict]:
     return entry or None
 
 
+async def _outside(picks: dict, out: dict) -> None:
+    """Openings and character art / scene stills for the period's titles,
+    each behind its switch (services/wrapup_openings). Never raises."""
+    import asyncio
+    from src.config import settings
+    from src.services import wrapup_openings as wo
+    want_op, want_art = bool(settings.WRAPUP_OPENINGS), bool(settings.WRAPUP_CHARACTERS)
+    if not (want_op or want_art):
+        return
+
+    async def one(title, ids):
+        try:
+            if ids["media_type"] == "anime" and ids.get("anilist_id"):
+                if want_op and await wo.opening(ids["anilist_id"]):
+                    out["openings"][title] = {"kind": "opening", "key": str(int(ids["anilist_id"])),
+                                              "start": 0.0, "label": title}
+                if want_art:
+                    chars = await wo.characters(ids["anilist_id"])
+                    if chars:
+                        out["art"][title] = [c["image"] for c in chars]
+            elif want_art and ids.get("tmdb_id"):
+                pics = await wo.stills(ids["tmdb_id"], "movie" if ids["media_type"] == "movie" else "tv")
+                if pics:
+                    out["art"][title] = pics
+        except Exception as e:   # noqa: BLE001 - one title without extras
+            logger.debug("[wrapup-sound] extras for %s: %s", title, e)
+    await asyncio.gather(*(one(t, i) for t, i in (picks.get("ids") or {}).items()))
+
+
 async def resolve(picks: dict, adapter=None) -> dict:
     """{"hero": item|None, "titles": {title: item}} where an item is
     {"kind", "key", "start", "label"}; what the server has no audio for is
     left out. Never raises."""
     import asyncio
-    out: dict = {"hero": None, "titles": {}, "trailers": {}}
+    out: dict = {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}}
+    await _outside(picks, out)
     try:
         if adapter is None:
             from src.services.media_server import get_adapter
@@ -235,7 +280,9 @@ def public(user_id: int, sound: dict, now: Optional[float] = None) -> dict:
     dress = lambda it: {"url": url(it), "start": it["start"], "label": it["label"]}  # noqa: E731
     return {"hero": dress(sound["hero"]) if sound.get("hero") else None,
             "titles": {t: dress(it) for t, it in (sound.get("titles") or {}).items()},
-            "trailers": {t: dress(it) for t, it in (sound.get("trailers") or {}).items()}}
+            "trailers": {t: dress(it) for t, it in (sound.get("trailers") or {}).items()},
+            "openings": {t: dress(it) for t, it in (sound.get("openings") or {}).items()},
+            "art": dict(sound.get("art") or {})}
 
 
 # ── streaming it ────────────────────────────────────────────────────────────
@@ -246,6 +293,9 @@ _PASS = ("content-type", "content-length", "content-range", "accept-ranges", "la
 async def open_stream(kind: str, key: str, range_header: Optional[str], adapter=None):
     """(status, headers, body iterator, close) for one signed item, or None
     when the server has nothing (or something that is not audio) for it."""
+    if kind == "opening":
+        from src.services.wrapup_openings import open_opening
+        return await open_opening(int(key), range_header)
     if adapter is None:
         from src.services.media_server import get_adapter
         adapter = get_adapter()
@@ -268,7 +318,10 @@ async def open_stream(kind: str, key: str, range_header: Optional[str], adapter=
             nxt = getattr(adapter, "trailer_location", lambda _loc: None)(resp.headers.get("location", ""))
             await resp.aclose()
             hops += 1
-            if not nxt or hops > 3:
+            # the host's name is not enough: every address it resolves to
+            # must be on the internet (no LAN address behind a CDN name)
+            from src.services.setup_icons import _public_ok
+            if not nxt or hops > 3 or not await _public_ok(nxt):
                 await client.aclose()
                 return None
             hop = {"Range": headers["Range"]} if "Range" in headers else {}

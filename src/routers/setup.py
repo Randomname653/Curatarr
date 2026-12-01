@@ -355,6 +355,9 @@ class SetupCompleteRequest(BaseModel):
     gpu_pressure_gate: bool = True
     llm_cpu_lane: bool = True
     llm_cpu_threads: int = 6
+    # The Wrap-Up story's outside sources (services/wrapup_openings).
+    wrapup_openings: bool = False
+    wrapup_characters: bool = True
     llm_cpu_min_free_mb: int = 12000
     # The bench's package for this card (None: the defaults, large / 16k / all
     # layers on the card).
@@ -414,6 +417,8 @@ class ReconfigureRequest(BaseModel):
     gpu_pressure_gate: Optional[bool] = None
     llm_cpu_lane: Optional[bool] = None
     llm_cpu_threads: Optional[int] = None
+    wrapup_openings: Optional[bool] = None
+    wrapup_characters: Optional[bool] = None
     llm_cpu_min_free_mb: Optional[int] = None
     llm_profile: Optional[str] = None
     curator_num_ctx: Optional[int] = None
@@ -797,6 +802,14 @@ async def arr_find(request: Request, near: str = "", _gate=Depends(require_admin
     from src.services.arr_find import clean_host, find_arrs
     hosts = [h for h in (clean_host(near), clean_host(request.url.hostname)) if h]
     return {"found": await find_arrs(hosts)}
+
+
+@router.get("/services")
+def setup_services(_gate=Depends(require_admin_or_first_run)):
+    """Every outside service, what it is for and what it sends
+    (services/external_services) - the wizard's and Settings' notes."""
+    from src.services.external_services import public
+    return {"services": public()}
 
 
 @router.get("/logo/{key}")
