@@ -12,9 +12,10 @@ whatever the stored vectors were made with decides the formats and the
 thresholds, and a rollback takes both back.
 
 The embeddinggemma thresholds are nomic's mapped by quantile on the
-owner's data (tests/benchmarks/EVAL_PLAN_2026-11.md, "Phase 0"): the same
-real pairs embedded with both models, each cut-off moved to the cosine at
-the same percentile. The owner's search fixtures pass 25/25 with them.
+owner's data, the NAS backup of 2026-12-01 (tests/benchmarks/
+EVAL_PLAN_2026-11.md, "Phase 0"): the same real pairs embedded with both
+models, each cut-off moved to the cosine at the same percentile. The
+owner's search fixtures pass 25/25 with them.
 """
 from __future__ import annotations
 
@@ -61,8 +62,11 @@ SPECS = {
         "dims": 768,
         "thresholds": {
             "ev_floor": 0.648, "ev_ceil": 0.919, "t_low": 0.712, "t_neg": 0.822,
-            "memory_dup": 0.712, "memory_neutral": 0.16, "consideration_floor": 0.204,
-            "lift_min": 0.235, "hook_min": 0.171, "taste_dup": 0.908,
+            "memory_dup": 0.713, "memory_neutral": 0.16, "consideration_floor": 0.203,
+            # Document space: both models sit on nearly the same centred
+            # scale (median -0.01, p95 0.15 vs 0.17). taste_dup stays 0.9:
+            # its mapped tail moved 0.865-0.908 between two samples.
+            "lift_min": 0.23, "hook_min": 0.17, "taste_dup": 0.9,
         },
     },
 }

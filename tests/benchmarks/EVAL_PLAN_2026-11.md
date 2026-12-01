@@ -549,16 +549,18 @@ Befunde:
     | `_T_LOW` | 0,78 | 0,712 | Constraint↔Tag |
     | `_T_NEG` | 0,85 | 0,822 | Constraint↔Tag (dünnes oberes Ende) |
     | `_EV_CEIL` | 0,95 | 0,919 | Constraint↔Tag (dünnes oberes Ende) |
-    | `rec_lift.LIFT_MIN` | 0,20 | ≈ 0,235 | Dokumente, zentriert |
-    | `swipe.HOOK_MIN` | 0,15 | 0,171 | Dokumente, zentriert |
-    | `taste_engine` Cluster-Duplikat | 0,90 | 0,908 | Dokumente, zentriert |
-    | `episodic_memory` Duplikat | 0,80 | 0,712 | Erinnerung↔Erinnerung |
+    | `rec_lift.LIFT_MIN` | 0,20 | 0,23 | Dokumente, zentriert |
+    | `swipe.HOOK_MIN` | 0,15 | 0,17 | Dokumente, zentriert |
+    | `taste_engine` Cluster-Duplikat | 0,90 | 0,90 (Rand-Schätzung schwankt 0,865–0,908; Skala fast gleich) | Dokumente, zentriert |
+    | `episodic_memory` Duplikat | 0,80 | 0,713 | Erinnerung↔Erinnerung |
     | `episodic_memory._NEUTRAL_SEM` | 0,30 | 0,160 | Anfrage→Erinnerung |
-    | `CONSIDERATION_EMBED_FLOOR` | 0,34 | 0,204 | Anfrage→Erinnerung (die Schwelle selbst ist adaptiv, mean + std) |
+    | `CONSIDERATION_EMBED_FLOOR` | 0,34 | 0,203 | Anfrage→Erinnerung (die Schwelle selbst ist adaptiv, mean + std) |
 
   - Im Dokumentraum liegen beide Modelle fast gleich (Median zentriert −0,01, p95 0,14 gegen 0,16). Im Erinnerungsraum liegt embeddinggemma deutlich tiefer (Nachbar-Median 0,86 gegen 0,78, Anfrage-Median 0,60 gegen 0,50). Dort muss jede Schwelle mitwandern, sonst dedupliziert die neue Variante kaum noch.
   - Nicht betroffen, weil keine Kosinus-Schwelle: Wrapup `FLOOR` (Überraschungs-Score), `_SUPERSEDE_MARGIN` (Wichtigkeit). Selbst-kalibrierend: die Passung in `recommendations_engine` über lo/hi-Anker. Der Monatsvergleich im Wrapup (`similarity < 0.5` auf Taste-Snapshots) ist noch nicht abgebildet.
   - Folgerung für Phase 1: Die Schwellen hängen am Embedding-Profil, nicht als Konstanten im Code. Ein Rollback nimmt sie mit.
+  - **Wiederholt auf dem NAS-Backup vom 01.12.** (33 238 Dokumente, 96 653 Phrasen, 708 Erinnerungen; der Korpus vom PC stammte vom 23.10.): embeddinggemma EN R@20 0,52 · nDCG@10 0,62 · MRR 0,85 gegen nomic 0,31 · 0,36 · 0,62; DE nDCG@10 0,55 gegen 0,30; DE↔EN 0,65 gegen 0,46; 7,8 gegen 6,5 Dok./s. Die Schwellen in der Tabelle sind die Werte vom NAS-Backup.
+  - **Phase 1 gebaut (e28e450):** `services/embed_models.py` trägt pro Modell die Eingabeformate und die Schwellen; `embed_service`, die Tag-Vektoren der Suche und alle Schwellen-Nutzer lesen das Live-Profil. Für nomic bleibt jeder Wert gleich. Die Fixtures laufen über die neue Verdrahtung mit beiden Modellen 25/25.
 
   
 
