@@ -32,6 +32,11 @@ Condensed release history, newest first.
   and the Wrap-Up opens on that story until it was played, instead of the last selection. A
   "Your wrap-ups" row on top keeps every written month, season and year to play again, and a
   story of a period still running says how far its data goes ("As of 1 December").
+- **New:** the Wrap-Up story fills a phone screen and scales with it (a 9:16 card on a wide
+  screen) instead of a narrow column of small type. Each slide takes its colours from its
+  cover, or a bold palette without one; the next slide opens as a circle from where you
+  tapped, headlines rise word by word, rings, dots and the period's name move behind them.
+  Holding stops everything, and the slide keeps the time it had left.
 
 ---
 
