@@ -1,0 +1,344 @@
+"""Curatarr — the Wrap-Up's soundtrack, from the member's own server.
+
+Spotify and Apple score their stories with the listener's own songs; a
+self-hosted Wrap-Up has the files themselves. What plays (the music plan,
+picked here, cued per slide in wrapup_sound.js):
+
+* the hero - the member's most-played track of the period: the opening, the
+  identity and the send-off;
+* an artist's slide - the member's most-played track by that artist;
+* a series' or an anime's slide - its theme song (Plex fetches TV themes; on
+  Jellyfin where theme files exist). Films have none on either server; their
+  slides keep what is playing.
+
+Where in the song: Plex keeps a loudness curve per track (the one Plexamp
+draws, ``/library/streams/{id}/levels``); the loudest 20 seconds are mostly
+a chorus, so the clip starts there. Without a curve (Jellyfin) a quarter in,
+at most a minute (BernardoGiordano/rewind's rule).
+
+How it reaches the browser: the CSP allows media only from Curatarr itself,
+and an <audio> element carries no Bearer token. So the server streams it
+(Range passed through, no redirect followed - the token would go with it),
+and each URL is signed for one member, one item and two hours
+(Rewindarr's signed theme and track routes): a link cannot play anything the
+member's own story did not pick, nor outlive its use. The paths come from
+the server's own answers and are checked against the only shapes they may
+have; a caller never names one.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import logging
+import re
+import time
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+CLIP_S = 20                         # the window searched for the loudest part
+LINK_TTL_S = 2 * 3600
+_RESOLVED_TTL_S = 6 * 3600
+_MAX_TRACKS = 40
+_MAX_SHOWS = 12
+_MAX_FILMS = 8
+TRAILER_START_S = 20           # past the studio cards
+_resolved: dict = {}                # (server kind, item kind, key) -> (monotonic, entry or None)
+
+_PLEX_KEY = re.compile(r"\d{1,12}")
+_JF_KEY = re.compile(r"[0-9a-f]{32}")
+KINDS = ("track", "theme", "trailer", "opening")
+
+
+# ── where in the song ───────────────────────────────────────────────────────
+
+def loudest_start(levels: list, duration_s: float, clip_s: float = CLIP_S) -> float:
+    """Seconds into the track where the loudest ``clip_s`` begin, from an
+    evenly spaced loudness curve (dB). Pure."""
+    n = len(levels)
+    if not n or duration_s <= clip_s:
+        return 0.0
+    step = duration_s / n
+    w = max(1, round(clip_s / step))
+    if w >= n:
+        return 0.0
+    run = sum(levels[:w])
+    best, at = run, 0
+    for i in range(1, n - w + 1):
+        run += levels[i + w - 1] - levels[i - 1]
+        if run > best:
+            best, at = run, i
+    return round(at * step, 1)
+
+
+def quarter_start(duration_s: float) -> float:
+    """Without a curve: a quarter in, never more than a minute. Pure."""
+    return round(min(max(duration_s, 0) / 4, 60.0), 1)
+
+
+# ── what to play ────────────────────────────────────────────────────────────
+
+def _server_key(value) -> Optional[str]:
+    v = str(value or "")
+    return v if (_PLEX_KEY.fullmatch(v) or _JF_KEY.fullmatch(v)) else None
+
+
+def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
+    """{"hero": track|None, "artists": {artist: track}, "shows": {title:
+    episode key}} for the member's period, from their own plays. A track is
+    {"key", "title", "artist"}. Spotify plays not matched to the library
+    have no key on the server and are left out. Blocking."""
+    from sqlalchemy import func
+    from src.database.connection import get_db_session
+    from src.database.models import WatchHistoryEntry as W
+    from src.services.user_time import user_zone_by_id
+    from src.services.wrapup_facts import a_play, resolve_period, scope_types
+    period = resolve_period(period_key, now, user_zone_by_id(user_id))
+    types = scope_types(scope)
+    base = (W.user_id == user_id, W.viewed_at >= period.start, W.viewed_at < period.end, a_play(W))
+    out: dict = {"hero": None, "artists": {}, "shows": {}, "films": {}, "ids": {}}
+    with get_db_session() as db:
+        if "music" in types:
+            rows = (db.query(W.title, W.series_title, func.max(W.plex_item_id), func.count())
+                    .filter(*base, W.media_type == "music")
+                    .group_by(W.title, W.series_title).order_by(func.count().desc())
+                    .limit(_MAX_TRACKS * 3).all())
+            for title, artist, key, _n in rows:
+                key = _server_key(key)
+                if not key:
+                    continue
+                track = {"key": key, "title": title, "artist": artist}
+                out["hero"] = out["hero"] or track
+                if artist and artist not in out["artists"] and len(out["artists"]) < _MAX_TRACKS:
+                    out["artists"][artist] = track
+        video = [t for t in types if t in ("show", "anime")]
+        if video:
+            rows = (db.query(W.series_title, func.max(W.plex_item_id), func.count())
+                    .filter(*base, W.media_type.in_(video), W.series_title.isnot(None))
+                    .group_by(W.series_title).order_by(func.count().desc()).limit(_MAX_SHOWS).all())
+            for title, key, _n in rows:
+                if _server_key(key):
+                    out["shows"][title] = key
+        if "movie" in types:
+            total = func.sum(func.coalesce(W.view_offset_ms, W.duration_ms, 0))
+            rows = (db.query(W.title, func.max(W.plex_item_id), total)
+                    .filter(*base, W.media_type == "movie")
+                    .group_by(W.title).order_by(total.desc()).limit(_MAX_FILMS).all())
+            for title, key, _n in rows:
+                if _server_key(key):
+                    out["films"][title] = key
+        # the ids the outside sources are asked by (services/wrapup_openings)
+        from src.services.wrapup_facts import _identities
+        vt = [t for t in types if t in ("show", "anime", "movie")]
+        if vt:
+            key = func.coalesce(W.series_title, W.title)
+            total = func.sum(func.coalesce(W.view_offset_ms, W.duration_ms, 0))
+            rows = (db.query(key, W.media_type, total).filter(*base, W.media_type.in_(vt))
+                    .group_by(key, W.media_type).order_by(total.desc()).limit(_MAX_SHOWS).all())
+            items = [{"title": t, "media_type": mt} for t, mt, _n in rows if t]
+            idents = _identities(db, items)
+            for it in items:
+                mi = idents.get((it["title"].lower(), it["media_type"]))
+                if mi and (mi.anilist_id or mi.tmdb_id):
+                    out["ids"][it["title"]] = {"media_type": it["media_type"], "anilist_id": mi.anilist_id,
+                                               "tmdb_id": mi.tmdb_id}
+    return out
+
+
+# ── the server's answers (through the adapter: services/media_server) ──────
+
+async def _resolve_one(adapter, client, kind: str, key: str) -> Optional[dict]:
+    """{"path", "start"} for one item, kept for hours, or None."""
+    hit = _resolved.get((adapter.kind, kind, key))
+    if hit and time.monotonic() - hit[0] < _RESOLVED_TTL_S:
+        return hit[1]
+    try:
+        if kind == "trailer":
+            raw = await adapter.video_trailer(client, key)
+            entry = raw and {"path": raw["path"],
+                             "start": round(min(TRAILER_START_S, raw["duration_s"] * 0.15), 1)}
+        elif kind == "track":
+            raw = await adapter.audio_track(client, key)
+            entry = raw and {"path": raw["path"],
+                             "start": loudest_start(raw["levels"], raw["duration_s"]) if raw.get("levels")
+                             else quarter_start(raw["duration_s"])}
+        else:
+            raw = await adapter.audio_theme(client, key)
+            entry = raw and {"path": raw["path"], "start": 0.0}
+    except Exception as e:   # noqa: BLE001 - one title without music: the slide keeps what plays
+        logger.debug("[wrapup-sound] %s %s not resolved: %s", kind, key, e)
+        entry = None
+    _resolved[(adapter.kind, kind, key)] = (time.monotonic(), entry or None)
+    return entry or None
+
+
+async def _outside(picks: dict, out: dict) -> None:
+    """Openings and character art / scene stills for the period's titles,
+    each behind its switch (services/wrapup_openings). Never raises."""
+    import asyncio
+    from src.config import settings
+    from src.services import wrapup_openings as wo
+    want_op, want_art = bool(settings.WRAPUP_OPENINGS), bool(settings.WRAPUP_CHARACTERS)
+    if not (want_op or want_art):
+        return
+
+    async def one(title, ids):
+        try:
+            if ids["media_type"] == "anime" and ids.get("anilist_id"):
+                if want_op and await wo.opening(ids["anilist_id"]):
+                    out["openings"][title] = {"kind": "opening", "key": str(int(ids["anilist_id"])),
+                                              "start": 0.0, "label": title}
+                if want_art:
+                    chars = await wo.characters(ids["anilist_id"])
+                    if chars:
+                        out["art"][title] = [c["image"] for c in chars]
+            elif want_art and ids.get("tmdb_id"):
+                pics = await wo.stills(ids["tmdb_id"], "movie" if ids["media_type"] == "movie" else "tv")
+                if pics:
+                    out["art"][title] = pics
+        except Exception as e:   # noqa: BLE001 - one title without extras
+            logger.debug("[wrapup-sound] extras for %s: %s", title, e)
+    await asyncio.gather(*(one(t, i) for t, i in (picks.get("ids") or {}).items()))
+
+
+async def resolve(picks: dict, adapter=None) -> dict:
+    """{"hero": item|None, "titles": {title: item}} where an item is
+    {"kind", "key", "start", "label"}; what the server has no audio for is
+    left out. Never raises."""
+    import asyncio
+    out: dict = {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}}
+    await _outside(picks, out)
+    try:
+        if adapter is None:
+            from src.services.media_server import get_adapter
+            adapter = get_adapter()
+    except Exception as e:   # noqa: BLE001 - no server, no soundtrack: the story plays silent
+        logger.debug("[wrapup-sound] no media server: %s", e)
+        return out
+    jobs = []
+    if picks.get("hero"):
+        jobs.append(("hero", None, "track", picks["hero"]))
+    jobs += [("title", artist, "track", t) for artist, t in (picks.get("artists") or {}).items()]
+    jobs += [("title", title, "theme", {"key": key, "title": title}) for title, key in (picks.get("shows") or {}).items()]
+    jobs += [("trailer", title, "trailer", {"key": key, "title": title}) for title, key in (picks.get("films") or {}).items()]
+    sem = asyncio.Semaphore(4)
+
+    async def one(client, job):
+        role, title, kind, t = job
+        async with sem:
+            entry = await _resolve_one(adapter, client, kind, t["key"])
+        if not entry:
+            return
+        label = f"{t['title']} — {t['artist']}" if kind == "track" and t.get("artist") else t["title"]
+        item = {"kind": kind, "key": t["key"], "start": entry["start"], "label": label}
+        if role == "hero":
+            out["hero"] = item
+        elif role == "trailer":
+            out["trailers"][title] = item
+        else:
+            out["titles"][title] = item
+    try:
+        async with adapter._client() as client:
+            await asyncio.gather(*(one(client, j) for j in jobs))
+    except Exception as e:   # noqa: BLE001 - the server is away: what was found, or silence
+        logger.debug("[wrapup-sound] soundtrack not resolved: %s", e)
+    return out
+
+
+# ── signed links ────────────────────────────────────────────────────────────
+
+def _secret() -> bytes:
+    from src.config import settings
+    key = settings.effective_jwt_secret
+    if not key:
+        raise RuntimeError("no signing key yet (setup not finished)")
+    return hashlib.sha256(b"wrapup-audio:" + key.encode()).digest()
+
+
+def sign(user_id: int, kind: str, key: str, exp: int) -> str:
+    mac = hmac.new(_secret(), f"{int(user_id)}:{kind}:{key}:{int(exp)}".encode(), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac[:24]).decode().rstrip("=")
+
+
+def verify(user_id: int, kind: str, key: str, exp: int, sig: str, now: Optional[float] = None) -> bool:
+    if kind not in KINDS or not _server_key(key) or int(exp) < (now or time.time()):
+        return False
+    try:
+        return hmac.compare_digest(sign(user_id, kind, key, exp), str(sig or ""))
+    except RuntimeError:
+        return False
+
+
+def public(user_id: int, sound: dict, now: Optional[float] = None) -> dict:
+    """The plan for the browser: each item with its signed URL."""
+    exp = int((now or time.time()) + LINK_TTL_S)
+
+    def url(item):
+        return (f"/api/wrapup/audio/{item['kind']}/{item['key']}"
+                f"?u={int(user_id)}&exp={exp}&sig={sign(user_id, item['kind'], item['key'], exp)}")
+    dress = lambda it: {"url": url(it), "start": it["start"], "label": it["label"]}  # noqa: E731
+    return {"hero": dress(sound["hero"]) if sound.get("hero") else None,
+            "titles": {t: dress(it) for t, it in (sound.get("titles") or {}).items()},
+            "trailers": {t: dress(it) for t, it in (sound.get("trailers") or {}).items()},
+            "openings": {t: dress(it) for t, it in (sound.get("openings") or {}).items()},
+            "art": dict(sound.get("art") or {})}
+
+
+# ── streaming it ────────────────────────────────────────────────────────────
+
+_PASS = ("content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag")
+
+
+async def open_stream(kind: str, key: str, range_header: Optional[str], adapter=None):
+    """(status, headers, body iterator, close) for one signed item, or None
+    when the server has nothing (or something that is not audio) for it."""
+    if kind == "opening":
+        from src.services.wrapup_openings import open_opening
+        return await open_opening(int(key), range_header)
+    if adapter is None:
+        from src.services.media_server import get_adapter
+        adapter = get_adapter()
+    client = adapter._client()
+    try:
+        entry = await _resolve_one(adapter, client, kind, key)
+        target = adapter.audio_request(kind, (entry or {}).get("path") or "")
+        if not target:
+            await client.aclose()
+            return None
+        url, headers = target
+        if range_header and re.fullmatch(r"bytes=\d*-\d*", range_header.strip()):
+            headers = {**headers, "Range": range_header.strip()}
+        req = client.build_request("GET", url, headers=headers)
+        resp = await client.send(req, stream=True, follow_redirects=False)
+        hops = 0
+        while kind == "trailer" and resp.status_code in (301, 302, 303, 307, 308):
+            # a cinema trailer lives with the trailer service and its CDN: a
+            # few hops, only there, and the server's token stays behind
+            nxt = getattr(adapter, "trailer_location", lambda _loc: None)(resp.headers.get("location", ""))
+            await resp.aclose()
+            hops += 1
+            # the host's name is not enough: every address it resolves to
+            # must be on the internet (no LAN address behind a CDN name)
+            from src.services.setup_icons import _public_ok
+            if not nxt or hops > 3 or not await _public_ok(nxt):
+                await client.aclose()
+                return None
+            hop = {"Range": headers["Range"]} if "Range" in headers else {}
+            resp = await client.send(client.build_request("GET", nxt, headers=hop), stream=True, follow_redirects=False)
+    except Exception:
+        await client.aclose()
+        raise
+    ctype = resp.headers.get("content-type", "")
+    media = ("video/",) if kind == "trailer" else ("audio/",)
+    if resp.status_code not in (200, 206) or not (ctype.startswith(media) or ctype.startswith("application/octet")):
+        await resp.aclose()
+        await client.aclose()
+        return None
+
+    async def close():
+        await resp.aclose()
+        await client.aclose()
+    out_headers = {k: v for k, v in resp.headers.items() if k.lower() in _PASS}
+    out_headers["Cache-Control"] = "private, max-age=3600"
+    return resp.status_code, out_headers, resp.aiter_bytes(), close

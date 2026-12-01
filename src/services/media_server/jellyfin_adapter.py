@@ -14,6 +14,7 @@ must never read as "the library is empty" (design §6.2).
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timedelta
 from typing import AsyncIterator, Optional, Sequence
 
@@ -863,3 +864,44 @@ class JellyfinAdapter:
                 if "HTTP 404" not in str(e):
                     raise
         return not await self.key_exists(key)
+
+    # ── audio for the Wrap-Up's soundtrack (services/wrapup_sound) ──────────
+    _AUDIO_PATH = re.compile(r"/Audio/[0-9a-f]{32}/stream\?static=true")
+
+    async def audio_track(self, client: httpx.AsyncClient, key: str) -> Optional[dict]:
+        """{"path", "duration_s", "levels"} of a track (Jellyfin keeps no
+        loudness curve: ``levels`` is empty), or None."""
+        key = normalize_jellyfin_id(key)
+        if not key:
+            return None
+        body = await self._get(client, "/Items", params={"Ids": key})
+        item = ((body or {}).get("Items") or [None])[0]
+        if not item:
+            return None
+        return {"path": f"/Audio/{key}/stream?static=true",
+                "duration_s": (item.get("RunTimeTicks") or 0) / 10_000_000, "levels": []}
+
+    async def audio_theme(self, client: httpx.AsyncClient, episode_key: str) -> Optional[dict]:
+        """{"path"} of the first theme song of an episode's series (where
+        theme files exist), or None."""
+        key = normalize_jellyfin_id(episode_key)
+        if not key:
+            return None
+        body = await self._get(client, "/Items", params={"Ids": key, "Fields": "SeriesId"})
+        series = normalize_jellyfin_id(str((((body or {}).get("Items") or [None])[0] or {}).get("SeriesId") or ""))
+        if not series:
+            return None
+        themes = await self._get(client, f"/Items/{series}/ThemeSongs")
+        tid = normalize_jellyfin_id(str((((themes or {}).get("Items") or [None])[0] or {}).get("Id") or ""))
+        return {"path": f"/Audio/{tid}/stream?static=true"} if tid else None
+
+    def audio_request(self, kind: str, path: str) -> Optional[tuple]:
+        """(url, headers) to stream ``path`` - a track or a theme song."""
+        if kind in ("track", "theme") and self._AUDIO_PATH.fullmatch(path or ""):
+            return f"{self._base}{path}", {"Authorization": self._headers()["Authorization"]}
+        return None
+
+    async def video_trailer(self, client: httpx.AsyncClient, key: str) -> Optional[dict]:
+        """No trailer backdrop on Jellyfin yet (its trailers are remote links
+        or local files of any codec); the film's slide keeps its colours."""
+        return None

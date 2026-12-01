@@ -105,6 +105,19 @@
   --border2: #3a4050;
   --amber: #e5a00d;
   --amber2: #f0b429;
+  /* The Wrap-Up story (.wus) only: bold full-bleed slides in the cover's
+     colour, or one of these six when a slide has no cover. The one place the
+     amber rule gives way (owner's decision, 2026-12-01). */
+  --wus-backdrop: #0b0c0f;
+  --wus-chrome: #ffffff;
+  --wus-ink-light: #ffffff;
+  --wus-ink-dark: #111216;
+  --wus-p0-bg: #1c1530; --wus-p0-acc: #f0b429;
+  --wus-p1-bg: #c8203c; --wus-p1-acc: #ffd166;
+  --wus-p2-bg: #f2d24b; --wus-p2-acc: #c8203c;
+  --wus-p3-bg: #1f4fd6; --wus-p3-acc: #7cf2c8;
+  --wus-p4-bg: #8be3c9; --wus-p4-acc: #3a1a8a;
+  --wus-p5-bg: #12352c; --wus-p5-acc: #ff8a5b;
   /* The logo's own colours (assets/brand): the mark and the wordmark only,
      never UI state. Ruby is the app icon's diamond, and the logo's while a
      model works; spark is the classic mark's white diamond. */
@@ -1812,6 +1825,20 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
    was solid amber where Recommendations is outlined (UI audit 2026-11-14). */
 .wu-chip.is-on, .wu-tab.is-on { background: var(--amber-dim); border-color: var(--amber); color: var(--amber); }
 .wu-snap-btn { margin-left: auto; }
+/* The shelf: every written story of a named period, newest first, one row
+   that scrolls sideways on a phone (wrapup.js _shelf). */
+.wu-shelf { margin-bottom: 14px; }
+.wu-shelf-h { font-size: var(--fs-xs); font-weight: 600; color: var(--text3); text-transform: uppercase;
+  letter-spacing: .06em; margin: 0 0 6px; }
+.wu-shelf-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.wu-shelf-row::-webkit-scrollbar { display: none; }
+.wu-shelf-item { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--hairline-strong);
+  background: var(--glass); color: var(--text2); border-radius: 999px; padding: 6px 12px; font-size: var(--fs-sm);
+  cursor: pointer; transition: background var(--dur-2), color var(--dur-2), border-color var(--dur-2); }
+.wu-shelf-item:hover { color: var(--text); border-color: var(--border2); }
+.wu-shelf-item.is-on { background: var(--amber-dim); border-color: var(--amber); color: var(--amber); }
+.wu-shelf-play { font-size: .75em; color: var(--amber); }
+.wu-shelf-new { font-size: var(--fs-xs); font-weight: 600; color: var(--amber); }
 
 .wu-hero { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center;
   padding: 28px; border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-3), var(--specular); }
@@ -1966,41 +1993,182 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 /* ── Wrap-Up story mode (wrapup_story.js): one idea per screen. Full-screen
    like .sd-overlay; tap the sides to move, hold to pause. Charts are SVG
    coloured by class, never inline. ── */
-.wus { position: fixed; inset: 0; z-index: 9000; background: var(--bg); display: flex;
-  flex-direction: column; align-items: center; justify-content: center; overflow: hidden;
-  padding: max(56px, env(safe-area-inset-top, 0px)) 20px max(32px, env(safe-area-inset-bottom, 0px)); }
-.wus-bars { position: absolute; top: max(14px, env(safe-area-inset-top, 0px)); left: 16px; right: 56px;
-  display: flex; gap: 4px; z-index: 3; }
-.wus-seg { flex: 1; height: 3px; border-radius: 2px; background: var(--bg3); }
-.wus-seg.is-done { background: var(--amber-line); }
-.wus-seg.is-on { background: var(--amber); }
-.wus-close { position: absolute; top: max(6px, env(safe-area-inset-top, 0px)); right: 10px; z-index: 4;
-  width: 40px; height: 40px; border: 0; background: transparent; color: var(--text2); font-size: var(--fs-2xl); cursor: pointer; }
-.wus-close:hover { color: var(--amber); }
-.wus-share-btn { position: absolute; top: max(10px, env(safe-area-inset-top, 0px)); right: 56px; z-index: 4;
-  background: none; border: 1px solid var(--border); color: var(--text2); border-radius: 999px; padding: 4px 12px;
-  font-size: var(--fs-sm); cursor: pointer; }
-.wus-share-btn:hover { color: var(--amber); border-color: var(--amber); }
+.wus { position: fixed; inset: 0; z-index: 9000; background: var(--wus-backdrop); display: grid; place-items: center;
+  overflow: hidden; }
+/* The frame: the whole screen on a phone, a 9:16 card on a wide screen. Every
+   size on a slide is in --u, 1% of the frame's width on a tall phone (the
+   390x844 target), scaled down on shorter frames - so a slide fills the
+   screen it is on instead of a fixed 560 px column (jellyfin-wrapped's unit). */
+.wus-frame { position: relative; width: 100%; height: 100%; overflow: hidden; container-type: size;
+  --u: min(1vw, .4625vh); }
+@supports (container-type: size) { .wus-frame { --u: min(1cqw, .4625cqh); } }
+@media (min-width: 700px) and (min-aspect-ratio: 3/4) {
+  .wus-frame { width: auto; height: min(calc(100dvh - 32px), 960px); aspect-ratio: 9 / 16;
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-3); }
+}
+.wus-bars { position: absolute; top: max(calc(3.4 * var(--u)), env(safe-area-inset-top, 0px)); left: calc(4 * var(--u));
+  right: calc(43 * var(--u)); display: flex; gap: 4px; z-index: 4; transition: opacity .3s; }
+.wus-seg { position: relative; flex: 1; height: 3px; border-radius: 2px; overflow: hidden;
+  background: color-mix(in srgb, var(--wus-chrome) 28%, transparent); }
+.wus-seg.is-done { background: var(--wus-chrome); }
+/* The current slide's bar fills over its reading time; a hold pauses it with
+   everything else (.is-paused below). */
+.wus-seg.is-on::after { content: ''; position: absolute; inset: 0; background: var(--wus-chrome); transform-origin: left;
+  transform: scaleX(0); animation: wusFill var(--dwell, 8000ms) linear forwards; }
+.wus-seg.is-on.is-hold::after { animation: none; transform: scaleX(1); }
+@keyframes wusFill { to { transform: scaleX(1); } }
+.wus-close { position: absolute; top: max(calc(1.6 * var(--u)), env(safe-area-inset-top, 0px)); right: calc(2 * var(--u)); z-index: 5;
+  width: 40px; height: 40px; border: 0; background: transparent; color: var(--wus-chrome); font-size: var(--fs-2xl);
+  cursor: pointer; transition: opacity .3s; }
+.wus-close:hover { opacity: .8; }
+.wus-share-btn { position: absolute; top: max(calc(2.4 * var(--u)), env(safe-area-inset-top, 0px)); right: calc(13 * var(--u)); z-index: 5;
+  background: none; border: 1px solid color-mix(in srgb, var(--wus-chrome) 45%, transparent); color: var(--wus-chrome);
+  border-radius: 999px; padding: 4px 12px; font-size: var(--fs-sm); cursor: pointer; transition: opacity .3s; }
+.wus-share-btn:hover { border-color: var(--wus-chrome); }
+/* The speaker (wrapup_sound.js): on unless turned off, remembered. */
+.wus-sound { position: absolute; top: max(calc(1.6 * var(--u)), env(safe-area-inset-top, 0px)); right: calc(30 * var(--u)); z-index: 5;
+  width: 40px; height: 40px; border: 0; background: transparent; color: var(--wus-chrome); cursor: pointer;
+  display: grid; place-items: center; transition: opacity .3s; }
+.wus-sound .wus-sound-x { display: none; }
+.wus-sound.is-off .wus-sound-on { display: none; }
+.wus-sound.is-off .wus-sound-x { display: inline; }
+/* "Now playing" for a moment when the music changes to a named song. */
+.wus-np { position: absolute; left: calc(4 * var(--u)); right: calc(4 * var(--u)); bottom: calc(10 * var(--u)); z-index: 4;
+  width: max-content; max-width: calc(100% - 8 * var(--u)); padding: calc(1.6 * var(--u)) calc(3.4 * var(--u));
+  border-radius: 999px; font-size: calc(3.3 * var(--u)); font-weight: 600; color: var(--wus-chrome);
+  background: color-mix(in srgb, black 45%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; pointer-events: none; }
+.wus-np.is-on { opacity: 1; transform: none; }
+/* Holding to read: the chrome steps aside (zuck.js), and every animation on
+   the slide stops where it is. */
+.wus.is-paused .wus-bars, .wus.is-paused .wus-close, .wus.is-paused .wus-share-btn,
+.wus.is-paused .wus-sound { opacity: 0; transition-delay: .5s; }
+.wus.is-paused .wus-frame *, .wus.is-paused .wus-frame *::after { animation-play-state: paused; }
 /* The watermark: a screenshot of a slide says where it came from. */
-.wus-mark { position: absolute; left: 14px; bottom: max(14px, env(safe-area-inset-bottom, 0px)); z-index: 3;
+.wus-mark { position: absolute; left: calc(4 * var(--u)); bottom: max(calc(3.4 * var(--u)), env(safe-area-inset-bottom, 0px)); z-index: 3;
   width: 28px; height: 28px; opacity: .7; pointer-events: none; }
-.wus-zone { position: absolute; top: 48px; bottom: 0; z-index: 1; border: 0; background: transparent; cursor: pointer; }
+.wus-zone { position: absolute; top: calc(12 * var(--u)); bottom: 0; z-index: 1; border: 0; background: transparent; cursor: pointer; }
 .wus-prev { left: 0; width: 30%; }
 .wus-next { right: 0; width: 70%; }
-.wus-zone:focus-visible { outline: 2px solid var(--amber-line); outline-offset: -6px; }
-.wus-stage { position: relative; z-index: 2; pointer-events: none; width: min(560px, 100%);
-  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; }
+.wus-zone:focus-visible { outline: 2px solid var(--wus-chrome); outline-offset: -6px; }
+/* Slides lie on top of each other while one replaces the last (the circle
+   from the tap point); they let taps through to the zones below. */
+.wus-slides { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+/* A slide's colours: from its cover (wrapup_story.js pickColors) or, without
+   one, a palette by position. The app's tokens are re-pointed inside a slide,
+   so every chart class follows the slide's colour - the one place the amber
+   rule gives way (owner's decision, 2026-12-01). */
+.wus-slide { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center;
+  padding: calc(17 * var(--u)) calc(7 * var(--u)) calc(14 * var(--u));
+  background: var(--wus-bg); color: var(--wus-ink); transition: background-color .5s;
+  --amber: var(--wus-accent); --amber2: var(--wus-accent);
+  --amber-dim: color-mix(in srgb, var(--wus-accent) 22%, transparent);
+  --amber-line: color-mix(in srgb, var(--wus-accent) 55%, transparent);
+  --text: var(--wus-ink); --text2: color-mix(in srgb, var(--wus-ink) 80%, transparent);
+  --text3: color-mix(in srgb, var(--wus-ink) 58%, transparent);
+  --bg2: color-mix(in srgb, var(--wus-ink) 9%, transparent); --bg3: color-mix(in srgb, var(--wus-ink) 15%, transparent);
+  --border: color-mix(in srgb, var(--wus-ink) 22%, transparent); --border2: color-mix(in srgb, var(--wus-ink) 34%, transparent); }
+/* The next slide opens as a circle from the tap point (--cx/--cy/--cr, set by
+   wrapup_story.js); going back fades. */
+.wus-slide.is-opening { animation: wusOpen .56s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes wusOpen { from { clip-path: circle(0px at var(--cx, 50%) var(--cy, 50%)); }
+  to { clip-path: circle(var(--cr, 150%) at var(--cx, 50%) var(--cy, 50%)); } }
+.wus-slide.is-fading { animation: wusFade .28s ease-out both; }
+@keyframes wusFade { from { opacity: 0; } }
+.wus-pal-0 { --wus-bg: var(--wus-p0-bg); --wus-accent: var(--wus-p0-acc); --wus-ink: var(--wus-ink-light); }
+.wus-pal-1 { --wus-bg: var(--wus-p1-bg); --wus-accent: var(--wus-p1-acc); --wus-ink: var(--wus-ink-light); }
+.wus-pal-2 { --wus-bg: var(--wus-p2-bg); --wus-accent: var(--wus-p2-acc); --wus-ink: var(--wus-ink-dark); }
+.wus-pal-3 { --wus-bg: var(--wus-p3-bg); --wus-accent: var(--wus-p3-acc); --wus-ink: var(--wus-ink-light); }
+.wus-pal-4 { --wus-bg: var(--wus-p4-bg); --wus-accent: var(--wus-p4-acc); --wus-ink: var(--wus-ink-dark); }
+.wus-pal-5 { --wus-bg: var(--wus-p5-bg); --wus-accent: var(--wus-p5-acc); --wus-ink: var(--wus-ink-light); }
+.wus-stage { position: relative; z-index: 2; width: 100%; display: flex; flex-direction: column; align-items: flex-start;
+  text-align: left; gap: calc(3.6 * var(--u)); }
 .wus-stage button, .wus-stage a { pointer-events: auto; }
 .wus-stage.is-in { animation: wusIn .45s ease-out both; }
 @keyframes wusIn { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .wus-stage.is-in { animation: none; } }
-.wus-h { font-size: var(--fs-2xl); line-height: 1.2; font-weight: 700; color: var(--text); margin: 0; }
-.wus-arch { font-size: 38px; line-height: 1.1; font-weight: 800; color: var(--amber); margin: 0; }
-.wus-big { display: flex; align-items: baseline; gap: 8px; }
-.wus-n { font-size: 84px; line-height: 1; font-weight: 800; color: var(--amber); font-variant-numeric: tabular-nums; }
-.wus-unit { font-size: var(--fs-xl); color: var(--text2); }
-.wus-text { font-size: 17px; line-height: 1.55; color: var(--text); margin: 0; max-width: 34em; }
-.wus-share { font-size: 18px; font-style: italic; color: var(--amber2); margin: 0; }
+.wus-slide .wus-eyebrow { font-size: calc(3.3 * var(--u)); color: var(--text2); }
+.wus-h { font-size: calc(8.4 * var(--u)); line-height: 1.12; font-weight: 800; color: var(--text); margin: 0; letter-spacing: -.01em; }
+.wus-arch { font-size: calc(11 * var(--u)); line-height: 1.04; font-weight: 800; color: var(--amber); margin: 0; letter-spacing: -.02em; }
+.wus-big { display: flex; align-items: baseline; gap: calc(2 * var(--u)); flex-wrap: wrap; }
+.wus-n { font-size: calc(23 * var(--u)); line-height: .95; font-weight: 800; color: var(--amber); font-variant-numeric: tabular-nums;
+  letter-spacing: -.03em; }
+.wus-unit { font-size: calc(5.6 * var(--u)); color: var(--text2); font-weight: 600; }
+.wus-text { font-size: calc(4.5 * var(--u)); line-height: 1.45; color: var(--text); margin: 0; max-width: 34em; }
+.wus-share { font-size: calc(4.8 * var(--u)); font-style: italic; color: var(--amber2); margin: 0; }
+.wus-quiet { color: var(--text2); font-size: calc(3.9 * var(--u)); }
+/* Top 5 and month by month: big rank numbers, one row each (Spotify's lists). */
+.wus-top5, .wus-months { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column;
+  gap: calc(2.4 * var(--u)); }
+.wus-top5 li { display: grid; grid-template-columns: calc(8 * var(--u)) calc(11 * var(--u)) 1fr auto; align-items: center;
+  gap: calc(2.6 * var(--u)); }
+.wus-top5-n { font-size: calc(8 * var(--u)); font-weight: 800; color: var(--amber); line-height: 1; font-variant-numeric: tabular-nums; }
+.wus-slide .wus-top5 .poster-img { width: calc(11 * var(--u)) !important; }
+.wus-top5-ph { width: calc(11 * var(--u)); height: calc(11 * var(--u)); border-radius: 4px; background: var(--bg3); }
+.wus-top5-t { font-size: calc(4.4 * var(--u)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wus-top5-h { font-size: calc(3.4 * var(--u)); color: var(--text2); white-space: nowrap; }
+.wus-months li { display: grid; grid-template-columns: calc(11 * var(--u)) 1fr; column-gap: calc(2.6 * var(--u));
+  align-items: baseline; }
+.wus-months-m { font-size: calc(3.4 * var(--u)); font-weight: 700; color: var(--amber); text-transform: uppercase; }
+.wus-months-t { font-size: calc(4.2 * var(--u)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wus-months-p { grid-column: 2; font-size: calc(3.2 * var(--u)); color: var(--text2); }
+/* Posters scale with the frame; the helper's pixel size is the fallback. */
+.wus-slide .poster-img, .wus-slide .poster-ph { width: calc(34 * var(--u)) !important; height: auto !important;
+  box-shadow: 0 calc(2 * var(--u)) calc(7 * var(--u)) color-mix(in srgb, black 40%, transparent); }
+.wus-posters .poster-img { width: calc(24 * var(--u)) !important; }
+/* ── building blocks: motion on transform and opacity only ── */
+/* Words rise into place one after another (splitWords sets --i). */
+.wus-w { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: .08em; margin-bottom: -.08em; }
+.wus-wi { display: inline-block; animation: wusRise .6s cubic-bezier(.22, 1, .36, 1) both;
+  animation-delay: calc(var(--i, 0) * 55ms + 120ms); }
+@keyframes wusRise { from { transform: translateY(105%); } to { transform: none; } }
+/* Decoration behind the words: rings, dots or a marquee of the period. */
+.wus-deco { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+/* An anime's opening plays brighter than a trailer: it is the slide. */
+.wus-slide.is-opening-video .wus-bgvid { opacity: .78; }
+/* Five tilted cards: a title's characters as drawn, or its scenes. */
+.wus-collage { position: absolute; inset: 0; }
+.wus-card { position: absolute; width: calc(30 * var(--u)); aspect-ratio: 3 / 4; object-fit: cover;
+  border-radius: calc(2 * var(--u)); box-shadow: 0 calc(2 * var(--u)) calc(6 * var(--u)) color-mix(in srgb, black 45%, transparent);
+  opacity: .9; animation: wusCard .7s cubic-bezier(.34, 1.56, .64, 1) both; animation-delay: calc(var(--i, 0) * 110ms + 150ms); }
+.wus-card:nth-child(1) { right: calc(4 * var(--u)); top: calc(14 * var(--u)); rotate: 7deg; }
+.wus-card:nth-child(2) { right: calc(30 * var(--u)); top: calc(10 * var(--u)); rotate: -6deg; }
+.wus-card:nth-child(3) { right: calc(-6 * var(--u)); bottom: calc(26 * var(--u)); rotate: -9deg; }
+.wus-card:nth-child(4) { right: calc(22 * var(--u)); bottom: calc(10 * var(--u)); rotate: 5deg; }
+.wus-card:nth-child(5) { right: calc(48 * var(--u)); bottom: calc(-4 * var(--u)); rotate: -3deg; }
+@keyframes wusCard { from { transform: translateY(30%) scale(.6); opacity: 0; } }
+.wus-slide.has-art .wus-rings, .wus-slide.has-art .wus-dots, .wus-slide.has-art .wus-mq { display: none; }
+.wus-slide.has-art .wus-deco::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to right, var(--wus-bg) 30%, transparent 85%); }
+@media (prefers-reduced-motion: reduce) { .wus-card { animation: none; } }
+/* A film's trailer behind its slide, dimmed into the slide's colour. */
+.wus-bgvid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .42; }
+.wus-slide.has-video .wus-deco::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to top, var(--wus-bg) 28%, color-mix(in srgb, var(--wus-bg) 35%, transparent) 70%, var(--wus-bg)); }
+.wus-slide.has-video .wus-rings, .wus-slide.has-video .wus-dots, .wus-slide.has-video .wus-mq { display: none; }
+.wus-rings { position: absolute; width: calc(150 * var(--u)); height: calc(150 * var(--u)); right: calc(-62 * var(--u));
+  bottom: calc(-48 * var(--u)); }
+.wus-ring { fill: none; stroke: var(--wus-accent); stroke-width: 1.6; opacity: .55; transform-box: fill-box; transform-origin: center;
+  animation: wusRing 1.1s cubic-bezier(.22, 1, .36, 1) both, wusSpin 60s linear infinite;
+  animation-delay: calc(var(--i, 0) * 90ms), 0s; }
+@keyframes wusRing { from { transform: scale(.2); opacity: 0; } }
+@keyframes wusSpin { to { rotate: 360deg; } }
+.wus-dots { position: absolute; right: calc(5 * var(--u)); bottom: calc(10 * var(--u)); display: grid;
+  grid-template-columns: repeat(6, calc(4.6 * var(--u))); gap: calc(3 * var(--u)); }
+.wus-dot { width: calc(4.6 * var(--u)); height: calc(4.6 * var(--u)); border-radius: 50%; background: var(--wus-accent); opacity: .7;
+  animation: wusPop .5s cubic-bezier(.34, 1.56, .64, 1) both; animation-delay: calc(var(--i, 0) * 30ms + 200ms); }
+@keyframes wusPop { from { transform: scale(0); } }
+.wus-mq { position: absolute; left: 0; right: 0; top: calc(9 * var(--u)); display: flex; flex-direction: column;
+  gap: calc(1 * var(--u)); opacity: .16; }
+.wus-mq-row { display: flex; width: max-content; font-size: calc(13 * var(--u)); font-weight: 900; line-height: 1;
+  text-transform: uppercase; white-space: nowrap; color: var(--wus-accent); animation: wusMarquee 24s linear infinite; }
+.wus-mq-row:nth-child(2) { animation-direction: reverse; animation-duration: 30s; -webkit-text-stroke: 1px var(--wus-accent); color: transparent; }
+.wus-mq-row > span { padding-right: .5em; }
+@keyframes wusMarquee { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .wus-wi, .wus-ring, .wus-dot, .wus-mq-row, .wus-seg.is-on::after { animation: none; }
+  .wus-seg.is-on::after { transform: scaleX(1); }
+}
 .wus-posters { display: flex; gap: 10px; justify-content: center; }
 .wus-quiz { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; width: 100%; }
 .wus-opt { border: 1px solid var(--border2); background: var(--bg2); color: var(--text); padding: 14px 12px;
@@ -2014,9 +2182,9 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus { outline: none; }
 .wus-chart { max-width: 100%; height: auto; }
 .wus-hm.l0 { fill: var(--bg3); }
-.wus-hm.l1 { fill: rgba(229,160,13,.28); }
-.wus-hm.l2 { fill: rgba(229,160,13,.5); }
-.wus-hm.l3 { fill: rgba(229,160,13,.75); }
+.wus-hm.l1 { fill: color-mix(in srgb, var(--amber) 28%, transparent); }
+.wus-hm.l2 { fill: color-mix(in srgb, var(--amber) 50%, transparent); }
+.wus-hm.l3 { fill: color-mix(in srgb, var(--amber) 75%, transparent); }
 .wus-hm.l4 { fill: var(--amber); }
 .wus-radar { overflow: visible; }
 .wus-rd-grid { fill: none; stroke: var(--border2); stroke-width: 1; }
@@ -2051,10 +2219,10 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-clock path { stroke: none; }
 .wus-rv { stroke: var(--bg2); stroke-width: .6; }
 .wus-rv.s0 { fill: var(--amber); }
-.wus-rv.s1 { fill: rgba(229,160,13,.72); }
-.wus-rv.s2 { fill: rgba(229,160,13,.5); }
-.wus-rv.s3 { fill: rgba(229,160,13,.32); }
-.wus-rv.s4 { fill: rgba(229,160,13,.18); }
+.wus-rv.s1 { fill: color-mix(in srgb, var(--amber) 72%, transparent); }
+.wus-rv.s2 { fill: color-mix(in srgb, var(--amber) 50%, transparent); }
+.wus-rv.s3 { fill: color-mix(in srgb, var(--amber) 32%, transparent); }
+.wus-rv.s4 { fill: color-mix(in srgb, var(--amber) 18%, transparent); }
 .wus-rv-lbl { font-size: 8px; fill: var(--text); paint-order: stroke; stroke: var(--bg2); stroke-width: 2px; }
 /* You and the crowd: one title, your place against the community's */
 .wus-duel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 360px; }
@@ -2066,10 +2234,6 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-ct-meta { font-size: var(--fs-sm); color: var(--text3); }
 .wu-explore { font-size: var(--fs-base); margin: 26px 0 10px; }
 @media (max-width: 640px) {
-  .wus-n { font-size: 64px; }
-  .wus-h { font-size: 22px; }
-  .wus-arch { font-size: 30px; }
-  .wus-text { font-size: var(--fs-lg); }
   .wus-ct-row { grid-template-columns: 7.5em 1fr 2em; }
 }
 

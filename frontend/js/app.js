@@ -10,7 +10,7 @@ import { checkOrphans, loadLibraryConfig, saveLibraries, searchOnEnter } from '.
 import { _errMsg, activeDialog, closeMenus, syncTabRoles, tabRowKey, closeModal, toggleMenu, keyActivate, hideOnError, onPageLoad, posterLoaded, toast, trapFocus } from './ui.js';
 import { condensePrinciples, downscaleDone, liftProtection, loadDownscale, loadJudgeProtections, loadPrinciples, loadRedundancy, loadUpgrades, setPrinciple, shutdownServer, curationSection, checkUncensored } from './curation.js';
 import { answerFollowup, askTonight, correctChatAnchor, explainFollowup, hideMoment, hideTonight, momentPlaylist, titleKeep, titleWatchlist, tonightNext, tonightWatchlist, deleteFromDiscussion, discussLastPlayed, exitDiscussion, fillPrompt, handleKey, hideFollowup, jumpLatest, newChat, onApplyOrphanRepair, onDiscussDeletion, onDiscussRec, saveComment, sendMessage, useStarter } from './chat.js';
-import { answerEmbeddingSwitch, answerPitcherSwitch, discussPrinciple, loadUnreadMessages, respondToMessage, retryJobFromBell, skipMessage, toggleMsgPanel } from './notifications.js';
+import { answerEmbeddingSwitch, answerPitcherSwitch, discussPrinciple, laterWrapupFromBell, loadUnreadMessages, playWrapupFromBell, respondToMessage, retryJobFromBell, skipMessage, toggleMsgPanel } from './notifications.js';
 import { jellyfinConnectStart, jellyfinPasswordConnect, jellyfinPick, jellyfinShowPassword } from './jellyfin_connect.js';
 import { loadMediaServer, mediaServerCheck, mediaServerForget, mediaServerReconnect, mediaServerSwitch, mediaServerUndo } from './media_switch.js';
 import { finishSetup, handleSpotifyDrop, runSpotifyImport, uploadSpotify, dropzoneOver, dropzoneLeave, openSpotifyPicker, onSpotifyFile } from './spotify_import.js';
@@ -19,7 +19,7 @@ import { loadHistoryStatus, recomputeTaste, showTasteTab, syncHistory } from './
 import { loadReclassify, moveReclassify, rcClearSelection, rcPickUncertain, rcToggleSection, updateReclassifyCount } from './reclassify.js';
 import { hideYearAgo, loadRecs, onAddRecToArr, onWishRec, regenerateRecs, reloadRecs, searchLibrary, setRecLane, discussRecCard } from './recs.js';
 import { renderLedger } from './report.js';
-import { answerWrapupStory, closeWrapupStory, nextWrapupSlide, prevWrapupSlide, shareWrapupSlide } from './wrapup_story.js';
+import { answerWrapupStory, closeWrapupStory, nextWrapupSlide, prevWrapupSlide, shareWrapupSlide, toggleWrapupSound } from './wrapup_story.js';
 import { answerWrapupQuiz, askWrapup, discussWrapupChapter, discussWrapupHook, generateWrapup, loadWrapup, openWrapupPeriod, pushWrapupPlaylist, setWrapupLayout, setWrapupPeriod, setWrapupScope, setWrapupYear, shareWrapup, shareWrapupTile, playWrapupStory, setWrapupSeason, toggleMilestoneKind, toggleWrapupHousehold, toggleWrapupQuotes, toggleWrapupSnapshot } from './wrapup.js';
 import { loadSwipe, swipeCategory, swipeExact, swipeNextDeck, swipeReact, swipeStars, swipeUndo } from './swipe.js';
 import { loadUsers, toggleUser, loadProfilesOnEnter } from './admin.js';
@@ -271,6 +271,7 @@ const actions = {
   nextWrapupSlide,
   prevWrapupSlide,
   shareWrapupSlide,
+  toggleWrapupSound,
   setWrapupLayout,
   setWrapupPeriod,
   setWrapupScope,
@@ -336,6 +337,8 @@ const actions = {
   retryJobFromBell,
   answerEmbeddingSwitch,
   answerPitcherSwitch,
+  playWrapupFromBell,
+  laterWrapupFromBell,
   retryOnboardingStep,
   runMaintenance,
   runSpotifyImport,
