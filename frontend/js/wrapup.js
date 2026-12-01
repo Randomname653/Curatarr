@@ -8,7 +8,7 @@ import { serverLabel, state } from './state.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { _repBar as _bar, renderLedger } from './report.js';
 import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, escAttr, haptic, loc, toast } from './ui.js';
-import { periodLabel, playStory, seasonLabel } from './wrapup_story.js';
+import { asOf, periodLabel, playStory, seasonLabel } from './wrapup_story.js';
 import { t, th } from './i18n.js';
 import { brandMarkHtml } from './brand.js';
 
@@ -66,12 +66,24 @@ const _s = v => esc(String(v ?? ''));
 const _isMusic = mt => mt === 'music';
 const _poster = (f, title) => (f.posters || {})[title] || null;
 
+// The first open of the page in this tab: a fresh story ("Your November is
+// ready", not played yet) wins over the remembered selection - Koito and
+// Audiobookshelf open on the last finished period too. Once played or put
+// off, the member's own selection is back (services/wrapup_shelf).
+let _freshChecked = false;
+
 export async function loadWrapup() {
   const el = document.getElementById('wrapup-content');
   if (!el) return;
   if (!wu.data) el.innerHTML = skeletonHtml(t('wrapup.loading'), {kind: 'tiles'});
   try {
     wu.data = await api(`/api/wrapup?scope=${encodeURIComponent(wu.scope)}&period=${encodeURIComponent(_periodKey())}`);
+    if (!_freshChecked) {
+      _freshChecked = true;
+      const fresh = wu.data.fresh;
+      if (fresh && (fresh !== _periodKey() || wu.scope !== 'all')) return openWrapupPeriod(fresh);
+      if (fresh) wu.playOnLoad = true;
+    }
     if (!(wu.data.scopes || []).includes(wu.scope) && wu.scope !== 'all') {
       wu.scope = (wu.data.scopes || ['all'])[0];
       _save();
@@ -107,6 +119,7 @@ export function openWrapupPeriod(key, scope = 'all') {
   else if (k.startsWith('month:')) { wu.period = 'month'; wu.monthKey = k; wu.weekKey = null; }
   else if (k.startsWith('year:')) { wu.period = 'year'; wu.year = Number(k.slice(5)) || null; }
   else return;
+  _freshChecked = true;
   wu.scope = SCOPES.includes(scope) ? scope : 'all';
   wu.playOnLoad = !k.startsWith('week:');
   wu.snapshot = false;
@@ -142,20 +155,36 @@ function _render(reveal = false) {
   wu.tiles = [];
   if (f.empty || !f.eligible) {
     const plays = f.tempo?.plays || 0;
-    el.innerHTML = _controls(d) + `<div class="wu-empty card"><h2 class="wu-empty-title">${th('wrapup.empty_title')}</h2>
+    el.innerHTML = _shelf(d) + _controls(d) + `<div class="wu-empty card"><h2 class="wu-empty-title">${th('wrapup.empty_title')}</h2>
       <p>${plays ? th('wrapup.plays_so_far', {n: plays}) : th('wrapup.nothing_played')}
       ${th('wrapup.empty_hint')}</p></div>`;
     return;
   }
   el.innerHTML = wu.snapshot
     ? _controls(d) + _snapshot(f, d.story)
-    : _controls(d) + _hero(f, d) + `<h2 class="wu-explore">${th('wrapup.explore')}</h2>` + _bento(f) + _story(f, d) + _household(d) + _milestones(d) + _ledgerSlot(f);
+    : _shelf(d) + _controls(d) + _hero(f, d) + `<h2 class="wu-explore">${th('wrapup.explore')}</h2>` + _bento(f) + _story(f, d) + _household(d) + _milestones(d) + _ledgerSlot(f);
   if (reveal) el.querySelector('.wu-hero')?.classList.add('is-reveal');
   _armCounters(el);
   if (f.curatarr?.ledger && !wu.snapshot) {
     const slot = document.getElementById('wu-ledger');
     if (slot) renderLedger(slot);
   }
+}
+
+// ── the shelf: every written story of a named period ─────────────────────────
+// Newest first, never taken off (services/wrapup_shelf); a tap plays it.
+const SHELF_MAX = 12;
+function _shelf(d) {
+  const items = (d.shelf || []).slice(0, SHELF_MAX);
+  if (!items.length) return '';
+  const now = _periodKey();
+  return `<section class="wu-shelf" aria-labelledby="wu-shelf-h"><h2 id="wu-shelf-h" class="wu-shelf-h">${th('wrapup.shelf_title')}</h2>
+    <div class="wu-shelf-row">${items.map(it => {
+      const label = periodLabel({key: it.key}), on = it.key === now && wu.scope === 'all';
+      const fresh = it.key === d.fresh;
+      return `<button type="button" class="wu-shelf-item${on ? ' is-on' : ''}${fresh ? ' is-new' : ''}" aria-label="${th('wrapup.shelf_play', {label})}" ${act('openWrapupPeriod', it.key)}>
+        <span class="wu-shelf-play" aria-hidden="true">▶</span><span>${esc(label)}</span>${fresh ? `<span class="wu-shelf-new">${th('wrapup.shelf_new')}</span>` : ''}</button>`;
+    }).join('')}</div></section>`;
 }
 
 // ── controls ────────────────────────────────────────────────────────────────
@@ -210,7 +239,7 @@ function _hero(f, d) {
   const gen = d.generating ? _ticker(0) : _genButton(d);
   return `<section class="card wu-hero" aria-labelledby="wu-arch">${art}
     <div class="wu-hero-text">
-      <div class="wu-eyebrow">${esc(periodLabel(f.period))} · ${esc(SCOPES.includes(f.scope) ? _scopeLabel(f.scope) : '')}</div>
+      <div class="wu-eyebrow">${esc(periodLabel(f.period))} · ${esc(SCOPES.includes(f.scope) ? _scopeLabel(f.scope) : '')}${asOf(f.period) ? ` · ${esc(asOf(f.period))}` : ''}</div>
       <h2 id="wu-arch" class="wu-arch">${esc(_archetype(f, s))}</h2>
       ${sub ? `<p class="wu-sub">${esc(sub)}</p>` : ''}
       ${badges ? `<div class="wu-badges" aria-label="${th('wrapup.also_earned')}">${badges}</div>` : ''}
@@ -246,6 +275,13 @@ export function playWrapupStory() {
   playStory(wu.data);
 }
 function _markSeen() {
+  // The bell and the sidebar's fresh pick go by the server's list: played
+  // once, on any device, it is no longer news. Only the all-media story of a
+  // named period is announced.
+  const key = _periodKey();
+  if (wu.scope === 'all' && /^(week|month|season|year):/.test(key) && wu.data?.story) {
+    api('/api/wrapup/seen', 'POST', {period: key}).catch(() => { /* best effort: the bell asks again */ });
+  }
   try {
     const seen = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]').filter(k => k !== _seenKey());
     seen.push(_seenKey());

@@ -250,13 +250,23 @@ function _posters(f, refs, story) {
     it.media_type === 'music' ? 96 : 144, it.media_type === 'music')).join('')}</div>`;
 }
 
+/** "As of 1 December" for a period still running (the year in December,
+ *  the rolling 30 days): the data's last day, as Spotify and YouTube name
+ *  their cutoff. A closed period is complete and says nothing. */
+export function asOf(p) {
+  if (!p || p.closed !== false || !p.end) return '';
+  const d = new Date(p.end);
+  if (Number.isNaN(d.getTime())) return '';
+  return t('story.as_of', {date: d.toLocaleDateString(loc(), {day: 'numeric', month: 'long'})});
+}
+
 function build(d) {
   const f = d.facts || {}, s = d.story || null, tp = f.tempo || {}, out = [];
-  const label = periodLabel(f.period), period = _s(label);
+  const label = periodLabel(f.period), period = _s(label), cutoff = asOf(f.period);
   if (tp.hours) {
     const days = tp.hours / 24;
     out.push({cls: 'open', share: `${_hours(tp.hours)} — ${label}`,
-      html: `<div class="wus-eyebrow">${period}</div><div class="wus-big"><span class="wus-n" data-count="${Math.round(tp.hours)}">${Math.round(tp.hours).toLocaleString(loc())}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(tp.hours)})}</span></div>
+      html: `<div class="wus-eyebrow">${period}${cutoff ? ` · ${_s(cutoff)}` : ''}</div><div class="wus-big"><span class="wus-n" data-count="${Math.round(tp.hours)}">${Math.round(tp.hours).toLocaleString(loc())}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(tp.hours)})}</span></div>
         <p class="wus-text">${days >= 1 ? `${th('story.full_days', {n: days, x: _fmt(days)})} ` : ''}${th('story.plays_on_days', {plays: tp.plays ?? '', days: tp.active_days ?? ''})}</p>`});
   }
   const top = f.top || [];

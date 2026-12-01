@@ -4,6 +4,7 @@ import { state } from './state.js';
 import { EL, _errHtml, _errMsg, act, btnBusy, btnDone, esc, escAttr, loc, setBadge, toast } from './ui.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { t, th } from './i18n.js';
+import { openWrapupPeriod } from './wrapup.js';
 // seen === true only when the panel is open and the message is on screen —
 // the 60 s badge poll must not count as an impression, or every message
 // retires unread after ~40 minutes of an open tab. Strict === because
@@ -114,7 +115,28 @@ const SYS_ACTIONS = {
   pitcher_switch: () => act('answerPitcherSwitch', 'switch', EL),
   pitcher_keep: () => act('answerPitcherSwitch', 'keep', EL),
   pitcher_ack: () => act('answerPitcherSwitch', 'ack', EL),
+  wrapup_play: a => act('playWrapupFromBell', a.arg),
+  wrapup_later: a => act('laterWrapupFromBell', a.arg, EL),
 };
+
+// "Your November is ready" (services/wrapup_shelf): Play closes the bell and
+// opens that story; Not now puts it off for good (the shelf on the Wrap-Up
+// page keeps it).
+export function playWrapupFromBell(key) {
+  if (document.getElementById('msg-panel')?.classList.contains('open')) toggleMsgPanel();
+  openWrapupPeriod(key);
+}
+export async function laterWrapupFromBell(key, btn) {
+  btnBusy(btn, t('bell.saving'));
+  try {
+    await api('/api/wrapup/seen', 'POST', {period: key});
+  } catch (e) {
+    toast(_errMsg(e), 'danger');
+    btnDone(btn);
+    return;
+  }
+  loadUnreadMessages();
+}
 
 // "A better deletion model setup is available" (services/pitcher_switch):
 // Switch builds only the deletion model in the background; Keep is

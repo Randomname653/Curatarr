@@ -2430,6 +2430,7 @@
  "story.number_one": "Your number one",
  "story.of_ten": "{x} of 10",
  "story.plays_on_days": "{plays} plays on {days} days.",
+ "story.as_of": "As of {date}",
  "story.prev": "Previous",
  "story.quiz_eyebrow": "Before the reveal",
  "story.quiz_head": "Which one got the most of your time?",
@@ -2857,6 +2858,9 @@
  "wrapup.share_failed": "Couldn't share — copy it by hand",
  "wrapup.share_tile": "Share {label}",
  "wrapup.share_title": "My Curatarr wrap-up",
+ "wrapup.shelf_new": "New",
+ "wrapup.shelf_play": "Play {label}",
+ "wrapup.shelf_title": "Your wrap-ups",
  "wrapup.shield_share": {
   "one": "{n} title kept over the curator's objection",
   "other": "{n} titles kept over the curator's objection"

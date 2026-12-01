@@ -28,6 +28,10 @@ Condensed release history, newest first.
   month or year for all media and play its story. Before, the Wrap-Up opened on the media tab
   you last picked (Music, say), played nothing, and the chip said "This month" over last
   month's numbers; the chip now names the month a card opened.
+- **New:** the bell tells every member when their month or year is ready (Play, or Not now),
+  and the Wrap-Up opens on that story until it was played, instead of the last selection. A
+  "Your wrap-ups" row on top keeps every written month, season and year to play again, and a
+  story of a period still running says how far its data goes ("As of 1 December").
 
 ---
 

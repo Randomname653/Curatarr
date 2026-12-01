@@ -1812,6 +1812,20 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
    was solid amber where Recommendations is outlined (UI audit 2026-11-14). */
 .wu-chip.is-on, .wu-tab.is-on { background: var(--amber-dim); border-color: var(--amber); color: var(--amber); }
 .wu-snap-btn { margin-left: auto; }
+/* The shelf: every written story of a named period, newest first, one row
+   that scrolls sideways on a phone (wrapup.js _shelf). */
+.wu-shelf { margin-bottom: 14px; }
+.wu-shelf-h { font-size: var(--fs-xs); font-weight: 600; color: var(--text3); text-transform: uppercase;
+  letter-spacing: .06em; margin: 0 0 6px; }
+.wu-shelf-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.wu-shelf-row::-webkit-scrollbar { display: none; }
+.wu-shelf-item { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--hairline-strong);
+  background: var(--glass); color: var(--text2); border-radius: 999px; padding: 6px 12px; font-size: var(--fs-sm);
+  cursor: pointer; transition: background var(--dur-2), color var(--dur-2), border-color var(--dur-2); }
+.wu-shelf-item:hover { color: var(--text); border-color: var(--border2); }
+.wu-shelf-item.is-on { background: var(--amber-dim); border-color: var(--amber); color: var(--amber); }
+.wu-shelf-play { font-size: .75em; color: var(--amber); }
+.wu-shelf-new { font-size: var(--fs-xs); font-weight: 600; color: var(--amber); }
 
 .wu-hero { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center;
   padding: 28px; border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-3), var(--specular); }

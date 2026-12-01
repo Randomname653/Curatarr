@@ -207,8 +207,36 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
         "household": await run_read(compare, user.id, scope, period, facts),
         "milestones": await run_read(_milestones, user.id, period, lang),
         "decades_prev": await run_read(_decades_prev, user.id, scope, period),
+        # every written story of a named period, and the one whose "ready"
+        # moment it is and that was not played yet (services/wrapup_shelf)
+        "shelf": await run_read(_shelf, user.id),
+        "fresh": await run_read(_fresh_key, user.id),
         **(await run_read(available, user.id)),
     }
+
+
+def _shelf(user_id: int) -> list:
+    from src.services.wrapup_shelf import archive
+    return archive(user_id)
+
+
+def _fresh_key(user_id: int):
+    from src.services.wrapup_shelf import fresh
+    cards = fresh(user_id)
+    return cards[0]["key"] if cards else None
+
+
+@router.post("/seen")
+async def mark_seen(body: dict, user: User = Depends(get_current_user)):
+    """A story was played, or its bell item put off: that period is off the
+    bell and the sidebar opens on the member's own selection again."""
+    from src.database.runner import run_write
+    from src.services.wrapup_shelf import mark_seen as _mark
+    try:
+        await run_write(_mark, user.id, str(body.get("period") or ""))
+    except ValueError:
+        raise HTTPException(400, "unknown period")
+    return {"ok": True}
 
 
 def _decades_prev(user_id: int, scope: str, period: str):

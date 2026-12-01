@@ -2430,6 +2430,7 @@
  "story.number_one": "Deine Nummer eins",
  "story.of_ten": "{x} von 10",
  "story.plays_on_days": "{plays} Wiedergaben an {days} Tagen.",
+ "story.as_of": "Stand: {date}",
  "story.prev": "Zurück",
  "story.quiz_eyebrow": "Vor der Auflösung",
  "story.quiz_head": "Was hat am meisten deiner Zeit bekommen?",
@@ -2857,6 +2858,9 @@
  "wrapup.share_failed": "Teilen ging nicht – kopier es von Hand",
  "wrapup.share_tile": "{label} teilen",
  "wrapup.share_title": "Mein Curatarr-Wrap-Up",
+ "wrapup.shelf_new": "Neu",
+ "wrapup.shelf_play": "{label} abspielen",
+ "wrapup.shelf_title": "Deine Rückblicke",
  "wrapup.shield_share": {
   "one": "{n} Titel gegen den Einwand des Kurators behalten",
   "other": "{n} Titel gegen den Einwand des Kurators behalten"
