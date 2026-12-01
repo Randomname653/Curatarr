@@ -2158,6 +2158,7 @@
  "setup.spotify_ok": "Spotify credentials valid",
  "setup.spotify_secret": "Spotify client secret",
  "setup.step_of": "Step {n} of {total}",
+ "setup.step_done": "done",
  "setup.summarizer_hint": "Fast model used to structure metadata. Runs thousands of times during enrichment.",
  "setup.summarizer_model": "Summarizer model (small — for metadata processing)",
  "setup.sync_lost": "Lost track of the sync — {error}. It may still be running; Retry, or check Activity.",
