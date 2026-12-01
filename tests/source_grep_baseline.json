@@ -9,7 +9,7 @@
   "test_arr_ledger.py": 3,
   "test_attention_patterns.py": 4,
   "test_auth_hardening.py": 2,
-  "test_auth_sessions.py": 4,
+  "test_auth_sessions.py": 2,
   "test_backend_leftovers_s2.py": 1,
   "test_backfill_pool.py": 1,
   "test_backup_retention.py": 3,

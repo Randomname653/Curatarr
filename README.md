@@ -524,6 +524,7 @@ These are the options most people change:
 | [Roadmap](ROADMAP.md) | What's planned and what's deliberately parked |
 | [Changelog](CHANGELOG.md) | Condensed release history |
 | [Contributing](CONTRIBUTING.md) | Dev setup, test conventions, code style |
+| [Privacy](docs/PRIVACY.md) | What is stored, what leaves your server, who is responsible |
 | [Security](SECURITY.md) | Threat model and vulnerability reporting |
 
 ## Privacy
@@ -541,7 +542,8 @@ These are the options most people change:
   does not know) to learn their genres. What is never sent: who in your
   household watched or listened, when, how often, your ratings, your
   taste profile, or anything you typed.
-- **Every outside service, listed.** [docs/EXTERNAL_SERVICES.md](docs/EXTERNAL_SERVICES.md)
+- **Every outside service, listed.** [docs/PRIVACY.md](docs/PRIVACY.md) says what is
+  stored and kept for how long; [docs/EXTERNAL_SERVICES.md](docs/EXTERNAL_SERVICES.md)
   names each one, what it is for, exactly what it receives, where its
   key comes from, its terms and how to support it; the setup wizard and
   Settings → Integrations show the same list ("Where your data goes"),
@@ -556,16 +558,22 @@ These are the options most people change:
 - **Your own keys, their terms.** TMDB, OMDb, Last.fm, Spotify,
   OpenSubtitles and MyAnimeList each need a key you register yourself,
   and each service's terms apply to that key — TMDB, OMDb, AniList,
-  Deezer and MusicBrainz allow private, non-commercial use. TMDB, OMDb
-  and Last.fm take the key as `?api_key=` in the request URL; Curatarr
-  scrubs `api_key=`, `apikey=`, `token=` and `client_secret=` values from
-  every log line and traceback before it is written.
+  Deezer and MusicBrainz allow private, non-commercial use. Two are
+  worth knowing before you enter a key: TMDB's terms cap caching at six
+  months and bar derivatives and AI use of its content (Curatarr refreshes
+  raw answers after 90 days, but its curator is an AI application, so TMDB
+  stays your call), and Last.fm's require a Last.fm Pro account, so
+  Curatarr keeps to its limits (two calls a second, 45,000 a month, no
+  pictures). TMDB, OMDb and Last.fm take the key as `?api_key=` in the
+  request URL; Curatarr scrubs `api_key=`, `apikey=`, `token=` and
+  `client_secret=` values from every log line and traceback before it is
+  written.
 - **What Curatarr keeps of what they answered.** Raw API answers are
   kept for 90 days and then deleted (a daily job). The curator's finished
   profile of a title — Curatarr's own text, built from those answers — is
   kept until its sources change, not by calendar. Pictures fetched for
   the cards sit in `data/cache/images/` up to `IMAGE_CACHE_MAX_MB`
-  (1 GB), oldest first out.
+  (1 GB), oldest first out; Deezer's pictures a month, then they are fetched again.
 - **The Wrap-Up story's extras ask by id only.** Anime openings from
   animethemes.moe are off by default (`WRAPUP_OPENINGS`, until AnimeThemes
   confirms apps may stream them); character art from AniList and scene

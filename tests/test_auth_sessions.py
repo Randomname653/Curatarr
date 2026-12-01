@@ -118,9 +118,11 @@ def test_garbage_and_absent_tokens_pass_through_untouched():
 def test_poster_bytes_are_cached_as_the_immutables_they_are():
     """TMDB/Deezer/TVDB poster URLs are content-addressed — the bytes behind
     a URL never change, so view switches must not re-request every image."""
-    src = (_ROOT / "src" / "routers" / "image_proxy.py").read_text(encoding="utf-8")
-    assert "max-age=31536000, immutable" in src
-    assert "max-age=86400" not in src
+    from src.routers import image_proxy as ip
+    for host in ("image.tmdb.org", "artworks.thetvdb.com", "coverartarchive.org"):
+        assert "max-age=31536000, immutable" in ip._headers_for(host)["Cache-Control"], host
+    # Deezer's terms bar local copies: its pictures are a day in the browser
+    assert "max-age=86400" in ip._headers_for("api.deezer.com")["Cache-Control"]
 
 
 def test_a_sign_in_in_another_tab_reloads_the_signed_out_tab():

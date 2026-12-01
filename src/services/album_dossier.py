@@ -34,6 +34,7 @@ import httpx
 from src.config import settings
 from src.services.enrichment_state import log_topup_failure
 from src.database.loop_guard import sqlite_connect
+from src.services import lastfm_budget
 from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
@@ -183,7 +184,7 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
     if settings.LASTFM_API_KEY:
         try:
             async with httpx.AsyncClient(verify=tls_context(), timeout=15) as c:
-                lf = (await c.get("https://ws.audioscrobbler.com/2.0/", params={
+                lf = (await lastfm_budget.get(c, {
                     "method": "album.getinfo",
                     "api_key": settings.LASTFM_API_KEY,
                     "artist": artist.get("artistName"),

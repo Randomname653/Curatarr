@@ -105,6 +105,17 @@ Condensed release history, newest first.
   Plex watchlist title and Wrap-Up trailers also leave the server; which services' terms bind
   your own keys; how long raw answers, finished profiles and pictures are kept; that the two
   anime lists and the Discogs dump have no off-switch yet.
+- **New:** [docs/PRIVACY.md](docs/PRIVACY.md): what Curatarr stores and for how long, what leaves your
+  server, who is responsible (the person who runs the instance; the project sees nothing), how to
+  delete everything.
+- **Fixed:** Last.fm calls keep to Last.fm's terms: two a second (were four), at most
+  `LASTFM_MONTHLY_BUDGET` (45,000, under the 50,000 cap) a month, one gate for every caller; when the
+  month is spent the work waits. The Last.fm picture host left the image proxy (its licence excludes
+  pictures; nothing used it).
+- **Fixed:** Deezer pictures stay a month in the image cache (then they are fetched again) and a day in
+  the browser, instead of until the cache is full and a year. Other hosts are unchanged.
+- **Fixed:** the Credits window links the licence of Wikipedia (CC BY-SA 4.0), MusicBrainz
+  (CC BY-NC-SA 3.0) and OMDb (CC BY-NC 4.0), and credits Last.fm as "powered by AudioScrobbler and Last.fm".
 - **Security:** an API key that travels in a URL (TMDB, OMDb, Last.fm take it as `?api_key=`)
   can no longer reach the log: every line and traceback is scrubbed of `api_key=`,
   `apikey=`, `token=` and `client_secret=` values before it is written, and a refused TMDB

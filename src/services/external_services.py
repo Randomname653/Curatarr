@@ -93,7 +93,7 @@ SERVICES: list = [
      "sends": "Artist, album and track names - for tracks from an imported listening history too; the API key. "
               "Never who listened or when.",
      "key": "LASTFM_API_KEY", "key_url": "https://www.last.fm/api/account/create", "switch": "",
-     "hosts": ["ws.audioscrobbler.com", "lastfm.freetls.fastly.net"],
+     "hosts": ["ws.audioscrobbler.com"],
      "terms_url": 'https://www.last.fm/api/tos', "attribution": "Credit Last.fm with its logo and a link. Its terms need a Last.fm Pro account, personal non-commercial use, caching only temporarily (50 MB in all), at most 2 requests a second and 50,000 a month, no images, and no AI training.", "support_url": None},
     {"id": "spotify", "name": "Spotify", "site": "https://open.spotify.com", "logo": "spotify", "group": "music",
      "purpose": "Genres of the tracks in an imported Spotify listening history.",

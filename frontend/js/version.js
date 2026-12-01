@@ -55,15 +55,16 @@ export function showUpdateInfo() {
 const CREDITS = [
   ['tmdb', 'https://www.themoviedb.org'],
   ['lastfm', 'https://www.last.fm'],
-  ['wikipedia', 'https://www.wikipedia.org'],
+  ['wikipedia', 'https://www.wikipedia.org', 'https://creativecommons.org/licenses/by-sa/4.0/', 'credits.lic.by_sa'],
   ['mal', 'https://myanimelist.net'],
   ['anilist', 'https://anilist.co'],
-  ['musicbrainz', 'https://musicbrainz.org'],
-  ['omdb', 'https://www.omdbapi.com'],
+  ['musicbrainz', 'https://musicbrainz.org', 'https://creativecommons.org/licenses/by-nc-sa/3.0/', 'credits.lic.by_nc_sa'],
+  ['omdb', 'https://www.omdbapi.com', 'https://creativecommons.org/licenses/by-nc/4.0/', 'credits.lic.by_nc'],
 ];
 
 export function showCredits() {
-  const rows = CREDITS.map(([id, url]) => `<li><a href="${escAttr(url)}" target="_blank" rel="noopener noreferrer">${th(`credits.${id}`)}</a></li>`).join('');
+  const rows = CREDITS.map(([id, url, licenceUrl, licence]) => `<li><a href="${escAttr(url)}" target="_blank" rel="noopener noreferrer">${th(`credits.${id}`)}</a>${licenceUrl
+    ? ` <a class="t3 fs-12" href="${escAttr(licenceUrl)}" target="_blank" rel="noopener noreferrer">${th(licence)}</a>` : ''}</li>`).join('');
   openModal({
     title: t('credits.title'),
     size: 'narrow',

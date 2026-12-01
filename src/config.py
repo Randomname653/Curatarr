@@ -250,6 +250,9 @@ class Settings(BaseSettings):
     # tier's 1,000; a patron key allows more). 0 = no budget.
     OMDB_DAILY_LIMIT: int = 1000
     LASTFM_API_KEY: Optional[str] = None         # music tags + similar artists (optional)
+    # Last.fm's terms cap an app at 50,000 calls a month and 2 a second (services/lastfm_budget);
+    # 0 turns the monthly count off.
+    LASTFM_MONTHLY_BUDGET: int = 45000
     SPOTIFY_CLIENT_ID: Optional[str] = None      # Client Credentials — no user login needed
     SPOTIFY_CLIENT_SECRET: Optional[str] = None  # from developer.spotify.com
     # SoulSync (optional LAN neighbour): aggregated music metadata from its 10

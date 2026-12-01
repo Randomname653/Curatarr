@@ -3024,11 +3024,14 @@
  "credits.title": "Credits",
  "credits.lead": "Die Fakten zu Filmen, Serien, Anime und Musik stammen von diesen Diensten. Ihre Bedingungen verlangen die folgenden Nennungen.",
  "credits.tmdb": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
- "credits.lastfm": "Musik-Tags und ähnliche Künstler stammen von Last.fm.",
+ "credits.lastfm": "Musik-Tags und ähnliche Künstler: powered by AudioScrobbler and Last.fm.",
  "credits.wikipedia": "Hintergrund zum kulturellen Kontext eines Titels stützt sich auf Wikipedia, deren Text unter CC BY-SA 4.0 steht.",
  "credits.mal": "Anime-Bewertungen und -Genres stammen von MyAnimeList (direkt oder über Jikan).",
  "credits.anilist": "Anime-Details stammen von AniList.",
  "credits.musicbrainz": "Künstler- und Album-Identitäten stammen von MusicBrainz; dessen Tags und Bewertungen stehen unter CC BY-NC-SA 3.0.",
  "credits.omdb": "Zusätzliche Bewertungen stammen von OMDb (CC BY-NC 4.0); es hat mit IMDb nichts zu tun.",
- "credits.all": "Jeder externe Dienst, was er erhält und wie man ihn unterstützt"
+ "credits.all": "Jeder externe Dienst, was er erhält und wie man ihn unterstützt",
+ "credits.lic.by_sa": "CC BY-SA 4.0",
+ "credits.lic.by_nc_sa": "CC BY-NC-SA 3.0",
+ "credits.lic.by_nc": "CC BY-NC 4.0"
 }

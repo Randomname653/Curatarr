@@ -18,7 +18,7 @@ Both phases check the AppState flag "music_pipeline_stop_requested" between
 batches so the pipeline can be interrupted cleanly via the GUI.
 
 Rate limits:
-  Last.fm free tier: ~5 req/s sustained. We default to 4 req/s (250ms sleep).
+  Last.fm free tier: ~5 req/s sustained. We go at 2 req/s (500ms): Last.fm's terms cap it there.
 """
 
 import asyncio
@@ -35,6 +35,7 @@ from sqlalchemy import update
 from src.database.connection import get_db_session, write_session
 from src.database.models import LibraryConfig, WatchHistoryEntry
 from src.database.runner import run_read, run_write
+from src.services import lastfm_budget
 from src.services.enrichment_state import TRANSIENT, log_topup_failure
 from src.services.http_client import tls_context
 
@@ -711,8 +712,7 @@ async def enrich_music_genres_spotify(user_id: int, batch: int = 200) -> dict:
 
 # ── Phase 2: Last.fm genre enrichment ────────────────────────────────────────
 
-_LASTFM_BASE  = "https://ws.audioscrobbler.com/2.0/"
-_LASTFM_DELAY = 0.25   # 250ms between requests ≈ 4 req/s (well within free-tier limits)
+_LASTFM_DELAY = 0.5    # 500ms between requests = 2 req/s, Last.fm's cap (services/lastfm_budget)
 
 # Five unanswered calls in a row is an outage, not five obscure tracks.
 _LASTFM_OUTAGE_STREAK = 5
@@ -887,9 +887,9 @@ async def enrich_music_genres_lastfm(
             # ── Phase A: track.getInfo ────────────────────────────────────────
             good_tags: list[str] = []
             try:
-                resp = await client.get(
-                    _LASTFM_BASE,
-                    params={
+                resp = await lastfm_budget.get(
+                    client,
+                    {
                         "method":      "track.getInfo",
                         "artist":      artist,
                         "track":       title,
@@ -935,9 +935,9 @@ async def enrich_music_genres_lastfm(
             # Artist-level tags are coarser but far more available and still
             # carry genre signal (e.g. "indie rock", "electronic", "jazz").
             try:
-                resp2 = await client.get(
-                    _LASTFM_BASE,
-                    params={
+                resp2 = await lastfm_budget.get(
+                    client,
+                    {
                         "method":      "artist.getTopTags",
                         "artist":      artist,
                         "api_key":     api_key,

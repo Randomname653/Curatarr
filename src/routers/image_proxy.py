@@ -81,7 +81,6 @@ _ALLOWED_HOSTS_EXACT: frozenset[str] = frozenset({
     "image.tmdb.org",              # TMDB posters
     "api.deezer.com",              # Deezer ``/img/...`` paths
     "coverartarchive.org",         # MusicBrainz CAA
-    "lastfm.freetls.fastly.net",   # Last.fm artist images
     "artworks.thetvdb.com",        # TVDB cover art (Sonarr remoteUrl)
     "assets.fanart.tv",            # Fanart.tv (Sonarr/Radarr remoteUrl)
     "s4.anilist.co",               # AniList character art (Wrap-Up story, services/wrapup_openings)
@@ -246,6 +245,23 @@ _RASTER_EXT = {
 _IMG_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable",
                 "Content-Security-Policy": "sandbox"}
 
+# Deezer's terms bar local copies. The cache only spares its servers, so its
+# pictures live a month on disk and a day in the browser, then are fetched
+# again; every other host keeps the long life (a TMDB poster does not change).
+_SHORT_LIVED_SUFFIXES = ("api.deezer.com", ".dzcdn.net")
+_SHORT_LIVED_MAX_AGE_S = 30 * 86400
+_SHORT_LIVED_HEADERS = {"Cache-Control": "public, max-age=86400",
+                        "Content-Security-Policy": "sandbox"}
+
+
+def _headers_for(host) -> dict:
+    return _SHORT_LIVED_HEADERS if _short_lived(host or "") else _IMG_HEADERS
+
+
+def _short_lived(host: str) -> bool:
+    host = (host or "").lower()
+    return any(host == suf.lstrip(".") or host.endswith(suf) for suf in _SHORT_LIVED_SUFFIXES)
+
 
 def _ext_for_ct(ct: str) -> str:
     ct = (ct or "").split(";", 1)[0].strip().lower()
@@ -253,11 +269,20 @@ def _ext_for_ct(ct: str) -> str:
 
 
 def _find_existing(url: str) -> Optional[Path]:
-    """Look for a cached file with any of the supported extensions."""
+    """Look for a cached file with any of the supported extensions. A picture
+    from a short-lived host (Deezer) past its age is deleted and counts as a
+    miss, so it is fetched again."""
     h = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
     for ext in (".jpg", ".png", ".webp", ".gif", ".avif", ""):
         p = _CACHE_DIR / f"{h}{ext}"
         if p.is_file():
+            try:
+                if (_short_lived(httpx.URL(url).host or "")
+                        and time.time() - p.stat().st_mtime > _SHORT_LIVED_MAX_AGE_S):
+                    p.unlink(missing_ok=True)
+                    return None
+            except OSError:   # raced away or unreadable: a miss, the fetch rewrites it
+                return None
             return p
     return None
 
@@ -314,7 +339,7 @@ async def proxy_image(
     cached = _find_existing(src)
     if cached:
         ct = _CT_FOR_EXT.get(cached.suffix, "application/octet-stream")
-        return FileResponse(cached, media_type=ct, headers=_IMG_HEADERS)
+        return FileResponse(cached, media_type=ct, headers=_headers_for(parsed.host))
 
     # 3. Single-flight: if another coroutine is already fetching this URL,
     #    wait on its lock and then serve from cache.
@@ -325,7 +350,7 @@ async def proxy_image(
         cached = _find_existing(src)
         if cached:
             ct = _CT_FOR_EXT.get(cached.suffix, "application/octet-stream")
-            return FileResponse(cached, media_type=ct, headers=_IMG_HEADERS)
+            return FileResponse(cached, media_type=ct, headers=_headers_for(parsed.host))
 
         # 4. Fetch upstream — disable auto-redirect so the whitelist is
         #    enforced on every hop. With ``follow_redirects=True`` a
@@ -417,4 +442,4 @@ async def proxy_image(
                                      "Content-Security-Policy": "sandbox"})
 
     _inflight.pop(src, None)
-    return FileResponse(path, media_type=ct, headers=_IMG_HEADERS)
+    return FileResponse(path, media_type=ct, headers=_headers_for(parsed.host))

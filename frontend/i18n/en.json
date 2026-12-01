@@ -3024,11 +3024,14 @@
  "credits.title": "Credits",
  "credits.lead": "Curatarr's film, series, anime and music facts come from these services. Their terms ask for the credits below.",
  "credits.tmdb": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
- "credits.lastfm": "Music tags and similar artists come from Last.fm.",
+ "credits.lastfm": "Music tags and similar artists: powered by AudioScrobbler and Last.fm.",
  "credits.wikipedia": "Background on a title's cultural context draws on Wikipedia, whose text is available under CC BY-SA 4.0.",
  "credits.mal": "Anime scores and genres come from MyAnimeList (directly or through Jikan).",
  "credits.anilist": "Anime details come from AniList.",
  "credits.musicbrainz": "Artist and album identities come from MusicBrainz; its tags and ratings are CC BY-NC-SA 3.0.",
  "credits.omdb": "Extra ratings come from OMDb (CC BY-NC 4.0); it is not affiliated with IMDb.",
- "credits.all": "Every outside service, what it receives and how to support it"
+ "credits.all": "Every outside service, what it receives and how to support it",
+ "credits.lic.by_sa": "CC BY-SA 4.0",
+ "credits.lic.by_nc_sa": "CC BY-NC-SA 3.0",
+ "credits.lic.by_nc": "CC BY-NC 4.0"
 }
