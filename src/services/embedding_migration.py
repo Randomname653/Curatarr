@@ -172,9 +172,12 @@ def _store_vectors(model_cls, vec_by_id: dict) -> None:
         db.commit()
 
 
-async def _copy_collection(src, dst, target: dict, task, label: str, failed: list) -> int:
+async def _copy_collection(src, dst, target: dict, task, label: str, failed: list,
+                           base: int = 0) -> int:
     """Re-embed every point of ``src`` into ``dst`` (same ids, documents and
-    metadata, the target's model stamped). Returns the points read."""
+    metadata, the target's model stamped). Returns the points read.
+    ``base``: points done before this collection - progress (and with it
+    the task's ETA) runs over documents and phrases together."""
     from src.services.embed_service import embed_documents
     from src.services.task_monitor import task_monitor
     from src.vector_store.chromadb_wrapper import run_chroma
@@ -193,8 +196,8 @@ async def _copy_collection(src, dst, target: dict, task, label: str, failed: lis
         failed[0] += len(ids) - n
         done += len(ids)
         offset += _BATCH
-        task_monitor.update(task, processed=done,
-                            message=f"{label}: re-embedded {done}/{total} ({failed[0]} failed)")
+        task_monitor.update(task, processed=base + done,
+                            message=f"{label}: re-embedded {done:,}/{total:,} ({failed[0]} failed)")
     return done
 
 
@@ -280,14 +283,17 @@ async def run_embedding_migration(task, model: str) -> dict:
         return {"ok": False, "reason": "live_collection_empty"}
     src_phr = (await run_chroma(client.get_collection, phrases_name(live_prof))
                if phrases_name(live_prof) in names else None)
-    task_monitor.update(task, total=total, message=f"{total} documents onto {target['model']}")
+    n_phr = await run_chroma(src_phr.count) if src_phr is not None else 0
+    task_monitor.update(task, total=total + n_phr,
+                        message=f"{total:,} documents and {n_phr:,} phrases onto {target['model']}")
 
     dst_docs = await run_chroma(_fresh, client, target["collection"], target, live_prof["collection"])
     dst_phr = await run_chroma(_fresh, client, target["phrases_collection"], target, phrases_name(live_prof))
     failed = [0]
     try:
         done = await _copy_collection(src_docs, dst_docs, target, task, "Documents", failed)
-        phrases = (await _copy_collection(src_phr, dst_phr, target, task, "Phrases", failed)
+        phrases = (await _copy_collection(src_phr, dst_phr, target, task, "Phrases", failed,
+                                          base=done)
                    if src_phr is not None else 0)
     except _Cancelled:
         return {"ok": False, "cancelled": True}

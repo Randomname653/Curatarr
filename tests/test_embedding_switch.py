@@ -49,6 +49,30 @@ def reset():
     sw.forget()
 
 
+# The machine probe talks to Ollama: never here. No background probe; the
+# test calls probe() itself with a timed fake.
+sw._probe["on"] = True
+timed: list = []
+
+
+def fake_rate(url, model, texts, fmt):
+    timed.append((model, fmt, len(texts)))
+    return 20.0
+
+
+sw._rate = fake_rate
+installed = {"models": [{"name": "nomic-embed-text-v2-moe:latest"}]}
+
+
+class _Tags:
+    def json(self):
+        return installed
+
+
+import httpx  # noqa: E402
+httpx.get = lambda url, timeout=None: _Tags()
+
+
 # ── a new install starts on the recommended model ────────────────────────────
 use(None)
 check("an install with no stored profile and no vectors starts on embeddinggemma",
@@ -79,6 +103,22 @@ check("one offer with Switch and Keep current", len(items) == 1
 check("...saying what it costs for this library and that it can be undone",
       "5 titles" in items[0]["text"] and "minutes" in items[0]["text"] and "undo" in items[0]["text"])
 check("the time estimate grows with the library", sw.minutes(33238, 96653) > 60 > sw.minutes(500, 1000))
+check("...the first offer uses the fallback rates and does not claim a measurement",
+      "measured on this machine" not in items[0]["text"])
+rates = sw.probe(c)
+check("probe: the new model not downloaded yet - the current one is timed and scaled by the bench ratio",
+      rates["timed"] == NOMIC["model"] and rates["docs_per_s"] == 24.0
+      and timed and timed[0][0] == NOMIC["model"] and timed[0][1] == "search_document: {}")
+sw.forget()
+items = sw.bell_items()
+check("...the offer then says the time was measured on this machine",
+      "measured on this machine" in items[0]["text"])
+installed["models"].append({"name": "embeddinggemma:latest"})
+timed.clear()
+rates = sw.probe(c)
+check("probe: with the new model downloaded it is timed itself, on its own format, unscaled",
+      rates["timed"] == "embeddinggemma" and rates["docs_per_s"] == 20.0
+      and timed[0][1] == "title: none | text: {}")
 sw.keep()
 check("Keep is remembered: the bell is quiet", sw.bell_items() == [])
 reset()
@@ -122,6 +162,11 @@ em.run_embedding_migration = fake_migrate
 c = sw.start()
 check("start marks it running; the bell shows progress without a button",
       sw.bell_items()[0]["action"] is None and "Changing the search model" == sw.bell_items()[0]["title"])
+t = sw._running["task"]
+task_monitor.start(t)
+task_monitor.update(t, total=1000, processed=250)
+check("...counting documents and phrases together while it runs",
+      "250 of 1,000 re-embedded" in sw.bell_items()[0]["text"])
 try:
     sw.start()
     check("a second start while running is refused", False)
