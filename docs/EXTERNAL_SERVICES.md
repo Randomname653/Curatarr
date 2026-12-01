@@ -17,7 +17,7 @@ SoulSync) are not listed: they are yours.
 - **Sends:** A title and its year when searching, otherwise the TMDB/TVDB/IMDb id; the API key.
 - **Key:** `TMDB_API_KEY` ([get one](https://www.themoviedb.org/settings/api))
 - **Off:** leave `TMDB_API_KEY` empty
-- **Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB. (TMDB's terms ask for this notice and its logo.)
+- **Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB. (TMDB's terms ask for this notice and its logo. They also limit caching to 6 months, bar derivatives and AI use of TMDB content, and treat a chatbot over it as commercial: your own key, your own terms.)
 - **Terms:** https://www.themoviedb.org/api-terms-of-use
 
 ### [OMDb](https://www.omdbapi.com)
@@ -26,7 +26,7 @@ SoulSync) are not listed: they are yours.
 - **Sends:** The IMDb id; the API key.
 - **Key:** `OMDB_API_KEY` ([get one](https://www.omdbapi.com/apikey.aspx))
 - **Off:** leave `OMDB_API_KEY` empty
-- **Attribution:** Data CC BY-NC 4.0; not affiliated with IMDb.
+- **Attribution:** Content CC BY-NC 4.0 (credit OMDb, keep it non-commercial); not affiliated with IMDb.
 - **Terms:** https://www.omdbapi.com/legal.htm
 - **Support the project:** https://www.patreon.com/join/omdb
 
@@ -110,7 +110,7 @@ SoulSync) are not listed: they are yours.
 - **Sends:** Artist, album and track names - for tracks from an imported listening history too; the API key. Never who listened or when.
 - **Key:** `LASTFM_API_KEY` ([get one](https://www.last.fm/api/account/create))
 - **Off:** leave `LASTFM_API_KEY` empty
-- **Attribution:** Credit Last.fm with a link to the Last.fm site.
+- **Attribution:** Credit Last.fm with its logo and a link. Its terms need a Last.fm Pro account, personal non-commercial use, caching only temporarily (50 MB in all), at most 2 requests a second and 50,000 a month, no images, and no AI training.
 - **Terms:** https://www.last.fm/api/tos
 
 ### [Spotify](https://open.spotify.com)
@@ -156,7 +156,9 @@ SoulSync) are not listed: they are yours.
 - **Sends:** The anime's AniList id; the video file's name to its CDN.
 - **Key:** none
 - **Off:** `WRAPUP_OPENINGS=false`
-- **Terms:** https://api-docs.animethemes.moe/intro/
+- **Attribution:** Its terms say nothing about apps streaming its videos (no commercial use); hence off by default.
+- **Terms:** https://animethemes.moe/about/terms-of-service
+- **Support the project:** https://www.patreon.com/AnimeThemes
 
 ## Account
 
