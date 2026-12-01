@@ -48,6 +48,13 @@ Condensed release history, newest first.
 - **Fixed:** the search model offer now really asks about the graphics card. Ollama kept the
   embedder on the CPU when a request did not name the GPU layers, so the card's timing ran on
   the CPU and the question never came; earlier measurements are taken again (#399).
+- **Fixed:** the search model offer waits until this machine is timed, CPU and graphics card,
+  and then comes once with every number. Before, it showed a guess first (87 minutes, no GPU
+  choice), and a timing taken beside a running switch put the card at 13 hours; the card does
+  123 documents a second on its own (#400).
+- **New:** after an update an open tab says "Curatarr was updated", with Reload and the
+  changes, as Sonarr does: after every deploy, not only when the pages themselves changed, and
+  at once when the connection comes back (#400).
 
 ---
 

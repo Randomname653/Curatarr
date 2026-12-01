@@ -47,7 +47,7 @@ CALIBRATION_DAYS = 7
 _PROBE_DOCS, _PROBE_PHRASES = 320, 640
 PROBE_SECONDS = 30            # per kind: documents, then phrases
 GPU_PROBE_SECONDS = 10        # the card is fast, and someone else's soon
-PROBE_VERSION = 3             # stored with the rates; an older one is measured again
+PROBE_VERSION = 4             # stored with the rates; an older one is measured again
 _probe = {"on": False}
 # Runs that lean on the vector store: the migration waits for them.
 _BUSY = ("curation", "recs")
@@ -162,12 +162,27 @@ def probe(c: dict) -> dict:
     scale = 1.0 if timed == c["desired"] else SPEED_RATIO.get((c["current"], c["desired"]), 1.0)
     docs = [d or "" for d in docs]
     phrases = [p or "" for p in phrases]
+    # Never beside a running switch: its CPU pages and the card timing make
+    # Ollama reload the same model between CPU and GPU before every batch.
+    # Measured that way on the NAS, the card came out at 13 h, slower than
+    # the CPU; measured alone it does 123 documents/s (2026-12-01).
+    if _running["task"] is not None:
+        raise RuntimeError("a switch is running - not measured beside it")
     rates = {"docs_per_s": round(_rate(url, timed, docs, fmt) * scale, 2),
              "phrases_per_s": (round(_rate(url, timed, phrases, fmt) * scale, 2)
                                if phrases else None),
              "gpu": _probe_gpu(url, timed, docs, phrases, fmt, scale),
              "timed": timed, "host": url, "for": _key(c), "v": PROBE_VERSION,
              "at": datetime.now().isoformat(timespec="seconds")}
+    if _running["task"] is not None:
+        raise RuntimeError("a switch started while measuring - the timing is not kept")
+    gpu = rates["gpu"]
+    if gpu and gpu["docs_per_s"] <= rates["docs_per_s"]:
+        # A card is never slower than the CPU for an embedder; a timing that
+        # says so was disturbed (another tenant reloading it). Not offered.
+        logger.warning("[embedding switch] the card timed slower than the CPU (%s vs %s docs/s) "
+                       "- not offering the GPU this time", gpu["docs_per_s"], rates["docs_per_s"])
+        rates["gpu"] = None
     state = load_state()
     state["calibration"] = rates
     save_state(state)
@@ -215,37 +230,58 @@ def _probe_gpu(url: str, model: str, docs: list, phrases: list, fmt: str,
             "phrases_per_s": round(p * scale, 2) if p else None}
 
 
-def _calibration(c: dict) -> dict | None:
+def ollama_for_embed() -> str:
+    from src.services.ollama_hosts import ollama_for
+    return ollama_for("embed").rstrip("/")
+
+
+def _calibration(c: dict, measure: bool = True) -> dict | None:
     """This machine's measured rates for this change, or None while a
-    measurement is pending (started in the background, once)."""
+    measurement is pending (started in the background, once, when
+    ``measure`` and no switch runs). A failed measurement is stored too
+    ({"failed": True}): the offer then falls back to the bench rates
+    instead of waiting forever."""
     import threading
     from src.services.ollama_hosts import ollama_for
     cal = load_state().get("calibration") or {}
     since = (datetime.now() - timedelta(days=CALIBRATION_DAYS)).isoformat()
+    host = ollama_for("embed").rstrip("/")
     # A measurement of an older probe version is measured again: v1 knew
-    # nothing about the card, v2 timed the card on a CPU runner (no num_gpu).
-    fresh = (cal.get("for") == _key(c) and cal.get("host") == ollama_for("embed").rstrip("/")
+    # nothing about the card, v2 timed the card on a CPU runner (no num_gpu),
+    # v3 could run beside a switch.
+    fresh = (cal.get("for") == _key(c) and cal.get("host") == host
              and cal.get("at", "") >= since and cal.get("v") == PROBE_VERSION)
     if fresh:
         return cal
-    if not _probe["on"]:
+    if measure and not _probe["on"] and _running["task"] is None:
         _probe["on"] = True
 
         def run():
             try:
                 probe(c)
-            except Exception as e:  # noqa: BLE001 - the fallback estimate stays
+            except Exception as e:  # noqa: BLE001 - the bench rates stand in
                 logger.warning("[embedding switch] measuring the embedder failed: %s", e)
+                try:
+                    state = load_state()
+                    state["calibration"] = {"failed": True, "for": _key(c), "host": host,
+                                            "v": PROBE_VERSION, "gpu": None,
+                                            "at": datetime.now().isoformat(timespec="seconds")}
+                    save_state(state)
+                except Exception as e2:  # noqa: BLE001 - asked again on the next look
+                    logger.warning("[embedding switch] could not record the failed measurement: %s", e2)
             finally:
                 _probe["on"] = False
+                forget()
         threading.Thread(target=run, name="embedding-probe", daemon=True).start()
     return None
 
 
-def change() -> dict | None:
-    """``{"current", "desired", "docs", "phrases", "minutes"}`` when the
-    live model is not the recommended one and the recommended one has a
-    calibrated profile; None otherwise. Blocking."""
+def change(measure: bool = True) -> dict | None:
+    """``{"current", "desired", "docs", "phrases", "minutes", "measuring",
+    ...}`` when the live model is not the recommended one and the
+    recommended one has a calibrated profile; None otherwise.
+    ``measuring``: this machine is being timed, the offer waits for it.
+    Blocking."""
     from src.services import embed_models
     from src.services.embed_service import get_profile
     from src.services.embedding_migration import target_profile
@@ -257,9 +293,11 @@ def change() -> dict | None:
     if not docs:
         return None
     c = {"current": current, "desired": desired, "docs": docs, "phrases": phrases}
-    cal = _calibration(c)
-    c.update(minutes=minutes(docs, phrases, cal), measured=bool(cal),
-             gpu_minutes=minutes(docs, phrases, cal["gpu"]) if cal and cal.get("gpu") else None)
+    cal = _calibration(c, measure=measure)
+    ok = bool(cal) and not cal.get("failed")
+    c.update(minutes=minutes(docs, phrases, cal if ok else None), measured=ok,
+             measuring=cal is None,
+             gpu_minutes=minutes(docs, phrases, cal["gpu"]) if ok and cal.get("gpu") else None)
     return c
 
 
@@ -289,6 +327,12 @@ def _offer(state: dict) -> list[dict]:
     c = _cached_change()
     if not c or _key(c) in (state.get("kept") or []):
         return []
+    if c.get("measuring"):
+        # Nothing in the bell until this machine is timed, CPU and card;
+        # then the offer comes once, with every number (the owner's call).
+        # The first NAS offer showed the bench PC's 87 minutes and no GPU
+        # choice, and was clicked within the minute the timing takes.
+        return []
     measured = " (measured on this machine)" if c.get("measured") else ""
     if c.get("gpu_minutes"):
         where = (f"in the background: on the graphics card {_duration(c['gpu_minutes'])}, on the "
@@ -303,7 +347,9 @@ def _offer(state: dict) -> list[dict]:
             f"working on the current model until it is done, and you can undo it for "
             f"{UNDO_DAYS} days.")
     err = state.get("error")
-    if err and err != "cancelled":      # the owner's own cancel is no failure to report
+    if err == "cancelled":              # the owner's own cancel is no failure to report
+        err = None
+    if err:
         text = f"The last switch did not finish: {err[:160]}. " + text
     return [{"id": f"embedding-switch:{_key(c)}", "kind": "embedding_switch",
              "severity": "warn" if err else "info",
@@ -370,7 +416,7 @@ def bell_items() -> list[dict]:
 
 def keep() -> str:
     state = load_state()
-    c = change()
+    c = change(measure=False)
     key = _key(c) if c else ""
     kept = list(state.get("kept") or [])
     if key and key not in kept:
@@ -409,7 +455,7 @@ def start(gpu: bool = False) -> dict:
     busy = [t["name"] for t in task_monitor.get_running() if t.get("category") in _BUSY]
     if busy:
         raise RuntimeError(f"{busy[0]} is running - switch when it is done")
-    c = change()
+    c = change(measure=False)
     if not c:
         raise ValueError("no search model to change")
     _running["task"] = task_monitor.create(

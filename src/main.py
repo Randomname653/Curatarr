@@ -11,7 +11,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 from src.config import settings
 from src.log_setup import init_logging
@@ -478,13 +478,15 @@ app.add_middleware(BodySizeLimitMiddleware, max_bytes=16 * 1024 * 1024,
 # dies after 7 days. See TokenRefreshMiddleware.
 app.add_middleware(TokenRefreshMiddleware)
 
-# Which frontend this server ships, on every /api answer: an open tab from
-# before an update sees the change and offers a reload (api.js).
-from src.middleware import FrontendBuildMiddleware, frontend_build_id
+# Which build this server runs, on every /api answer and in the page it
+# serves: an open tab from before an update sees the change and offers a
+# reload (api.js), as Sonarr does.
+from src.middleware import FrontendBuildMiddleware, app_build_id, frontend_build_id, index_html
 try:
-    _FRONTEND_BUILD = frontend_build_id()
+    from src.services.build_info import current as _build_now
+    _FRONTEND_BUILD = app_build_id(_build_now(), frontend_build_id())
 except OSError as e:       # an unreadable asset must not stop the server
-    logger.warning("frontend build id unavailable, no reload hint: %s", e)
+    logger.warning("build id unavailable, no update notice: %s", e)
     _FRONTEND_BUILD = ""
 app.add_middleware(FrontendBuildMiddleware, build=_FRONTEND_BUILD)
 
@@ -696,14 +698,23 @@ def request_dev_server_stop(*, parent=None, platform=None, kill=None,
 # comparison fail spuriously — never pass wrongly, but the fallback would
 # then serve index.html for a legitimate asset.
 _FRONTEND_ROOT = frontend_root().resolve()
+# The SPA shell, carrying the build it was served with (index_html). Read
+# once, at startup: the file does not change while the server runs, and a
+# read here keeps file I/O off the event loop.
+try:
+    _INDEX_TEXT = index_html((_FRONTEND_ROOT / "index.html").read_text(encoding="utf-8"), _FRONTEND_BUILD)
+except OSError as e:
+    logger.warning("index.html unreadable at startup: %s", e)
+    _INDEX_TEXT = "<!doctype html><title>Curatarr</title><p>The frontend is missing.</p>"
+
+
+def _index() -> HTMLResponse:
+    return HTMLResponse(_INDEX_TEXT, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/")
 async def serve_frontend():
-    return FileResponse(
-        _FRONTEND_ROOT / "index.html",
-        headers={"Cache-Control": "no-cache"}
-    )
+    return _index()
 
 
 @app.get("/{full_path:path}")
@@ -723,11 +734,10 @@ async def catch_all(full_path: str):
         candidate.relative_to(_FRONTEND_ROOT)
     except ValueError:
         # Path escaped the frontend root — fall back to SPA index.
-        return FileResponse(
-            _FRONTEND_ROOT / "index.html",
-            headers={"Cache-Control": "no-cache"}
-        )
+        return _index()
 
+    if candidate == _FRONTEND_ROOT / "index.html":   # the shell, with its build stamp
+        return _index()
     if candidate.is_file():
         headers = {}
         # sw.js and the manifest too: a stale service worker keeps serving
@@ -736,7 +746,4 @@ async def catch_all(full_path: str):
         if full_path.startswith(("js/", "css/", "icons/", "i18n/")) or full_path in ("sw.js", "manifest.json"):
             headers["Cache-Control"] = "no-cache"
         return FileResponse(candidate, headers=headers)
-    return FileResponse(
-        _FRONTEND_ROOT / "index.html",
-        headers={"Cache-Control": "no-cache"}
-    )
+    return _index()

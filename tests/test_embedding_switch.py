@@ -57,9 +57,10 @@ timed: list = []
 
 def fake_rate(url, model, texts, fmt, seconds=None, gpu=False):
     timed.append((model, fmt, len(texts), gpu))
-    return 20.0
+    return card_rate[0] if gpu else 20.0
 
 
+card_rate = [400.0]
 _real_rate = sw._rate
 sw._rate = fake_rate
 installed = {"models": [{"name": "nomic-embed-text-v2-moe:latest"}]}
@@ -140,12 +141,21 @@ c = sw.change()
 check("nomic with a library: the switch to the catalog's first embedder is offered",
       c and c["current"] == NOMIC["model"] and c["desired"] == "embeddinggemma" and c["docs"] == 5)
 items = sw.bell_items()
-check("one offer with Switch and Keep current", len(items) == 1
+check("while this machine is being timed the bell stays quiet; the offer comes once, with every number",
+      items == [] and c["measuring"] is True)
+# A measurement that failed: the offer falls back to the bench rates.
+state = sw.load_state()
+state["calibration"] = {"failed": True, "for": sw._key(c), "host": sw.ollama_for_embed(),
+                        "v": sw.PROBE_VERSION, "gpu": None, "at": datetime.now().isoformat(timespec="seconds")}
+sw.save_state(state)
+sw.forget()
+items = sw.bell_items()
+check("a failed measurement: one offer with Switch and Keep current", len(items) == 1
       and items[0]["action"]["key"] == "embedding_switch" and items[0]["secondary"]["key"] == "embedding_keep")
 check("...saying what it costs for this library and that it can be undone",
       "5 titles" in items[0]["text"] and "minutes" in items[0]["text"] and "undo" in items[0]["text"])
 check("the time estimate grows with the library", sw.minutes(33238, 96653) > 60 > sw.minutes(500, 1000))
-check("...the first offer uses the fallback rates and does not claim a measurement",
+check("...on the bench rates, without claiming a measurement",
       "measured on this machine" not in items[0]["text"])
 rates = sw.probe(c)
 check("probe: the new model not downloaded yet - the current one is timed and scaled by the bench ratio",
@@ -170,7 +180,19 @@ resident["models"] = [{"name": "embeddinggemma:latest", "size_vram": 600_000_000
 timed.clear()
 rates = sw.probe(c)
 check("probe: a free card is timed too, once the model is seen on it",
-      rates["gpu"] == {"docs_per_s": 20.0, "phrases_per_s": None} and any(x[3] for x in timed))
+      rates["gpu"] == {"docs_per_s": 400.0, "phrases_per_s": None} and any(x[3] for x in timed))
+card_rate[0] = 15.0
+slow = sw.probe(c)
+check("...a card timed slower than the CPU was disturbed: not offered", slow["gpu"] is None)
+card_rate[0] = 400.0
+sw._running["task"] = object()
+try:
+    sw.probe(c)
+    check("never measured beside a running switch (Ollama reloads the model between CPU and GPU)", False)
+except RuntimeError:
+    check("never measured beside a running switch (Ollama reloads the model between CPU and GPU)", True)
+sw._running["task"] = None
+rates = sw.probe(c)
 sw.forget()
 items = sw.bell_items()
 check("...the offer then asks where: Switch on the GPU / On the CPU / Keep current",
@@ -306,6 +328,7 @@ db.upsert_documents(documents=[f"a title about things number {i}" for i in range
                     embeddings=[[1.0, 0.0, float(i)] for i in range(5)],
                     metadatas=[{"title": f"T{i}"} for i in range(5)], ids=[f"m:{i}" for i in range(5)])
 sw.forget()
+sw.probe(sw.change(measure=False))      # this machine timed: the offer shows
 gpus.clear()
 migrate_result.clear()
 migrate_result.update(ok=False, cancelled=True)
@@ -323,7 +346,8 @@ check("...a cancelled run records no error and no switch",
       res == {"ok": False, "error": "cancelled"} and not sw.load_state().get("error")
       and not sw.load_state().get("done") and sw._running["task"] is None)
 check("...and the offer is back as it was", sw.bell_items()[0]["title"] == "A better search model is available")
-sw.save_state({"error": "cancelled"})          # what the first owner cancel left behind
+sw.save_state({"error": "cancelled",            # what the first owner cancel left behind
+               "calibration": sw.load_state()["calibration"]})
 sw.forget()
 check("an old 'cancelled' in the state is no failure to report",
       "did not finish" not in sw.bell_items()[0]["text"])

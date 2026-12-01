@@ -100,12 +100,31 @@ def frontend_build_id(root=None) -> str:
     return h.hexdigest()[:12]
 
 
+def app_build_id(build: dict, frontend: str) -> str:
+    """``1.3.0+236567c.4f2a91``: version, commit (``dev`` without one) and
+    the frontend's hash. Changes with every deploy, as Sonarr's
+    X-Application-Version does - the owner expected the notice after a
+    backend-only update too - and with a frontend edit that has no commit
+    yet (a development checkout)."""
+    return f"{build.get('version') or '0'}+{build.get('short') or 'dev'}.{(frontend or '')[:6]}"
+
+
+def index_html(text: str, build: str) -> str:
+    """index.html carrying the build it was served with, as Sonarr's page
+    carries window.Sonarr.version: a tab compares later answers with what it
+    actually loaded, not with whichever answer came first."""
+    if not build or "<head>" not in text:
+        return text
+    return text.replace("<head>", f'<head>\n<meta name="curatarr-build" content="{build}">', 1)
+
+
 class FrontendBuildMiddleware:
-    """Every /api answer says which frontend the server ships
-    (``x-curatarr-build``). A tab left open across an update keeps running
-    the old JS: it got new bell items whose buttons it did not know and
-    showed them without any (2026-12-01). api() compares the first build it
-    saw with later ones and offers a reload, as the *arr apps do."""
+    """Every /api answer says which build the server runs
+    (``x-curatarr-build``, app_build_id). A tab left open across an update
+    keeps running the old JS: it got new bell items whose buttons it did not
+    know and showed them without any (2026-12-01). api() and the task
+    stream's reconnect compare it with the build the page was served with
+    and show "Curatarr was updated" with Reload, as Sonarr does."""
 
     def __init__(self, app, build: str = ""):
         self.app = app
