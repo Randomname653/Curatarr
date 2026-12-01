@@ -25,6 +25,8 @@ Condensed release history, newest first.
   judges deletions where now, whether runs still wait for the PC, and which old model still
   takes disk space. Before, the "Changing the deletion model" notice only disappeared (#394).
 - **Fixed:** the setup's step bar marks finished steps with a check mark and "done" for screen readers, not only a slightly different colour (#395).
+- **Fixed:** the nightly backup no longer fails on a database that still holds sign-in session rows;
+  the backup copy now has them emptied, as it already had the Plex tokens blanked (#396).
 
 ---
 
