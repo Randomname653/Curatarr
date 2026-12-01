@@ -596,6 +596,7 @@ function _show(dir) {
   slide.querySelectorAll('.wus-ring, .wus-dot').forEach((n, k) => _vars(n, {'--i': k}));
   if (!REDUCED.matches) slide.querySelectorAll('.wus-h, .wus-arch').forEach(splitWords);
   _paint(slide, sl.art);
+  _trailer(slide, sl);
   const gone = () => old.forEach(o => o.remove());
   if (!old.length || REDUCED.matches) gone();
   else {
@@ -622,6 +623,21 @@ function _show(dir) {
   if (!sl.hold && !REDUCED.matches) _arm(dwellMs(sl.html));
   if (dir) whoosh();
   _music();
+}
+
+// A film's slide: its trailer from the member's server, muted, behind the
+// words (the Netflix look); the music plan goes on over it.
+function _trailer(slide, sl) {
+  const tr = slide && sl?.title && st.plan?.trailers?.[sl.title];
+  if (!tr || REDUCED.matches || slide.querySelector('.wus-bgvid')) return;
+  const v = document.createElement('video');
+  v.className = 'wus-bgvid';
+  v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+  v.setAttribute('aria-hidden', 'true');
+  v.src = `${tr.url}#t=${Math.max(0, +tr.start || 0)}`;
+  slide.classList.add('has-video');
+  slide.querySelector('.wus-deco')?.prepend(v);
+  if (!st.paused) v.play().catch(() => { /* no autoplay: the colours stand */ });
 }
 
 // This slide's music (wrapup_sound.musicFor), and a moment's "now playing"
@@ -682,6 +698,7 @@ function _hold(on) {
     if (typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation) continue;
     if (on) a.pause(); else a.play();
   }
+  st.el.querySelectorAll('.wus-bgvid').forEach(v => (on ? v.pause() : v.play().catch(() => {})));
   if (on) {
     clearTimeout(st.timer);
     if (st.left != null) st.left = Math.max(0, st.left - (Date.now() - st.startedAt));
@@ -822,7 +839,12 @@ export function playStory(data) {
   if (soundOn()) unlockSound();                     // inside the tap that opened it
   const f = data.facts || {};
   if (f.scope && f.period?.key) {
-    loadSoundPlan(f.scope, f.period.key).then(plan => { if (st.data === data && st.el) { st.plan = plan; _music(); } });
+    loadSoundPlan(f.scope, f.period.key).then(plan => {
+      if (st.data !== data || !st.el) return;
+      st.plan = plan;
+      _music();
+      _trailer(_current(), st.slides[st.i]);
+    });
   }
   const el = document.createElement('div');
   el.className = 'wus';

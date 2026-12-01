@@ -49,6 +49,9 @@ Condensed release history, newest first.
   month was in. A year opens with when your story here began. Milestones count different
   songs heard (100 up to 10,000). One medium's tab (Anime, say) tells the all-media story's
   slides of that medium instead of having none.
+- **New:** on Plex, a film's slide in the Wrap-Up story plays the film's trailer behind the
+  words, muted and dimmed into the slide's colour, while the music goes on. The trailer comes
+  through Curatarr from Plex's trailer service; the Plex token never leaves the server.
 
 ---
 

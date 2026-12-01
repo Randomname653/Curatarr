@@ -72,8 +72,9 @@ check("the hero is the most-played track the server has (an unmatched Spotify pl
 check("each artist plays their own most-played track",
       picks["artists"] == {"The Tidewater Band": picks["hero"],
                            "Mira Vale": {"key": "112", "title": "Low Lanterns", "artist": "Mira Vale"}}, picks["artists"])
-check("series and anime get an episode to find their theme by; films get nothing",
-      picks["shows"] == {"Starfall Archive": "222", "Harbour Lights": "333"}, picks["shows"])
+check("series and anime get an episode to find their theme by; films their trailer",
+      picks["shows"] == {"Starfall Archive": "222", "Harbour Lights": "333"}
+      and picks["films"] == {"The Lantern Room": "444"}, (picks["shows"], picks["films"]))
 anime_only = ws.pick(UID, "anime", "month:2026-11", now=NOW)
 check("the anime-only story picks only anime",
       anime_only["hero"] is None and anime_only["shows"] == {"Starfall Archive": "222"}, anime_only)
@@ -106,6 +107,21 @@ def plex(request: httpx.Request) -> httpx.Response:
         return httpx.Response(206 if rng else 200, content=b"fLaC" + b"\0" * 12,
                               headers={"Content-Type": "audio/flac", "Accept-Ranges": "bytes",
                                        **({"Content-Range": "bytes 0-15/9000"} if rng else {})})
+    if path == "/library/metadata/444/extras":
+        return httpx.Response(200, json={"MediaContainer": {"Metadata": [
+            {"subtype": "clip", "Media": [{"Part": [{"key": "/services/iva/assets/76/video.mp4?fmt=4&bitrate=900"}]}]},
+            {"subtype": "trailer", "duration": 149000, "Media": [{"Part": [{"key": "/services/iva/assets/77/video.mp4?fmt=4&bitrate=900"}]}]}]}})
+    if path == "/services/iva/assets/77/video.mp4":     # the server hands a trailer on
+        assert "x-plex-token" in {k.lower() for k in request.headers}
+        return httpx.Response(302, headers={"Location": "https://video.internetvideoarchive.net/video.mp4?cmd=6&publishedid=1"})
+    if request.url.host == "video.internetvideoarchive.net":
+        assert "x-plex-token" not in {k.lower() for k in request.headers}, "the token left the server"
+        return httpx.Response(302, headers={"Location": "https://d1.cloudfront.net/3657/clip.mp4?sig=x"})
+    if request.url.host == "d1.cloudfront.net":
+        assert "x-plex-token" not in {k.lower() for k in request.headers}, "the token left the server"
+        return httpx.Response(206, content=b"....ftyp", headers={"Content-Type": "video/mp4", "Content-Range": "bytes 0-7/28903440"})
+    if path == "/services/iva/assets/78/video.mp4":     # a redirect somewhere else
+        return httpx.Response(302, headers={"Location": "http://192.168.1.10/admin"})
     if path == "/library/metadata/300/theme/1700":
         return httpx.Response(200, content=b"<html>login</html>", headers={"Content-Type": "text/html"})
     return httpx.Response(404)
@@ -122,12 +138,15 @@ check("a series plays its theme from the top",
       sound["titles"])
 check("no theme, or a file of a shape it never streams: that title stays silent",
       "Harbour Lights" not in sound["titles"] and "Mira Vale" not in sound["titles"], sorted(sound["titles"]))
+check("a film's slide gets its trailer (not a clip), from 20 seconds in, as a backdrop",
+      sound["trailers"] == {"The Lantern Room": {"kind": "trailer", "key": "444", "start": 20.0, "label": "The Lantern Room"}},
+      sound["trailers"])
 n_before = len(asked)
 asyncio.run(ws.resolve(picks, adapter=adapter))
 check("asked once: the answers are kept for hours", len(asked) == n_before)
 nobody = asyncio.run(ws.resolve(picks, adapter=SimpleNamespace(kind="plex", _client=lambda: (_ for _ in ()).throw(OSError("down")))))
 check("a server that is away: an empty plan, the story plays silent",
-      nobody == {"hero": None, "titles": {}}, nobody)
+      nobody == {"hero": None, "titles": {}, "trailers": {}}, nobody)
 
 # ── Jellyfin: no loudness curve, theme songs where the files exist ─────────
 from src.services.media_server.jellyfin_adapter import JellyfinAdapter  # noqa: E402
@@ -196,6 +215,18 @@ check("the track streams from the server with the browser's range (seeking works
       status == 206 and headers.get("content-range") == "bytes 0-15/9000" and data.startswith(b"fLaC")
       and asked == ["/library/parts/5/1700/file.flac"], (status, headers, asked))
 check("...the token stays on the server", "x-plex-token" not in {k.lower() for k in headers})
+topen = asyncio.run(ws.open_stream("trailer", "444", "bytes=0-7", adapter=adapter))
+check("the trailer streams as video through the same signed route",
+      topen is not None and topen[0] == 206 and topen[1].get("content-type") == "video/mp4", topen and topen[:2])
+if topen:
+    asyncio.run(topen[3]())
+_resolved_key = ("plex", "trailer", "445")
+ws._resolved[_resolved_key] = (__import__("time").monotonic(), {"path": "/services/iva/assets/78/video.mp4?fmt=4&bitrate=900", "start": 20.0})
+check("a trailer redirected anywhere but the trailer service and its CDN streams nothing",
+      asyncio.run(ws.open_stream("trailer", "445", None, adapter=adapter)) is None)
+check("...and only a trailer's shape: a theme path is not a trailer",
+      adapter.audio_request("trailer", "/library/metadata/300/theme/1700") is None
+      and adapter.audio_request("trailer", "/services/iva/assets/77/video.mp4?fmt=4&bitrate=900") is not None)
 check("a server answering something that is not audio streams nothing",
       asyncio.run(ws.open_stream("theme", "222", None, adapter=adapter)) is None)
 check("an item with no file Curatarr may stream: nothing",

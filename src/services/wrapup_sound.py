@@ -42,11 +42,13 @@ LINK_TTL_S = 2 * 3600
 _RESOLVED_TTL_S = 6 * 3600
 _MAX_TRACKS = 40
 _MAX_SHOWS = 12
+_MAX_FILMS = 8
+TRAILER_START_S = 20           # past the studio cards
 _resolved: dict = {}                # (server kind, item kind, key) -> (monotonic, entry or None)
 
 _PLEX_KEY = re.compile(r"\d{1,12}")
 _JF_KEY = re.compile(r"[0-9a-f]{32}")
-KINDS = ("track", "theme")
+KINDS = ("track", "theme", "trailer")
 
 
 # ── where in the song ───────────────────────────────────────────────────────
@@ -95,7 +97,7 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
     period = resolve_period(period_key, now, user_zone_by_id(user_id))
     types = scope_types(scope)
     base = (W.user_id == user_id, W.viewed_at >= period.start, W.viewed_at < period.end, a_play(W))
-    out: dict = {"hero": None, "artists": {}, "shows": {}}
+    out: dict = {"hero": None, "artists": {}, "shows": {}, "films": {}}
     with get_db_session() as db:
         if "music" in types:
             rows = (db.query(W.title, W.series_title, func.max(W.plex_item_id), func.count())
@@ -118,6 +120,14 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
             for title, key, _n in rows:
                 if _server_key(key):
                     out["shows"][title] = key
+        if "movie" in types:
+            total = func.sum(func.coalesce(W.view_offset_ms, W.duration_ms, 0))
+            rows = (db.query(W.title, func.max(W.plex_item_id), total)
+                    .filter(*base, W.media_type == "movie")
+                    .group_by(W.title).order_by(total.desc()).limit(_MAX_FILMS).all())
+            for title, key, _n in rows:
+                if _server_key(key):
+                    out["films"][title] = key
     return out
 
 
@@ -129,7 +139,11 @@ async def _resolve_one(adapter, client, kind: str, key: str) -> Optional[dict]:
     if hit and time.monotonic() - hit[0] < _RESOLVED_TTL_S:
         return hit[1]
     try:
-        if kind == "track":
+        if kind == "trailer":
+            raw = await adapter.video_trailer(client, key)
+            entry = raw and {"path": raw["path"],
+                             "start": round(min(TRAILER_START_S, raw["duration_s"] * 0.15), 1)}
+        elif kind == "track":
             raw = await adapter.audio_track(client, key)
             entry = raw and {"path": raw["path"],
                              "start": loudest_start(raw["levels"], raw["duration_s"]) if raw.get("levels")
@@ -149,7 +163,7 @@ async def resolve(picks: dict, adapter=None) -> dict:
     {"kind", "key", "start", "label"}; what the server has no audio for is
     left out. Never raises."""
     import asyncio
-    out: dict = {"hero": None, "titles": {}}
+    out: dict = {"hero": None, "titles": {}, "trailers": {}}
     try:
         if adapter is None:
             from src.services.media_server import get_adapter
@@ -162,6 +176,7 @@ async def resolve(picks: dict, adapter=None) -> dict:
         jobs.append(("hero", None, "track", picks["hero"]))
     jobs += [("title", artist, "track", t) for artist, t in (picks.get("artists") or {}).items()]
     jobs += [("title", title, "theme", {"key": key, "title": title}) for title, key in (picks.get("shows") or {}).items()]
+    jobs += [("trailer", title, "trailer", {"key": key, "title": title}) for title, key in (picks.get("films") or {}).items()]
     sem = asyncio.Semaphore(4)
 
     async def one(client, job):
@@ -174,6 +189,8 @@ async def resolve(picks: dict, adapter=None) -> dict:
         item = {"kind": kind, "key": t["key"], "start": entry["start"], "label": label}
         if role == "hero":
             out["hero"] = item
+        elif role == "trailer":
+            out["trailers"][title] = item
         else:
             out["titles"][title] = item
     try:
@@ -217,7 +234,8 @@ def public(user_id: int, sound: dict, now: Optional[float] = None) -> dict:
                 f"?u={int(user_id)}&exp={exp}&sig={sign(user_id, item['kind'], item['key'], exp)}")
     dress = lambda it: {"url": url(it), "start": it["start"], "label": it["label"]}  # noqa: E731
     return {"hero": dress(sound["hero"]) if sound.get("hero") else None,
-            "titles": {t: dress(it) for t, it in (sound.get("titles") or {}).items()}}
+            "titles": {t: dress(it) for t, it in (sound.get("titles") or {}).items()},
+            "trailers": {t: dress(it) for t, it in (sound.get("trailers") or {}).items()}}
 
 
 # ── streaming it ────────────────────────────────────────────────────────────
@@ -243,11 +261,24 @@ async def open_stream(kind: str, key: str, range_header: Optional[str], adapter=
             headers = {**headers, "Range": range_header.strip()}
         req = client.build_request("GET", url, headers=headers)
         resp = await client.send(req, stream=True, follow_redirects=False)
+        hops = 0
+        while kind == "trailer" and resp.status_code in (301, 302, 303, 307, 308):
+            # a cinema trailer lives with the trailer service and its CDN: a
+            # few hops, only there, and the server's token stays behind
+            nxt = getattr(adapter, "trailer_location", lambda _loc: None)(resp.headers.get("location", ""))
+            await resp.aclose()
+            hops += 1
+            if not nxt or hops > 3:
+                await client.aclose()
+                return None
+            hop = {"Range": headers["Range"]} if "Range" in headers else {}
+            resp = await client.send(client.build_request("GET", nxt, headers=hop), stream=True, follow_redirects=False)
     except Exception:
         await client.aclose()
         raise
     ctype = resp.headers.get("content-type", "")
-    if resp.status_code not in (200, 206) or not (ctype.startswith("audio/") or ctype.startswith("application/octet")):
+    media = ("video/",) if kind == "trailer" else ("audio/",)
+    if resp.status_code not in (200, 206) or not (ctype.startswith(media) or ctype.startswith("application/octet")):
         await resp.aclose()
         await client.aclose()
         return None

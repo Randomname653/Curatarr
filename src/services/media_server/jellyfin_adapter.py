@@ -900,3 +900,8 @@ class JellyfinAdapter:
         if kind in ("track", "theme") and self._AUDIO_PATH.fullmatch(path or ""):
             return f"{self._base}{path}", {"Authorization": self._headers()["Authorization"]}
         return None
+
+    async def video_trailer(self, client: httpx.AsyncClient, key: str) -> Optional[dict]:
+        """No trailer backdrop on Jellyfin yet (its trailers are remote links
+        or local files of any codec); the film's slide keeps its colours."""
+        return None

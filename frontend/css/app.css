@@ -2124,6 +2124,11 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 @keyframes wusRise { from { transform: translateY(105%); } to { transform: none; } }
 /* Decoration behind the words: rings, dots or a marquee of the period. */
 .wus-deco { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+/* A film's trailer behind its slide, dimmed into the slide's colour. */
+.wus-bgvid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .42; }
+.wus-slide.has-video .wus-deco::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to top, var(--wus-bg) 28%, color-mix(in srgb, var(--wus-bg) 35%, transparent) 70%, var(--wus-bg)); }
+.wus-slide.has-video .wus-rings, .wus-slide.has-video .wus-dots, .wus-slide.has-video .wus-mq { display: none; }
 .wus-rings { position: absolute; width: calc(150 * var(--u)); height: calc(150 * var(--u)); right: calc(-62 * var(--u));
   bottom: calc(-48 * var(--u)); }
 .wus-ring { fill: none; stroke: var(--wus-accent); stroke-width: 1.6; opacity: .55; transform-box: fill-box; transform-origin: center;

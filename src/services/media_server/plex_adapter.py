@@ -483,6 +483,32 @@ class PlexAdapter:
             path = (((show or {}).get("Metadata") or [{}])[0] or {}).get("theme") or ""
         return {"path": path} if self._AUDIO_THEME.fullmatch(path) else None
 
+    # Plex Pass cinema trailers come through the server from its trailer
+    # service; a local trailer is a part file like any other.
+    _TRAILER = re.compile(r"/services/iva/assets/[0-9]+/video[.]mp4[?]fmt=[0-9]+&bitrate=[0-9]+")
+
+    # The server answers a cinema trailer with a redirect to the trailer
+    # service, which redirects to its CDN (seen live 2026-12-01: Plex ->
+    # video.internetvideoarchive.net -> *.cloudfront.net, a signed URL):
+    # followed over HTTPS to those two only, and without the token.
+    _TRAILER_CDN = re.compile(r"https://([a-z0-9-]+[.])+(internetvideoarchive[.]net|cloudfront[.]net)/[^ ]*")
+
+    def trailer_location(self, location: str) -> Optional[str]:
+        """The redirect target of a trailer when it is the trailer service's
+        HTTPS CDN, else None."""
+        return location if self._TRAILER_CDN.fullmatch(location or "") else None
+
+    async def video_trailer(self, client: httpx.AsyncClient, key: str) -> Optional[dict]:
+        """{"path", "duration_s"} of a film's first trailer (Plex extras), or None."""
+        body = await self._get(client, f"/library/metadata/{int(key)}/extras", allow_404=True)
+        for e in (body or {}).get("Metadata") or []:
+            if e.get("subtype") == "trailer" or e.get("extraType") == 1:
+                part = (((e.get("Media") or [{}])[0]).get("Part") or [{}])[0]
+                path = part.get("key") or ""
+                if self._TRAILER.fullmatch(path) or self._AUDIO_PART.fullmatch(path):
+                    return {"path": path, "duration_s": (e.get("duration") or 0) / 1000}
+        return None
+
     def audio_request(self, kind: str, path: str) -> Optional[tuple]:
         """(url, headers) to stream ``path``, only for the shape ``kind``
         has. A part's file is served only as a download (a live server
@@ -491,4 +517,8 @@ class PlexAdapter:
             return f"{self._base}{path}?download=1", {"X-Plex-Token": self._token}
         if kind == "theme" and self._AUDIO_THEME.fullmatch(path or ""):
             return f"{self._base}{path}", {"X-Plex-Token": self._token}
+        if kind == "trailer" and self._TRAILER.fullmatch(path or ""):
+            return f"{self._base}{path}", {"X-Plex-Token": self._token}
+        if kind == "trailer" and self._AUDIO_PART.fullmatch(path or ""):
+            return f"{self._base}{path}?download=1", {"X-Plex-Token": self._token}
         return None
