@@ -91,6 +91,12 @@ Condensed release history, newest first.
   the curator's source codes ("[I02, F50]") or a title's code where its name belongs; stories
   already written are cleaned too. A chapter about a number no longer borrows another title's
   picture, and Deezer's blank artist picture counts as none (#403).
+- **Fixed:** artists no longer get a namesake's MusicBrainz id, and with it its picture and genres.
+  The name search took the first artist of that name (an author for a rapper, a tribute band
+  for the artist, a dance trio for a metal band); it no longer guesses between namesakes, and
+  the music server's own id comes first where MusicBrainz knows it by that name. A nightly
+  step corrects the ids already on the plays, the disagreements with the library first, and
+  swaps the genres the wrong id brought.
 
 ---
 
