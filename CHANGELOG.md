@@ -24,6 +24,13 @@ Condensed release history, newest first.
 - **Fixed:** after the deletion model switch the bell now says it is done, as it promised: what
   judges deletions where now, whether runs still wait for the PC, and which old model still
   takes disk space. Before, the "Changing the deletion model" notice only disappeared (#394).
+- **New:** a better search model. embeddinggemma finds what you describe better than
+  nomic-embed-text-v2-moe, above all in German, and tells a real match from a near miss more
+  reliably (embedding bench, 2026-12). New installs start on it. An update changes nothing on a
+  running install: the bell offers the switch once, with the time it takes for your library.
+  Switch re-embeds the library, its theme phrases, chat memories and principles in the
+  background on the CPU; everything keeps working on the old model until it flips. Undo goes
+  back for a week, and the bell then offers to remove the old index.
 - **Fixed:** the setup no longer suggests the separate deletion model on 4 GB cards. A misread
   benchmark log made it look as if gemma4:12b fit there; it runs too slowly, with 1 of its 49
   layers on the card. From 6 GB up nothing changes. The benchmark also rules out judges that

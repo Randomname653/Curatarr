@@ -263,7 +263,7 @@ async def run_embedding_migration(task, model: str) -> dict:
     live_prof = dict(await run_read(get_profile))
     prev = await run_read(_read_prev)
     target = target_profile(model)
-    live = get_chroma_db()
+    live = await run_chroma(get_chroma_db)      # the first call opens the store
     client = live.client
     names = await run_chroma(_collection_names, client)
     refusal = _preflight(live_prof, target, names, prev)
@@ -426,7 +426,7 @@ async def rollback_embedding_migration() -> dict:
         await run_write(_store_vectors, model_cls, back)
     await run_write(set_profile, prev)
     from src.vector_store.chromadb_wrapper import get_chroma_db, run_chroma
-    await run_chroma(get_chroma_db().facets_restamp, prev["model"])
+    await run_chroma(lambda: get_chroma_db().facets_restamp(prev["model"]))
     users = await _rebuild_taste(None)
     return {"ok": True, "profile": prev["collection"], "model": prev["model"],
             "db_vectors_restored": restored, "db_vectors_re_embedded": re_embedded,

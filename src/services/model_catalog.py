@@ -98,11 +98,20 @@ SUMMARIZER_MODELS = [
 
 EMBEDDING_MODELS = [
     {
+        "model": "embeddinggemma",
+        "vram_gb": 0.7,
+        "verified": True,
+        "label": "Recommended",
+        "notes": ("Ahead of nomic on every measure of the embedding bench (2026-12): "
+                  "theme search, German queries, telling a match from a near miss. "
+                  "Runs on the CPU like every embedder here."),
+    },
+    {
         "model": "nomic-embed-text-v2-moe",
         "vram_gb": 1.0,
         "verified": True,
-        "label": "Recommended",
-        "notes": "Production embedder for the vector store.",
+        "label": "Previous default",
+        "notes": "The vector store's embedder until 2026-12.",
     },
 ]
 
