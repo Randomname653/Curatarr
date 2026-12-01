@@ -2158,6 +2158,7 @@
  "setup.spotify_ok": "Spotify-Zugangsdaten gültig",
  "setup.spotify_secret": "Spotify-Client-Secret",
  "setup.step_of": "Schritt {n} von {total}",
+ "setup.step_done": "erledigt",
  "setup.summarizer_hint": "Schnelles Modell, das Metadaten strukturiert. Läuft während der Anreicherung tausende Male.",
  "setup.summarizer_model": "Summarizer-Modell (klein – für die Metadaten-Verarbeitung)",
  "setup.sync_lost": "Der Abgleich ist aus dem Blick geraten – {error}. Vielleicht läuft er noch; versuch es erneut oder schau unter Aktivität.",

@@ -557,6 +557,14 @@ const SETUP_CONTENT = {
   done: () => `<h2 class="setup-heading">${th('setup.v2.sum_heading')}</h2>${summaryHtml()}`,
 };
 
+// A finished step says so in words and a check mark, not only by a duller colour (WCAG 1.4.1).
+export function setupDotHtml(key, i, step) {
+  const done = i < step;
+  const mark = done ? `<span aria-hidden="true">\u2713 </span>` : '';
+  const sr = done ? `<span class="sr-only"> (${th('setup.step_done')})</span>` : '';
+  return `<div class="setup-step-dot${i === step ? ' active' : done ? ' done' : ''}"${i === step ? ' aria-current="step"' : ''}>${mark}${th(DOT_KEYS[key])}${sr}</div>`;
+}
+
 export function renderSetupStep(step) {
   _brandHeader();
   state.setupStep = step;
@@ -566,7 +574,7 @@ export function renderSetupStep(step) {
   document.getElementById('setup-body').innerHTML = SETUP_CONTENT[key]();
   const dots = document.getElementById('setup-steps');
   if (dots) {
-    dots.innerHTML = SETUP_STEPS.map((s, i) => `<div class="setup-step-dot${i === step ? ' active' : i < step ? ' done' : ''}"${i === step ? ' aria-current="step"' : ''}>${th(DOT_KEYS[s])}</div>`).join('');
+    dots.innerHTML = SETUP_STEPS.map((s, i) => setupDotHtml(s, i, step)).join('');
   }
   const steps = SETUP_STEPS.length - 1;   // the closing overview is not a step
   document.getElementById('setup-step-label').textContent = step < steps ? t('setup.step_of', {n: step + 1, total: steps}) : '';
