@@ -525,7 +525,21 @@ Befunde:
   - **DE↔EN:** die Überlappung der Top 10 zwischen deutscher und englischer Anfrage.
   - **Tag-Evidenz:** 28 Tripel aus Constraint, Tag und verwandtem Nicht-Tag, symmetrisch auf der Dokumentseite wie in `semantic_search`. Gemessen werden Paar-Genauigkeit, AUC und die mittleren Kosinuswerte.
 
-  Jedes Modell bekommt sein dokumentiertes Eingabeformat. Basislinie nomic: EN R@20 0,29 · nDCG@10 0,30 · MRR 0,53; DE R@20 0,27 · nDCG@10 0,30; DE↔EN 0,45; Evidenz EN 0,86 / AUC 0,70, DE 0,79 / 0,67; pos/neg-Kosinus 0,76 / 0,69; 7,4 Dokumente/s auf der CPU. Kandidaten (Besitzer zieht sie): embeddinggemma, qwen3-embedding:0,6b, granite-embedding:278m. Die Evidenz-Schwellen in `semantic_search` (`_EV_FLOOR` 0,72 …) sind auf nomic kalibriert. Ein anderes Modell braucht deshalb eine neue Kalibrierung, nicht nur einen Wechsel.
+  Jedes Modell bekommt sein dokumentiertes Eingabeformat. Basislinie nomic: EN R@20 0,29 · nDCG@10 0,30 · MRR 0,53; DE R@20 0,27 · nDCG@10 0,30; DE↔EN 0,45; Evidenz EN 0,86 / AUC 0,70, DE 0,79 / 0,67; pos/neg-Kosinus 0,76 / 0,69; 7,4 Dokumente/s auf der CPU. Kandidaten gemessen am 2026-12-01, alles auf der CPU:
+
+  | Modell | Dim. | Dok./s | EN R@20 · nDCG@10 · MRR | DE R@20 · nDCG@10 | DE↔EN | Evidenz EN Acc / AUC | Evidenz DE Acc / AUC | pos/neg-Kosinus EN | nDCG-Siege gegen nomic EN / DE |
+  |---|---|---|---|---|---|---|---|---|---|
+  | nomic-embed-text-v2-moe (Produktion) | 768 | 7,6 | 0,29 · 0,30 · 0,53 | 0,27 · 0,30 | 0,45 | 0,86 / 0,70 | 0,79 / 0,67 | 0,76 / 0,69 | – |
+  | **embeddinggemma** (300 M) | 768 | 8,6 | **0,49 · 0,56 · 0,77** | **0,41 · 0,49** | **0,63** | **0,96 / 0,91** | **0,93 / 0,91** | 0,77 / 0,63 | **30 / 27 von 32** |
+  | qwen3-embedding:0.6b | 1024 | 3,1 | 0,39 · 0,44 · 0,68 | 0,32 · 0,34 | 0,57 | 0,93 / 0,76 | 0,89 / 0,72 | 0,69 / 0,58 | 23 / 17 |
+  | granite-embedding:278m | 768 | 9,1 | 0,27 · 0,30 · 0,57 | 0,27 · 0,30 | 0,57 | 0,93 / 0,76 | 0,89 / 0,76 | 0,69 / 0,61 | 16 / 15 |
+
+  - **embeddinggemma ist in jeder Spalte vorn**, auch im Tempo. Im Englischen schlägt sie nomic bei 30 von 32 Anfragen, im Deutschen bei 27. Die Treffer pro Anfrage steigen um gut zwei Drittel, und Evidenz von knappen Fehlgriffen trennt sie mit AUC 0,91 statt 0,70.
+  - Ihr Abstand zwischen Treffer und Fehlgriff liegt bei 0,77 gegen 0,63, bei nomic bei 0,76 gegen 0,69. Die Schwellen in `semantic_search` sind aber auf nomic eingestellt: `_EV_FLOOR` 0,72 läge für die neue Skala falsch.
+  - Ein Wechsel ist eine Migration und kein Tausch: den Bestand über `embedding_migration` neu einbetten (Dokumente plus rund 200 000 Facetten), die Evidenz-Schwellen an den lokalen Such-Fixtures neu kalibrieren und die Lizenz prüfen (Gemma-Nutzungsbedingungen statt Apache).
+  - Vorbehalte: Die Relevanz kommt aus den Themen-Feldern des Summarizers, also aus einem Proxy und nicht aus Urteilen des Besitzers. 32 Anfragen und 28 Tripel sind wenig. Der Vorsprung ist aber über fast alle Anfragen gleichgerichtet.
+
+  
 
 ---
 
@@ -775,7 +789,7 @@ Jeweils gilt: Spiel aus, Curatarr aus, Ollama ohne geladenes Modell. `run.py pre
 | ~~L9~~ | **Entschieden am 2026-12-01 (Besitzer): 256 MiB bleiben.** Eine Empfehlung soll auf der echten Karte sicher laden. Aus dem Ledger: 115 Stufenzellen liegen über der simulierten Karte, 68 davon bis 256 MiB, 27 bei 257–384, 3 bei 385–512, 17 bei 513–1024 (fast alle gemma4:26b). Bei 384 oder 512 MiB ändern sich zwei Stufen: 6 GB MoE f16 → q8, und 20 GB 31b-qat q8 statt MoE (Zelle 334 MiB über der Karte, 90 % auf der GPU), dann ohne Pitcher. Bei 768/1024 kommen 26b-Alternativen auf 12/16 GB dazu | – | Begründung: Ein Überlauf heißt auf einer echten Karte Spill in den RAM (Windows) oder ein Ladefehler (Linux). Die 20-GB-Zelle lag zusätzlich schon zu 10 % im RAM |
 | L10 | Die Fit-Simulation reserviert 1,5 GB Desktop; ein Headless-NAS hält mehr (MoE dort ~100 % statt 87 %) | 16-GB-Pakete sind konservativ | `--desktop-reserve` für eine Linux-Simulation, oder NAS-perf als Wahrheit |
 | L11 | Quality nur lokal unter Ollama 0.40.4; der NAS läuft auf 0.40.13 | Mögliche Template- oder Parser-Drift | Referenzlauf nach dem Ollama-Update |
-| L12 | Embedding und Summarizer ohne aktuelle Qualitätsmessung. **2026-12-01: beide Benches gebaut** (§1.5: `summarizer_bench.py`, `embed_bench.py`), Basislinie nomic gemessen | Kandidaten noch nicht gemessen | Besitzer zieht granite4.2:8b, embeddinggemma, qwen3-embedding:0.6b, granite-embedding:278m. Embedding läuft auf der CPU (ohne GPU-Block), der Summarizer-Vergleich im nächsten GPU-Block |
+| L12 | Embedding und Summarizer ohne aktuelle Qualitätsmessung. **2026-12-01: beide Benches gebaut** (§1.5: `summarizer_bench.py`, `embed_bench.py`), Basislinie nomic gemessen | Kandidaten noch nicht gemessen | Embedding gemessen (§1.5): embeddinggemma klar vorn, Wechsel = Migration plus neue Kalibrierung, Entscheidung des Besitzers. Summarizer granite4.1 gegen 4.2 im nächsten GPU-Block (granite4.2:8b ist gezogen) |
 | L13 | Reparaturkosten fließen nicht in s/Urteil ein (MoE mit 45 % Reparatur) | NAS-Tempo wird überschätzt | `judge_repaired_pct` als Perf-Faktor ausweisen |
 | L14 | ~~Gewichtung Tempo gegen Qualität~~ **Entschieden 2026-11-05:** „Qualität muss stimmen, Tempo sollte passen; wenn ich den Text in normaler Geschwindigkeit nicht lesen kann, wirkt es unsauber.“ Umgesetzt als `matrix.MIN_GEN_TOK_S` 6 → 12 tok/s (Lesetempo ~5–6 tok/s, doppelter Puffer). | Matrix neu exportiert: alle Empfehlungen gleich, es fallen nur die Alternativen gemma4:31b bei 16 GB (6,1 tok/s) und 20 GB (9,3 tok/s) weg | erledigt |
 
