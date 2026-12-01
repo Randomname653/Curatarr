@@ -34,7 +34,7 @@ def patched(mod, **attrs):
 embeds = []
 
 
-async def fake_post(model, inputs, num_ctx):
+async def fake_post(model, inputs, num_ctx, gpu=False):
     embeds.extend(inputs)
     return [[1.0, 0.0] for _ in inputs]
 

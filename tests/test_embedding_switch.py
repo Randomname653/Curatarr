@@ -55,23 +55,27 @@ sw._probe["on"] = True
 timed: list = []
 
 
-def fake_rate(url, model, texts, fmt, seconds=None):
-    timed.append((model, fmt, len(texts)))
+def fake_rate(url, model, texts, fmt, seconds=None, gpu=False):
+    timed.append((model, fmt, len(texts), gpu))
     return 20.0
 
 
 _real_rate = sw._rate
 sw._rate = fake_rate
 installed = {"models": [{"name": "nomic-embed-text-v2-moe:latest"}]}
+resident = {"models": []}          # /api/ps
 
 
 class _Tags:
+    def __init__(self, url):
+        self.url = url
+
     def json(self):
-        return installed
+        return resident if self.url.endswith("/api/ps") else installed
 
 
 import httpx  # noqa: E402
-httpx.get = lambda url, timeout=None: _Tags()
+httpx.get = lambda url, timeout=None: _Tags(url)
 
 
 # _rate itself: batches round and round for the time budget, at least
@@ -148,6 +152,31 @@ rates = sw.probe(c)
 check("probe: with the new model downloaded it is timed itself, on its own format, unscaled",
       rates["timed"] == "embeddinggemma" and rates["docs_per_s"] == 20.0
       and timed[0][1] == "title: none | text: {}")
+check("...Ollama kept it off the card (no GPU): no GPU rates, the offer asks nothing about one",
+      rates["gpu"] is None and sw.change()["gpu_minutes"] is None
+      and "embedding_switch_gpu" not in json.dumps(sw.bell_items()))
+
+# A card: the model lands on it during the GPU timing.
+resident["models"] = [{"name": "embeddinggemma:latest", "size_vram": 600_000_000}]
+timed.clear()
+rates = sw.probe(c)
+check("probe: a free card is timed too, once the model is seen on it",
+      rates["gpu"] == {"docs_per_s": 20.0, "phrases_per_s": None} and any(x[3] for x in timed))
+sw.forget()
+items = sw.bell_items()
+check("...the offer then asks where: Switch on the GPU / On the CPU / Keep current",
+      items[0]["action"]["key"] == "embedding_switch_gpu" and items[0]["secondary"]["key"] == "embedding_switch"
+      and items[0]["tertiary"]["key"] == "embedding_keep"
+      and "graphics card" in items[0]["text"] and "takes it back" in items[0]["text"])
+resident["models"] = [{"name": "gemma4:26b", "size_vram": 15_000_000_000}]
+timed.clear()
+rates = sw.probe(c)
+check("probe: a card another model holds is not touched", rates["gpu"] is None and not any(x[3] for x in timed))
+state = sw.load_state()
+state["calibration"].pop("gpu")
+sw.save_state(state)
+check("a measurement from before the GPU timing counts as stale (measured again)", sw._calibration(c) is None)
+resident["models"] = []
 sw.keep()
 check("Keep is remembered: the bell is quiet", sw.bell_items() == [])
 reset()
@@ -180,9 +209,14 @@ async def fake_pull(url, model):
     return True
 
 
-async def fake_migrate(task, model):
+gpus: list = []
+migrate_result = {"ok": True}
+
+
+async def fake_migrate(task, model, gpu=False):
     migrated.append(model)
-    return {"ok": True, "model": model}
+    gpus.append(gpu)
+    return {**migrate_result, "model": model}
 
 
 import src.services.setup_wizard as wiz  # noqa: E402
@@ -250,6 +284,39 @@ st = sw.load_state()
 check("Undo rolls back and is remembered as keep (the bell does not ask again at once)",
       "done" not in st and f"{NOMIC['model']}->embeddinggemma" in st["kept"])
 
+# ── on the GPU, and cancelled by the owner ───────────────────────────────────
+reset()
+use(NOMIC)
+db = cw.get_chroma_db()          # the clean-up above removed the nomic index
+db.use_collection(NOMIC["collection"], em.DEFAULT_PHRASES)
+db.upsert_documents(documents=[f"a title about things number {i}" for i in range(5)],
+                    embeddings=[[1.0, 0.0, float(i)] for i in range(5)],
+                    metadatas=[{"title": f"T{i}"} for i in range(5)], ids=[f"m:{i}" for i in range(5)])
+sw.forget()
+gpus.clear()
+migrate_result.clear()
+migrate_result.update(ok=False, cancelled=True)
+c = sw.start(gpu=True)
+t = sw._running["task"]
+check("Switch on the GPU names it in the task", "(GPU)" in t.name)
+task_monitor.start(t)
+task_monitor.cancel(t.id)
+items = sw.bell_items()
+check("Cancel in Activity: the bell says it is stopping at once, not 'changing'",
+      len(items) == 1 and items[0]["title"] == "Stopping the search model change" and items[0]["action"] is None)
+res = asyncio.run(sw.switch(c, gpu=True))
+check("...the migration ran on the GPU as asked", gpus == [True])
+check("...a cancelled run records no error and no switch",
+      res == {"ok": False, "error": "cancelled"} and not sw.load_state().get("error")
+      and not sw.load_state().get("done") and sw._running["task"] is None)
+check("...and the offer is back as it was", sw.bell_items()[0]["title"] == "A better search model is available")
+sw.save_state({"error": "cancelled"})          # what the first owner cancel left behind
+sw.forget()
+check("an old 'cancelled' in the state is no failure to report",
+      "did not finish" not in sw.bell_items()[0]["text"])
+migrate_result.clear()
+migrate_result.update(ok=True)
+
 # ── wiring ───────────────────────────────────────────────────────────────────
 from pydantic import ValidationError  # noqa: E402
 
@@ -265,9 +332,10 @@ check("POST /api/setup/embedding-switch exists and is admin-only",
       and inspect.signature(embedding_switch_endpoint).parameters["_admin"].default.dependency is require_admin)
 try:
     EmbeddingSwitchRequest(action="delete")
-    check("...and takes only its six answers", False)
+    check("...and takes only its seven answers", False)
 except ValidationError:
-    check("...and takes only its six answers", EmbeddingSwitchRequest(action="keep_old").action == "keep_old")
+    check("...and takes only its seven answers", EmbeddingSwitchRequest(action="keep_old").action == "keep_old"
+          and EmbeddingSwitchRequest(action="switch_gpu").action == "switch_gpu")
 check("new installs: the setup's embedding default is the catalog's first, which has a calibrated profile",
       SetupCompleteRequest.model_fields["embedding_model"].default == EMBEDDING_MODELS[0]["model"]
       and em.target_profile(EMBEDDING_MODELS[0]["model"]) is not None)

@@ -84,6 +84,46 @@ def _load_refresh_subject(user_id: int):
 _refresh_warned = {"at": float("-inf")}
 
 
+def frontend_build_id(root=None) -> str:
+    """A short hash of every file the browser loads (frontend/). Changes
+    with any deployed frontend change, not with a restart. Blocking: once,
+    at startup."""
+    import hashlib
+    from pathlib import Path
+
+    from src.paths import frontend_root
+    base = Path(root) if root else frontend_root()
+    h = hashlib.sha1(usedforsecurity=False)
+    for p in sorted(x for x in base.rglob("*") if x.is_file()):
+        h.update(p.relative_to(base).as_posix().encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()[:12]
+
+
+class FrontendBuildMiddleware:
+    """Every /api answer says which frontend the server ships
+    (``x-curatarr-build``). A tab left open across an update keeps running
+    the old JS: it got new bell items whose buttons it did not know and
+    showed them without any (2026-12-01). api() compares the first build it
+    saw with later ones and offers a reload, as the *arr apps do."""
+
+    def __init__(self, app, build: str = ""):
+        self.app = app
+        self.build = (build or "").encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not self.build or not scope.get("path", "").startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_build(message):
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", []).append((b"x-curatarr-build", self.build))
+            await send(message)
+
+        await self.app(scope, receive, send_with_build)
+
+
 class TokenRefreshMiddleware:
     """Silently reissue a JWT that is past 1/7th of its life.
 

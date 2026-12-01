@@ -42,7 +42,7 @@ check("cleared state falls back to the v2 default",
 captured = []
 
 
-async def fake_post(model, inputs, num_ctx):
+async def fake_post(model, inputs, num_ctx, gpu=False):
     captured.append({"model": model, "inputs": list(inputs), "num_ctx": num_ctx})
     return [[3.0, 4.0] for _ in inputs]
 
@@ -69,7 +69,7 @@ check("70 texts chunked into 3 batches (32/32/6)",
       [len(c["inputs"]) for c in captured] == [32, 32, 6])
 
 
-async def fail_post(model, inputs, num_ctx):
+async def fail_post(model, inputs, num_ctx, gpu=False):
     return []
 
 

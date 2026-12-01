@@ -90,7 +90,7 @@ async def _embed(text, kind="document"):
     return QVEC[text]
 
 
-async def _post_embed(model, inputs, num_ctx):
+async def _post_embed(model, inputs, num_ctx, gpu=False):
     embed_calls.append(len(inputs))
     return [QVEC[t.removeprefix("search_query: ")] for t in inputs]
 
@@ -118,12 +118,12 @@ print("embed_service.embed_queries")
 sizes = []
 
 
-async def _ok(model, inputs, num_ctx):
+async def _ok(model, inputs, num_ctx, gpu=False):
     sizes.append(len(inputs))
     return [[1.0, 0.0] for _ in inputs]
 
 
-async def _fail(model, inputs, num_ctx):
+async def _fail(model, inputs, num_ctx, gpu=False):
     return []
 
 

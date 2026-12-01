@@ -251,7 +251,7 @@ def test_semantic_dot_and_memo_model_key():
 
     posted = []
 
-    async def _post(model, inputs, num_ctx):
+    async def _post(model, inputs, num_ctx, gpu=False):
         posted.append(model)
         return [[0.0, 1.0, 0.0] for _ in inputs]
 

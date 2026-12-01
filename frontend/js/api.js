@@ -1,7 +1,26 @@
 // ── API ───────────────────────────────────────────────────────────────────────
 import { state } from './state.js';
 import { t, th } from './i18n.js';
-import { API, confirmDialog } from './ui.js';
+import { API, confirmDialog, toast } from './ui.js';
+
+// ── UPDATE HINT ──────────────────────────────────────────────────────────────
+// A tab left open across an update keeps running the old frontend: it got
+// the new bell items and showed them without buttons it did not know
+// (2026-12-01). The server names its frontend build on every /api answer
+// (FrontendBuildMiddleware); the first one this tab sees is the one it
+// loaded, and a different one later means the server moved on.
+let _build = null, _buildToldOnce = false;
+export function noteBuild(build) {
+  if (!build) return false;
+  if (_build === null) { _build = build; return false; }
+  if (build === _build || _buildToldOnce) return false;
+  _buildToldOnce = true;
+  toast(t('app.updated_body'), 'info', {title: t('app.updated_title'), actions: [
+    {label: t('common.reload'), primary: true, onClick: () => location.reload()},
+    {label: t('common.not_now')},
+  ]});
+  return true;
+}
 // First-run wizard from ANOTHER device: the server prints a one-time setup
 // code to its log and wants it on every setup call until the first admin
 // exists (a browser on the server itself, at localhost, is exempt). The
@@ -44,6 +63,7 @@ export async function api(path, method='GET', body=null, _retried=false, headers
   // not, so this reads before the ok-check below, not after. A client that
   // ignores the header just keeps its fixed 7-day expiry; picking it up
   // makes a session under active use effectively immortal.
+  noteBuild(r.headers.get('x-curatarr-build'));
   const freshToken = r.headers.get('x-curatarr-refreshed-token');
   if (freshToken) { state.token = freshToken; localStorage.setItem('curatarr_token', freshToken); }
   if (!r.ok) {

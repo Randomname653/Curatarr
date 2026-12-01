@@ -220,6 +220,8 @@
  "admin.enabled_toast": "Benutzer aktiviert",
  "admin.role_admin": "Admin",
  "admin.role_user": "Benutzer",
+ "app.updated_title": "Curatarr wurde aktualisiert",
+ "app.updated_body": "Dieser Tab läuft noch mit der vorherigen Version; neue Buttons fehlen eventuell, bis er neu geladen ist.",
  "api.setup_code": "Setup-Code",
  "api.setup_code_body": "Dieses Curatarr wird von einem anderen Gerät aus (oder über einen Proxy) eingerichtet. Gib den einmaligen Setup-Code ein, der im Curatarr-Konsolenfenster (start.bat) oder in der Logdatei steht. Ein Browser auf dem Curatarr-Rechner selbst, unter http://localhost:8000, braucht ihn nicht.",
  "api.setup_code_continue": "Weiter",
