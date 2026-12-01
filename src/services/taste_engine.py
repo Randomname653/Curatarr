@@ -572,7 +572,7 @@ def theme_score(blocks, theme: dict) -> Optional[float]:
 
 def _cluster_centroids(pos_titled: list, max_k: int = 5,
                        corpus_mean=None, min_share: float = 0.08,
-                       min_clusters: int = 2) -> Optional[list]:
+                       min_clusters: int = 2, dup_cos: float = 0.9) -> Optional[list]:
     """Spherical k-means over the positive watch embeddings — the
     multi-centroid upgrade for MULTIMODAL (user, category) pairs only
     (eval 2.2 / PinnerSage: a single mean of conflicting interests lands
@@ -660,7 +660,7 @@ def _cluster_centroids(pos_titled: list, max_k: int = 5,
                 cmat = cen / n
         sims = cmat @ cmat.T
         np.fill_diagonal(sims, 0.0)
-        if float(sims.max()) > 0.9:
+        if float(sims.max()) > dup_cos:   # 0.9 on nomic (embed_models taste_dup)
             return None
         return out
     except Exception as e:
@@ -1474,10 +1474,12 @@ async def compute_taste_vector_for_user(
     # Only three or more interests of at least 15 % each (recall research,
     # 2026-11-14): two clusters, or a 9 % one (the owner's anime, 11-08),
     # split a taste the single centroid serves better.
+    from src.services import embed_models
+    _dup = await embed_models.athreshold("taste_dup")
     cluster_centroids = (
         await run_chroma(lambda: _cluster_centroids(
             _pos_titled, corpus_mean=_domain_corpus_mean(category),
-            min_share=RECALL_MIN_SHARE, min_clusters=RECALL_MIN_CLUSTERS))
+            min_share=RECALL_MIN_SHARE, min_clusters=RECALL_MIN_CLUSTERS, dup_cos=_dup))
         if multimodal and len(_pos) >= 40 else None)
     theme_centroid = None
     if category == "music" and _pos_titled:

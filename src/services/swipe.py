@@ -396,12 +396,14 @@ async def attach_anchors(user_id: int, category: str, cards: list) -> None:
     vecs = [(t, kind, (embs.get(keys[t.lower()]) or {}).get("embedding"))
             for t, kind in anchors if t.lower() in keys]
     vecs = [v for v in vecs if v[2] is not None]
+    from src.services import embed_models
+    hook_min = await embed_models.athreshold("hook_min")   # HOOK_MIN on nomic
     for c in todo:
         e = (embs.get(c["doc_id"]) or {}).get("embedding")
         if e is None:
             continue
         mine = [v for v in vecs if v[0].lower() != c["title"].lower()]
-        hit = nearest_anchor(e, mine, mean)
+        hit = nearest_anchor(e, mine, mean, min_fit=hook_min)
         if hit:
             c["anchor"] = {"title": hit[0], "kind": hit[1], "fit": round(hit[2], 3)}
 
