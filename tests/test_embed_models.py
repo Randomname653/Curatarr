@@ -41,7 +41,7 @@ check("braces in a text survive the format", m.apply("q: {}", "a {b} c") == "q: 
 captured = []
 
 
-async def fake_post(model, inputs, num_ctx):
+async def fake_post(model, inputs, num_ctx, gpu=False):
     captured.append(list(inputs))
     return [[1.0, 0.0] for _ in inputs]
 

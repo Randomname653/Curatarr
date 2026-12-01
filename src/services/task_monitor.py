@@ -116,6 +116,11 @@ class Task:
     summary: str = ""
     created_at: float = field(default_factory=time.time)
     _archived: bool = False
+    # A run whose items do not all take the same time (the embedding switch:
+    # a document costs four phrases) says how long is left itself; the
+    # linear guess from the average rate read 21 h for 9.
+    eta_hint: Optional[float] = None
+    eta_hint_at: float = 0.0
 
     @property
     def live(self) -> bool:
@@ -139,7 +144,11 @@ class Task:
     @property
     def eta_s(self) -> Optional[float]:
         # A finished task has no ETA — "Done · 31 / 32 · ETA 8s" read as a bug.
-        if self.status != TaskStatus.RUNNING or self.rate <= 0 or self.total <= 0:
+        if self.status != TaskStatus.RUNNING:
+            return None
+        if self.eta_hint is not None:
+            return max(1.0, self.eta_hint - (time.time() - self.eta_hint_at))
+        if self.rate <= 0 or self.total <= 0:
             return None
         remaining = self.total - self.effective_processed
         if remaining <= 0:
@@ -378,6 +387,13 @@ class TaskMonitor:
             task.logs.append(TaskLog(ts=time.time(), message=message, level=level))
 
         self._broadcast()
+        return task
+
+    def set_eta(self, task: Task, seconds: Optional[float]) -> Task:
+        """The run's own estimate of the time left (None: back to the linear
+        guess from processed / total)."""
+        task.eta_hint = None if seconds is None else max(0.0, float(seconds))
+        task.eta_hint_at = time.time()
         return task
 
     def begin_step(self, task: Task, size: int, message: str = None) -> Task:

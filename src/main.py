@@ -478,6 +478,16 @@ app.add_middleware(BodySizeLimitMiddleware, max_bytes=16 * 1024 * 1024,
 # dies after 7 days. See TokenRefreshMiddleware.
 app.add_middleware(TokenRefreshMiddleware)
 
+# Which frontend this server ships, on every /api answer: an open tab from
+# before an update sees the change and offers a reload (api.js).
+from src.middleware import FrontendBuildMiddleware, frontend_build_id
+try:
+    _FRONTEND_BUILD = frontend_build_id()
+except OSError as e:       # an unreadable asset must not stop the server
+    logger.warning("frontend build id unavailable, no reload hint: %s", e)
+    _FRONTEND_BUILD = ""
+app.add_middleware(FrontendBuildMiddleware, build=_FRONTEND_BUILD)
+
 # Opt-in Cloudflare Access check on the public names: outside the token
 # refresh and every route, inside the Host check. The LAN names pass.
 app.add_middleware(CloudflareAccessMiddleware, hosts=settings.CF_ACCESS_HOSTS,

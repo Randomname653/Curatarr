@@ -34,10 +34,14 @@ restores the profile AND the DB vectors.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 import os
 import re
+import time
+from collections import deque
 from pathlib import Path
 
 from src.services import embed_models
@@ -172,45 +176,171 @@ def _store_vectors(model_cls, vec_by_id: dict) -> None:
         db.commit()
 
 
+async def _gpu_free(model: str) -> bool:
+    """True when the embed host's card holds no other model and nothing is
+    about to load one: no curator slot taken (a call that holds one loads
+    its model next), no game, no foreign GPU tenant. Unknown counts as
+    busy - the CPU is never wrong, only slow."""
+    from src.services import llm_lane, llm_priority
+    from src.services.ollama_hosts import ollama_for
+    if any(ln.gate.locked() for ln in llm_priority.lanes()):
+        return False
+    if await asyncio.to_thread(llm_lane._game) or await asyncio.to_thread(llm_lane._pressed):
+        return False
+    ps = await llm_priority.loaded_models(ollama_for("embed"))
+    if ps is None:
+        return False
+    return not any(embed_models.base_name(m.get("name", "")) != model and (m.get("size_vram") or 0) > 0
+                   for m in ps)
+
+
+class _Placement:
+    """Where the next page is embedded. The owner chose the GPU or the CPU;
+    the GPU is used only while _gpu_free says so, looked at every few
+    seconds, so a chat or a curation run gets the card back at once (its
+    curator_start evicts the idle embedder; the next page sees the curator
+    and goes to the CPU)."""
+    RECHECK_S = 5.0
+
+    def __init__(self, want_gpu: bool, model: str):
+        self.want = bool(want_gpu)
+        self.model = embed_models.base_name(model)
+        self._at = float("-inf")
+        self._gpu = False
+
+    async def gpu(self) -> bool:
+        if not self.want:
+            return False
+        now = time.monotonic()
+        if now - self._at >= self.RECHECK_S:
+            self._at = now
+            try:
+                self._gpu = await _gpu_free(self.model)
+            except Exception as e:  # noqa: BLE001 - the CPU is the safe answer
+                logger.warning("[emb-migration] GPU check failed, page on the CPU: %s", e)
+                self._gpu = False
+        return self._gpu
+
+
+class _Clock:
+    """Where a copy's time goes (read / embed / write) and how fast each
+    kind runs now - the bench had only timed the embedder, and the first
+    owner run went at half the measured rate."""
+    WINDOW = 10      # pages the current rate is taken over
+
+    def __init__(self):
+        self.read = self.embed = self.write = self.wait = 0.0
+        self.pages = self.gpu_pages = 0
+        self.recent: deque = deque(maxlen=self.WINDOW)
+
+    def page(self, n: int, seconds: float) -> None:
+        self.recent.append((n, seconds))
+
+    def rate(self) -> float:
+        n = sum(x for x, _ in self.recent)
+        s = sum(y for _, y in self.recent)
+        return n / s if s > 0 else 0.0
+
+    def line(self) -> str:
+        share = round(100 * self.gpu_pages / self.pages) if self.pages else 0
+        return (f"read {self.read:.0f} s, embed {self.embed:.0f} s ({share}% of pages on the GPU), "
+                f"write {self.write:.0f} s (waited {self.wait:.0f} s)")
+
+
+# A phrase costs about a quarter of a document (short text; 46 against
+# 10.7 a second on the bench CPU). Used for the time left until the phrase
+# copy has its own rate.
+_PHRASE_SPEEDUP = 4.3
+
+
+def _write(dst, ids, docs, metas, vecs, target) -> float:
+    """Upsert the embedded points of a page (Chroma thread). Seconds taken."""
+    t0 = time.perf_counter()
+    ok = [i for i, v in enumerate(vecs) if v]
+    if ok:
+        dst.upsert(ids=[ids[i] for i in ok], documents=[docs[i] for i in ok],
+                   embeddings=[vecs[i] for i in ok],
+                   metadatas=[{**(metas[i] or {}), "emb_model": target["model"]} for i in ok])
+    return time.perf_counter() - t0
+
+
 async def _copy_collection(src, dst, target: dict, task, label: str, failed: list,
-                           base: int = 0) -> int:
+                           base: int = 0, place: "_Placement | None" = None,
+                           eta=None) -> int:
     """Re-embed every point of ``src`` into ``dst`` (same ids, documents and
     metadata, the target's model stamped). Returns the points read.
-    ``base``: points done before this collection - progress (and with it
-    the task's ETA) runs over documents and phrases together."""
+    ``base``: points done before this collection - progress runs over
+    documents and phrases together. ``eta(left, rate)``: the time left for
+    the whole run from this copy's remaining points and current rate.
+
+    Pipelined: page n+1 is read and page n-1 written (Chroma thread) while
+    page n is embedded (Ollama), so the slower of the two sets the pace,
+    not their sum."""
     from src.services.embed_service import embed_documents
     from src.services.task_monitor import task_monitor
     from src.vector_store.chromadb_wrapper import run_chroma
+    place = place or _Placement(False, target["model"])
+    clock = _Clock()
     total = await run_chroma(src.count)
     done = offset = 0
-    while True:
-        if task.status.value == "skipped":
-            raise _Cancelled()
-        page = await run_chroma(src.get, include=["documents", "metadatas"],
-                                limit=_BATCH, offset=offset)
-        ids = page.get("ids") or []
-        if not ids:
-            break
-        n = await _embed_into(dst, ids, page.get("documents") or [],
-                              page.get("metadatas") or [], target, embed_documents)
-        failed[0] += len(ids) - n
-        done += len(ids)
-        offset += _BATCH
-        task_monitor.update(task, processed=base + done,
-                            message=f"{label}: re-embedded {done:,}/{total:,} ({failed[0]} failed)")
+
+    def read(off):
+        t0 = time.perf_counter()
+        page = src.get(include=["documents", "metadatas"], limit=_BATCH, offset=off)
+        return page, time.perf_counter() - t0
+
+    nxt = asyncio.ensure_future(run_chroma(read, 0))
+    writing = None
+    try:
+        while True:
+            if task.status.value == "skipped":
+                raise _Cancelled()
+            t_page = time.perf_counter()
+            page, t_read = await nxt
+            clock.read += t_read
+            ids = page.get("ids") or []
+            if not ids:
+                break
+            offset += _BATCH
+            nxt = asyncio.ensure_future(run_chroma(read, offset))
+            docs = page.get("documents") or []
+            gpu = await place.gpu()
+            t0 = time.perf_counter()
+            vecs = await embed_documents([d or "" for d in docs], profile=target, gpu=gpu)
+            clock.embed += time.perf_counter() - t0
+            clock.pages += 1
+            clock.gpu_pages += int(gpu)
+            if writing is not None:
+                t0 = time.perf_counter()
+                clock.write += await writing
+                clock.wait += time.perf_counter() - t0
+            writing = asyncio.ensure_future(run_chroma(
+                _write, dst, ids, docs, page.get("metadatas") or [], vecs, target))
+            failed[0] += sum(1 for v in vecs if not v)
+            done += len(ids)
+            clock.page(len(ids), time.perf_counter() - t_page)
+            task_monitor.update(task, processed=base + done,
+                                message=(f"{label}: re-embedded {done:,}/{total:,} ({failed[0]} failed)"
+                                         f" - {'GPU' if gpu else 'CPU'}"))
+            if eta is not None:
+                task_monitor.set_eta(task, eta(max(0, total - done), clock.rate()))
+            if clock.pages % 25 == 0:
+                logger.info("[emb-migration] %s %d/%d: %s", label, done, total, clock.line())
+    finally:
+        if writing is not None:
+            clock.write += await writing
+        if not nxt.done():
+            with contextlib.suppress(Exception):
+                await nxt
+    logger.info("[emb-migration] %s done, %d points: %s", label, done, clock.line())
     return done
 
 
 async def _embed_into(dst, ids, docs, metas, target, embed_documents) -> int:
     from src.vector_store.chromadb_wrapper import run_chroma
     vecs = await embed_documents([d or "" for d in docs], profile=target)
-    ok = [i for i, v in enumerate(vecs) if v]
-    if ok:
-        await run_chroma(dst.upsert, ids=[ids[i] for i in ok],
-                         documents=[docs[i] for i in ok],
-                         embeddings=[vecs[i] for i in ok],
-                         metadatas=[{**(metas[i] or {}), "emb_model": target["model"]} for i in ok])
-    return len(ok)
+    await run_chroma(_write, dst, ids, docs, metas, vecs, target)
+    return sum(1 for v in vecs if v)
 
 
 async def _catch_up(src, dst, target: dict) -> int:
@@ -255,9 +385,11 @@ def _read_prev() -> dict:
         return {}
 
 
-async def run_embedding_migration(task, model: str) -> dict:
+async def run_embedding_migration(task, model: str, gpu: bool = False) -> dict:
     """Full migration onto ``model`` under a task_monitor task. Honors
-    cancellation between pages: no flip happens on a cancelled run."""
+    cancellation between pages: no flip happens on a cancelled run.
+    ``gpu``: the owner put it on the graphics card - used page by page
+    while the card is free (_Placement), else the CPU as always."""
     from src.services.embed_service import get_profile
     from src.services.task_monitor import task_monitor
     from src.database.runner import run_read
@@ -290,11 +422,21 @@ async def run_embedding_migration(task, model: str) -> dict:
     dst_docs = await run_chroma(_fresh, client, target["collection"], target, live_prof["collection"])
     dst_phr = await run_chroma(_fresh, client, target["phrases_collection"], target, phrases_name(live_prof))
     failed = [0]
+    place = _Placement(gpu, target["model"])
+
+    def docs_eta(left, rate):
+        return (left / rate + n_phr / (rate * _PHRASE_SPEEDUP)) if rate > 0 else None
+
+    def phrases_eta(left, rate):
+        return left / rate if rate > 0 else None
+
     try:
-        done = await _copy_collection(src_docs, dst_docs, target, task, "Documents", failed)
+        done = await _copy_collection(src_docs, dst_docs, target, task, "Documents", failed,
+                                      place=place, eta=docs_eta)
         phrases = (await _copy_collection(src_phr, dst_phr, target, task, "Phrases", failed,
-                                          base=done)
+                                          base=done, place=place, eta=phrases_eta)
                    if src_phr is not None else 0)
+        task_monitor.set_eta(task, None)
     except _Cancelled:
         return {"ok": False, "cancelled": True}
     if failed[0] > (done + phrases) * _MAX_FAILED:
@@ -330,7 +472,8 @@ async def run_embedding_migration(task, model: str) -> dict:
             if task.status.value == "skipped":
                 return {"ok": False, "cancelled": True}
             chunk = rows[i:i + 32]
-            vecs = await embed_documents([t for _, t, _e in chunk], profile=target)
+            vecs = await embed_documents([t for _, t, _e in chunk], profile=target,
+                                         gpu=await place.gpu())
             got.update({rid: v for (rid, _t, _e), v in zip(chunk, vecs) if v})
         new_db[label] = got
         task_monitor.update(task, message=f"Embedded {len(got)} {label}")

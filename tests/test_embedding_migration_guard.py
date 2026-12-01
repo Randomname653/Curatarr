@@ -43,8 +43,12 @@ def _vec(text: str, model: str) -> list:
     return [x / n for x in v]
 
 
-async def fake_post(model, inputs, num_ctx):
+gpu_calls: list = []
+
+
+async def fake_post(model, inputs, num_ctx, gpu=False):
     seen.extend((model, t) for t in inputs)
+    gpu_calls.append(gpu)
     return [_vec(t, model) for t in inputs]
 
 
@@ -56,9 +60,9 @@ def use(profile):
     es._profile_cache["value"] = None
 
 
-def run(model):
+def run(model, gpu=False):
     task = task_monitor.create(name="migration test", category="test")
-    return asyncio.run(em.run_embedding_migration(task, model)), task
+    return asyncio.run(em.run_embedding_migration(task, model, gpu=gpu)), task
 
 
 # ── the live store: nomic, documents, phrases, a phrase map ──────────────────
@@ -119,8 +123,32 @@ check("a cancelled run stops before the flip", res.get("cancelled") is True
       and es.get_profile()["collection"] == NOMIC["collection"] and memory_vectors() == before)
 
 # ── the run ──────────────────────────────────────────────────────────────────
+# The owner put it on the GPU: pages go there while the card is free and
+# to the CPU while it is not (looked at every page here). Small pages, so
+# the pipeline (read next / write previous while embedding) runs several.
+card_free = iter([True, False, True, False, True, True, True, True, True, True, True, True])
+
+
+async def fake_gpu_free(model):
+    return next(card_free, True)
+
+
+_real_gpu_free, _real_batch, _real_recheck = em._gpu_free, em._BATCH, em._Placement.RECHECK_S
+em._gpu_free, em._BATCH, em._Placement.RECHECK_S = fake_gpu_free, 10, 0.0
+etas: list = []
+_real_set_eta = task_monitor.set_eta
+task_monitor.set_eta = lambda t, s: (etas.append(s), _real_set_eta(t, s))[1]
 seen.clear()
-res, _ = run("embeddinggemma")
+gpu_calls.clear()
+res, mtask = run("embeddinggemma", gpu=True)
+em._gpu_free, em._BATCH, em._Placement.RECHECK_S = _real_gpu_free, _real_batch, _real_recheck
+task_monitor.set_eta = _real_set_eta
+logs = " ".join(x.message for x in mtask.logs)
+check("on the GPU while the card is free, on the CPU while it is not - page by page",
+      True in gpu_calls and False in gpu_calls and "- GPU" in logs and "- CPU" in logs)
+check("...the run states its own time left while copying, and drops it after",
+      any(e and e > 0 for e in etas) and etas[-1] is None and mtask.eta_hint is None
+      and "re-embedded 24/24" in logs)
 check("the run flips onto the target", res.get("ok") and res["model"] == "embeddinggemma"
       and res["docs"] == 24 and res["phrases"] == 4 and res["failed"] == 0)
 prof = es.get_profile()
@@ -167,5 +195,69 @@ check("...and re-embeds a memory written after the flip on the old model",
 check("...and the phrase map stamp", {r[8] for r in live._map_rows("SELECT * FROM facet_map")} == {NOMIC["model"]})
 check("a second rollback has nothing to do",
       asyncio.run(em.rollback_embedding_migration())["reason"] == "already_on_previous_profile")
+
+# ── when is the card free? ───────────────────────────────────────────────────
+import src.services.llm_lane as lane_mod  # noqa: E402
+import src.services.llm_priority as prio  # noqa: E402
+
+resident: list = []
+
+
+async def fake_loaded(url=None):
+    return resident
+
+
+class _Gate:
+    def __init__(self, held):
+        self.held = held
+
+    def locked(self):
+        return self.held
+
+
+class _Ln:
+    def __init__(self, held):
+        self.gate = _Gate(held)
+
+
+saved = (prio.lanes, prio.loaded_models, lane_mod._game, lane_mod._pressed)
+prio.loaded_models = fake_loaded
+lane_mod._game = lane_mod._pressed = lambda: False
+prio.lanes = lambda: [_Ln(False)]
+free = lambda: asyncio.run(em._gpu_free("embeddinggemma"))  # noqa: E731
+check("an empty card is free", free() is True)
+resident[:] = [{"name": "embeddinggemma:latest", "size_vram": 6e8}]
+check("...the embedder itself on it still counts as free", free() is True)
+resident[:] = [{"name": "gemma4:26b-a4b-it-qat", "size_vram": 1.5e10}]
+check("a curator model on the card: not free", free() is False)
+resident[:] = [{"name": "gemma4:26b-a4b-it-qat", "size_vram": 0}]
+check("...a model on the CPU only leaves the card free", free() is True)
+resident[:] = []
+prio.lanes = lambda: [_Ln(True)]
+check("a curator slot taken (its model loads next): not free", free() is False)
+prio.lanes = lambda: [_Ln(False)]
+lane_mod._game = lambda: True
+check("a game running: not free", free() is False)
+lane_mod._game = lambda: False
+
+
+async def unreadable(url=None):
+    return None
+
+
+prio.loaded_models = unreadable
+check("/api/ps unreadable: counted as busy (the CPU is never wrong)", free() is False)
+prio.lanes, prio.loaded_models, lane_mod._game, lane_mod._pressed = saved
+check("a CPU run never asks", asyncio.run(em._Placement(False, "embeddinggemma").gpu()) is False)
+
+# ── the run's own time left ──────────────────────────────────────────────────
+t = task_monitor.create(name="eta test", category="test")
+task_monitor.start(t)
+task_monitor.update(t, total=1000, processed=10)
+task_monitor.set_eta(t, 3600)
+check("a run-supplied ETA wins over the linear guess", 3590 < t.eta_s <= 3600)
+task_monitor.set_eta(t, None)
+check("...and None hands back to the linear guess", t.eta_hint is None)
+task_monitor.done(t, "done")
 
 check.done()

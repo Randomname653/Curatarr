@@ -637,14 +637,15 @@ async def pitcher_switch_endpoint(req: PitcherSwitchRequest, _admin=Depends(requ
 
 
 class EmbeddingSwitchRequest(BaseModel):
-    action: Literal["switch", "keep", "ack", "undo", "cleanup", "keep_old"]
+    action: Literal["switch", "switch_gpu", "keep", "ack", "undo", "cleanup", "keep_old"]
 
 
 @router.post("/embedding-switch")
 async def embedding_switch_endpoint(req: EmbeddingSwitchRequest, _admin=Depends(require_admin)):
     """The bell's answers around "a better search model is available"
     (services/embedding_switch): ``switch`` re-embeds the library on the
-    recommended model in the background and flips at the end; ``keep``
+    recommended model in the background and flips at the end (``switch_gpu``:
+    on the graphics card while it is free, else the CPU); ``keep``
     remembers the decision; ``ack`` is OK on "Search model changed";
     ``undo`` rolls back; ``cleanup`` removes the old index, ``keep_old``
     asks again in a week."""
@@ -665,12 +666,12 @@ async def embedding_switch_endpoint(req: EmbeddingSwitchRequest, _admin=Depends(
             raise HTTPException(status_code=409, detail=out.get("reason", "nothing to undo"))
         return out
     try:
-        c = await asyncio.to_thread(es.start)
+        c = await asyncio.to_thread(es.start, req.action == "switch_gpu")
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except RuntimeError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    task = asyncio.create_task(es.switch(c))
+    task = asyncio.create_task(es.switch(c, gpu=req.action == "switch_gpu"))
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
     return {"ok": True, "model": c["desired"], "minutes": c["minutes"]}

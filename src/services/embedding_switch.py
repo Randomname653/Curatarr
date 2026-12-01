@@ -6,7 +6,10 @@ measure of the embedding bench, but switching re-embeds the whole library,
 so the bell asks once (admin only), the way pitcher_switch does:
 
 * offer      "A better search model is available": what gets better, how
-             long it takes for THIS library. Switch / Keep current.
+             long it takes for THIS library. With a graphics card on the
+             embed host the bell asks where: on the GPU (minutes; only while
+             no other model needs the card) or on the CPU (hours). Keep
+             current either way.
 * running    the migration's own progress (services/embedding_migration).
 * done       "Search model changed", OK and Undo. Undo is the migration's
              rollback (profile, collections and memory vectors).
@@ -43,6 +46,7 @@ CALIBRATION_DAYS = 7
 # slow (or fast) batches.
 _PROBE_DOCS, _PROBE_PHRASES = 320, 640
 PROBE_SECONDS = 30            # per kind: documents, then phrases
+GPU_PROBE_SECONDS = 10        # the card is fast, and someone else's soon
 _probe = {"on": False}
 # Runs that lean on the vector store: the migration waits for them.
 _BUSY = ("curation", "recs")
@@ -91,7 +95,8 @@ def minutes(docs: int, phrases: int, rates: dict | None = None) -> int:
     return max(1, round((docs / d + phrases / p) / 60))
 
 
-def _rate(url: str, model: str, texts: list, fmt: str, seconds: float = PROBE_SECONDS) -> float:
+def _rate(url: str, model: str, texts: list, fmt: str, seconds: float = PROBE_SECONDS,
+          gpu: bool = False) -> float:
     """Texts per second for ``model`` on ``url``, the way production embeds
     (CPU, 32 a call): batches over the sample, round and round, for
     ``seconds`` (at least three), and the median of their rates. The first
@@ -105,11 +110,13 @@ def _rate(url: str, model: str, texts: list, fmt: str, seconds: float = PROBE_SE
     from src.services.http_client import tls_context
     batches = [texts[i:i + 32] for i in range(0, len(texts), 32)]
     with httpx.Client(verify=tls_context(), timeout=300) as cl:
+        opts = {"num_ctx": 512} if gpu else {"num_gpu": 0, "num_ctx": 512}
+
         def call(batch) -> float:
             t0 = time.perf_counter()
             r = cl.post(f"{url}/api/embed", json={
                 "model": model, "input": [embed_models.apply(fmt, t) for t in batch],
-                "keep_alive": "2m", "options": {"num_gpu": 0, "num_ctx": 512}})
+                "keep_alive": "30s" if gpu else "2m", "options": opts})
             r.raise_for_status()
             return len(batch) / max(1e-6, time.perf_counter() - t0)
         call(batches[0])
@@ -149,19 +156,59 @@ def probe(c: dict) -> dict:
     timed = c["desired"] if embed_models.base_name(c["desired"]) in have else c["current"]
     fmt = embed_models.formats(target_profile(timed) or prof)["document"]
     scale = 1.0 if timed == c["desired"] else SPEED_RATIO.get((c["current"], c["desired"]), 1.0)
-    rates = {"docs_per_s": round(_rate(url, timed, [d or "" for d in docs], fmt) * scale, 2),
-             "phrases_per_s": (round(_rate(url, timed, [p or "" for p in phrases], fmt) * scale, 2)
+    docs = [d or "" for d in docs]
+    phrases = [p or "" for p in phrases]
+    rates = {"docs_per_s": round(_rate(url, timed, docs, fmt) * scale, 2),
+             "phrases_per_s": (round(_rate(url, timed, phrases, fmt) * scale, 2)
                                if phrases else None),
+             "gpu": _probe_gpu(url, timed, docs, phrases, fmt, scale),
              "timed": timed, "host": url, "for": _key(c),
              "at": datetime.now().isoformat(timespec="seconds")}
     state = load_state()
     state["calibration"] = rates
     save_state(state)
     forget()
-    logger.info("[embedding switch] measured %s on %s: %s docs/s, %s phrases/s%s", timed, url,
-                rates["docs_per_s"], rates["phrases_per_s"],
+    logger.info("[embedding switch] measured %s on %s: %s docs/s, %s phrases/s, GPU %s%s", timed,
+                url, rates["docs_per_s"], rates["phrases_per_s"], rates["gpu"],
                 f" (x{scale} for {c['desired']})" if scale != 1.0 else "")
     return rates
+
+
+def _ps(url: str) -> list | None:
+    import httpx
+    try:
+        return httpx.get(f"{url}/api/ps", timeout=5).json().get("models") or []
+    except Exception:  # noqa: BLE001 - unknown counts as a busy card
+        return None
+
+
+def _card_free(url: str, model: str) -> bool:
+    """No other model on the card and no curator slot taken. Blocking."""
+    from src.services import embed_models, llm_priority
+    if any(ln.gate.locked() for ln in llm_priority.lanes()):
+        return False
+    ps = _ps(url)
+    return ps is not None and not any(
+        embed_models.base_name(m.get("name", "")) != embed_models.base_name(model)
+        and (m.get("size_vram") or 0) > 0 for m in ps)
+
+
+def _probe_gpu(url: str, model: str, docs: list, phrases: list, fmt: str,
+               scale: float) -> dict | None:
+    """The same timing on the graphics card, when the embed host has one and
+    it is free now: {"docs_per_s", "phrases_per_s"}, else None (no card, or
+    a busy one - the offer then asks nothing about it)."""
+    from src.services import embed_models
+    if not docs or not _card_free(url, model):
+        return None
+    d = _rate(url, model, docs, fmt, seconds=GPU_PROBE_SECONDS, gpu=True)
+    on_card = any(embed_models.base_name(m.get("name", "")) == embed_models.base_name(model)
+                  and (m.get("size_vram") or 0) > 0 for m in (_ps(url) or []))
+    if not on_card:
+        return None          # Ollama found no card: the CPU timing is all there is
+    p = _rate(url, model, phrases, fmt, seconds=GPU_PROBE_SECONDS, gpu=True) if phrases else None
+    return {"docs_per_s": round(d * scale, 2),
+            "phrases_per_s": round(p * scale, 2) if p else None}
 
 
 def _calibration(c: dict) -> dict | None:
@@ -171,8 +218,10 @@ def _calibration(c: dict) -> dict | None:
     from src.services.ollama_hosts import ollama_for
     cal = load_state().get("calibration") or {}
     since = (datetime.now() - timedelta(days=CALIBRATION_DAYS)).isoformat()
+    # "gpu" in cal: a measurement from before the GPU timing (2026-12-01)
+    # knows nothing about the card - measured again, so the offer can ask.
     fresh = (cal.get("for") == _key(c) and cal.get("host") == ollama_for("embed").rstrip("/")
-             and cal.get("at", "") >= since)
+             and cal.get("at", "") >= since and "gpu" in cal)
     if fresh:
         return cal
     if not _probe["on"]:
@@ -205,7 +254,8 @@ def change() -> dict | None:
         return None
     c = {"current": current, "desired": desired, "docs": docs, "phrases": phrases}
     cal = _calibration(c)
-    c.update(minutes=minutes(docs, phrases, cal), measured=bool(cal))
+    c.update(minutes=minutes(docs, phrases, cal), measured=bool(cal),
+             gpu_minutes=minutes(docs, phrases, cal["gpu"]) if cal and cal.get("gpu") else None)
     return c
 
 
@@ -235,21 +285,31 @@ def _offer(state: dict) -> list[dict]:
     c = _cached_change()
     if not c or _key(c) in (state.get("kept") or []):
         return []
+    measured = " (measured on this machine)" if c.get("measured") else ""
+    if c.get("gpu_minutes"):
+        where = (f"in the background: on the graphics card {_duration(c['gpu_minutes'])}, on the "
+                 f"CPU {_duration(c['minutes'])}{measured}. The graphics card is used only while "
+                 f"no other model needs it; a chat or a curation run takes it back at once")
+    else:
+        where = f"in the background on the CPU, {_duration(c['minutes'])}{measured}"
     text = (f"{c['desired']} finds what you describe better than {c['current']}, above all "
             f"in German, and tells real matches from near misses more reliably (bench, "
             f"2026-12). Switching re-embeds your library - {c['docs']:,} titles and "
-            f"{c['phrases']:,} theme phrases - in the background on the CPU, "
-            f"{_duration(c['minutes'])}"
-            f"{' (measured on this machine)' if c.get('measured') else ''}. Search, chat and recommendations keep working on "
-            f"the current model until it is done, and you can undo it for {UNDO_DAYS} days.")
+            f"{c['phrases']:,} theme phrases - {where}. Search, chat and recommendations keep "
+            f"working on the current model until it is done, and you can undo it for "
+            f"{UNDO_DAYS} days.")
     err = state.get("error")
-    if err:
+    if err and err != "cancelled":      # the owner's own cancel is no failure to report
         text = f"The last switch did not finish: {err[:160]}. " + text
     return [{"id": f"embedding-switch:{_key(c)}", "kind": "embedding_switch",
              "severity": "warn" if err else "info",
              "title": "A better search model is available", "text": text,
-             "action": {"key": "embedding_switch", "label": "Switch"},
-             "secondary": {"key": "embedding_keep", "label": "Keep current"}}]
+             **({"action": {"key": "embedding_switch_gpu", "label": "Switch on the GPU"},
+                 "secondary": {"key": "embedding_switch", "label": "On the CPU"},
+                 "tertiary": {"key": "embedding_keep", "label": "Keep current"}}
+                if c.get("gpu_minutes") else
+                {"action": {"key": "embedding_switch", "label": "Switch"},
+                 "secondary": {"key": "embedding_keep", "label": "Keep current"}})}]
 
 
 def _done(state: dict) -> list[dict]:
@@ -288,6 +348,12 @@ def _progress(task) -> str:
 
 def bell_items() -> list[dict]:
     task = _running["task"]
+    if task is not None and getattr(task, "cancelled", False):
+        return [{"id": "embedding-switch:stopping", "kind": "embedding_switch", "severity": "info",
+                 "title": "Stopping the search model change",
+                 "text": ("Cancelled. The page being embedded finishes first; nothing has been "
+                          "switched, search keeps running on the current model."),
+                 "action": None}]
     if task is not None:
         return [{"id": "embedding-switch:running", "kind": "embedding_switch", "severity": "info",
                  "title": "Changing the search model",
@@ -328,7 +394,7 @@ def keep_old() -> None:
         save_state(state)
 
 
-def start() -> dict:
+def start(gpu: bool = False) -> dict:
     """The change a switch makes now, marked running; the caller runs
     ``switch`` in the background. ValueError when nothing is to change,
     RuntimeError when it runs already or a run that leans on the vector
@@ -342,14 +408,16 @@ def start() -> dict:
     c = change()
     if not c:
         raise ValueError("no search model to change")
-    _running["task"] = task_monitor.create(name=f"Search model: {c['desired']}",
-                                           category="maintenance", total=c["docs"])
+    _running["task"] = task_monitor.create(
+        name=f"Search model: {c['desired']}{' (GPU)' if gpu else ''}",
+        category="maintenance", total=c["docs"])
     return c
 
 
-async def switch(c: dict) -> dict:
+async def switch(c: dict, gpu: bool = False) -> dict:
     """Pull the model if needed, run the migration, record the result.
-    Never raises."""
+    A run the owner cancelled records nothing: the offer comes back as it
+    was. Never raises."""
     from src.services import embedding_migration as em
     from src.services.ollama_hosts import ollama_for
     from src.services.setup_wizard import model_exists, pull_ollama_model
@@ -363,7 +431,7 @@ async def switch(c: dict) -> dict:
             task_monitor.update(task, message=f"Downloading {c['desired']}")
             if not await pull_ollama_model(url, c["desired"]):
                 raise RuntimeError(f"downloading {c['desired']} failed")
-        res = await em.run_embedding_migration(task, c["desired"])
+        res = await em.run_embedding_migration(task, c["desired"], gpu=gpu)
         if not res.get("ok"):
             err = ("cancelled" if res.get("cancelled")
                    else f"stopped before the switch ({res.get('reason', 'unknown')})")
@@ -373,6 +441,9 @@ async def switch(c: dict) -> dict:
     finally:
         _running["task"] = None
         forget()
+    if res.get("cancelled") or getattr(task, "cancelled", False):
+        logger.info("[embedding switch] cancelled by the owner - nothing switched")
+        return {"ok": False, "error": "cancelled"}
     state = await asyncio.to_thread(load_state)
     state["error"] = err
     if not err:

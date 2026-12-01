@@ -24,7 +24,9 @@ Endpoint: /api/embed (batched, unit-normalized, defined truncation) —
 the legacy /api/embeddings returned RAW vectors (norm ~13) and is
 deprecated. Vectors are L2-normalized again on receipt, defensively.
 num_gpu=0 everywhere: a GPU-resident embedder pushes the packed 27B into
-partial offload (0.5 t/s measured).
+partial offload (0.5 t/s measured). The one exception is a bulk re-embed
+the owner put on the GPU (embedding_migration): ``gpu=True`` per call,
+and only while no other model holds the card.
 """
 from __future__ import annotations
 
@@ -143,15 +145,20 @@ def _l2(vec: list) -> Optional[list]:
     return [x / norm for x in vec]
 
 
-async def _post_embed(model: str, inputs: list, num_ctx: int) -> list:
-    """One /api/embed call. Returns a vector list per input, or [] on error."""
+async def _post_embed(model: str, inputs: list, num_ctx: int, gpu: bool = False) -> list:
+    """One /api/embed call. Returns a vector list per input, or [] on error.
+    ``gpu``: Ollama places the model itself (all of it on a free card) and
+    lets it go after 30 s, so a curator load finds the card empty again."""
+    opts = {**host_for("embed").runner, "num_ctx": num_ctx}
+    if not gpu:
+        opts["num_gpu"] = 0
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT) as client:
             r = await client.post(
                 f"{ollama_for("embed")}/api/embed",
                 json={"model": model, "input": inputs,
-                      "keep_alive": "2m",
-                      "options": {**host_for("embed").runner, "num_gpu": 0, "num_ctx": num_ctx}},
+                      "keep_alive": "30s" if gpu else "2m",
+                      "options": opts},
             )
         if r.status_code != 200:
             logger.warning("[embed] HTTP %s from /api/embed — is %r pulled?",
@@ -163,7 +170,7 @@ async def _post_embed(model: str, inputs: list, num_ctx: int) -> list:
         return []
 
 
-async def embed_documents(texts: list, profile: dict = None) -> list:
+async def embed_documents(texts: list, profile: dict = None, gpu: bool = False) -> list:
     """Embed document-side texts (index items, memories, taste inputs).
     Returns one Optional[vector] per input text, unit-normalized."""
     prof = profile or get_profile()
@@ -171,7 +178,7 @@ async def embed_documents(texts: list, profile: dict = None) -> list:
     out: list = []
     for i in range(0, len(texts), _BATCH):
         chunk = [embed_models.apply(fmt, t) for t in texts[i:i + _BATCH]]
-        vecs = await _post_embed(prof["model"], chunk, int(prof.get("num_ctx") or 8192))
+        vecs = await _post_embed(prof["model"], chunk, int(prof.get("num_ctx") or 8192), gpu=gpu)
         if len(vecs) != len(chunk):
             out.extend([None] * len(chunk))
             continue
