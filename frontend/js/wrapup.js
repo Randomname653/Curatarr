@@ -79,7 +79,8 @@ export async function loadWrapup() {
     }
     // A curator-written (v2) story opens as the story the first time it is
     // seen; its own prediction replaces the hero quiz.
-    const story = _storyDue();
+    const story = _storyDue() || (wu.playOnLoad && !!wu.data.story);
+    wu.playOnLoad = false;
     wu.quizOpen = !story && _quizDue();
     _render();
     if (story) { _markSeen(); playStory(wu.data); }
@@ -95,16 +96,25 @@ export function setWrapupPeriod(p) {
   _save(); haptic('tick'); loadWrapup();
 }
 // A card names a concrete week or month ("Your week", "Your month is ready"):
-// open the Wrap-Up on exactly that one.
-export function openWrapupPeriod(key) {
+// open the Wrap-Up on exactly that one - and on the card's media (services/
+// wrapup_cards writes the "all" story), not the tab the member last picked:
+// a remembered Music tab turned "Your November is ready" into the Music page
+// with no story (2026-12-01). "Play your month / year" plays the story once
+// it is there; the remembered selection itself is left as it was saved.
+export function openWrapupPeriod(key, scope = 'all') {
   const k = String(key || '');
   if (k.startsWith('week:')) { wu.period = 'week'; wu.weekKey = k; wu.monthKey = null; }
   else if (k.startsWith('month:')) { wu.period = 'month'; wu.monthKey = k; wu.weekKey = null; }
   else if (k.startsWith('year:')) { wu.period = 'year'; wu.year = Number(k.slice(5)) || null; }
   else return;
+  wu.scope = SCOPES.includes(scope) ? scope : 'all';
+  wu.playOnLoad = !k.startsWith('week:');
+  wu.snapshot = false;
   wu.data = null;
-  location.hash = '#wrapup';
-  loadWrapup();
+  // The route loads the view (nav.showView); setting the hash and loading
+  // here as well sent two requests that raced each other.
+  if (location.hash.replace(/^#\/?/, '').split('/')[0] === 'wrapup') loadWrapup();
+  else location.hash = '#wrapup';
 }
 // The anime season (services/wrapup_facts: Winter, Spring, Summer, Fall):
 // a wrap-up of the member's anime in that season.
@@ -149,9 +159,18 @@ function _render(reveal = false) {
 }
 
 // ── controls ────────────────────────────────────────────────────────────────
+// "This week" / "This month" - unless a card opened an earlier one: then the
+// chip names it ("November 2026"), so the page never says "this month" over
+// last month's numbers. A click on it goes back to the current one.
+function _chipLabel(k) {
+  const now = new Date();
+  const named = k === 'week' && wu.period === 'week' && wu.weekKey && wu.weekKey !== _isoWeekKey(now) ? wu.weekKey
+    : k === 'month' && wu.period === 'month' && wu.monthKey && wu.monthKey !== _monthKey(now) ? wu.monthKey : null;
+  return named ? esc(periodLabel({key: named})) : th(`wrapup.chip.${k}`);
+}
 function _controls(d) {
   const seasons = d.seasons || [];
-  const per = PERIODS.map(k => `<button type="button" class="wu-chip${k === wu.period ? ' is-on' : ''}" aria-pressed="${k === wu.period}" ${act('setWrapupPeriod', k)}>${th(`wrapup.chip.${k}`)}</button>`).join('')
+  const per = PERIODS.map(k => `<button type="button" class="wu-chip${k === wu.period ? ' is-on' : ''}" aria-pressed="${k === wu.period}" ${act('setWrapupPeriod', k)}>${_chipLabel(k)}</button>`).join('')
     + (seasons.length ? `<button type="button" class="wu-chip${wu.period === 'season' ? ' is-on' : ''}" aria-pressed="${wu.period === 'season'}" ${act('setWrapupSeason', wu.season && seasons.includes(wu.season) ? wu.season : seasons[0])}>${th('wrapup.anime_season')}</button>` : '');
   const seasonChips = wu.period === 'season' && seasons.length > 1
     ? `<div class="wu-chips" role="group" aria-label="${th('wrapup.anime_season')}">${seasons.map(k => {

@@ -24,6 +24,10 @@ Condensed release history, newest first.
 - **Fixed:** after the deletion model switch the bell now says it is done, as it promised: what
   judges deletions where now, whether runs still wait for the PC, and which old model still
   takes disk space. Before, the "Changing the deletion model" notice only disappeared (#394).
+- **Fixed:** "Your month is ready" and "Your year is ready" on the chat landing open that
+  month or year for all media and play its story. Before, the Wrap-Up opened on the media tab
+  you last picked (Music, say), played nothing, and the chip said "This month" over last
+  month's numbers; the chip now names the month a card opened.
 
 ---
 
