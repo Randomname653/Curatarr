@@ -10,7 +10,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from src.database.models import User
 from src.routers.auth import get_current_user
@@ -224,6 +224,58 @@ def _fresh_key(user_id: int):
     from src.services.wrapup_shelf import fresh
     cards = fresh(user_id)
     return cards[0]["key"] if cards else None
+
+
+@router.get("/soundtrack")
+async def soundtrack(scope: str = "all", period: str = "30d", user: User = Depends(get_current_user)):
+    """What plays under the story (services/wrapup_sound): the hero track and
+    the music of each title, as signed same-origin URLs with where to start.
+    Empty when the server has nothing - the story then plays silent."""
+    from src.database.runner import run_read
+    from src.services import wrapup_sound as ws
+    _period(scope, period, await _zone(user))
+    picks = await run_read(ws.pick, user.id, scope, period)
+    try:
+        return ws.public(user.id, await ws.resolve(picks))
+    except RuntimeError:            # no signing key yet: no links to hand out
+        return {"hero": None, "titles": {}}
+
+
+@router.get("/audio/{kind}/{key}")
+async def audio(kind: str, key: str, request: Request, u: int = 0, exp: int = 0, sig: str = ""):
+    """One track or theme of a member's story, streamed from the media
+    server. No Bearer header (an <audio> element sends none): the signature
+    names the member, the item and the hour it ends; the member must still
+    be active. 404 for anything else, so the route says nothing about what
+    exists."""
+    from fastapi.responses import StreamingResponse
+    from src.database.runner import run_read
+    from src.services import wrapup_sound as ws
+    if not ws.verify(u, kind, key, exp, sig) or not await run_read(_active, u):
+        raise HTTPException(404, "not found")
+    try:
+        opened = await ws.open_stream(kind, key, request.headers.get("range"))
+    except Exception as e:  # noqa: BLE001 - the server is away: no music, not a 500
+        logger.info("[wrapup] audio %s %s not streamed: %s", kind, key, e)
+        opened = None
+    if not opened:
+        raise HTTPException(404, "not found")
+    status, headers, body, close = opened
+
+    async def chunks():
+        try:
+            async for chunk in body:
+                yield chunk
+        finally:
+            await close()      # the browser moved on: let the media server go too
+    return StreamingResponse(chunks(), status_code=status, headers=headers)
+
+
+def _active(user_id: int) -> bool:
+    from src.database.connection import get_db_session
+    with get_db_session() as db:
+        row = db.query(User.is_active).filter(User.id == int(user_id)).first()
+        return bool(row and row[0])
 
 
 @router.post("/seen")

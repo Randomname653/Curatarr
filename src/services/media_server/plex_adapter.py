@@ -13,6 +13,7 @@ of ``items()`` will prune on what is missing (design §6.2).
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import AsyncIterator, Optional, Sequence
 
@@ -441,3 +442,53 @@ class PlexAdapter:
 
     async def delete_item(self, key):
         raise NotImplementedError("Plex deletes move behind the seam in phase 4")
+
+    # ── audio for the Wrap-Up's soundtrack (services/wrapup_sound) ──────────
+    # Only paths of the shapes Plex hands out for a track's file and a show's
+    # theme are ever streamed; a caller never names one.
+    _AUDIO_PART = re.compile(r"/library/parts/\d+/\d+/file\.[A-Za-z0-9]{1,6}")
+    _AUDIO_THEME = re.compile(r"/library/metadata/\d+/theme/\d+")
+
+    async def audio_track(self, client: httpx.AsyncClient, key: str) -> Optional[dict]:
+        """{"path", "duration_s", "levels"} of a track: its file and the
+        loudness curve Plexamp draws (/library/streams/{id}/levels, empty
+        when the server never analysed it). None without a file."""
+        body = await self._get(client, f"/library/metadata/{int(key)}", allow_404=True)
+        md = ((body or {}).get("Metadata") or [None])[0]
+        if not md:
+            return None
+        part = (((md.get("Media") or [{}])[0]).get("Part") or [{}])[0]
+        path = part.get("key") or ""
+        if not self._AUDIO_PART.fullmatch(path):
+            return None
+        levels: list = []
+        stream = next((x for x in part.get("Stream") or [] if x.get("streamType") == 2), None)
+        if stream and stream.get("id"):
+            try:
+                lv = await self._get(client, f"/library/streams/{int(stream['id'])}/levels",
+                                     params={"subsample": 128}, allow_404=True)
+                levels = [float(x.get("v", 0)) for x in (lv or {}).get("Level") or []]
+            except PlexError as e:
+                logger.debug("[plex] no loudness curve for %s: %s", key, e)
+        return {"path": path, "duration_s": (md.get("duration") or part.get("duration") or 0) / 1000,
+                "levels": levels}
+
+    async def audio_theme(self, client: httpx.AsyncClient, episode_key: str) -> Optional[dict]:
+        """{"path"} of the theme song of an episode's show, or None."""
+        body = await self._get(client, f"/library/metadata/{int(episode_key)}", allow_404=True)
+        md = ((body or {}).get("Metadata") or [None])[0] or {}
+        path = md.get("grandparentTheme") or md.get("theme") or ""
+        if not path and md.get("grandparentRatingKey"):
+            show = await self._get(client, f"/library/metadata/{int(md['grandparentRatingKey'])}", allow_404=True)
+            path = (((show or {}).get("Metadata") or [{}])[0] or {}).get("theme") or ""
+        return {"path": path} if self._AUDIO_THEME.fullmatch(path) else None
+
+    def audio_request(self, kind: str, path: str) -> Optional[tuple]:
+        """(url, headers) to stream ``path``, only for the shape ``kind``
+        has. A part's file is served only as a download (a live server
+        answered 503 without the flag, 2026-12-01)."""
+        if kind == "track" and self._AUDIO_PART.fullmatch(path or ""):
+            return f"{self._base}{path}?download=1", {"X-Plex-Token": self._token}
+        if kind == "theme" and self._AUDIO_THEME.fullmatch(path or ""):
+            return f"{self._base}{path}", {"X-Plex-Token": self._token}
+        return None

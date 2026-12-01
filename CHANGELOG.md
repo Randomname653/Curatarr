@@ -37,6 +37,12 @@ Condensed release history, newest first.
   cover, or a bold palette without one; the next slide opens as a circle from where you
   tapped, headlines rise word by word, rings, dots and the period's name move behind them.
   Holding stops everything, and the slide keeps the time it had left.
+- **New:** the Wrap-Up story has sound, from your own server: your most-played track opens and
+  closes it, an artist's slide plays your most-played song by them, a series or an anime its
+  theme song. On Plex a song starts at its loudest part (the loudness curve Plexamp draws),
+  on Jellyfin a quarter in. Songs cross-fade, a quiet whoosh opens each slide, "Now playing"
+  names the song, and the speaker in the corner turns it off (remembered). The links are
+  signed for you, the song and two hours; Plex and Jellyfin keep their tokens.
 
 ---
 

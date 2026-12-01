@@ -11,6 +11,7 @@
 import { _posterImg, act, countTo, esc, haptic, hydrateStyles, loc, proxyImg } from './ui.js';
 import { brandMark } from './brand.js';
 import { t, th } from './i18n.js';
+import { cueSound, holdSound, loadSoundPlan, musicFor, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
 
 // How long a slide stays: long enough to read it. A fixed 7 s cut the
 // curator's longer slides off mid-sentence (2026-10-25). About three words a
@@ -25,7 +26,7 @@ export function dwellMs(html) {
 const REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : {matches: false};
 const HOLD_MS = 400;
 const st = {slides: [], i: 0, timer: null, paused: false, el: null, data: null, answered: null, downAt: 0,
-            left: null, startedAt: 0, tap: null, hiddenPause: false};
+            left: null, startedAt: 0, tap: null, hiddenPause: false, plan: null, playing: null, npTimer: null};
 
 // ── colours from the art ────────────────────────────────────────────────────
 // Spotify and Apple paint each slide in its cover's colour. A 32x32 draw of
@@ -406,7 +407,7 @@ function build(d) {
   }
   if (top.length) {
     const x = top[0];
-    out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: (f.posters || {})[x.title],
+    out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: (f.posters || {})[x.title], title: x.title,
       html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 140, x.media_type === 'music' ? 140 : 210, x.media_type === 'music') : ''}
         <h2 class="wus-h">${_s(x.title)}</h2><div class="wus-big"><span class="wus-n" data-count="${Math.round(x.hours)}">${Math.round(x.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(x.hours)})}</span></div>`});
   }
@@ -442,7 +443,7 @@ function build(d) {
     else if (sl.beat === 'balance' && f.velocity) visual = balance(f.velocity);
     const ref = (sl.item_refs || []).map(r => s?.refs?.[r]).find(Boolean);
     out.push({cls: `beat beat-${esc(sl.beat || '')}`, share: sl.private ? '' : (sl.headline || (written ? '' : sl.text)),
-      art: ref && (ref.poster || (f.posters || {})[ref.title]),
+      art: ref && (ref.poster || (f.posters || {})[ref.title]), title: ref?.title,
       html: `${sl.headline ? `<h2 class="wus-h">${_s(sl.headline)}</h2>` : ''}${_posters(f, sl.item_refs, s)}${visual}
         <p class="wus-text">${_s(sl.text)}</p>`});
   }
@@ -458,7 +459,7 @@ function build(d) {
   if (du) {
     const more = (f.consensus.yours_alone || []).filter(x => x !== f.consensus.duel.title);
     const also = f.consensus.duel.kind === 'yours' && more.length ? ` ${th('story.also_yours', {list: more.join(', ')})}` : '';
-    out.push({cls: 'consensus', share: du.share, art: (f.posters || {})[f.consensus.duel.title],
+    out.push({cls: 'consensus', share: du.share, art: (f.posters || {})[f.consensus.duel.title], title: f.consensus.duel.title,
       html: `<div class="wus-eyebrow">${du.eyebrow}</div>${du.html}<p class="wus-text wus-duel-note">${_s(du.note)}${also}</p>`});
   }
   const rt = s?.roast_and_toast;
@@ -496,7 +497,7 @@ function build(d) {
   }
   const hook = s?.look_ahead_hook;
   const pick = hook?.item_ref && s?.refs?.[hook.item_ref];
-  out.push({cls: 'end', hold: true, art: pick && (pick.poster || (f.posters || {})[pick.title]),
+  out.push({cls: 'end', hold: true, art: pick && (pick.poster || (f.posters || {})[pick.title]), title: pick?.title,
     html: `${pick && (pick.poster || (f.posters || {})[pick.title]) ? _posterImg(pick.poster || (f.posters || {})[pick.title], 96, 144, pick.media_type === 'music') : ''}
       ${hook?.challenge ? `<div class="wus-eyebrow">${th('story.next_up')}</div><p class="wus-text">${_s(hook.challenge)}</p>` : ''}
       ${s?.share_line ? `<p class="wus-share">${th('story.quoted', {text: s.share_line})}</p>` : ''}
@@ -510,6 +511,10 @@ function build(d) {
 // circle from where the member tapped (a keypress: the middle), the last one
 // leaves when it has (jellyfin-wrapped, Remotion's overlapping scenes).
 const REVEAL_MS = 560, MAX_LAYERS = 3;
+// A speaker; .is-off on the button strikes it through (CSS).
+const SPEAKER = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
+  + '<path d="M11 5 6 9H3v6h3l5 4z"/><path class="wus-sound-on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'
+  + '<path class="wus-sound-x" d="m16 9 5 6m0-6-5 6"/></svg>';
 const _current = () => st.el?.querySelector('.wus-slides')?.lastElementChild || null;
 
 function _show(dir) {
@@ -558,6 +563,40 @@ function _show(dir) {
   slide.querySelectorAll('.wus-n[data-count]').forEach(n => { n.textContent = '0'; countTo(n, +n.dataset.count, 900); });
   if (st.answered != null && sl.cls === 'quiz') _quizResult();
   if (!sl.hold && !REDUCED.matches) _arm(dwellMs(sl.html));
+  if (dir) whoosh();
+  _music();
+}
+
+// This slide's music (wrapup_sound.musicFor), and a moment's "now playing"
+// when it changes to a song with a name.
+function _music() {
+  const m = musicFor(st.slides[st.i], st.i, st.plan);
+  if (!m) return;
+  const changed = m.url !== st.playing;
+  st.playing = m.url;
+  cueSound(m);
+  const np = st.el?.querySelector('.wus-np');
+  if (!np || !changed || !soundOn() || !m.label) return;
+  np.textContent = t('story.now_playing', {label: m.label});
+  np.classList.add('is-on');
+  clearTimeout(st.npTimer);
+  st.npTimer = setTimeout(() => np.classList.remove('is-on'), 4500);
+}
+
+/** The speaker in the story's corner: sound on or off, remembered. */
+export function toggleWrapupSound() {
+  const on = !soundOn();
+  setSoundOn(on);
+  _soundButton();
+  if (on) { st.playing = null; _music(); }
+}
+function _soundButton() {
+  const b = st.el?.querySelector('.wus-sound');
+  if (!b) return;
+  const on = soundOn();
+  b.setAttribute('aria-pressed', String(on));
+  b.setAttribute('aria-label', t(on ? 'story.sound_off' : 'story.sound_on'));
+  b.classList.toggle('is-off', !on);
 }
 
 // The slide's clock: the time it has left survives a hold, so the bar and the
@@ -598,8 +637,8 @@ function _hold(on) {
 // A hidden tab is a paused story: it does not run on behind the member's back.
 function _visibility() {
   if (!st.el) return;
-  if (document.hidden) { st.hiddenPause = !st.paused; _hold(true); }
-  else if (st.hiddenPause) { st.hiddenPause = false; _hold(false); }
+  if (document.hidden) { st.hiddenPause = !st.paused; _hold(true); holdSound(true); }
+  else { holdSound(false); if (st.hiddenPause) { st.hiddenPause = false; _hold(false); } }
 }
 
 // ── a slide as an image (UX design record, stage 3.6) ──────────────────────
@@ -722,6 +761,12 @@ export function playStory(data) {
   st.answered = null;
   st.paused = false;
   st.slides.forEach(sl => _artColors(sl.art));     // colours ready before their slide
+  st.plan = null; st.playing = null;
+  if (soundOn()) unlockSound();                     // inside the tap that opened it
+  const f = data.facts || {};
+  if (f.scope && f.period?.key) {
+    loadSoundPlan(f.scope, f.period.key).then(plan => { if (st.data === data && st.el) { st.plan = plan; _music(); } });
+  }
   const el = document.createElement('div');
   el.className = 'wus';
   el.setAttribute('role', 'dialog');
@@ -732,6 +777,8 @@ export function playStory(data) {
     <div class="wus-bars" aria-hidden="true"></div>
     <button type="button" class="wus-close" aria-label="${th('common.close')}" ${act('closeWrapupStory')}>×</button>
     <button type="button" class="wus-share-btn" aria-label="${th('story.share_slide')}" title="${th('story.share_slide')}" ${act('shareWrapupSlide')}>${th('story.share')}</button>
+    <button type="button" class="wus-sound" ${act('toggleWrapupSound')}>${SPEAKER}</button>
+    <div class="wus-np" aria-live="polite"></div>
     <button type="button" class="wus-zone wus-prev" aria-label="${th('story.prev')}" ${act('prevWrapupSlide', 'tap')}></button>
     <button type="button" class="wus-zone wus-next" aria-label="${th('common.next')}" ${act('nextWrapupSlide', 'tap')}></button></div>`;
   const frame = el.querySelector('.wus-frame');
@@ -743,6 +790,7 @@ export function playStory(data) {
     const r = frame.getBoundingClientRect();
     st.tap = {x: ev.clientX - r.left, y: ev.clientY - r.top};
     st.downAt = Date.now(); _hold(true);
+    retrySound();                 // the browser said no to sound before: a tap lets it
   });
   el.addEventListener('pointerup', () => _hold(false));
   // The watermark: a screenshot of a slide says where it came from.
@@ -751,6 +799,7 @@ export function playStory(data) {
   document.addEventListener('keydown', _key);
   document.addEventListener('visibilitychange', _visibility);
   st.el = el;
+  _soundButton();
   haptic('medium');
   _show();
   el.focus();          // the dialog, not a tap zone: no focus ring on open
@@ -760,6 +809,8 @@ export function closeWrapupStory() {
   clearTimeout(st.timer);
   document.removeEventListener('keydown', _key);
   document.removeEventListener('visibilitychange', _visibility);
+  if (st.el) stopSound();
+  clearTimeout(st.npTimer);
   st.el?.remove();
   st.el = null;
   st.paused = false;

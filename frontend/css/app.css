@@ -2007,7 +2007,7 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
     border-radius: var(--radius-lg); box-shadow: var(--shadow-3); }
 }
 .wus-bars { position: absolute; top: max(calc(3.4 * var(--u)), env(safe-area-inset-top, 0px)); left: calc(4 * var(--u));
-  right: calc(30 * var(--u)); display: flex; gap: 4px; z-index: 4; transition: opacity .3s; }
+  right: calc(43 * var(--u)); display: flex; gap: 4px; z-index: 4; transition: opacity .3s; }
 .wus-seg { position: relative; flex: 1; height: 3px; border-radius: 2px; overflow: hidden;
   background: color-mix(in srgb, var(--wus-chrome) 28%, transparent); }
 .wus-seg.is-done { background: var(--wus-chrome); }
@@ -2025,9 +2025,24 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
   background: none; border: 1px solid color-mix(in srgb, var(--wus-chrome) 45%, transparent); color: var(--wus-chrome);
   border-radius: 999px; padding: 4px 12px; font-size: var(--fs-sm); cursor: pointer; transition: opacity .3s; }
 .wus-share-btn:hover { border-color: var(--wus-chrome); }
+/* The speaker (wrapup_sound.js): on unless turned off, remembered. */
+.wus-sound { position: absolute; top: max(calc(1.6 * var(--u)), env(safe-area-inset-top, 0px)); right: calc(30 * var(--u)); z-index: 5;
+  width: 40px; height: 40px; border: 0; background: transparent; color: var(--wus-chrome); cursor: pointer;
+  display: grid; place-items: center; transition: opacity .3s; }
+.wus-sound .wus-sound-x { display: none; }
+.wus-sound.is-off .wus-sound-on { display: none; }
+.wus-sound.is-off .wus-sound-x { display: inline; }
+/* "Now playing" for a moment when the music changes to a named song. */
+.wus-np { position: absolute; left: calc(4 * var(--u)); right: calc(4 * var(--u)); bottom: calc(10 * var(--u)); z-index: 4;
+  width: max-content; max-width: calc(100% - 8 * var(--u)); padding: calc(1.6 * var(--u)) calc(3.4 * var(--u));
+  border-radius: 999px; font-size: calc(3.3 * var(--u)); font-weight: 600; color: var(--wus-chrome);
+  background: color-mix(in srgb, black 45%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; transform: translateY(8px); transition: opacity .35s, transform .35s; pointer-events: none; }
+.wus-np.is-on { opacity: 1; transform: none; }
 /* Holding to read: the chrome steps aside (zuck.js), and every animation on
    the slide stops where it is. */
-.wus.is-paused .wus-bars, .wus.is-paused .wus-close, .wus.is-paused .wus-share-btn { opacity: 0; transition-delay: .5s; }
+.wus.is-paused .wus-bars, .wus.is-paused .wus-close, .wus.is-paused .wus-share-btn,
+.wus.is-paused .wus-sound { opacity: 0; transition-delay: .5s; }
 .wus.is-paused .wus-frame *, .wus.is-paused .wus-frame *::after { animation-play-state: paused; }
 /* The watermark: a screenshot of a slide says where it came from. */
 .wus-mark { position: absolute; left: calc(4 * var(--u)); bottom: max(calc(3.4 * var(--u)), env(safe-area-inset-bottom, 0px)); z-index: 3;
