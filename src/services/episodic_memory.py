@@ -35,6 +35,7 @@ import httpx
 from sqlalchemy import case, func, literal
 
 from src.database.connection import get_db_session
+from src.services import embed_models
 from src.database.runner import run_read, run_write
 from src.services.household import is_admin_user
 from src.database.models import EpisodicMemory, EncryptedTasteVector
@@ -161,8 +162,8 @@ async def _embed(text: str, kind: str = "document") -> Optional[list]:
 
 
 # Semantic score for a memory that cannot be compared with the query (no
-# stored embedding, or one from a different embedding model).
-_NEUTRAL_SEM = 0.3
+# stored embedding, or one from a different embedding model): the embedding
+# model's "memory_neutral" (embed_models; 0.3 on nomic).
 _dim_mismatch_warned: set = set()
 
 
@@ -370,7 +371,8 @@ def _conflict_targets(user_id: int, new_memory_id: int, title: str) -> list:
         return []
     with np.errstate(divide="ignore", invalid="ignore"):
         sims = (m @ q) / (norms * qn)
-    return [(ids[i], contents[i]) for i in np.flatnonzero(np.nan_to_num(sims) >= 0.80)]
+    dup = embed_models.threshold("memory_dup")      # 0.80 on nomic
+    return [(ids[i], contents[i]) for i in np.flatnonzero(np.nan_to_num(sims) >= dup)]
 
 
 def _apply_conflict_verdict(user_id: int, new_memory_id: int, old_id: int, status: str) -> bool:
@@ -605,6 +607,7 @@ async def retrieve_memories(
     Scoring: semantic_similarity * importance * recency_boost
     """
     query_embedding = await _embed(query, kind="query")
+    neutral_sem = await embed_models.athreshold("memory_neutral")
 
     # Read, rank and stamp the access counters in one write call: the
     # stamp is decided on the rows just read.
@@ -635,9 +638,9 @@ async def retrieve_memories(
                     except (ValueError, TypeError):
                         sem_score = 0.0
                     if sem_score is None:
-                        sem_score = _NEUTRAL_SEM   # other model's vector → as if none
+                        sem_score = neutral_sem   # other model's vector → as if none
                 else:
-                    sem_score = _NEUTRAL_SEM  # no embedding → neutral
+                    sem_score = neutral_sem  # no embedding → neutral
 
                 # Recency boost: memories from last N days get a boost
                 age_days = (now - mem.created_at).days if mem.created_at else 999
@@ -692,7 +695,9 @@ async def retrieve_memories(
 # 0.35-0.48 (Knight Rider <-> a K.I.T.T. memory 0.39); the false ones the relative
 # test let through sat at 0.27-0.30 (that same memory on Cat's Eyes). The
 # lexical path keeps its own, lower bar: a shared concept the embedding misses.
-CONSIDERATION_EMBED_FLOOR = 0.34
+# That is nomic's floor; another embedding model brings its own
+# (embed_models, "consideration_floor").
+CONSIDERATION_EMBED_FLOOR = embed_models.NOMIC_THRESHOLDS["consideration_floor"]
 
 # A memory leans "keep / value" if it carries one of these and none of the
 # negatives. Kept deliberately broad so it generalises to ANY feedback the user
@@ -930,7 +935,7 @@ def _score_considerations(item_emb: list, item_profile: str, loaded: dict,
     # An embedding match must sit clearly above the cluster to count - and
     # above the noise floor: when nothing truly matches, the least-unrelated
     # memory still stands out of a tight cluster.
-    threshold = max(mean + max(0.08, std), CONSIDERATION_EMBED_FLOOR)
+    threshold = max(mean + max(0.08, std), embed_models.threshold("consideration_floor"))
     item_tokens = _consideration_tokens(item_profile)
 
     keep = loaded["keep"]

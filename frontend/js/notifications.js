@@ -114,6 +114,12 @@ const SYS_ACTIONS = {
   pitcher_switch: () => act('answerPitcherSwitch', 'switch', EL),
   pitcher_keep: () => act('answerPitcherSwitch', 'keep', EL),
   pitcher_ack: () => act('answerPitcherSwitch', 'ack', EL),
+  embedding_switch: () => act('answerEmbeddingSwitch', 'switch', EL),
+  embedding_keep: () => act('answerEmbeddingSwitch', 'keep', EL),
+  embedding_ack: () => act('answerEmbeddingSwitch', 'ack', EL),
+  embedding_undo: () => act('answerEmbeddingSwitch', 'undo', EL),
+  embedding_cleanup: () => act('answerEmbeddingSwitch', 'cleanup', EL),
+  embedding_keep_old: () => act('answerEmbeddingSwitch', 'keep_old', EL),
 };
 
 // "A better deletion model setup is available" (services/pitcher_switch):
@@ -125,6 +131,24 @@ export async function answerPitcherSwitch(action, btn) {
     await api('/api/setup/pitcher-switch', 'POST', {action});
     if (action === 'switch') toast(t('bell.pitcher_switch_started'), 'info');
     else if (action === 'keep') toast(t('bell.pitcher_kept'), 'success');
+    btnDone(btn, null, {keepDisabled: true});
+  } catch (e) {
+    toast(_errMsg(e), e.status === 409 ? 'info' : 'danger');
+    btnDone(btn);
+  }
+  loadUnreadMessages();
+}
+
+// "A better search model is available" (services/embedding_switch): Switch
+// re-embeds the library in the background, Undo rolls it back, Remove
+// clears the old index after the undo week.
+const _EMB_TOAST = {switch: 'bell.embedding_switch_started', keep: 'bell.embedding_kept',
+                    undo: 'bell.embedding_undone', cleanup: 'bell.embedding_removed'};
+export async function answerEmbeddingSwitch(action, btn) {
+  btnBusy(btn, t(action === 'switch' ? 'activity.starting' : 'bell.saving'));
+  try {
+    await api('/api/setup/embedding-switch', 'POST', {action});
+    if (_EMB_TOAST[action]) toast(t(_EMB_TOAST[action]), action === 'switch' ? 'info' : 'success');
     btnDone(btn, null, {keepDisabled: true});
   } catch (e) {
     toast(_errMsg(e), e.status === 409 ? 'info' : 'danger');

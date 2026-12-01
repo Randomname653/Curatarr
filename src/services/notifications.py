@@ -122,7 +122,8 @@ def forget_game_questions() -> None:
 
 
 _pc_update_hidden = {"until": 0.0}
-_BELL_ONLY = frozenset({"game_question", "pc_update", "sync_down", "pitcher_switch"})
+_BELL_ONLY = frozenset({"game_question", "pc_update", "sync_down", "pitcher_switch",
+                        "embedding_switch"})
 
 
 def _pc_update_items() -> list[dict]:
@@ -191,6 +192,13 @@ def _sync_down_items() -> list[dict]:
     return notice_items()
 
 
+def _embedding_switch_items() -> list[dict]:
+    """A better search model is available, its switch running or done
+    (services/embedding_switch): offered once, Switch or Keep."""
+    from src.services.embedding_switch import bell_items
+    return bell_items()
+
+
 def _pitcher_switch_items() -> list[dict]:
     """The recommended deletion model changed and this install still runs an
     older one (services/pitcher_switch): offered once, Switch or Keep."""
@@ -201,7 +209,8 @@ def _pitcher_switch_items() -> list[dict]:
 # (provider, admin_only) — append new kinds here.
 PROVIDERS = [(_model_update_items, True), (_game_question_items, True),
              (_pc_update_items, True), (_ollama_down_items, True),
-             (_sync_down_items, True), (_pitcher_switch_items, True)]
+             (_sync_down_items, True), (_pitcher_switch_items, True),
+             (_embedding_switch_items, True)]
 
 
 def system_notifications(user) -> dict:

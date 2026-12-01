@@ -1,0 +1,485 @@
+{
+ "about": "Public cases for embed_bench.py. Queries paraphrase a theme without its usual words; a document is relevant when one of the labels appears as a whole word (plural allowed; a trailing * makes it a prefix) in its themes or genres (both written by the summariser, so the labels test paraphrase, not keyword overlap). Every query has a German twin: German users search in German against English documents. Triples mirror semantic_search's tag evidence: a parsed constraint against tag-style phrases, embedded symmetric, document side. The negative is related but no evidence for the constraint. No library titles anywhere.",
+ "queries": [
+  {
+   "id": "time_loop",
+   "en": "stories where someone keeps reliving the same day",
+   "de": "Geschichten, in denen jemand denselben Tag immer wieder erlebt",
+   "labels": [
+    "time loop",
+    "time-loop"
+   ]
+  },
+  {
+   "id": "time_travel",
+   "en": "journeys into the past or the future that change history",
+   "de": "Reisen in die Vergangenheit oder Zukunft, die die Geschichte verändern",
+   "labels": [
+    "time travel",
+    "time-travel"
+   ]
+  },
+  {
+   "id": "serial_killer",
+   "en": "investigators hunting a murderer who kills again and again",
+   "de": "Ermittler jagen jemanden, der immer wieder mordet",
+   "labels": [
+    "serial killer",
+    "serial murder"
+   ]
+  },
+  {
+   "id": "death_game",
+   "en": "contestants forced to play a game where the losers die",
+   "de": "Teilnehmende müssen ein Spiel spielen, bei dem die Verlierer sterben",
+   "labels": [
+    "death game",
+    "deadly game",
+    "survival game"
+   ]
+  },
+  {
+   "id": "revenge",
+   "en": "getting even with the people who wronged you",
+   "de": "es denen heimzahlen, die einem Unrecht getan haben",
+   "labels": [
+    "revenge",
+    "vengeance",
+    "vendetta"
+   ]
+  },
+  {
+   "id": "found_family",
+   "en": "a group of misfits who become each other's family",
+   "de": "Außenseiter, die füreinander zur Familie werden",
+   "labels": [
+    "found family",
+    "chosen family",
+    "surrogate family"
+   ]
+  },
+  {
+   "id": "love_triangle",
+   "en": "two people in love with the same person",
+   "de": "zwei Menschen lieben dieselbe Person",
+   "labels": [
+    "love triangle"
+   ]
+  },
+  {
+   "id": "courtroom",
+   "en": "lawyers arguing a case before a judge and jury",
+   "de": "Anwälte verhandeln einen Fall vor Richter und Geschworenen",
+   "labels": [
+    "courtroom",
+    "legal drama",
+    "trial"
+   ]
+  },
+  {
+   "id": "zombies",
+   "en": "the dead rise again as flesh-eating monsters",
+   "de": "Tote stehen als menschenfressende Monster wieder auf",
+   "labels": [
+    "zombie"
+   ]
+  },
+  {
+   "id": "alien_invasion",
+   "en": "creatures from another planet attack the earth",
+   "de": "Wesen von einem anderen Planeten greifen die Erde an",
+   "labels": [
+    "alien invasion",
+    "extraterrestrial invasion"
+   ]
+  },
+  {
+   "id": "post_apocalypse",
+   "en": "surviving after civilisation has collapsed",
+   "de": "Überleben nach dem Zusammenbruch der Zivilisation",
+   "labels": [
+    "post-apocalyptic",
+    "post apocalyptic",
+    "apocalypse"
+   ]
+  },
+  {
+   "id": "reincarnation",
+   "en": "someone dies and is born again into a new life or another world",
+   "de": "jemand stirbt und wird in ein neues Leben oder eine andere Welt wiedergeboren",
+   "labels": [
+    "reincarnation",
+    "reincarnated",
+    "isekai"
+   ]
+  },
+  {
+   "id": "mecha",
+   "en": "battles between enormous machines steered by pilots",
+   "de": "Kämpfe zwischen riesigen Maschinen, die von Piloten gesteuert werden",
+   "labels": [
+    "mecha",
+    "giant robot"
+   ]
+  },
+  {
+   "id": "swordplay",
+   "en": "duels fought with blades and katanas",
+   "de": "Duelle mit Klingen und Katanas",
+   "labels": [
+    "swordplay",
+    "sword fight",
+    "swordsmanship",
+    "sword combat"
+   ]
+  },
+  {
+   "id": "martial_arts",
+   "en": "unarmed fighters mastering ancient combat styles",
+   "de": "Kämpfer ohne Waffen, die alte Kampfstile meistern",
+   "labels": [
+    "martial arts",
+    "kung fu"
+   ]
+  },
+  {
+   "id": "possession",
+   "en": "an evil spirit takes over a person's body",
+   "de": "ein böser Geist übernimmt den Körper eines Menschen",
+   "labels": [
+    "possession",
+    "exorcism",
+    "exorcist"
+   ]
+  },
+  {
+   "id": "prison_escape",
+   "en": "inmates breaking out of jail",
+   "de": "Häftlinge brechen aus dem Gefängnis aus",
+   "labels": [
+    "prison escape",
+    "prison break",
+    "jailbreak"
+   ]
+  },
+  {
+   "id": "road_trip",
+   "en": "a long drive across the country",
+   "de": "eine lange Autofahrt quer durchs Land",
+   "labels": [
+    "road trip",
+    "road movie"
+   ]
+  },
+  {
+   "id": "amnesia",
+   "en": "a person who has lost their memory and does not know who they are",
+   "de": "eine Person, die ihr Gedächtnis verloren hat und nicht weiß, wer sie ist",
+   "labels": [
+    "amnesia",
+    "memory loss",
+    "lost memories"
+   ]
+  },
+  {
+   "id": "conspiracy",
+   "en": "a secret plot reaching into the highest levels of government",
+   "de": "eine geheime Verschwörung bis in die höchsten Kreise der Regierung",
+   "labels": [
+    "government conspiracy",
+    "political conspiracy",
+    "conspiracy"
+   ]
+  },
+  {
+   "id": "infidelity",
+   "en": "a married person cheating on their partner",
+   "de": "ein Seitensprung in einer Ehe",
+   "labels": [
+    "infidelity",
+    "extramarital",
+    "adultery",
+    "affair"
+   ]
+  },
+  {
+   "id": "arranged_marriage",
+   "en": "a wedding decided by the families, not the couple",
+   "de": "eine Hochzeit, die die Familien statt des Paares beschließen",
+   "labels": [
+    "arranged marriage"
+   ]
+  },
+  {
+   "id": "heist",
+   "en": "a crew planning to steal a fortune",
+   "de": "eine Bande plant, ein Vermögen zu stehlen",
+   "labels": [
+    "heist",
+    "robbery",
+    "bank robbery"
+   ]
+  },
+  {
+   "id": "vampires",
+   "en": "undead creatures that drink human blood",
+   "de": "untote Wesen, die Menschenblut trinken",
+   "labels": [
+    "vampire"
+   ]
+  },
+  {
+   "id": "superheroes",
+   "en": "costumed heroes with extraordinary powers protecting the city",
+   "de": "kostümierte Helden mit außergewöhnlichen Kräften beschützen die Stadt",
+   "labels": [
+    "superhero",
+    "super power",
+    "superpower"
+   ]
+  },
+  {
+   "id": "cooking",
+   "en": "preparing meals and the craft of the kitchen",
+   "de": "Kochen und das Handwerk in der Küche",
+   "labels": [
+    "cooking",
+    "culinary",
+    "gourmet",
+    "chef"
+   ]
+  },
+  {
+   "id": "magic",
+   "en": "people casting spells and practising the arcane arts",
+   "de": "Menschen, die Zaubersprüche wirken und geheime Künste beherrschen",
+   "labels": [
+    "magic",
+    "witch",
+    "wizard",
+    "sorcer*"
+   ]
+  },
+  {
+   "id": "haunting",
+   "en": "a house where restless spirits of the dead linger",
+   "de": "ein Haus, in dem die ruhelosen Seelen der Toten umgehen",
+   "labels": [
+    "haunted",
+    "haunting",
+    "ghost"
+   ]
+  },
+  {
+   "id": "undercover",
+   "en": "a police officer secretly working inside a criminal gang",
+   "de": "eine Polizistin oder ein Polizist ermittelt verdeckt in einer Bande",
+   "labels": [
+    "undercover"
+   ]
+  },
+  {
+   "id": "school",
+   "en": "teenagers and their everyday life in class",
+   "de": "Jugendliche und ihr Alltag in der Schule",
+   "labels": [
+    "school setting",
+    "high school",
+    "school life"
+   ]
+  },
+  {
+   "id": "ai",
+   "en": "machines that think and feel for themselves",
+   "de": "Maschinen, die selbst denken und fühlen",
+   "labels": [
+    "artificial intelligence",
+    "android",
+    "sentient machine",
+    "ai companion"
+   ]
+  },
+  {
+   "id": "war",
+   "en": "troops fighting on the front lines",
+   "de": "Truppen kämpfen an der Front",
+   "labels": [
+    "war",
+    "wartime",
+    "military",
+    "battlefield",
+    "soldier"
+   ]
+  }
+ ],
+ "triples": [
+  {
+   "en": "reliving the same day over and over",
+   "de": "denselben Tag immer wieder erleben",
+   "pos": "Time Loop",
+   "neg": "Time Skip"
+  },
+  {
+   "en": "dead people coming back as monsters",
+   "de": "Tote kehren als Monster zurück",
+   "pos": "Zombie",
+   "neg": "Ghost"
+  },
+  {
+   "en": "spirits of the dead haunting the living",
+   "de": "Geister der Toten suchen die Lebenden heim",
+   "pos": "Ghost",
+   "neg": "Zombie"
+  },
+  {
+   "en": "blood-drinking undead",
+   "de": "blutsaugende Untote",
+   "pos": "Vampire",
+   "neg": "Werewolf"
+  },
+  {
+   "en": "humans turning into wolves",
+   "de": "Menschen verwandeln sich in Wölfe",
+   "pos": "Werewolf",
+   "neg": "Vampire"
+  },
+  {
+   "en": "giant piloted robots",
+   "de": "riesige gesteuerte Roboter",
+   "pos": "Mecha",
+   "neg": "Space"
+  },
+  {
+   "en": "fighting with swords",
+   "de": "Kampf mit Schwertern",
+   "pos": "Swordplay",
+   "neg": "Archery"
+  },
+  {
+   "en": "a story about cooking",
+   "de": "eine Geschichte übers Kochen",
+   "pos": "Food",
+   "neg": "Agriculture"
+  },
+  {
+   "en": "taking revenge",
+   "de": "Rache nehmen",
+   "pos": "Revenge",
+   "neg": "Tragedy"
+  },
+  {
+   "en": "everyday life at school",
+   "de": "Alltag in der Schule",
+   "pos": "School",
+   "neg": "Workplace"
+  },
+  {
+   "en": "office workers and their jobs",
+   "de": "Büroangestellte und ihr Beruf",
+   "pos": "Workplace",
+   "neg": "School"
+  },
+  {
+   "en": "a woman as the main character",
+   "de": "eine Frau als Hauptfigur",
+   "pos": "Female Protagonist",
+   "neg": "Male Protagonist"
+  },
+  {
+   "en": "a man as the main character",
+   "de": "ein Mann als Hauptfigur",
+   "pos": "Male Protagonist",
+   "neg": "Female Protagonist"
+  },
+  {
+   "en": "a cast of grown-ups",
+   "de": "eine Besetzung aus Erwachsenen",
+   "pos": "Primarily Adult Cast",
+   "neg": "Primarily Child Cast"
+  },
+  {
+   "en": "a deadly game the players must survive",
+   "de": "ein tödliches Spiel, das die Spieler überleben müssen",
+   "pos": "Death Game",
+   "neg": "Video Games"
+  },
+  {
+   "en": "a detective solving crimes",
+   "de": "ein Detektiv löst Verbrechen",
+   "pos": "Detective",
+   "neg": "Bounty Hunter"
+  },
+  {
+   "en": "a court case and lawyers",
+   "de": "ein Gerichtsverfahren und Anwälte",
+   "pos": "Law",
+   "neg": "Politics"
+  },
+  {
+   "en": "musicians playing together in a band",
+   "de": "Musiker spielen zusammen in einer Band",
+   "pos": "Band",
+   "neg": "Idol"
+  },
+  {
+   "en": "pop stars performing on stage for fans",
+   "de": "Popstars treten für ihre Fans auf",
+   "pos": "Idol",
+   "neg": "Band"
+  },
+  {
+   "en": "girls who transform to fight with magic",
+   "de": "Mädchen, die sich verwandeln und mit Magie kämpfen",
+   "pos": "Mahou Shoujo",
+   "neg": "Shapeshifting"
+  },
+  {
+   "en": "transported into a fantasy world",
+   "de": "in eine Fantasywelt versetzt",
+   "pos": "Isekai",
+   "neg": "Time Skip"
+  },
+  {
+   "en": "many girls in love with one boy",
+   "de": "viele Mädchen in einen Jungen verliebt",
+   "pos": "Female Harem",
+   "neg": "Male Harem"
+  },
+  {
+   "en": "many boys in love with one girl",
+   "de": "viele Jungen in ein Mädchen verliebt",
+   "pos": "Male Harem",
+   "neg": "Female Harem"
+  },
+  {
+   "en": "horror of the body deforming",
+   "de": "Horror um einen sich verformenden Körper",
+   "pos": "Body Horror",
+   "neg": "Psychological"
+  },
+  {
+   "en": "outer space battles between fleets",
+   "de": "Raumschlachten zwischen Flotten",
+   "pos": "Space Opera",
+   "neg": "Aviation"
+  },
+  {
+   "en": "a world after the end of civilisation",
+   "de": "eine Welt nach dem Ende der Zivilisation",
+   "pos": "Post-Apocalyptic",
+   "neg": "Dystopian"
+  },
+  {
+   "en": "romance between two women",
+   "de": "Liebe zwischen zwei Frauen",
+   "pos": "Yuri",
+   "neg": "Yaoi"
+  },
+  {
+   "en": "romance between two men",
+   "de": "Liebe zwischen zwei Männern",
+   "pos": "Yaoi",
+   "neg": "Yuri"
+  }
+ ]
+}

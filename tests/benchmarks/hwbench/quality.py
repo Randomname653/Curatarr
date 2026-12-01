@@ -10,9 +10,12 @@ Phases (each optional):
   gate   the five synthetic stress cases of tests/pillar_json_stresstest.py
          x 3 iterations through pillars.adjudicate: valid / repaired /
          failed / deterministic, plus the hit rate on the expected verdicts.
-         NOTE: those expectations were written for the THREE-pillar draft;
-         they are reported, not gated on, until one incumbent run under the
-         four-pillar constitution confirms or re-labels them.
+         The expectations date from the three-pillar draft; the incumbent
+         confirmed all five under the four-pillar constitution (gemma4:31b
+         15/15, 31b-qat 21/21, 2026-12-01). They stay a report, not a gate:
+         nearly every model hits two of the five, and the misses that
+         matter (the small-profile MoE never cuts) are already a K.O. in
+         matrix.degenerate.
   judge  adjudicate over the frozen evidence (subset or full): verdict,
          protecting pillar, repaired/failed, latency per title. Agreement
          with the reference model is computed later by matrix.py.

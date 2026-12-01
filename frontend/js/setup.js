@@ -261,7 +261,7 @@ function aiStepHtml() {
       <div class="fs-13 mb-8" id="wiz-plan-head">${th('setup.v2.plan')}</div>
       <div class="wiz-plan-row"><span class="t3">${th('setup.v2.role_curator')}</span><span class="row">${sel('s-curator-model', 'gemma4:31b', th('setup.curator_model'), actOn('change', 'onSetupCuratorChange'), `gemma4:31b (${th('setup.recommended_docs')})`)}<span class="wiz-have" data-have="s-curator-model"></span></span></div>
       <div class="wiz-plan-row"><span class="t3">${th('setup.v2.role_summarizer')}</span><span class="row">${sel('s-summarizer-model', 'granite4.1:8b', th('setup.summarizer_model'), changed)}<span class="wiz-have" data-have="s-summarizer-model"></span></span></div>
-      <div class="wiz-plan-row"><span class="t3">${th('setup.v2.role_embed')}</span><span class="row">${sel('s-embed-model', 'nomic-embed-text-v2-moe', th('setup.embed_model'), changed)}<span class="wiz-have" data-have="s-embed-model"></span></span></div>
+      <div class="wiz-plan-row"><span class="t3">${th('setup.v2.role_embed')}</span><span class="row">${sel('s-embed-model', 'embeddinggemma', th('setup.embed_model'), changed)}<span class="wiz-have" data-have="s-embed-model"></span></span></div>
       <div class="hint mt-8" id="wiz-plan-note"></div>
       <div class="mt-8" id="model-recs"></div>
     </div>
@@ -608,7 +608,7 @@ export function collectStep() {
     d.ollama_endpoint = val('s-ollama') || d.ollama_endpoint || 'http://localhost:11434';
     d.base_curator_model = document.getElementById('s-curator-model')?.value || 'gemma4:31b';
     d.base_summarizer_model = document.getElementById('s-summarizer-model')?.value || 'granite4.1:8b';
-    d.embedding_model = document.getElementById('s-embed-model')?.value || 'nomic-embed-text-v2-moe';
+    d.embedding_model = document.getElementById('s-embed-model')?.value || 'embeddinggemma';
     state.setupData.enable_pitcher = !!document.getElementById('s-pitcher-enable')?.checked;
     d.base_pitcher_model = document.getElementById('s-pitcher-model')?.value || 'gemma4:12b';
     d.vram_gb = parseFloat(document.getElementById('s-vram')?.value) || d.vram_gb || null;

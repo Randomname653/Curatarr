@@ -12,7 +12,7 @@ from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.config import settings
 from src.database.connection import get_db_session
@@ -691,22 +691,19 @@ async def _run_omdb_backfill_bg() -> None:
 _emb_migration_running = False
 
 
-async def _run_embedding_migration_bg() -> None:
+async def _run_embedding_migration_bg(model: str) -> None:
     global _emb_migration_running
     from src.services.embedding_migration import run_embedding_migration
     from src.services.task_monitor import task_monitor
-    task = task_monitor.create(name="Embedding migration (v2-moe)",
-                               category="enrichment")
+    task = task_monitor.create(name=f"Embedding migration ({model})", category="enrichment")
     task_monitor.start(task)
     try:
-        res = await run_embedding_migration(task)
+        res = await run_embedding_migration(task, model)
         if res.get("ok"):
-            task_monitor.done(task, f"Migrated {res['docs']} docs "
-                                    f"({res['failed']} failed), eval "
-                                    f"{res['eval_rate']:.0%}, "
-                                    f"{res['db_vectors']} DB vectors, "
-                                    f"{res['users_rebuilt']} users rebuilt — "
-                                    f"profile FLIPPED to v2")
+            task_monitor.done(task, f"Migrated {res['docs']} documents and {res['phrases']} "
+                                    f"phrases ({res['failed']} failed), eval "
+                                    f"{res['eval_rate']:.0%}, {res['db_vectors']} DB vectors, "
+                                    f"{res['users_rebuilt']} users rebuilt - now on {res['model']}")
         else:
             task_monitor.done(task, f"Migration did NOT flip: {res}")
     except Exception as e:
@@ -716,28 +713,40 @@ async def _run_embedding_migration_bg() -> None:
         _emb_migration_running = False
 
 
+class EmbeddingMigrationRequest(BaseModel):
+    model: str = Field(..., min_length=1, max_length=128)
+
+
 @router.post("/embedding-migration")
-async def start_embedding_migration(user: User = Depends(get_current_user)):
-    """One-shot atomic embedding migration to nomic-embed-text-v2-moe
-    (parallel collection + prefixes + eval gate + profile flip). Admin via
-    the router-wide gate; progress in the Activity view. The legacy
-    collection is kept for rollback. Refuses (creating and deleting
-    nothing) when v2 is already the live collection or no v1 source exists."""
+async def start_embedding_migration(req: EmbeddingMigrationRequest,
+                                    user: User = Depends(get_current_user)):
+    """Re-embed the library, the phrase index, memories and principles on
+    ``model`` in parallel collections, then flip the embedding profile in
+    one step (services/embedding_migration). Admin via the router-wide gate;
+    progress in the Activity view. The old collections are kept for
+    rollback. Refuses (creating and deleting nothing) for a model without
+    calibrated thresholds, the live model, or a target that names a kept
+    collection."""
     global _emb_migration_running
+    from src.services.embedding_migration import target_profile
+    if target_profile(req.model) is None:
+        raise HTTPException(status_code=400, detail=f"No calibrated profile for {req.model}")
     if _emb_migration_running:
         raise HTTPException(status_code=409, detail="Migration already running")
     _emb_migration_running = True
     from src.services.bg_tasks import track_task
-    track_task(_run_embedding_migration_bg(), name="embedding-migration")
-    return {"status": "started"}
+    track_task(_run_embedding_migration_bg(req.model), name="embedding-migration")
+    return {"status": "started", "model": req.model}
 
 
 @router.post("/embedding-migration/rollback")
-def rollback_embedding(user: User = Depends(get_current_user)):
-    """Flip the profile back to the one that was live before the migration
-    flip (see the caveat on DB-side memory vectors in the service docstring)."""
+async def rollback_embedding(user: User = Depends(get_current_user)):
+    """Back to the profile that was live before the last flip: its
+    collections, its memory and principle vectors, taste vectors rebuilt."""
     from src.services.embedding_migration import rollback_embedding_migration
-    return rollback_embedding_migration()
+    if _emb_migration_running:
+        raise HTTPException(status_code=409, detail="Migration running")
+    return await rollback_embedding_migration()
 
 
 # ── First-run backfill ───────────────────────────────────────────────────────

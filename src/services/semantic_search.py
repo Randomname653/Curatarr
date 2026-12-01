@@ -59,12 +59,12 @@ def _log_search_failure(what: str, e: BaseException) -> None:
 # scale where Gore↔"Body horror and gore" is 0.79). Literal substring
 # matches short-circuit to 1.0 BEFORE any embedding — a tag that says the
 # constraint outright can never be missed again. ─────────────────────────────
-_EV_FLOOR = 0.72     # cosine below this contributes 0 evidence (symmetric
-                     # short-tag noise floor measured at ~0.65-0.76:
-                     # "darker"↔"Magic" scored 0.76)
-_EV_CEIL = 0.95      # cosine at/above this counts as full evidence
-_T_LOW = 0.78        # any positive constraint below this → fit capped at 5
-_T_NEG = 0.85        # a NEGATED constraint at/above this → fit capped at 2
+# The four cosine cut-offs - evidence floor and ceiling, the positive cap
+# (fit <= 5 below it) and the negation cap (fit <= 2 at or above it) - live
+# with the embedding model: embed_models.SPECS, keys ev_floor / ev_ceil /
+# t_low / t_neg. On nomic they are 0.72 / 0.95 / 0.78 / 0.85 (the symmetric
+# short-tag noise floor measured at ~0.65-0.76: "darker"↔"Magic" scored
+# 0.76); another model has its own, mapped on the same fixtures.
 _W_RETRIEVAL = 0.35  # weight of the vector-retrieval score in fit
 _W_EVIDENCE = 0.65   # weight of the constraint-evidence mean in fit
 _TAG_CAP = 20        # tags per candidate fed into scoring
@@ -576,9 +576,10 @@ async def _texts_to_vectors(texts: list) -> dict:
             continue
         misses.append((k, orig))
     if misses:
-        prefix = "search_document: " if prof.get("prefixes") else ""
+        from src.services import embed_models
+        sym = embed_models.formats(prof)["symmetric"]
         num_ctx = int(prof.get("num_ctx") or 512)
-        texts_in = [prefix + orig for _, orig in misses]
+        texts_in = [embed_models.apply(sym, orig) for _, orig in misses]
         vecs = []
         for i in range(0, len(texts_in), 32):
             vecs.extend(await _post_embed(model, texts_in[i:i + 32], num_ctx))
@@ -747,6 +748,12 @@ def _best_constraint_match(text: str, negated: bool, tags: list,
     return best_sim, best_tag
 
 
+def _embed_profile() -> dict:
+    """The live embedding profile (cached in embed_service)."""
+    from src.services.embed_service import get_profile
+    return get_profile()
+
+
 def _evidence_scores(constraints: list, cand_tags: list, hits: list) -> list:
     """Deterministic fit per candidate from constraint↔tag cosine evidence.
 
@@ -756,6 +763,9 @@ def _evidence_scores(constraints: list, cand_tags: list, hits: list) -> list:
     every claim in the note quotes the argmax tag and its cosine.
     """
     cons = [_split_negation(c) for c in constraints]
+    from src.services import embed_models
+    _cal = embed_models.thresholds(_embed_profile())
+    ev_floor, ev_ceil, t_low, t_neg = (_cal[k] for k in ("ev_floor", "ev_ceil", "t_low", "t_neg"))
     # Batch-relative retrieval normalization (scores are cosine-similarity
     # derived and shift with the query — the ORDER carries the signal).
     scores = [h.get("score") for h in hits]
@@ -788,13 +798,13 @@ def _evidence_scores(constraints: list, cand_tags: list, hits: list) -> list:
             best_sim, best_tag = _best_constraint_match(
                 text, negated, tags, used_tags)
             if (not negated and best_tag is not None
-                    and best_sim >= _T_LOW):
+                    and best_sim >= t_low):
                 used_tags.add(_norm_tag(best_tag))
             if negated:
                 # A satisfied exclusion is FULL evidence — "no gore" met is
                 # as good as a positive constraint met, not a 1-sim penalty
                 # that punishes benign vocabulary proximity.
-                if best_sim >= _T_NEG:
+                if best_sim >= t_neg:
                     capped2 = True
                     evs.append(0.0)
                     notes.append(f"violates '{text}' ↔ {best_tag} ({best_sim:.2f})")
@@ -803,9 +813,9 @@ def _evidence_scores(constraints: list, cand_tags: list, hits: list) -> list:
                     met += 1
                     notes.append(f"free of '{text}' ✓")
             else:
-                ev = max(0.0, min(1.0, (best_sim - _EV_FLOOR) / (_EV_CEIL - _EV_FLOOR)))
+                ev = max(0.0, min(1.0, (best_sim - ev_floor) / (ev_ceil - ev_floor)))
                 evs.append(ev)
-                if best_sim < _T_LOW:
+                if best_sim < t_low:
                     capped5 = True
                     notes.append(
                         f"{text}: unbelegt"

@@ -102,7 +102,7 @@ check("chroma wrapper is profile-aware with singleton refresh",
 em = (root / "src/services/embedding_migration.py").read_text(encoding="utf-8")
 check("migration has an eval gate and never flips on failure",
       "_EVAL_GATE = 0.8" in em and '"eval_gate"' in em
-      and "set_profile(V2_PROFILE)" in em)
+      and "set_profile(target)" in em)
 check("DB vector spaces (memories + principles) migrate too",
       "EpisodicMemory" in em and "CuratorPrinciple" in em)
 
