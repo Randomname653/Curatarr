@@ -90,6 +90,13 @@ pics = asyncio.run(wo.stills(77, "tv", client=client))
 check("a series' scenes from TMDB, best first, text-free, never a path of another shape",
       pics == ["https://image.tmdb.org/t/p/w780/best.jpg", "https://image.tmdb.org/t/p/w780/low.jpg"], pics)
 check("...asked by the TMDB id", sent[-1][1] == "/3/tv/77/images" and sent[-1][2].get("include_image_language") == "null")
+_deny = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(401, json={})))
+try:
+    asyncio.run(wo._get(_deny, f"{wo.TMDB_API}/tv/77/images", {"api_key": "tmdb-test-key"}))
+    _why = ""
+except Exception as _e:   # noqa: BLE001
+    _why = str(_e)
+check("a refused TMDB call says so without its URL: the key travels in it", "401" in _why and "tmdb-test-key" not in _why, _why)
 check("nothing a person typed or watched goes to any of them",
       all("Starfall" not in b and "Ren" not in b for _h, _p, _q, b in sent if _h != "graphql.anilist.co")
       and all(set(json.loads(b)["variables"]) <= {"id"} for h, _p, _q, b in sent if b))

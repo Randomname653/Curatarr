@@ -58,6 +58,41 @@ def test_init_logging_opens_that_file():
         log_setup.init_logging._done = done
 
 
+def test_a_key_in_a_url_never_reaches_a_log():
+    """TMDB, OMDb and Last.fm take the key as a query parameter, so httpx's
+    own error text (raise_for_status) and any logged URL carries it."""
+    import io
+
+    import httpx
+    url = "https://api.themoviedb.org/3/tv/77/images?api_key=SECRETKEY123&language=en-US"
+    for text in (url, f"GET {url} failed", "apikey=SECRETKEY123", "x?a=1&token=SECRETKEY123 done",
+                 "https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&api_key=SECRETKEY123&format=json"):
+        assert "SECRETKEY123" not in log_setup.redact_secrets(text), text
+    assert log_setup.redact_secrets(url).startswith("https://api.themoviedb.org/3/tv/77/images?api_key=***&language=en-US")
+    assert log_setup.redact_secrets("no key here: page=2&limit=5") == "no key here: page=2&limit=5"
+
+    buf = io.StringIO()
+    h = logging.StreamHandler(buf)
+    h.setFormatter(logging.Formatter("%(message)s"))
+    h.addFilter(log_setup.RedactSecretsFilter())
+    lg = logging.getLogger("test_log_setup.redact")
+    lg.propagate = False
+    lg.addHandler(h)
+    lg.setLevel(logging.DEBUG)
+    try:
+        lg.warning("fetch %s", url)
+        try:
+            httpx.Response(401, request=httpx.Request("GET", url)).raise_for_status()
+        except httpx.HTTPStatusError as e:
+            lg.warning("TMDB stills: %s", e)
+            lg.exception("with a traceback")
+    finally:
+        lg.removeHandler(h)
+    out = buf.getvalue()
+    assert "SECRETKEY123" not in out, out
+    assert out.count("api_key=***") >= 3, out
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

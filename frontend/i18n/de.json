@@ -1507,6 +1507,8 @@
  "nav.system": "System",
  "nav.update": "Update verfügbar",
  "nav.update_title": "Eine neuere Curatarr-Version ist erschienen",
+ "nav.credits": "Credits",
+ "nav.credits_title": "Die Dienste, aus denen Curatarrs Daten stammen",
  "nav.wrapup": "Wrap-Up",
  "net.offline": "Du bist offline – Curatarr macht weiter, sobald das Netz zurück ist.",
  "net.online": "Wieder online.",
@@ -3018,5 +3020,15 @@
  "ext.github.purpose": "Ob es einen neueren Curatarr-Build gibt (höchstens stündlich).",
  "ext.github.sends": "Nur die Anfrage selbst.",
  "ext.ollama.purpose": "Ob ein Modell, das du nutzt, neue Gewichte hat.",
- "ext.ollama.sends": "Den Namen des Modells (z. B. gemma4:31b)."
+ "ext.ollama.sends": "Den Namen des Modells (z. B. gemma4:31b).",
+ "credits.title": "Credits",
+ "credits.lead": "Die Fakten zu Filmen, Serien, Anime und Musik stammen von diesen Diensten. Ihre Bedingungen verlangen die folgenden Nennungen.",
+ "credits.tmdb": "This product uses the TMDB API but is not endorsed or certified by TMDB.",
+ "credits.lastfm": "Musik-Tags und ähnliche Künstler stammen von Last.fm.",
+ "credits.wikipedia": "Hintergrund zum kulturellen Kontext eines Titels stützt sich auf Wikipedia, deren Text unter CC BY-SA 4.0 steht.",
+ "credits.mal": "Anime-Bewertungen und -Genres stammen von MyAnimeList (direkt oder über Jikan).",
+ "credits.anilist": "Anime-Details stammen von AniList.",
+ "credits.musicbrainz": "Künstler- und Album-Identitäten stammen von MusicBrainz; dessen Tags und Bewertungen stehen unter CC BY-NC-SA 3.0.",
+ "credits.omdb": "Zusätzliche Bewertungen stammen von OMDb (CC BY-NC 4.0); es hat mit IMDb nichts zu tun.",
+ "credits.all": "Jeder externe Dienst, was er erhält und wie man ihn unterstützt"
 }

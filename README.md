@@ -603,8 +603,11 @@ reserved. A fork is welcome to the code, under its own name and logo.
   collection matched to AniDB and takes Curatarr's watched reports.
 - Metadata from [TMDB](https://www.themoviedb.org),
   [OMDb](https://www.omdbapi.com), [AniList](https://anilist.co),
+  [MyAnimeList](https://myanimelist.net),
   [MusicBrainz](https://musicbrainz.org), [Last.fm](https://www.last.fm)
-  and [Wikipedia](https://www.wikipedia.org).
+  and [Wikipedia](https://www.wikipedia.org) (text under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). The
+  same credits sit behind the **Credits** button in the app's sidebar.
 
 > This product uses the TMDB API but is not endorsed or certified by TMDB.
 

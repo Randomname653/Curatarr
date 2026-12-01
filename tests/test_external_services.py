@@ -97,6 +97,15 @@ check("the notes speak the UI's languages: English as the list says it, German b
           for f in ("purpose", "sends")),
       [s["id"] for s in es.SERVICES if EN.get(f"ext.{s['id']}.purpose") != s["purpose"]
        or EN.get(f"ext.{s['id']}.sends") != s["sends"] or not DE.get(f"ext.{s['id']}.purpose")])
+check("every member can open the credits: TMDB's notice word for word, Last.fm, Wikipedia (CC BY-SA) and MyAnimeList named",
+      EN.get("credits.tmdb") == "This product uses the TMDB API but is not endorsed or certified by TMDB."
+      and "Last.fm" in EN.get("credits.lastfm", "") and "CC BY-SA 4.0" in EN.get("credits.wikipedia", "")
+      and "MyAnimeList" in EN.get("credits.mal", "") and all(DE.get(k) for k in EN if k.startswith("credits.")))
+sys.path.insert(0, str(ROOT / "tests"))
+import frontend_files as ff  # noqa: E402  - the page's markup and script: a frontend string has no runtime to call
+check("...a sidebar button opens them, wired like the update notice",
+      'data-action="showCredits"' in ff.markup() and "  showCredits,\n" in ff.script()
+      and "export function showCredits" in ff.script())
 check("docs/EXTERNAL_SERVICES.md is the list rendered (regenerate with --update)",
       DOC.exists() and DOC.read_text(encoding="utf-8") == es.markdown())
 

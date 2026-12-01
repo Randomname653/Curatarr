@@ -47,6 +47,32 @@ export function showUpdateInfo() {
   });
 }
 
+// The credits the data services' terms ask for, shown to every member (the
+// Settings and setup lists of the same services are admin-only): TMDB's
+// notice, Last.fm / MyAnimeList / AniList / MusicBrainz / OMDb as sources,
+// Wikipedia's CC BY-SA line. The wording sits in i18n (credits.*), the
+// links are the services' own sites.
+const CREDITS = [
+  ['tmdb', 'https://www.themoviedb.org'],
+  ['lastfm', 'https://www.last.fm'],
+  ['wikipedia', 'https://www.wikipedia.org'],
+  ['mal', 'https://myanimelist.net'],
+  ['anilist', 'https://anilist.co'],
+  ['musicbrainz', 'https://musicbrainz.org'],
+  ['omdb', 'https://www.omdbapi.com'],
+];
+
+export function showCredits() {
+  const rows = CREDITS.map(([id, url]) => `<li><a href="${escAttr(url)}" target="_blank" rel="noopener noreferrer">${th(`credits.${id}`)}</a></li>`).join('');
+  openModal({
+    title: t('credits.title'),
+    size: 'narrow',
+    body: `<p class="t2">${th('credits.lead')}</p><ul class="mt-8">${rows}</ul>
+      <p class="t3 fs-12 mt-12"><a href="${escAttr(`${REPO_URL}/blob/main/docs/EXTERNAL_SERVICES.md`)}" target="_blank" rel="noopener noreferrer">${th('credits.all')}</a></p>`,
+    foot: `<button class="btn btn-primary w-full" ${act('closeModal')}>${th('common.got_it')}</button>`,
+  });
+}
+
 // What happened between this build and the published one (services/
 // update_check): a release image reads the release notes of each version in
 // between; a :main image (and a checkout) the New / Fixed / Security lines

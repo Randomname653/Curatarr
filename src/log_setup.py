@@ -16,6 +16,7 @@ and the later ``import src.main`` re-call becomes a no-op.
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -46,6 +47,40 @@ def log_file(script: str | None = None) -> Path:
     return LOG_DIR / ("tests.log" if is_test_process(script) else "curatarr.log")
 
 
+# TMDB, OMDb and Last.fm take their API key as a query parameter, so any
+# text that carries the request URL carries the key: httpx's
+# ``raise_for_status`` message ("Client error '401' for url '...'"), a
+# redirect chain, a ``%r`` of a request. Whatever reaches a log is scrubbed.
+_SECRET_QUERY = re.compile(
+    r"(?i)((?:^|[?&;,(\s'\"])(?:api[_-]?key|apikey|client[_-]?secret|access[_-]?token|token)=)[^&\s'\"<>)]+")
+
+
+def redact_secrets(text) -> str:
+    """``text`` with the value of every ``api_key=`` / ``apikey=`` /
+    ``token=`` / ``client_secret=`` query pair replaced by ``***``."""
+    return _SECRET_QUERY.sub(r"\1***", str(text))
+
+
+class RedactSecretsFilter(logging.Filter):
+    """On every handler (a logger's own filter never sees the records its
+    children emit): the formatted message and the traceback text lose their
+    keys before anything is written."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+            clean = redact_secrets(msg)
+            if clean != msg:
+                record.msg, record.args = clean, None
+            if record.exc_info and not record.exc_text:
+                record.exc_text = logging.Formatter().formatException(record.exc_info)
+            if record.exc_text:
+                record.exc_text = redact_secrets(record.exc_text)
+        except Exception:  # noqa: BLE001 - a log line is never worth a crash
+            pass
+        return True
+
+
 def init_logging(level: str = "INFO") -> None:
     if getattr(init_logging, "_done", False):
         return
@@ -60,6 +95,7 @@ def init_logging(level: str = "INFO") -> None:
         fh = RotatingFileHandler(log_file(), maxBytes=5_000_000,
                                  backupCount=3, encoding="utf-8")
         fh.setFormatter(fmt)
+        fh.addFilter(RedactSecretsFilter())
         root.addHandler(fh)
     except Exception as e:
         # A broken log dir must never block startup; logging is not up yet,
@@ -71,6 +107,7 @@ def init_logging(level: str = "INFO") -> None:
     if sys.stderr is not None:
         sh = logging.StreamHandler()
         sh.setFormatter(fmt)
+        sh.addFilter(RedactSecretsFilter())
         root.addHandler(sh)
 
     # Noise suppression (moved from main.py so both entries share it):

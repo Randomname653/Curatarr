@@ -151,7 +151,10 @@ async def _get(client, url, params):
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=15)
     try:
         r = await client.get(url, params=params, headers={"User-Agent": _UA, "Accept": "application/json"})
-        r.raise_for_status()
+        if r.status_code >= 400:
+            # not raise_for_status(): its message carries the whole URL, and
+            # this one holds the TMDB key as ?api_key=
+            raise httpx.HTTPError(f"HTTP {r.status_code} from {r.url.host}")
         return r.json()
     finally:
         if own:

@@ -97,6 +97,14 @@ Condensed release history, newest first.
   and how to support it. A test now fails when the code reaches a service the list does not
   name. The README's privacy notes are corrected: an imported Spotify history does send its
   tracks' ids to Spotify (never who listened or when).
+- **New:** a **Credits** button in the sidebar, for every member (not only admins): TMDB's
+  required notice, Last.fm, MyAnimeList, AniList, MusicBrainz and OMDb as sources, and
+  Wikipedia's CC BY-SA 4.0 line, each with a link, as those services' terms ask. The README's
+  credits name MyAnimeList too.
+- **Security:** an API key that travels in a URL (TMDB, OMDb, Last.fm take it as `?api_key=`)
+  can no longer reach the log: every line and traceback is scrubbed of `api_key=`,
+  `apikey=`, `token=` and `client_secret=` values before it is written, and a refused TMDB
+  scene-stills request in the Wrap-Up reports only the status, not the URL that held the key.
 
 ---
 

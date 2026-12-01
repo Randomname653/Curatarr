@@ -29,7 +29,7 @@ import { copyPlexCode, jellyfinPasswordLogin, prepareLogin, setUser, showApp, st
 import { SESSION_ENDED_KEY, api } from './api.js';
 import { state } from './state.js';
 import { initMobile, installApp, setHapticLevel, toggleTopbarSearch } from './mobile.js';
-import { showUpdateInfo } from './version.js';
+import { showCredits, showUpdateInfo } from './version.js';
 import { loadNodes, saveNodeName, updateNode } from './nodes.js';
 import { clearNetflixFiles, handleNetflixDrop, onNetflixFile, openNetflixPicker, runNetflixImport } from './netflix_import.js';
 import { answerGameQuestion } from './game.js';
@@ -381,6 +381,7 @@ const actions = {
   showLibrariesForce,
   showSettingsAccount,
   showTasteTab,
+  showCredits,
   showUpdateInfo,
   shutdownServer,
   skipMessage,
