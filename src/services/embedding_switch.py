@@ -47,6 +47,7 @@ CALIBRATION_DAYS = 7
 _PROBE_DOCS, _PROBE_PHRASES = 320, 640
 PROBE_SECONDS = 30            # per kind: documents, then phrases
 GPU_PROBE_SECONDS = 10        # the card is fast, and someone else's soon
+PROBE_VERSION = 3             # stored with the rates; an older one is measured again
 _probe = {"on": False}
 # Runs that lean on the vector store: the migration waits for them.
 _BUSY = ("curation", "recs")
@@ -110,7 +111,10 @@ def _rate(url: str, model: str, texts: list, fmt: str, seconds: float = PROBE_SE
     from src.services.http_client import tls_context
     batches = [texts[i:i + 32] for i in range(0, len(texts), 32)]
     with httpx.Client(verify=tls_context(), timeout=300) as cl:
-        opts = {"num_ctx": 512} if gpu else {"num_gpu": 0, "num_ctx": 512}
+        from src.services.embed_service import GPU_ALL_LAYERS
+        # Explicit on the card too: without num_gpu Ollama keeps the CPU
+        # runner the CPU timing just loaded (see embed_service._post_embed).
+        opts = {"num_gpu": GPU_ALL_LAYERS if gpu else 0, "num_ctx": 512}
 
         def call(batch) -> float:
             t0 = time.perf_counter()
@@ -162,7 +166,7 @@ def probe(c: dict) -> dict:
              "phrases_per_s": (round(_rate(url, timed, phrases, fmt) * scale, 2)
                                if phrases else None),
              "gpu": _probe_gpu(url, timed, docs, phrases, fmt, scale),
-             "timed": timed, "host": url, "for": _key(c),
+             "timed": timed, "host": url, "for": _key(c), "v": PROBE_VERSION,
              "at": datetime.now().isoformat(timespec="seconds")}
     state = load_state()
     state["calibration"] = rates
@@ -218,10 +222,10 @@ def _calibration(c: dict) -> dict | None:
     from src.services.ollama_hosts import ollama_for
     cal = load_state().get("calibration") or {}
     since = (datetime.now() - timedelta(days=CALIBRATION_DAYS)).isoformat()
-    # "gpu" in cal: a measurement from before the GPU timing (2026-12-01)
-    # knows nothing about the card - measured again, so the offer can ask.
+    # A measurement of an older probe version is measured again: v1 knew
+    # nothing about the card, v2 timed the card on a CPU runner (no num_gpu).
     fresh = (cal.get("for") == _key(c) and cal.get("host") == ollama_for("embed").rstrip("/")
-             and cal.get("at", "") >= since and "gpu" in cal)
+             and cal.get("at", "") >= since and cal.get("v") == PROBE_VERSION)
     if fresh:
         return cal
     if not _probe["on"]:

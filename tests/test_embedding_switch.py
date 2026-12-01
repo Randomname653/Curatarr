@@ -95,15 +95,24 @@ class _Client:
 
     def post(self, url, json=None):
         posts.append(len(json["input"]))
+        layers.append(json["options"].get("num_gpu"))
         return type("R", (), {"raise_for_status": lambda s: None})()
 
 
+layers: list = []
 _real_client = httpx.Client
 httpx.Client = _Client
 r = _real_rate("http://x", "m", [f"t{i}" for i in range(40)], "{}", seconds=0)
-httpx.Client = _real_client
 check("probe rate: the median of at least three timed batches after an uncounted warm-up",
       r > 0 and posts == [32, 32, 8, 32])
+check("...on the CPU it pins num_gpu 0", set(layers) == {0})
+layers.clear()
+_real_rate("http://x", "m", [f"t{i}" for i in range(40)], "{}", seconds=0, gpu=True)
+httpx.Client = _real_client
+# Ollama reuses a runner loaded with num_gpu 0 for a request that names no
+# num_gpu (measured on the NAS 2026-12-01: size_vram stayed 0), so the card
+# timing has to ask for the layers outright.
+check("...on the card it asks for every layer outright", set(layers) == {es.GPU_ALL_LAYERS})
 
 
 # ── a new install starts on the recommended model ────────────────────────────
@@ -173,9 +182,13 @@ timed.clear()
 rates = sw.probe(c)
 check("probe: a card another model holds is not touched", rates["gpu"] is None and not any(x[3] for x in timed))
 state = sw.load_state()
-state["calibration"].pop("gpu")
+state["calibration"]["v"] = sw.PROBE_VERSION
 sw.save_state(state)
-check("a measurement from before the GPU timing counts as stale (measured again)", sw._calibration(c) is None)
+check("a measurement of this probe version stays", sw._calibration(c) is not None)
+state["calibration"].pop("v")
+state["calibration"]["gpu"] = None     # what the first GPU probe stored on the NAS
+sw.save_state(state)
+check("a measurement of an older probe counts as stale (measured again)", sw._calibration(c) is None)
 resident["models"] = []
 sw.keep()
 check("Keep is remembered: the bell is quiet", sw.bell_items() == [])

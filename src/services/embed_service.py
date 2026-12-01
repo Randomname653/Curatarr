@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 PROFILE_KEY = "embedding_profile"
 _BATCH = 32
+GPU_ALL_LAYERS = 999   # more than any embedder has: Ollama puts them all on the card
 _TIMEOUT = 120.0   # a cold CPU load + a 32-batch takes a while
 
 _profile_cache: dict = {"value": None}
@@ -147,11 +148,13 @@ def _l2(vec: list) -> Optional[list]:
 
 async def _post_embed(model: str, inputs: list, num_ctx: int, gpu: bool = False) -> list:
     """One /api/embed call. Returns a vector list per input, or [] on error.
-    ``gpu``: Ollama places the model itself (all of it on a free card) and
-    lets it go after 30 s, so a curator load finds the card empty again."""
-    opts = {**host_for("embed").runner, "num_ctx": num_ctx}
-    if not gpu:
-        opts["num_gpu"] = 0
+    ``gpu``: every layer on the card, let go after 30 s, so a curator load
+    finds the card empty again. The layer count must be explicit: a request
+    without num_gpu reuses a runner already loaded with num_gpu=0 (Ollama
+    reloads only when num_gpu is given and differs), so the first GPU timing
+    on the NAS ran on the CPU and the bell never asked (2026-12-01)."""
+    opts = {**host_for("embed").runner, "num_ctx": num_ctx,
+            "num_gpu": GPU_ALL_LAYERS if gpu else 0}
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT) as client:
             r = await client.post(

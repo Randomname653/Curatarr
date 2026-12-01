@@ -45,6 +45,9 @@ Condensed release history, newest first.
   shown in the bell at once and leaves the offer as it was (#398).
 - **New:** a tab left open across an update says so and offers a reload, as the *arr apps do.
   Before, it kept the old version's buttons and new bell notices showed up without any (#398).
+- **Fixed:** the search model offer now really asks about the graphics card. Ollama kept the
+  embedder on the CPU when a request did not name the GPU layers, so the card's timing ran on
+  the CPU and the question never came; earlier measurements are taken again (#399).
 
 ---
 
