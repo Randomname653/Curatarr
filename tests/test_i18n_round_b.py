@@ -100,8 +100,8 @@ const _bar = (cls, pct) => `<i class="${cls}" data-pct="${pct}"></i>`; const ren
 
 def render(lang):
     story = "const S = (() => {\n" + _module("wrapup_story.js") + \
-        "\nreturn {asOf, build, periodLabel, seasonLabel};\n})();\n"
-    page = "const W = (() => {\nconst {asOf, periodLabel, seasonLabel} = S; const playStory = () => {};\n" + \
+        "\nreturn {build, periodLabel, seasonLabel};\n})();\n"
+    page = "const W = (() => {\nconst {periodLabel, seasonLabel} = S; const playStory = () => {};\n" + \
         _module("wrapup.js") + "\nreturn {_bento, _controls, _hero, wu};\n})();\n"
     swipe = "const SW = (() => {\n" + _module("swipe.js") + \
         "\nreturn {card: c => _cardNode(c).innerHTML, end: () => { _deck = {n: 10, wantOk: 2, loved: ['Harbour Lights']," \

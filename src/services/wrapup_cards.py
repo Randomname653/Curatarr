@@ -47,15 +47,6 @@ def _t(lang: str) -> dict:
     return _TEXT.get(lang) or _TEXT["en"]
 
 
-_BUTTONS = {"en": {"play": "Play", "later": "Not now"},
-            "de": {"play": "Abspielen", "later": "Nicht jetzt"}}
-
-
-def button_words(lang: str) -> dict:
-    """The bell's buttons for a ready wrap-up (services/wrapup_shelf)."""
-    return _BUTTONS.get(lang) or _BUTTONS["en"]
-
-
 def _num(h: float, lang: str = "en") -> str:
     """8.4 → '8.4' / '8,4'; 12.6 → '13': a card rounds to whole hours from ten."""
     from src.services.wrapup_claims import num

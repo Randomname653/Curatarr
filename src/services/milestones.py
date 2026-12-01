@@ -30,7 +30,6 @@ RULES = {
     "episodes": (100, 500, 1000, 5000, 10000),
     "hours":    (100, 500, 1000, 2500, 5000, 10000),
     "artists":  (100, 500, 1000, 5000),
-    "tracks":   (100, 500, 1000, 2500, 5000, 10000),
     "years":    tuple(range(1, 51)),
 }
 KINDS = tuple(RULES)
@@ -66,8 +65,8 @@ def compute(user_id: int, sonarr_index: Optional[dict] = None,
                 .order_by(W.viewed_at).all())
     if not rows:
         return []
-    films, episodes, hours, artists, tracks = [], [], [], [], []
-    seen_films, seen_artists, seen_tracks = set(), set(), set()
+    films, episodes, hours, artists = [], [], [], []
+    seen_films, seen_artists = set(), set()
     eps_of: dict = {}            # (category, series) -> {(season, episode)}
     finished: list = []          # (when, series, category)
     done_series = set()
@@ -97,12 +96,8 @@ def compute(user_id: int, sonarr_index: Optional[dict] = None,
             if k not in seen_artists:
                 seen_artists.add(k)
                 artists.append((at, series, 1))
-            tk = (k, (title or "").casefold())     # a song: its title by its artist (Apple's "2,500 songs")
-            if title and tk not in seen_tracks:
-                seen_tracks.add(tk)
-                tracks.append((at, title, 1))
     out = (_crossings(films, "films") + _crossings(episodes, "episodes")
-           + _crossings(hours, "hours") + _crossings(artists, "artists") + _crossings(tracks, "tracks")
+           + _crossings(hours, "hours") + _crossings(artists, "artists")
            + _crossings([(a, s, 1) for a, s, c in finished if c == "show"], "series")
            + _crossings([(a, s, 1) for a, s, c in finished if c == "anime"], "anime"))
     first = rows[0][0]
@@ -145,11 +140,10 @@ def phrase(m: dict, lang: str = "en") -> str:
             "episodes": f"{v:,} episodes watched",
             "hours": f"{v:,} hours played",
             "artists": f"{v:,} different artists heard",
-            "tracks": f"{v:,} different songs heard",
             "years": f"{v} year{'s' if v != 1 else ''} since the first play"}.get(k, f"{k} {v}")
 
 
-_PHRASE_KINDS = ("films", "series", "anime", "episodes", "hours", "artists", "tracks", "years")
+_PHRASE_KINDS = ("films", "series", "anime", "episodes", "hours", "artists", "years")
 
 
 def _load(user_id: int) -> dict:

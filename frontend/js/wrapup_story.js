@@ -8,10 +8,9 @@
 // is short. The bento stays behind it as "Explore".
 //
 // Charts are SVG with attributes and classes only (style-src is 'self').
-import { _posterImg, act, countTo, esc, haptic, hydrateStyles, loc, proxyImg } from './ui.js';
+import { _posterImg, act, countTo, esc, haptic, loc } from './ui.js';
 import { brandMark } from './brand.js';
 import { t, th } from './i18n.js';
-import { cueSound, holdSound, loadSoundPlan, musicFor, quietMusic, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
 
 // How long a slide stays: long enough to read it. A fixed 7 s cut the
 // curator's longer slides off mid-sentence (2026-10-25). About three words a
@@ -25,134 +24,7 @@ export function dwellMs(html) {
 }
 const REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : {matches: false};
 const HOLD_MS = 400;
-const st = {slides: [], i: 0, timer: null, paused: false, el: null, data: null, answered: null, downAt: 0,
-            left: null, startedAt: 0, tap: null, hiddenPause: false, plan: null, playing: null, npTimer: null};
-
-// ── colours from the art ────────────────────────────────────────────────────
-// Spotify and Apple paint each slide in its cover's colour. A 32x32 draw of
-// the cover is bucketed 4 bits a channel (fast-average-color's "dominant"),
-// the buckets scored by how much, how vivid and how mid-light they are; the
-// winner is the background, clamped so a dull cover still gives a bold
-// slide, the next hue 40 degrees away the accent, the ink white or near-black
-// by contrast. A grey cover gives nothing - the slide keeps its palette.
-const _hsl = (h, s, l) => `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
-function _toHsl(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-  if (!d) return [0, 0, l];
-  const s = d / (1 - Math.abs(2 * l - 1));
-  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [(h * 60 + 360) % 360, s, l];
-}
-function _lum(h, s, l) {        // relative luminance of an HSL colour (WCAG)
-  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
-  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
-  const lin = c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(f(0)) + 0.7152 * lin(f(8)) + 0.0722 * lin(f(4));
-}
-const _hueGap = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
-
-/** {bg, accent, ink} for a slide from RGBA pixels (a small draw of its
- *  cover), or null for a cover without colour. Pure. */
-export function pickColors(px) {
-  const buckets = new Map();
-  let total = 0;
-  for (let i = 0; i + 3 < px.length; i += 4) {
-    if (px[i + 3] < 128) continue;
-    const key = ((px[i] >> 4) << 8) | ((px[i + 1] >> 4) << 4) | (px[i + 2] >> 4);
-    const e = buckets.get(key) || {n: 0, r: 0, g: 0, b: 0};
-    e.n++; e.r += px[i]; e.g += px[i + 1]; e.b += px[i + 2];
-    buckets.set(key, e);
-    total++;
-  }
-  const cands = [...buckets.values()].map(e => {
-    const [h, s, l] = _toHsl(e.r / e.n, e.g / e.n, e.b / e.n);
-    return {h, s, l, n: e.n, score: e.n * (0.25 + s) * (1 - Math.abs(l - 0.5))};
-  }).sort((a, b) => b.score - a.score);
-  const vivid = cands.filter(c => c.s > 0.22 && c.l > 0.12 && c.l < 0.9 && c.n >= total * 0.02);
-  const top = vivid[0];
-  if (!top) return null;
-  const bgL = Math.min(0.58, Math.max(0.24, top.l)), bgS = Math.max(0.45, top.s);
-  const dark = _lum(top.h, bgS, bgL) > 0.3;
-  const other = vivid.find(c => _hueGap(c.h, top.h) > 40);
-  const accH = other ? other.h : (top.h + 150) % 360;
-  return {bg: _hsl(top.h, bgS, bgL), accent: _hsl(accH, Math.max(0.55, other?.s || 0.7), dark ? 0.28 : 0.7),
-          ink: dark ? 'var(--wus-ink-dark)' : 'var(--wus-ink-light)'};
-}
-const _art = new Map();
-function _artColors(url) {
-  if (!url) return Promise.resolve(null);
-  if (!_art.has(url)) {
-    _art.set(url, new Promise(res => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => {
-        try {
-          const c = document.createElement('canvas');
-          c.width = c.height = 32;
-          const g = c.getContext('2d', {willReadFrequently: true});
-          g.drawImage(img, 0, 0, 32, 32);
-          res(pickColors(g.getImageData(0, 0, 32, 32).data));
-        } catch { res(null); }          // a tainted or broken image: the palette stays
-      };
-      img.onerror = () => res(null);
-      img.src = proxyImg(String(url).replace(/\/w\d+\//, '/w92/'));
-    }));
-  }
-  return _art.get(url);
-}
-function _paint(slide, url) {
-  _artColors(url).then(c => {
-    if (!c || !slide.isConnected) return;
-    _vars(slide, {'--wus-bg': c.bg, '--wus-accent': c.accent, '--wus-ink': c.ink});
-  });
-}
-
-// Computed values (a cover's colour, a stagger, the tap point) go the one
-// sanctioned way, the element's dataset applied by ui.hydrateStyles: never
-// an inline style attribute.
-function _vars(el, vars) {
-  el.dataset.style = Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(';');
-  hydrateStyles(el);
-}
-
-// ── building blocks ─────────────────────────────────────────────────────────
-/** A heading's words rise one after another: each word in a mask, its --i
- *  the stagger. The words stay readable as one label; long text is left. */
-export function splitWords(el) {
-  const text = (el.textContent || '').trim();
-  const words = text.split(/\s+/);
-  if (!text || el.children.length || words.length > 24) return;
-  el.setAttribute('aria-label', text);
-  el.textContent = '';
-  words.forEach((w, i) => {
-    const mask = document.createElement('span');
-    mask.className = 'wus-w';
-    mask.setAttribute('aria-hidden', 'true');
-    const inner = document.createElement('span');
-    inner.className = 'wus-wi';
-    inner.textContent = w;
-    inner.dataset.style = `--i:${i}`;
-    mask.appendChild(inner);
-    el.appendChild(mask);
-    if (i < words.length - 1) el.appendChild(document.createTextNode(' '));
-  });
-  hydrateStyles(el);
-}
-const _DECO = {open: 'rings', reveal: 'rings', identity: 'rings', milestone: 'rings', end: 'rings',
-               rhythm: 'dots', clock: 'dots', river: 'dots', 'anime-season': 'dots'};
-/** What lies behind a slide's words: rings, a dot grid or a marquee of the
- *  period (Spotify's repeated type). Decorative, hidden from readers. */
-function _deco(sl, label) {
-  const kind = _DECO[sl.cls] || 'marquee';
-  if (kind === 'rings') {
-    return `<svg class="wus-rings" viewBox="0 0 100 100">${[47, 39, 31, 23, 15].map(r =>
-      `<circle class="wus-ring" cx="50" cy="50" r="${r}"></circle>`).join('')}</svg>`;
-  }
-  if (kind === 'dots') return `<div class="wus-dots">${'<i class="wus-dot"></i>'.repeat(18)}</div>`;
-  const run = _s(`${label} · `.repeat(4));
-  return `<div class="wus-mq">${[0, 1, 2].map(() => `<div class="wus-mq-row"><span>${run}</span><span>${run}</span></div>`).join('')}</div>`;
-}
+const st = {slides: [], i: 0, timer: null, paused: false, el: null, data: null, answered: null, downAt: 0};
 const _wasHold = () => Date.now() - st.downAt > HOLD_MS && st.downAt > 0;
 
 const _s = v => esc(String(v ?? ''));
@@ -378,62 +250,14 @@ function _posters(f, refs, story) {
     it.media_type === 'music' ? 96 : 144, it.media_type === 'music')).join('')}</div>`;
 }
 
-/** "As of 1 December" for a period still running (the year in December,
- *  the rolling 30 days): the data's last day, as Spotify and YouTube name
- *  their cutoff. A closed period is complete and says nothing. */
-export function asOf(p) {
-  if (!p || p.closed !== false || !p.end) return '';
-  const d = new Date(p.end);
-  if (Number.isNaN(d.getTime())) return '';
-  return t('story.as_of', {date: d.toLocaleDateString(loc(), {day: 'numeric', month: 'long'})});
-}
-
-// "#1 of 48 series" and "first played in 2019" under the number one: a
-// number means something next to how many it beat (Spotify's "of 2,917
-// titles", Apple's "fan since"). The counts are the period's (facts extras).
-function _rankLine(x, ex, period) {
-  const c = ex.counts || {};
-  const n = x.media_type === 'music' ? c.artists : x.media_type === 'movie' ? c.films : c.series || c.titles;
-  const parts = [];
-  if (n > 1) parts.push(t('story.rank_of', {n: n.toLocaleString(loc())}));
-  const y = ex.since?.title === x.title ? ex.since.year : null;
-  const start = new Date(period?.start || '').getFullYear();
-  if (y && start && y < start) parts.push(t('story.since', {y}));
-  return parts.length ? `<p class="wus-text wus-quiet">${_s(parts.join(' · '))}</p>` : '';
-}
-
-// Month by month (Apple's top artist per month, Spotify 2024's "phases"):
-// each month's title of the month, and where one nanogenre held most of the
-// month's hours, that month's phase. Only for a period of three months and
-// more (facts of_the_month needs a title to own its month).
-const PHASE_SHARE = 0.4;
-function _months(f) {
-  const rows = f.of_the_month || [];
-  if (rows.length < 3) return null;
-  const by = f.nanogenres?.by_month || {};
-  const items = rows.slice(-12).map(r => {
-    const g = by[r.month] || {};
-    const total = Object.values(g).reduce((a, b) => a + b, 0);
-    const [name, h] = Object.entries(g).sort((a, b) => b[1] - a[1])[0] || [];
-    const month = new Date(Date.UTC(r.year, +String(r.month).slice(5) - 1, 1)).toLocaleDateString(loc(), {month: 'short', timeZone: 'UTC'});
-    return {month, title: r.title, phase: name && total && h / total >= PHASE_SHARE ? name : null};
-  });
-  return {cls: 'months', share: items.map(i => `${i.month}: ${i.title}`).join(' · '),
-    html: `<div class="wus-eyebrow">${th('story.months')}</div>
-      <ul class="wus-months">${items.map(i => `<li><span class="wus-months-m">${_s(i.month)}</span><span class="wus-months-t">${_s(i.title)}</span>${
-        i.phase ? `<span class="wus-months-p">${th('story.phase', {name: i.phase})}</span>` : ''}</li>`).join('')}</ul>`};
-}
-
 function build(d) {
-  const f = d.facts || {}, s = d.story || null, tp = f.tempo || {}, out = [], ex = f.extras || {};
-  const label = periodLabel(f.period), period = _s(label), cutoff = asOf(f.period);
+  const f = d.facts || {}, s = d.story || null, tp = f.tempo || {}, out = [];
+  const label = periodLabel(f.period), period = _s(label);
   if (tp.hours) {
     const days = tp.hours / 24;
     out.push({cls: 'open', share: `${_hours(tp.hours)} — ${label}`,
-      html: `<div class="wus-eyebrow">${period}${cutoff ? ` · ${_s(cutoff)}` : ''}</div><div class="wus-big"><span class="wus-n" data-count="${Math.round(tp.hours)}">${Math.round(tp.hours).toLocaleString(loc())}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(tp.hours)})}</span></div>
-        <p class="wus-text">${days >= 1 ? `${th('story.full_days', {n: days, x: _fmt(days)})} ` : ''}${th('story.plays_on_days', {plays: tp.plays ?? '', days: tp.active_days ?? ''})}</p>
-        ${ex.member_since && String(f.period?.key || '').startsWith('year:') && ex.member_since < +String(f.period.key).slice(5)
-          ? `<p class="wus-text wus-quiet">${th('story.member_since', {y: ex.member_since})}</p>` : ''}`});
+      html: `<div class="wus-eyebrow">${period}</div><div class="wus-big"><span class="wus-n" data-count="${Math.round(tp.hours)}">${Math.round(tp.hours).toLocaleString(loc())}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(tp.hours)})}</span></div>
+        <p class="wus-text">${days >= 1 ? `${th('story.full_days', {n: days, x: _fmt(days)})} ` : ''}${th('story.plays_on_days', {plays: tp.plays ?? '', days: tp.active_days ?? ''})}</p>`});
   }
   const top = f.top || [];
   if (top.length >= 3) {
@@ -445,29 +269,10 @@ function build(d) {
   }
   if (top.length) {
     const x = top[0];
-    out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: (f.posters || {})[x.title], title: x.title,
+    out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`,
       html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 140, x.media_type === 'music' ? 140 : 210, x.media_type === 'music') : ''}
-        <h2 class="wus-h">${_s(x.title)}</h2><div class="wus-big"><span class="wus-n" data-count="${Math.round(x.hours)}">${Math.round(x.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(x.hours)})}</span></div>
-        ${_rankLine(x, ex, f.period)}`});
+        <h2 class="wus-h">${_s(x.title)}</h2><div class="wus-big"><span class="wus-n" data-count="${Math.round(x.hours)}">${Math.round(x.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(x.hours)})}</span></div>`});
   }
-  // Spotify's block: the number one, then the five it led (Top Songs, Top Artists).
-  if (top.length >= 3) {
-    out.push({cls: 'top5', share: top.slice(0, 5).map((x, i) => `${i + 1}. ${x.title}`).join(' · '),
-      html: `<div class="wus-eyebrow">${period}</div><h2 class="wus-h">${th('story.top5')}</h2>
-        <ol class="wus-top5">${top.slice(0, 5).map((x, i) => `<li><span class="wus-top5-n">${i + 1}</span>
-          ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 44, x.media_type === 'music' ? 44 : 66, x.media_type === 'music') : '<span class="wus-top5-ph"></span>'}
-          <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}</ol>`});
-  }
-  const al = ex.top_album;
-  if (al?.album) {
-    out.push({cls: 'album', share: `${al.album} — ${al.artist || ''}`, title: al.artist, art: (f.posters || {})[al.artist],
-      html: `<div class="wus-eyebrow">${th('story.top_album')}</div><h2 class="wus-h">${_s(al.album)}</h2>
-        ${al.artist ? `<p class="wus-text">${_s(al.artist)}</p>` : ''}
-        <div class="wus-big"><span class="wus-n" data-count="${al.plays}">${al.plays}</span><span class="wus-unit">${th('story.plays_unit', {n: al.plays})}</span></div>
-        ${ex.counts?.albums > 1 ? `<p class="wus-text wus-quiet">${th('story.of_albums', {n: ex.counts.albums})}</p>` : ''}`});
-  }
-  const months = _months(f);
-  if (months) out.push(months);
   if (tp.by_day_h && Object.keys(tp.by_day_h).length >= 5) {
     const bd = tp.biggest_day || {};
     out.push({cls: 'rhythm', share: t('story.rhythm_share', {n: tp.active_days, run: tp.longest_streak_days}),
@@ -498,9 +303,7 @@ function build(d) {
     if (sl.beat === 'court') visual = court(f.court);
     else if (sl.beat === 'decades') visual = decades(f.eras);
     else if (sl.beat === 'balance' && f.velocity) visual = balance(f.velocity);
-    const ref = (sl.item_refs || []).map(r => s?.refs?.[r]).find(Boolean);
     out.push({cls: `beat beat-${esc(sl.beat || '')}`, share: sl.private ? '' : (sl.headline || (written ? '' : sl.text)),
-      art: ref && (ref.poster || (f.posters || {})[ref.title]), title: ref?.title,
       html: `${sl.headline ? `<h2 class="wus-h">${_s(sl.headline)}</h2>` : ''}${_posters(f, sl.item_refs, s)}${visual}
         <p class="wus-text">${_s(sl.text)}</p>`});
   }
@@ -516,7 +319,7 @@ function build(d) {
   if (du) {
     const more = (f.consensus.yours_alone || []).filter(x => x !== f.consensus.duel.title);
     const also = f.consensus.duel.kind === 'yours' && more.length ? ` ${th('story.also_yours', {list: more.join(', ')})}` : '';
-    out.push({cls: 'consensus', share: du.share, art: (f.posters || {})[f.consensus.duel.title], title: f.consensus.duel.title,
+    out.push({cls: 'consensus', share: du.share,
       html: `<div class="wus-eyebrow">${du.eyebrow}</div>${du.html}<p class="wus-text wus-duel-note">${_s(du.note)}${also}</p>`});
   }
   const rt = s?.roast_and_toast;
@@ -528,7 +331,6 @@ function build(d) {
   const title = s?.archetype_title;
   if (title) {
     out.push({cls: 'identity', share: `${title}${s.share_line && s.share_line !== title ? ` — ${s.share_line}` : ''}`,
-      art: top[0] && (f.posters || {})[top[0].title],
       html: `<div class="wus-eyebrow">${period} · ${th('story.who_you_were')}</div>${radar(f, d.household?.radar_median)}
         <h2 class="wus-arch">${_s(title)}</h2>${s.archetype_subhead ? `<p class="wus-text">${_s(s.archetype_subhead)}</p>` : ''}`});
   }
@@ -554,7 +356,7 @@ function build(d) {
   }
   const hook = s?.look_ahead_hook;
   const pick = hook?.item_ref && s?.refs?.[hook.item_ref];
-  out.push({cls: 'end', hold: true, art: pick && (pick.poster || (f.posters || {})[pick.title]), title: pick?.title,
+  out.push({cls: 'end', hold: true,
     html: `${pick && (pick.poster || (f.posters || {})[pick.title]) ? _posterImg(pick.poster || (f.posters || {})[pick.title], 96, 144, pick.media_type === 'music') : ''}
       ${hook?.challenge ? `<div class="wus-eyebrow">${th('story.next_up')}</div><p class="wus-text">${_s(hook.challenge)}</p>` : ''}
       ${s?.share_line ? `<p class="wus-share">${th('story.quoted', {text: s.share_line})}</p>` : ''}
@@ -564,152 +366,20 @@ function build(d) {
 }
 
 // ── playing it ──────────────────────────────────────────────────────────────
-// Each slide is its own layer in its own colours; the next one opens as a
-// circle from where the member tapped (a keypress: the middle), the last one
-// leaves when it has (jellyfin-wrapped, Remotion's overlapping scenes).
-const REVEAL_MS = 560, MAX_LAYERS = 3;
-// A speaker; .is-off on the button strikes it through (CSS).
-const SPEAKER = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
-  + '<path d="M11 5 6 9H3v6h3l5 4z"/><path class="wus-sound-on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'
-  + '<path class="wus-sound-x" d="m16 9 5 6m0-6-5 6"/></svg>';
-const _current = () => st.el?.querySelector('.wus-slides')?.lastElementChild || null;
-
-function _show(dir) {
+function _show() {
   const el = st.el;
   if (!el) return;
   clearTimeout(st.timer);
-  st.left = null;
   const sl = st.slides[st.i];
-  const dwell = dwellMs(sl.html);
-  const bars = el.querySelector('.wus-bars');
-  _vars(bars, {'--dwell': `${dwell}ms`});
-  bars.innerHTML = st.slides.map((_, k) => `<i class="wus-seg${k < st.i ? ' is-done'
-    : k === st.i ? ` is-on${sl.hold || REDUCED.matches ? ' is-hold' : ''}` : ''}"></i>`).join('');
-  const host = el.querySelector('.wus-slides');
-  const old = [...host.children];
-  old.slice(0, Math.max(0, old.length - MAX_LAYERS + 1)).forEach(o => o.remove());
-  const slide = document.createElement('section');
-  slide.className = `wus-slide wus-pal-${st.i % 6}`;
-  slide.innerHTML = `<div class="wus-deco" aria-hidden="true">${_deco(sl, periodLabel(st.data?.facts?.period))}</div>
-    <div class="wus-stage wus-s-${sl.cls}${REDUCED.matches ? '' : ' is-in'}">${sl.html}</div>`;
-  host.appendChild(slide);
-  slide.querySelectorAll('.wus-ring, .wus-dot').forEach((n, k) => _vars(n, {'--i': k}));
-  if (!REDUCED.matches) slide.querySelectorAll('.wus-h, .wus-arch').forEach(splitWords);
-  _paint(slide, sl.art);
-  const gone = () => old.forEach(o => o.remove());
-  if (!old.length || REDUCED.matches) gone();
-  else {
-    // The circle is a CSS animation (wusOpen) on the tap point's variables,
-    // so a hold pauses it like everything else on the slide.
-    const cls = dir === 'next' ? 'is-opening' : 'is-fading';
-    if (dir === 'next') {
-      const r = host.getBoundingClientRect();
-      const x = st.tap?.x ?? r.width / 2, y = st.tap?.y ?? r.height / 2;
-      _vars(slide, {'--cx': `${Math.round(x)}px`, '--cy': `${Math.round(y)}px`,
-                    '--cr': `${Math.ceil(Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y)))}px`});
-    }
-    slide.classList.add(cls);
-    const end = () => { clearTimeout(safety); slide.classList.remove(cls); gone(); };
-    // A browser that does not run the animation (a background tab) must
-    // never leave the new slide clipped away: it ends anyway.
-    const safety = setTimeout(end, REVEAL_MS + 150);
-    slide.addEventListener('animationend', e => { if (e.target === slide) end(); });
-  }
-  st.tap = null;
+  el.querySelector('.wus-bars').innerHTML = st.slides.map((_, k) =>
+    `<i class="wus-seg${k < st.i ? ' is-done' : k === st.i ? ' is-on' : ''}"></i>`).join('');
+  const stage = el.querySelector('.wus-stage');
+  stage.className = `wus-stage wus-s-${sl.cls}${REDUCED.matches ? '' : ' is-in'}`;
+  stage.innerHTML = sl.html;
   el.querySelector('.wus-share-btn')?.toggleAttribute('hidden', !sl.share);
-  slide.querySelectorAll('.wus-n[data-count]').forEach(n => { n.textContent = '0'; countTo(n, +n.dataset.count, 900); });
+  stage.querySelectorAll('.wus-n[data-count]').forEach(n => { n.textContent = '0'; countTo(n, +n.dataset.count, 900); });
   if (st.answered != null && sl.cls === 'quiz') _quizResult();
-  if (!sl.hold && !REDUCED.matches) _arm(dwellMs(sl.html));
-  if (dir) whoosh();
-  quietMusic(_backdrop(slide, sl));
-  _music();
-}
-
-// What moves behind a slide about a title (services/wrapup_openings,
-// wrapup_sound): an anime's opening, full-bleed WITH its sound - the music
-// steps aside; a film's trailer, muted, the music going on; otherwise the
-// title's characters as AniList draws them, or its scenes, as a collage of
-// five tilted cards. Never a cast photo. Returns whether an opening plays.
-function _backdrop(slide, sl) {
-  if (!slide || !sl?.title || !st.plan || slide.dataset.backdrop) return slide?.dataset.backdrop === 'opening';
-  const op = st.plan.openings?.[sl.title], tr = st.plan.trailers?.[sl.title], art = st.plan.art?.[sl.title];
-  const deco = slide.querySelector('.wus-deco');
-  if (!deco) return false;
-  if ((op || tr) && !REDUCED.matches) {
-    const v = document.createElement('video');
-    v.className = 'wus-bgvid';
-    v.loop = true; v.playsInline = true; v.preload = 'auto';
-    v.muted = !op || !soundOn();
-    v.setAttribute('aria-hidden', 'true');
-    v.src = `${(op || tr).url}#t=${Math.max(0, +(op || tr).start || 0)}`;
-    slide.classList.add('has-video', op ? 'is-opening-video' : 'is-trailer');
-    slide.dataset.backdrop = op ? 'opening' : 'trailer';
-    deco.prepend(v);
-    if (!st.paused) {
-      v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });   // no sound allowed: muted
-    }
-    return !!op && !v.muted;
-  }
-  if (art?.length) {
-    slide.dataset.backdrop = 'art';
-    slide.classList.add('has-art');
-    const wrap = document.createElement('div');
-    wrap.className = 'wus-collage';
-    wrap.setAttribute('aria-hidden', 'true');
-    art.slice(0, 5).forEach((u, k) => {
-      const img = document.createElement('img');
-      img.className = 'wus-card';
-      img.alt = '';
-      img.decoding = 'async';
-      img.src = proxyImg(u);
-      img.dataset.style = `--i:${k}`;
-      wrap.appendChild(img);
-    });
-    deco.prepend(wrap);
-    hydrateStyles(wrap);
-  }
-  return false;
-}
-
-// This slide's music (wrapup_sound.musicFor), and a moment's "now playing"
-// when it changes to a song with a name.
-function _music() {
-  const m = musicFor(st.slides[st.i], st.i, st.plan);
-  if (!m) return;
-  const changed = m.url !== st.playing;
-  st.playing = m.url;
-  cueSound(m);
-  const np = st.el?.querySelector('.wus-np');
-  if (!np || !changed || !soundOn() || !m.label) return;
-  np.textContent = t('story.now_playing', {label: m.label});
-  np.classList.add('is-on');
-  clearTimeout(st.npTimer);
-  st.npTimer = setTimeout(() => np.classList.remove('is-on'), 4500);
-}
-
-/** The speaker in the story's corner: sound on or off, remembered. */
-export function toggleWrapupSound() {
-  const on = !soundOn();
-  setSoundOn(on);
-  _soundButton();
-  if (on) { st.playing = null; _music(); }
-}
-function _soundButton() {
-  const b = st.el?.querySelector('.wus-sound');
-  if (!b) return;
-  const on = soundOn();
-  b.setAttribute('aria-pressed', String(on));
-  b.setAttribute('aria-label', t(on ? 'story.sound_off' : 'story.sound_on'));
-  b.classList.toggle('is-off', !on);
-}
-
-// The slide's clock: the time it has left survives a hold, so the bar and the
-// advance stay together (a hold used to restart the full reading time).
-function _arm(ms) {
-  clearTimeout(st.timer);
-  st.left = ms;
-  st.startedAt = Date.now();
-  if (!st.paused) st.timer = setTimeout(nextWrapupSlide, ms);
+  if (!sl.hold && !st.paused && !REDUCED.matches) st.timer = setTimeout(nextWrapupSlide, dwellMs(sl.html));
 }
 
 function _key(e) {
@@ -720,30 +390,9 @@ function _key(e) {
 }
 
 function _hold(on) {
-  if (!st.el || on === st.paused) return;
   st.paused = on;
-  st.el.classList.toggle('is-paused', on);
-  // CSS animations stop by the .is-paused rule; the reveal (Web Animations)
-  // by hand.
-  for (const a of st.el.querySelector('.wus-frame')?.getAnimations?.({subtree: true}) || []) {
-    if (typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation) continue;
-    if (on) a.pause(); else a.play();
-  }
-  st.el.querySelectorAll('.wus-bgvid').forEach(v => (on ? v.pause() : v.play().catch(() => {})));
-  if (on) {
-    clearTimeout(st.timer);
-    if (st.left != null) st.left = Math.max(0, st.left - (Date.now() - st.startedAt));
-  } else if (!st.slides[st.i]?.hold && !REDUCED.matches && st.left != null) {
-    st.startedAt = Date.now();
-    st.timer = setTimeout(nextWrapupSlide, st.left);
-  }
-}
-
-// A hidden tab is a paused story: it does not run on behind the member's back.
-function _visibility() {
-  if (!st.el) return;
-  if (document.hidden) { st.hiddenPause = !st.paused; _hold(true); holdSound(true); }
-  else { holdSound(false); if (st.hiddenPause) { st.hiddenPause = false; _hold(false); } }
+  if (on) clearTimeout(st.timer);
+  else if (st.el && !st.slides[st.i]?.hold && !REDUCED.matches) st.timer = setTimeout(nextWrapupSlide, dwellMs(st.slides[st.i].html));
 }
 
 // ── a slide as an image (UX design record, stage 3.6) ──────────────────────
@@ -864,52 +513,30 @@ export function playStory(data) {
   st.slides = build(data);
   st.i = 0;
   st.answered = null;
-  st.paused = false;
-  st.slides.forEach(sl => _artColors(sl.art));     // colours ready before their slide
-  st.plan = null; st.playing = null;
-  if (soundOn()) unlockSound();                     // inside the tap that opened it
-  const f = data.facts || {};
-  if (f.scope && f.period?.key) {
-    loadSoundPlan(f.scope, f.period.key).then(plan => {
-      if (st.data !== data || !st.el) return;
-      st.plan = plan;
-      quietMusic(_backdrop(_current(), st.slides[st.i]));
-      _music();
-    });
-  }
   const el = document.createElement('div');
   el.className = 'wus';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
   el.setAttribute('aria-label', t('story.dialog'));
   el.tabIndex = -1;
-  el.innerHTML = `<div class="wus-frame"><div class="wus-slides" aria-live="polite"></div>
-    <div class="wus-bars" aria-hidden="true"></div>
+  el.innerHTML = `<div class="wus-bars" aria-hidden="true"></div>
     <button type="button" class="wus-close" aria-label="${th('common.close')}" ${act('closeWrapupStory')}>×</button>
     <button type="button" class="wus-share-btn" aria-label="${th('story.share_slide')}" title="${th('story.share_slide')}" ${act('shareWrapupSlide')}>${th('story.share')}</button>
-    <button type="button" class="wus-sound" ${act('toggleWrapupSound')}>${SPEAKER}</button>
-    <div class="wus-np" aria-live="polite"></div>
+    <div class="wus-stage" aria-live="polite"></div>
     <button type="button" class="wus-zone wus-prev" aria-label="${th('story.prev')}" ${act('prevWrapupSlide', 'tap')}></button>
-    <button type="button" class="wus-zone wus-next" aria-label="${th('common.next')}" ${act('nextWrapupSlide', 'tap')}></button></div>`;
-  const frame = el.querySelector('.wus-frame');
+    <button type="button" class="wus-zone wus-next" aria-label="${th('common.next')}" ${act('nextWrapupSlide', 'tap')}></button>`;
   // Holding anywhere but a real button pauses; a tap on the sides moves on,
-  // unless it was the end of a hold (reading, not skipping). Where the
-  // finger came down is where the next slide opens from.
+  // unless it was the end of a hold (reading, not skipping).
   el.addEventListener('pointerdown', ev => {
     if (ev.target.closest('button:not(.wus-zone)')) return;
-    const r = frame.getBoundingClientRect();
-    st.tap = {x: ev.clientX - r.left, y: ev.clientY - r.top};
     st.downAt = Date.now(); _hold(true);
-    retrySound();                 // the browser said no to sound before: a tap lets it
   });
   el.addEventListener('pointerup', () => _hold(false));
   // The watermark: a screenshot of a slide says where it came from.
-  frame.appendChild(brandMark('wus-mark'));
+  el.appendChild(brandMark('wus-mark'));
   document.body.appendChild(el);
   document.addEventListener('keydown', _key);
-  document.addEventListener('visibilitychange', _visibility);
   st.el = el;
-  _soundButton();
   haptic('medium');
   _show();
   el.focus();          // the dialog, not a tap zone: no focus ring on open
@@ -918,36 +545,31 @@ export function playStory(data) {
 export function closeWrapupStory() {
   clearTimeout(st.timer);
   document.removeEventListener('keydown', _key);
-  document.removeEventListener('visibilitychange', _visibility);
-  if (st.el) stopSound();
-  clearTimeout(st.npTimer);
   st.el?.remove();
   st.el = null;
-  st.paused = false;
 }
 export function nextWrapupSlide(fromTap) {
   if (!st.el) return;
   if (fromTap === 'tap' && _wasHold()) { st.downAt = 0; return; }
   st.downAt = 0;
   if (st.i >= st.slides.length - 1) { clearTimeout(st.timer); return; }
-  st.i += 1; haptic('tick'); _show('next');
+  st.i += 1; haptic('tick'); _show();
 }
 export function prevWrapupSlide(fromTap) {
   if (!st.el) return;
   if (fromTap === 'tap' && _wasHold()) { st.downAt = 0; return; }
   st.downAt = 0;
   if (st.i === 0) return;
-  st.i -= 1; haptic('tick'); _show('prev');
+  st.i -= 1; haptic('tick'); _show();
 }
 
 function _quizResult() {
   const top = st.data?.facts?.top || [];
-  const slide = _current();
-  const out = slide?.querySelector('.wus-quiz-out');
+  const out = st.el?.querySelector('.wus-quiz-out');
   if (!out || !top.length) return;
   const right = st.answered === 0;
   out.textContent = t(right ? 'story.quiz_right' : 'story.quiz_wrong', {title: top[0].title});
-  slide.querySelectorAll('.wus-opt').forEach(b => b.disabled = true);
+  st.el.querySelectorAll('.wus-opt').forEach(b => b.disabled = true);
 }
 export function answerWrapupStory(i) {
   st.answered = +i;

@@ -10,7 +10,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 
 from src.database.models import User
 from src.routers.auth import get_current_user
@@ -184,16 +184,6 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
 
     facts, row = await current_facts(user, scope, period)
     story = row and row.get("story")
-    # One medium without a story of its own: the all-media story's slides of
-    # that medium (services/wrapup_story.slice_story) - written once, sliced.
-    if not story and scope != "all":
-        from src.services.wrapup_store import load
-        from src.services.wrapup_story import slice_story
-        whole = await run_read(load, user.id, "all", period)
-        story = slice_story(whole and whole.get("story"), scope)
-        if story:
-            row = {**(row or {}), "story_at": whole.get("story_at"), "story_source": whole.get("story_source"),
-                   "story_hash": facts.get("facts_hash")}
     # The page's words in the user's language (UX design record 3.8): the
     # insights' claims, the traits' evidence, the milestones' phrases. The
     # stored facts stay English - the curator reads them.
@@ -217,88 +207,8 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
         "household": await run_read(compare, user.id, scope, period, facts),
         "milestones": await run_read(_milestones, user.id, period, lang),
         "decades_prev": await run_read(_decades_prev, user.id, scope, period),
-        # every written story of a named period, and the one whose "ready"
-        # moment it is and that was not played yet (services/wrapup_shelf)
-        "shelf": await run_read(_shelf, user.id),
-        "fresh": await run_read(_fresh_key, user.id),
         **(await run_read(available, user.id)),
     }
-
-
-def _shelf(user_id: int) -> list:
-    from src.services.wrapup_shelf import archive
-    return archive(user_id)
-
-
-def _fresh_key(user_id: int):
-    from src.services.wrapup_shelf import fresh
-    cards = fresh(user_id)
-    return cards[0]["key"] if cards else None
-
-
-@router.get("/soundtrack")
-async def soundtrack(scope: str = "all", period: str = "30d", user: User = Depends(get_current_user)):
-    """What plays under the story (services/wrapup_sound): the hero track and
-    the music of each title, as signed same-origin URLs with where to start.
-    Empty when the server has nothing - the story then plays silent."""
-    from src.database.runner import run_read
-    from src.services import wrapup_sound as ws
-    _period(scope, period, await _zone(user))
-    picks = await run_read(ws.pick, user.id, scope, period)
-    try:
-        return ws.public(user.id, await ws.resolve(picks))
-    except RuntimeError:            # no signing key yet: no links to hand out
-        return {"hero": None, "titles": {}}
-
-
-@router.get("/audio/{kind}/{key}")
-async def audio(kind: str, key: str, request: Request, u: int = 0, exp: int = 0, sig: str = ""):
-    """One track or theme of a member's story, streamed from the media
-    server. No Bearer header (an <audio> element sends none): the signature
-    names the member, the item and the hour it ends; the member must still
-    be active. 404 for anything else, so the route says nothing about what
-    exists."""
-    from fastapi.responses import StreamingResponse
-    from src.database.runner import run_read
-    from src.services import wrapup_sound as ws
-    if not ws.verify(u, kind, key, exp, sig) or not await run_read(_active, u):
-        raise HTTPException(404, "not found")
-    try:
-        opened = await ws.open_stream(kind, key, request.headers.get("range"))
-    except Exception as e:  # noqa: BLE001 - the server is away: no music, not a 500
-        logger.info("[wrapup] audio %s %s not streamed: %s", kind, key, e)
-        opened = None
-    if not opened:
-        raise HTTPException(404, "not found")
-    status, headers, body, close = opened
-
-    async def chunks():
-        try:
-            async for chunk in body:
-                yield chunk
-        finally:
-            await close()      # the browser moved on: let the media server go too
-    return StreamingResponse(chunks(), status_code=status, headers=headers)
-
-
-def _active(user_id: int) -> bool:
-    from src.database.connection import get_db_session
-    with get_db_session() as db:
-        row = db.query(User.is_active).filter(User.id == int(user_id)).first()
-        return bool(row and row[0])
-
-
-@router.post("/seen")
-async def mark_seen(body: dict, user: User = Depends(get_current_user)):
-    """A story was played, or its bell item put off: that period is off the
-    bell and the sidebar opens on the member's own selection again."""
-    from src.database.runner import run_write
-    from src.services.wrapup_shelf import mark_seen as _mark
-    try:
-        await run_write(_mark, user.id, str(body.get("period") or ""))
-    except ValueError:
-        raise HTTPException(400, "unknown period")
-    return {"ok": True}
 
 
 def _decades_prev(user_id: int, scope: str, period: str):
