@@ -70,7 +70,9 @@ _ELIGIBLE_HOURS = 3
 #     held the nights, ISO weeks for the ritual (real months found none)
 # 17: devices by their kind (TV, computer, ...), never their own name
 # 18: consensus carries the duel - one title, your place and the crowd's
-FACTS_VERSION = 18
+# 19: extras for the story's slides - how many titles, artists, tracks and
+#     albums ("1 of 48"), fan since / member since, the top album
+FACTS_VERSION = 19
 
 
 @dataclass(frozen=True)
@@ -406,6 +408,7 @@ def build_wrapup_facts(user_id: int, scope: str, period_key: str,
             # the server is the owner's to fill and to prune
             out["velocity"] = _sections.library_velocity(db, period, types)
         out["look_ahead"] = _look_ahead(db, user_id, types)
+        out["extras"] = _extras(db, W, ms, base, user_id, types, titles)
 
     if period.key.startswith("season:") and "anime" in types:
         with get_db_session() as db:
@@ -473,7 +476,7 @@ def facts_hash(facts: dict) -> str:
     """The identity of the numbers: what a story was written for. Ignores the
     time of computation and anything decorative attached afterwards."""
     core = {k: v for k, v in facts.items()
-            if k not in ("generated_at", "facts_hash", "drift", "river", "posters")}
+            if k not in ("generated_at", "facts_hash", "drift", "river", "posters", "extras")}
     return hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode(),
                         usedforsecurity=False).hexdigest()
 
@@ -944,6 +947,46 @@ def _music(db, W, ms, user_id, base, period) -> dict:
                             "plays": int(rep[3])}
     if fav and fav[0]:
         out["best_rated_artist"] = fav[0]
+    return out
+
+
+def _extras(db, W, ms, base, user_id: int, types, titles: list) -> dict:
+    """What the story's slides put next to a number (Spotify's "of 2,917
+    titles", Apple's "fan since"): how many different titles, series, films,
+    artists, tracks and albums the period held; the year the member first
+    played the period's number one and their first play at all; the top
+    album. Presentation only - kept out of facts_hash, so a story written
+    before these existed is not "out of date"."""
+    from sqlalchemy import distinct, func
+    key = func.coalesce(W.series_title, W.title)
+    out: dict = {"counts": {}}
+    c = out["counts"]
+    c["titles"] = db.query(func.count(distinct(key))).filter(*base).scalar() or 0
+    video_series = [t for t in types if t in ("show", "anime")]
+    if video_series:
+        c["series"] = (db.query(func.count(distinct(W.series_title)))
+                       .filter(*base[:3], W.media_type.in_(video_series), *base[4:]).scalar() or 0)
+    if "movie" in types:
+        c["films"] = db.query(func.count(distinct(W.title))).filter(*base[:3], W.media_type == "movie", *base[4:]).scalar() or 0
+    if "music" in types:
+        mb = (*base[:3], W.media_type == "music", *base[4:])
+        c["artists"] = db.query(func.count(distinct(W.series_title))).filter(*mb).scalar() or 0
+        c["tracks"] = db.query(W.title, W.series_title).filter(*mb).distinct().count()
+        c["albums"] = db.query(func.count(distinct(W.album))).filter(*mb, W.album.isnot(None)).scalar() or 0
+        album = (db.query(W.album, func.max(W.series_title), func.sum(ms), func.count())
+                 .filter(*mb, W.album.isnot(None)).group_by(W.album)
+                 .order_by(func.sum(ms).desc()).first())
+        if album and album[3] >= 3:
+            out["top_album"] = {"album": album[0], "artist": album[1], "hours": _h(album[2]), "plays": int(album[3])}
+    if titles:
+        top = titles[0]
+        first = (db.query(func.min(W.viewed_at)).filter(W.user_id == user_id, key == top["title"],
+                                                        W.media_type == top["media_type"]).scalar())
+        if first:
+            out["since"] = {"title": top["title"], "year": first.year}
+    first_ever = db.query(func.min(W.viewed_at)).filter(W.user_id == user_id, a_play(W)).scalar()
+    if first_ever:
+        out["member_since"] = first_ever.year
     return out
 
 

@@ -119,6 +119,16 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 })();
 """
 
+SLICED = r"""
+const tick = () => new Promise(r => setTimeout(r, 0));
+(async () => {
+  location.hash = '#wrapup';
+  REPLY.story = {version: 2, sliced_from: 'all', slides: []};
+  await loadWrapup(); await tick();
+  console.log(JSON.stringify({play: calls.play}));
+})();
+"""
+
 
 def run(script: str) -> dict:
     body = re.sub(r"^import .*$", "", JS, flags=re.M).replace("export async function", "async function") \
@@ -180,6 +190,9 @@ if node:
     check("nothing fresh: one request on the remembered selection, nothing played, nothing marked",
           len(q.get("urls") or []) == 1 and "scope=music" in q["urls"][0] and q.get("play") == 0
           and q.get("posts") == [], q)
+    sliced = run(SLICED)
+    check("a story borrowed from all media (one medium's tab) does not play by itself",
+          sliced.get("play") == 0, sliced)
 else:
     print("  (node not installed - skipped)")
 

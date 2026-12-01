@@ -94,22 +94,24 @@ console.log(JSON.stringify({
         print(r.stderr[:1500])
     res = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {}
     cls = res.get("cls") or []
-    check("the period is told in order: number, prediction, reveal, rhythm, the curator's slides, "
+    check("the period is told in order: number, prediction, reveal, the top five, rhythm, the curator's slides, "
           "roast and toast, who you were, the send-off",
-          cls == ["open", "quiz", "reveal", "rhythm", "beat beat-court", "beat beat-balance",
-                  "beat beat-twist", "pair", "identity", "end"])
+          cls == ["open", "quiz", "reveal", "top5", "rhythm", "beat beat-court", "beat beat-balance",
+                  "beat beat-twist", "pair", "identity", "end"], cls)
     html = res.get("html") or []
     check("the identity comes last of the story, after the evidence",
-          "The Loyal Contrarian" in html[8] and "The Loyal Contrarian" not in "".join(html[:8]))
+          "The Loyal Contrarian" in html[9] and "The Loyal Contrarian" not in "".join(html[:9]))
     check("the court slide draws the debate bars, the balance slide the GB bars",
-          "wus-ct-you" in html[4] and "wus-bal-in" in html[5])
-    check("a slide's text is escaped", "&lt;b&gt;The twist&lt;/b&gt;" in html[6] and "<b>The twist" not in html[6])
+          "wus-ct-you" in html[5] and "wus-bal-in" in html[6])
+    check("a slide's text is escaped", "&lt;b&gt;The twist&lt;/b&gt;" in html[7] and "<b>The twist" not in html[7])
     check("no artwork, no empty frame: a poster only when there is a picture",
-          "<img" not in html[4] and '<img src="https://image.tmdb.org/t/p/w500/sev.jpg">' in html[2]
-          and '<img src="https://x/stalker.jpg">' in html[9])
+          "<img" not in html[5] and '<img src="https://image.tmdb.org/t/p/w500/sev.jpg">' in html[2]
+          and '<img src="https://x/stalker.jpg">' in html[10])
     check("the quiz offers the top titles; the end offers sharing and the details",
-          all(t in html[1] for t in ("Severance", "Heat", "Dune")) and 'data-action="shareWrapup"' in html[9]
-          and 'data-action="closeWrapupStory"' in html[9])
+          all(t in html[1] for t in ("Severance", "Heat", "Dune")) and 'data-action="shareWrapup"' in html[10]
+          and 'data-action="closeWrapupStory"' in html[10])
+    check("the top five follow the number one, in order, with their hours",
+          html[3].index("Severance") < html[3].index("Heat") < html[3].index("Dune") and "20 hours" in html[3], html[3][:300])
     check("a quiet period without a written story is short, told from the insight cards",
           res.get("quiet") == ["open", "reveal", "beat beat-open", "end"]
           and "Three hours." in res["quietHtml"][2])
@@ -135,7 +137,7 @@ console.log(JSON.stringify({
     check("two colours: the bigger one is the background, the other the accent",
           mixed.get("bg", "").startswith("hsl(22") and mixed.get("accent", "").startswith("hsl(4"), mixed)
     check("the slides about a title (the reveal, who you were, the pick to end on) carry its cover",
-          res.get("arts") == [False, False, True, False, False, False, False, False, True, True], res.get("arts"))
+          res.get("arts") == [False, False, True, False, False, False, False, False, False, True, True], res.get("arts"))
     check("...and is left out under four known axes", res.get("radarThin") == "" and len(res.get("axesThin", [])) < 4)
 else:
     print("  (node not installed - render checked statically)")

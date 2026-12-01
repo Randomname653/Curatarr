@@ -388,14 +388,52 @@ export function asOf(p) {
   return t('story.as_of', {date: d.toLocaleDateString(loc(), {day: 'numeric', month: 'long'})});
 }
 
+// "#1 of 48 series" and "first played in 2019" under the number one: a
+// number means something next to how many it beat (Spotify's "of 2,917
+// titles", Apple's "fan since"). The counts are the period's (facts extras).
+function _rankLine(x, ex, period) {
+  const c = ex.counts || {};
+  const n = x.media_type === 'music' ? c.artists : x.media_type === 'movie' ? c.films : c.series || c.titles;
+  const parts = [];
+  if (n > 1) parts.push(t('story.rank_of', {n: n.toLocaleString(loc())}));
+  const y = ex.since?.title === x.title ? ex.since.year : null;
+  const start = new Date(period?.start || '').getFullYear();
+  if (y && start && y < start) parts.push(t('story.since', {y}));
+  return parts.length ? `<p class="wus-text wus-quiet">${_s(parts.join(' · '))}</p>` : '';
+}
+
+// Month by month (Apple's top artist per month, Spotify 2024's "phases"):
+// each month's title of the month, and where one nanogenre held most of the
+// month's hours, that month's phase. Only for a period of three months and
+// more (facts of_the_month needs a title to own its month).
+const PHASE_SHARE = 0.4;
+function _months(f) {
+  const rows = f.of_the_month || [];
+  if (rows.length < 3) return null;
+  const by = f.nanogenres?.by_month || {};
+  const items = rows.slice(-12).map(r => {
+    const g = by[r.month] || {};
+    const total = Object.values(g).reduce((a, b) => a + b, 0);
+    const [name, h] = Object.entries(g).sort((a, b) => b[1] - a[1])[0] || [];
+    const month = new Date(Date.UTC(r.year, +String(r.month).slice(5) - 1, 1)).toLocaleDateString(loc(), {month: 'short', timeZone: 'UTC'});
+    return {month, title: r.title, phase: name && total && h / total >= PHASE_SHARE ? name : null};
+  });
+  return {cls: 'months', share: items.map(i => `${i.month}: ${i.title}`).join(' · '),
+    html: `<div class="wus-eyebrow">${th('story.months')}</div>
+      <ul class="wus-months">${items.map(i => `<li><span class="wus-months-m">${_s(i.month)}</span><span class="wus-months-t">${_s(i.title)}</span>${
+        i.phase ? `<span class="wus-months-p">${th('story.phase', {name: i.phase})}</span>` : ''}</li>`).join('')}</ul>`};
+}
+
 function build(d) {
-  const f = d.facts || {}, s = d.story || null, tp = f.tempo || {}, out = [];
+  const f = d.facts || {}, s = d.story || null, tp = f.tempo || {}, out = [], ex = f.extras || {};
   const label = periodLabel(f.period), period = _s(label), cutoff = asOf(f.period);
   if (tp.hours) {
     const days = tp.hours / 24;
     out.push({cls: 'open', share: `${_hours(tp.hours)} — ${label}`,
       html: `<div class="wus-eyebrow">${period}${cutoff ? ` · ${_s(cutoff)}` : ''}</div><div class="wus-big"><span class="wus-n" data-count="${Math.round(tp.hours)}">${Math.round(tp.hours).toLocaleString(loc())}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(tp.hours)})}</span></div>
-        <p class="wus-text">${days >= 1 ? `${th('story.full_days', {n: days, x: _fmt(days)})} ` : ''}${th('story.plays_on_days', {plays: tp.plays ?? '', days: tp.active_days ?? ''})}</p>`});
+        <p class="wus-text">${days >= 1 ? `${th('story.full_days', {n: days, x: _fmt(days)})} ` : ''}${th('story.plays_on_days', {plays: tp.plays ?? '', days: tp.active_days ?? ''})}</p>
+        ${ex.member_since && String(f.period?.key || '').startsWith('year:') && ex.member_since < +String(f.period.key).slice(5)
+          ? `<p class="wus-text wus-quiet">${th('story.member_since', {y: ex.member_since})}</p>` : ''}`});
   }
   const top = f.top || [];
   if (top.length >= 3) {
@@ -409,8 +447,27 @@ function build(d) {
     const x = top[0];
     out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: (f.posters || {})[x.title], title: x.title,
       html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 140, x.media_type === 'music' ? 140 : 210, x.media_type === 'music') : ''}
-        <h2 class="wus-h">${_s(x.title)}</h2><div class="wus-big"><span class="wus-n" data-count="${Math.round(x.hours)}">${Math.round(x.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(x.hours)})}</span></div>`});
+        <h2 class="wus-h">${_s(x.title)}</h2><div class="wus-big"><span class="wus-n" data-count="${Math.round(x.hours)}">${Math.round(x.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(x.hours)})}</span></div>
+        ${_rankLine(x, ex, f.period)}`});
   }
+  // Spotify's block: the number one, then the five it led (Top Songs, Top Artists).
+  if (top.length >= 3) {
+    out.push({cls: 'top5', share: top.slice(0, 5).map((x, i) => `${i + 1}. ${x.title}`).join(' · '),
+      html: `<div class="wus-eyebrow">${period}</div><h2 class="wus-h">${th('story.top5')}</h2>
+        <ol class="wus-top5">${top.slice(0, 5).map((x, i) => `<li><span class="wus-top5-n">${i + 1}</span>
+          ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 44, x.media_type === 'music' ? 44 : 66, x.media_type === 'music') : '<span class="wus-top5-ph"></span>'}
+          <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}</ol>`});
+  }
+  const al = ex.top_album;
+  if (al?.album) {
+    out.push({cls: 'album', share: `${al.album} — ${al.artist || ''}`, title: al.artist, art: (f.posters || {})[al.artist],
+      html: `<div class="wus-eyebrow">${th('story.top_album')}</div><h2 class="wus-h">${_s(al.album)}</h2>
+        ${al.artist ? `<p class="wus-text">${_s(al.artist)}</p>` : ''}
+        <div class="wus-big"><span class="wus-n" data-count="${al.plays}">${al.plays}</span><span class="wus-unit">${th('story.plays_unit', {n: al.plays})}</span></div>
+        ${ex.counts?.albums > 1 ? `<p class="wus-text wus-quiet">${th('story.of_albums', {n: ex.counts.albums})}</p>` : ''}`});
+  }
+  const months = _months(f);
+  if (months) out.push(months);
   if (tp.by_day_h && Object.keys(tp.by_day_h).length >= 5) {
     const bd = tp.biggest_day || {};
     out.push({cls: 'rhythm', share: t('story.rhythm_share', {n: tp.active_days, run: tp.longest_streak_days}),

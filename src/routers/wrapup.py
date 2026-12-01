@@ -184,6 +184,16 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
 
     facts, row = await current_facts(user, scope, period)
     story = row and row.get("story")
+    # One medium without a story of its own: the all-media story's slides of
+    # that medium (services/wrapup_story.slice_story) - written once, sliced.
+    if not story and scope != "all":
+        from src.services.wrapup_store import load
+        from src.services.wrapup_story import slice_story
+        whole = await run_read(load, user.id, "all", period)
+        story = slice_story(whole and whole.get("story"), scope)
+        if story:
+            row = {**(row or {}), "story_at": whole.get("story_at"), "story_source": whole.get("story_source"),
+                   "story_hash": facts.get("facts_hash")}
     # The page's words in the user's language (UX design record 3.8): the
     # insights' claims, the traits' evidence, the milestones' phrases. The
     # stored facts stay English - the curator reads them.

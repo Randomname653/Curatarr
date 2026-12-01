@@ -2096,6 +2096,22 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-unit { font-size: calc(5.6 * var(--u)); color: var(--text2); font-weight: 600; }
 .wus-text { font-size: calc(4.5 * var(--u)); line-height: 1.45; color: var(--text); margin: 0; max-width: 34em; }
 .wus-share { font-size: calc(4.8 * var(--u)); font-style: italic; color: var(--amber2); margin: 0; }
+.wus-quiet { color: var(--text2); font-size: calc(3.9 * var(--u)); }
+/* Top 5 and month by month: big rank numbers, one row each (Spotify's lists). */
+.wus-top5, .wus-months { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column;
+  gap: calc(2.4 * var(--u)); }
+.wus-top5 li { display: grid; grid-template-columns: calc(8 * var(--u)) calc(11 * var(--u)) 1fr auto; align-items: center;
+  gap: calc(2.6 * var(--u)); }
+.wus-top5-n { font-size: calc(8 * var(--u)); font-weight: 800; color: var(--amber); line-height: 1; font-variant-numeric: tabular-nums; }
+.wus-slide .wus-top5 .poster-img { width: calc(11 * var(--u)) !important; }
+.wus-top5-ph { width: calc(11 * var(--u)); height: calc(11 * var(--u)); border-radius: 4px; background: var(--bg3); }
+.wus-top5-t { font-size: calc(4.4 * var(--u)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wus-top5-h { font-size: calc(3.4 * var(--u)); color: var(--text2); white-space: nowrap; }
+.wus-months li { display: grid; grid-template-columns: calc(11 * var(--u)) 1fr; column-gap: calc(2.6 * var(--u));
+  align-items: baseline; }
+.wus-months-m { font-size: calc(3.4 * var(--u)); font-weight: 700; color: var(--amber); text-transform: uppercase; }
+.wus-months-t { font-size: calc(4.2 * var(--u)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wus-months-p { grid-column: 2; font-size: calc(3.2 * var(--u)); color: var(--text2); }
 /* Posters scale with the frame; the helper's pixel size is the fallback. */
 .wus-slide .poster-img, .wus-slide .poster-ph { width: calc(34 * var(--u)) !important; height: auto !important;
   box-shadow: 0 calc(2 * var(--u)) calc(7 * var(--u)) color-mix(in srgb, black 40%, transparent); }

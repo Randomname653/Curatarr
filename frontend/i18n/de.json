@@ -1300,6 +1300,7 @@
   "other": "{ord} Anime-Serie beendet"
  },
  "milestone.artists": "{num} verschiedene Künstler gehört",
+ "milestone.tracks": "{num} verschiedene Songs gehört",
  "milestone.episodes": "{num} Folgen geschaut",
  "milestone.films": {
   "one": "Erster Film geschaut",
@@ -2431,6 +2432,18 @@
  "story.of_ten": "{x} von 10",
  "story.plays_on_days": "{plays} Wiedergaben an {days} Tagen.",
  "story.as_of": "Stand: {date}",
+ "story.member_since": "Deine Geschichte hier begann {y}.",
+ "story.months": "Monat für Monat",
+ "story.of_albums": "Von {n} Alben.",
+ "story.phase": "{name}-Phase",
+ "story.plays_unit": {
+  "one": "Wiedergabe",
+  "other": "Wiedergaben"
+ },
+ "story.rank_of": "Platz 1 von {n}",
+ "story.since": "Zum ersten Mal {y}",
+ "story.top5": "Deine Top 5",
+ "story.top_album": "Dein Top-Album",
  "story.now_playing": "Läuft: {label}",
  "story.sound_off": "Ton ausschalten",
  "story.sound_on": "Ton einschalten",
@@ -2781,6 +2794,7 @@
  "wrapup.mostly": "meist „{reason}“",
  "wrapup.ms_kind.anime": "Beendete Anime",
  "wrapup.ms_kind.artists": "Künstler",
+ "wrapup.ms_kind.tracks": "Songs",
  "wrapup.ms_kind.episodes": "Folgen",
  "wrapup.ms_kind.films": "Filme",
  "wrapup.ms_kind.hours": "Stunden",

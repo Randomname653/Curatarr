@@ -43,6 +43,12 @@ Condensed release history, newest first.
   on Jellyfin a quarter in. Songs cross-fade, a quiet whoosh opens each slide, "Now playing"
   names the song, and the speaker in the corner turns it off (remembered). The links are
   signed for you, the song and two hours; Plex and Jellyfin keep their tokens.
+- **New:** more of the story in Spotify's and Apple's manner: your number one says how many it
+  beat and since when ("#1 of 48 · First played in 2023"), your top five follow it, music
+  gets a top album slide, and a longer period runs month by month with the genre phase a
+  month was in. A year opens with when your story here began. Milestones count different
+  songs heard (100 up to 10,000). One medium's tab (Anime, say) tells the all-media story's
+  slides of that medium instead of having none.
 
 ---
 

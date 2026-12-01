@@ -265,7 +265,8 @@ function _quizDue() {
   try { return !(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).includes(_seenKey()); } catch (_) { return false; }
 }
 function _storyDue() {
-  if (wu.data?.story?.version !== 2) return false;
+  // a story borrowed from all media (one medium's tab) plays on request only
+  if (wu.data?.story?.version !== 2 || wu.data.story.sliced_from) return false;
   try { return !(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).includes(_seenKey()); } catch (_) { return false; }
 }
 // The paced story (wrapup_story.js); the page below is its Explore view.
@@ -523,7 +524,7 @@ function _household(d) {
 
 // ── milestones (services/milestones): the whole history, newest first ─────
 const _cap = s => String(s || '').replace(/^./, c => c.toUpperCase());
-const _MS_KINDS = ['films', 'series', 'anime', 'episodes', 'hours', 'artists', 'years'];
+const _MS_KINDS = ['films', 'series', 'anime', 'episodes', 'hours', 'artists', 'tracks', 'years'];
 const _msKind = k => (_MS_KINDS.includes(k) ? t(`wrapup.ms_kind.${k}`) : k);
 
 function _msDate(iso) {
