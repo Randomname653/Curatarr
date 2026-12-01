@@ -90,6 +90,11 @@ HOST_RAM_BASE_GB = 6.0          # OS + Curatarr + Ollama itself, before any offl
 MAX_VERDICT_SHARE = 0.75        # one verdict on more titles than this = a degenerate judge
 MIN_DEGENERATE_N = 10           # too few verdicts to call it either way
 MIN_CUT_N = 20                  # from this many verdicts on, a judge that never says CUT is degenerate
+# A judge that cuts more than half the titles. The reference cuts 20-26 %,
+# every catalog run stays at or under 38 %; the floods sat at 60-80 %
+# (qwen3.5:9b, nemotron-3.5-lightning, qwen3:14b, qwen3.6:35b-a3b, qwen3:8b)
+# and passed MAX_VERDICT_SHARE whenever they stayed under 75 % (2026-12-01).
+MAX_CUT_SHARE = 0.5
 DEFAULT_SERVER = "fa-auto_kv-f16"
 TIER_METHOD = "llama_fit_target"
 TIER_OVERRUN_TOL_MIB = 256
@@ -314,7 +319,17 @@ def degenerate(run: dict) -> str:
         return f"degenerate judge: {n} of {len(rows)} verdicts are {verdict}"
     if len(rows) >= MIN_CUT_N and not counts.get("CUT"):
         return f"degenerate judge: no CUT in {len(rows)} verdicts"
+    if counts.get("CUT", 0) / len(rows) > MAX_CUT_SHARE:
+        return f"degenerate judge: CUT on {counts['CUT']} of {len(rows)} titles"
     return ""
+
+
+def quality_ko(run: dict) -> str:
+    """Why a quality run cannot be offered, or empty: a failed gate, judge
+    or monologue check, else a degenerate verdict spread. The matrix and the
+    bench's own run loop (no quantised-KV passes behind a K.O.) both ask."""
+    ok, why = quality_ok(run.get("metrics") or {})
+    return why if not ok else degenerate(run)
 
 
 def quality_score(by_scorer: dict) -> dict:
@@ -378,10 +393,8 @@ def build(ledger: Ledger, reference_ref: str = "gemma4:31b",
         # scored one and left the MoE provisional (2026-11-28).
         if s.get("items", "sub40") != "sub40":
             continue
-        ok, why = quality_ok(q["metrics"])
-        degen = degenerate(q) if ok else ""
-        if degen:
-            ok, why = False, degen
+        why = quality_ko(q)
+        ok = not why
         agr = agreement(q, ref_run) if ref_run and q is not ref_run else (
             {"n": 0, "exact_pct": 100.0, "side_pct": 100.0} if q is ref_run else {})
         entry = {"ok": ok, "why": why, "agreement": agr, "run_id": q["id"],

@@ -112,7 +112,13 @@ def gpu_layers(path, since: int) -> dict:
     ("load_tensors: offloaded 17/36 layers to GPU"). It counts what really
     sits on the card, where /api/ps under-reports the new gemma4 format so
     badly that its share is useless (gemma4:e4b-it-qat: ps 3.1 GB, card
-    4.7 GB, 2026-10-20). Empty when the log has no such line."""
+    4.7 GB, 2026-10-20). Empty when the log has no such line.
+
+    A load can log several models: since Ollama 0.40.19 gemma4:12b brings
+    a 423 M MTP draft model that loads AFTER the main one ("offloaded 5/5").
+    Taking the last line made the 12b's 4 GB cell 100 % on the GPU while
+    its 49 layers sat 1 on the card (2026-11-28). The main model is the one
+    with the most layers; among equals, the latest load."""
     if not path:
         return {}
     try:
@@ -124,7 +130,8 @@ def gpu_layers(path, since: int) -> dict:
     hits = LAYERS_RE.findall(tail)
     if not hits:
         return {}
-    on, total = (int(x) for x in hits[-1])
+    splits = [(int(a), int(b)) for a, b in hits]
+    on, total = max(reversed(splits), key=lambda s: s[1])
     return {"gpu_layers": [on, total],
             "gpu_share_layers_pct": round(100 * on / total) if total else None}
 

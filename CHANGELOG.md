@@ -24,6 +24,10 @@ Condensed release history, newest first.
 - **Fixed:** after the deletion model switch the bell now says it is done, as it promised: what
   judges deletions where now, whether runs still wait for the PC, and which old model still
   takes disk space. Before, the "Changing the deletion model" notice only disappeared (#394).
+- **Fixed:** the setup no longer suggests the separate deletion model on 4 GB cards. A misread
+  benchmark log made it look as if gemma4:12b fit there; it runs too slowly, with 1 of its 49
+  layers on the card. From 6 GB up nothing changes. The benchmark also rules out judges that
+  cut more than half the titles.
 
 ---
 
