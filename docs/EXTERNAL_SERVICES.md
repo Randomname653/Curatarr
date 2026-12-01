@@ -148,7 +148,6 @@ SoulSync) are not listed: they are yours.
 - **Key:** `OPENSUBTITLES_API_KEY` ([get one](https://www.opensubtitles.com/en/consumers))
 - **Off:** leave `OPENSUBTITLES_API_KEY` empty
 - **Attribution:** Free API: 5 subtitle downloads a day without an account, 20 with a free one; VIP raises it. Curatarr counts its downloads against OPENSUBTITLES_DAILY_BUDGET and stops first.
-- **Support the project:** https://www.opensubtitles.com/en/vip
 
 ## Wrapup
 

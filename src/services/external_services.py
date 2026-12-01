@@ -120,7 +120,7 @@ SERVICES: list = [
      "purpose": "Dialogue lines for the curator when a title has no subtitle file.",
      "sends": "The IMDb id with season and episode, the languages; the API key and, if set, your login.",
      "key": "OPENSUBTITLES_API_KEY", "key_url": "https://www.opensubtitles.com/en/consumers", "switch": "",
-     "hosts": ["api.opensubtitles.com"], "terms_url": None, "attribution": "Free API: 5 subtitle downloads a day without an account, 20 with a free one; VIP raises it. Curatarr counts its downloads against OPENSUBTITLES_DAILY_BUDGET and stops first.", "support_url": 'https://www.opensubtitles.com/en/vip'},
+     "hosts": ["api.opensubtitles.com"], "terms_url": None, "attribution": "Free API: 5 subtitle downloads a day without an account, 20 with a free one; VIP raises it. Curatarr counts its downloads against OPENSUBTITLES_DAILY_BUDGET and stops first.", "support_url": None},
     {"id": "artwork", "name": "TheTVDB & fanart.tv artwork", "site": "https://fanart.tv", "logo": None,
      "group": "metadata",
      "purpose": "Posters and pictures your Sonarr and Radarr point to, through Curatarr's image proxy.",
