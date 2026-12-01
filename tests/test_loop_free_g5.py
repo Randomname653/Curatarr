@@ -353,7 +353,8 @@ check("no cache call ran on the loop thread",
 print("cache helpers")
 loop_threads.clear()
 mcache = _ThreadCache()
-mcache.store["mb:artist:solstice"] = {"mbid": "good", "name": "Solstice"}
+# a hit of the current name search (an older one is searched again: no guessing between namesakes)
+mcache.store["mb:artist:solstice"] = {"mbid": "good", "name": "Solstice", "qv": mmeta._MB_QUERY_VERSION}
 
 
 async def _mb_hit():
@@ -368,7 +369,7 @@ try:
 finally:
     mmeta.MetadataCache = saved_mc
 check("musicbrainz: the cache hit is served, no cache call on the loop thread",
-      out == {"mbid": "good", "name": "Solstice"} and mcache.threads
+      out == {"mbid": "good", "name": "Solstice", "qv": mmeta._MB_QUERY_VERSION} and mcache.threads
       and loop_threads[0] not in mcache.threads)
 
 loop_threads.clear()
