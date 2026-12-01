@@ -101,6 +101,10 @@ Condensed release history, newest first.
   required notice, Last.fm, MyAnimeList, AniList, MusicBrainz and OMDb as sources, and
   Wikipedia's CC BY-SA 4.0 line, each with a link, as those services' terms ask. The README's
   credits name MyAnimeList too.
+- **Fixed:** the README's privacy notes now say what was missing: the Ollama registry check, the
+  Plex watchlist title and Wrap-Up trailers also leave the server; which services' terms bind
+  your own keys; how long raw answers, finished profiles and pictures are kept; that the two
+  anime lists and the Discogs dump have no off-switch yet.
 - **Security:** an API key that travels in a URL (TMDB, OMDb, Last.fm take it as `?api_key=`)
   can no longer reach the log: every line and traceback is scrubbed of `api_key=`,
   `apikey=`, `token=` and `client_secret=` values before it is written, and a refused TMDB

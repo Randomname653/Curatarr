@@ -544,20 +544,49 @@ These are the options most people change:
 - **Every outside service, listed.** [docs/EXTERNAL_SERVICES.md](docs/EXTERNAL_SERVICES.md)
   names each one, what it is for, exactly what it receives, where its
   key comes from, its terms and how to support it; the setup wizard and
-  Settings → Integrations show the same list ("Where your data goes").
-  The Wrap-Up story's extras ask by id only: anime openings from
-  animethemes.moe (off by default), character art from AniList and
-  scene stills from TMDB — each a switch.
+  Settings → Integrations show the same list ("Where your data goes"),
+  and a test fails when the code reaches a host the list does not name.
+  Your browser never talks to any of them: pictures come through
+  Curatarr's own image proxy.
+- **Three more things leave the server, each with a reason.** The model
+  update check asks the Ollama registry about the models you run (their
+  names go in the request). The "add to Plex watchlist" button sends the
+  title to plex.tv under that member's own account. Wrap-Up trailers on
+  Plex stream from Plex's trailer CDN, asked by the server alone.
+- **Your own keys, their terms.** TMDB, OMDb, Last.fm, Spotify,
+  OpenSubtitles and MyAnimeList each need a key you register yourself,
+  and each service's terms apply to that key — TMDB, OMDb, AniList,
+  Deezer and MusicBrainz allow private, non-commercial use. TMDB, OMDb
+  and Last.fm take the key as `?api_key=` in the request URL; Curatarr
+  scrubs `api_key=`, `apikey=`, `token=` and `client_secret=` values from
+  every log line and traceback before it is written.
+- **What Curatarr keeps of what they answered.** Raw API answers are
+  kept for 90 days and then deleted (a daily job). The curator's finished
+  profile of a title — Curatarr's own text, built from those answers — is
+  kept until its sources change, not by calendar. Pictures fetched for
+  the cards sit in `data/cache/images/` up to `IMAGE_CACHE_MAX_MB`
+  (1 GB), oldest first out.
+- **The Wrap-Up story's extras ask by id only.** Anime openings from
+  animethemes.moe are off by default (`WRAPUP_OPENINGS`, until AnimeThemes
+  confirms apps may stream them); character art from AniList and scene
+  stills from TMDB are on (`WRAPUP_CHARACTERS`). A film's trailer on Plex
+  has no switch of its own: no trailer in Plex, no clip.
+- **Credits.** The **Credits** button in the sidebar shows every member
+  what the services' terms ask for, among them TMDB's notice below and
+  Wikipedia's CC BY-SA 4.0. The curator reads Wikipedia's article text as
+  evidence and may paraphrase it; it does not show the article.
 - **TMDB:** this product uses the TMDB API but is not endorsed or
   certified by TMDB.
 - **The setup wizard shows the services' logos** by fetching them from
   each service's own website (or from your arr apps on the LAN) while it
   runs; nothing about you goes with the request, and none ships with
   Curatarr.
-- **Bulk downloads and the update check carry nothing of yours.** The
-  anime id mappings (from GitHub) and the Discogs data dump are fetched
-  whole. The update check asks GitHub's API anonymously, at most hourly,
-  whether a newer build exists; `UPDATE_CHECK=false` turns it off.
+- **Bulk downloads and the update check carry nothing of yours.** Two
+  anime id lists from GitHub (Anime-Lists and the anime-offline-database,
+  weekly) and the Discogs data dump (monthly) are fetched whole,
+  anonymously. The update check asks GitHub's API at most hourly whether
+  a newer build exists; `UPDATE_CHECK=false` turns it off. The
+  downloads have no switch yet.
 - **Subtitle sources are opt-in.** Dialogue signals come from the file
   Plex already holds whenever one exists. OpenSubtitles is only contacted
   if you configure a key, matched by IMDb id (no title guessing), under a
