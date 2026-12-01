@@ -576,6 +576,32 @@ console.log(JSON.stringify({first: run(3, 0, 'in'), last: run(2, 1, 'in'), only:
         check("focus elsewhere is left alone", out.get("elsewhere") is None)
 
 
+# ── 9. Setup step dots: "done" is not colour alone ─────────────────────────
+
+def test_setup_dot_done_state():
+    """A finished step differed from a pending one only by a slightly
+    brighter text colour and border (WCAG 1.4.1). It now carries a check
+    mark and a visually hidden "done" from the locale files."""
+    src = _read("setup.js")
+    fn = _fn(src, "setupDotHtml")
+    out = _node("""
+const DOT_KEYS = {a: 'k.a', b: 'k.b', c: 'k.c'};
+const th = k => k === 'setup.step_done' ? 'DONE' : k.toUpperCase();
+%s
+const html = [0, 1, 2].map(i => setupDotHtml('abc'[i], i, 1));
+console.log(JSON.stringify({html}));
+""" % fn) if fn.strip() else {}
+    if out is not None:
+        h = out.get("html") or ["", "", ""]
+        check("a finished step says done in words and a mark", "DONE" in h[0] and "\u2713" in h[0])
+        check("the current step is marked current and not done", 'aria-current="step"' in h[1] and "DONE" not in h[1])
+        check("a pending step carries no done text", "DONE" not in h[2] and "\u2713" not in h[2])
+    import json as _j
+    for loc in ("en", "de"):
+        d = _j.loads((ROOT / "frontend" / "i18n" / f"{loc}.json").read_text(encoding="utf-8"))
+        check(f"setup.step_done exists in {loc}", bool(d.get("setup.step_done")))
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
