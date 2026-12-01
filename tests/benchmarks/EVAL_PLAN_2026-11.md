@@ -539,6 +539,27 @@ Befunde:
   - Ein Wechsel ist eine Migration und kein Tausch: den Bestand über `embedding_migration` neu einbetten (Dokumente plus rund 200 000 Facetten), die Evidenz-Schwellen an den lokalen Such-Fixtures neu kalibrieren und die Lizenz prüfen (Gemma-Nutzungsbedingungen statt Apache).
   - Vorbehalte: Die Relevanz kommt aus den Themen-Feldern des Summarizers, also aus einem Proxy und nicht aus Urteilen des Besitzers. 32 Anfragen und 28 Tripel sind wenig. Der Vorsprung ist aber über fast alle Anfragen gleichgerichtet.
 
+  **Phase 0 der Migration (2026-12-01, ohne App-Änderung, nur CPU):**
+  - **Such-Fixtures des Besitzers** (lokal, 25 Prüfungen aus den Review-Runden, Skript unverändert, nur Modell und Format von außen getauscht): nomic 25/25. embeddinggemma 25/25 mit den bisherigen Schwellen und 25/25 mit den umgerechneten Schwellen. Verschiebt man alle vier Schwellen gemeinsam, besteht embeddinggemma bei −0,05 noch alles (nomic 24/25), bei −0,10 23/25 (nomic 20/25). Nach oben bis +0,08 bestehen beide. **Die Schranke ist bestanden.**
+  - **Umrechnung per Quantil-Abgleich:** Dieselben echten Paare werden mit beiden Modellen eingebettet; die neue Schwelle sitzt am selben Perzentil wie die alte. Die Tag-Evidenz kommt aus 864 Constraint×Tag-Paaren der Fixtures, der Dokumentraum aus 2000 Korpus-Dokumenten (zentriert wie `because_recs._centred`), der Erinnerungsraum aus 612 lokalen Erinnerungen.
+
+    | Schwelle | nomic | embeddinggemma | Raum |
+    |---|---|---|---|
+    | `semantic_search._EV_FLOOR` | 0,72 | 0,648 | Constraint↔Tag |
+    | `_T_LOW` | 0,78 | 0,712 | Constraint↔Tag |
+    | `_T_NEG` | 0,85 | 0,822 | Constraint↔Tag (dünnes oberes Ende) |
+    | `_EV_CEIL` | 0,95 | 0,919 | Constraint↔Tag (dünnes oberes Ende) |
+    | `rec_lift.LIFT_MIN` | 0,20 | ≈ 0,235 | Dokumente, zentriert |
+    | `swipe.HOOK_MIN` | 0,15 | 0,171 | Dokumente, zentriert |
+    | `taste_engine` Cluster-Duplikat | 0,90 | 0,908 | Dokumente, zentriert |
+    | `episodic_memory` Duplikat | 0,80 | 0,712 | Erinnerung↔Erinnerung |
+    | `episodic_memory._NEUTRAL_SEM` | 0,30 | 0,160 | Anfrage→Erinnerung |
+    | `CONSIDERATION_EMBED_FLOOR` | 0,34 | 0,204 | Anfrage→Erinnerung (die Schwelle selbst ist adaptiv, mean + std) |
+
+  - Im Dokumentraum liegen beide Modelle fast gleich (Median zentriert −0,01, p95 0,14 gegen 0,16). Im Erinnerungsraum liegt embeddinggemma deutlich tiefer (Nachbar-Median 0,86 gegen 0,78, Anfrage-Median 0,60 gegen 0,50). Dort muss jede Schwelle mitwandern, sonst dedupliziert die neue Variante kaum noch.
+  - Nicht betroffen, weil keine Kosinus-Schwelle: Wrapup `FLOOR` (Überraschungs-Score), `_SUPERSEDE_MARGIN` (Wichtigkeit). Selbst-kalibrierend: die Passung in `recommendations_engine` über lo/hi-Anker. Der Monatsvergleich im Wrapup (`similarity < 0.5` auf Taste-Snapshots) ist noch nicht abgebildet.
+  - Folgerung für Phase 1: Die Schwellen hängen am Embedding-Profil, nicht als Konstanten im Code. Ein Rollback nimmt sie mit.
+
   
 
 ---
