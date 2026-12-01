@@ -736,7 +736,7 @@ async def catch_all(full_path: str):
         # Path escaped the frontend root — fall back to SPA index.
         return _index()
 
-    if candidate.is_file() and candidate.name == "index.html" and candidate.parent == _FRONTEND_ROOT:
+    if candidate == _FRONTEND_ROOT / "index.html":   # the shell, with its build stamp
         return _index()
     if candidate.is_file():
         headers = {}
