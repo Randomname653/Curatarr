@@ -3,7 +3,7 @@
 // Moved state.taskStreamRetries to state
 import { state } from './state.js';
 import { CAT_LABELS, EL, EVENT, SVG_CHECK, SVG_WARN, SVG_X, _errHtml, _errMsg, _fmtAbs, _fmtRel, act, btnBusy, btnDone, emptyHtml, esc, escAttr, hydrateStyles, loc, pulseHeldBy, setBadge, setPulse, toast } from './ui.js';
-import { _swrInvalidate, _swrRun, api, sessionEnded } from './api.js';
+import { _swrInvalidate, _swrRun, api, noteBuild, sessionEnded } from './api.js';
 import { t, th } from './i18n.js';
 
 // One task stream per tab. The guard used to sit BEFORE the ticket fetch, so
@@ -60,6 +60,10 @@ async function _openTaskStream() {
   try {
     r = await fetch('/api/tasks/ticket', { headers: { 'Authorization': `Bearer ${tok}` } });
   } catch { _ticketFailed('network'); return; }
+  // Every (re)connect of the stream asks for a ticket: after a restart this
+  // is the first answer the tab gets, so an update shows at once, as
+  // Sonarr's SignalR reconnect does (api.js noteBuild).
+  noteBuild(r.headers.get('x-curatarr-build'));
   // An ended session can never get a ticket. This used to return silently
   // ("the next api() call surfaces the sign-out" - nothing did), leaving
   // Activity on "Connecting…" or on frozen Running rows with live Cancel
