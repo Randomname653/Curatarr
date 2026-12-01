@@ -97,6 +97,9 @@ MIN_CUT_N = 20                  # from this many verdicts on, a judge that never
 MAX_CUT_SHARE = 0.5
 DEFAULT_SERVER = "fa-auto_kv-f16"
 TIER_METHOD = "llama_fit_target"
+# Owner 2026-12-01: stays at 256. 384 or 512 would move two tiers (6 GB MoE
+# f16 -> q8, 20 GB MoE -> 31b-qat q8 at 334 MiB over and 10 % in RAM); an
+# overrun on a real card spills (Windows) or fails the load (Linux).
 TIER_OVERRUN_TOL_MIB = 256
 EXPORT = Path(__file__).resolve().parents[3] / "src" / "services" / "model_matrix.json"
 
