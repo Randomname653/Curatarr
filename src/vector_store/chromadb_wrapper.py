@@ -175,8 +175,8 @@ def _startup_quick_check() -> None:
                 "the 'vector_reconcile' maintenance task re-embeds from the "
                 "enrichment caches on its own (scripts/revectorize_backfill.py "
                 "drains it in one go, app stopped). POST /api/enrichment/embedding-migration "
-                "is NOT a restore path — it copies from the v1 collection, "
-                "which no longer exists.",
+                "is NOT a restore path — it copies from the live collection, "
+                "which is the broken one.",
                 ok)
             raise RuntimeError(f"ChromaDB store corrupt (quick_check: {ok})")
         logger.info("[chroma] quick_check ok (%s)", db_file.name)
@@ -327,14 +327,20 @@ class ChromaDBWrapper:
                 so a v1 fallback would silently CREATE an empty legacy
                 collection and serve zero results.
         """
+        phrases = self.PHRASES_COLLECTION
         if collection_name is None:
             try:
                 from src.services.embed_service import get_profile
-                collection_name = get_profile().get("collection") or "media_knowledge_v2"
+                prof = get_profile()
+                collection_name = prof.get("collection") or "media_knowledge_v2"
+                phrases = prof.get("phrases_collection") or phrases
             except Exception as e:
                 logger.warning("[chroma] embedding profile unreadable - serving "
                                "media_knowledge_v2: %s", e)
                 collection_name = "media_knowledge_v2"
+        # The phrase index belongs to the embedding model too: a profile
+        # names its own (embedding_migration builds it beside the old one).
+        self.phrases_name = phrases
 
         # Ops hardening (eval package 4): the known Chroma corruption
         # pattern here was a second process / a kill during an HNSW
@@ -492,15 +498,15 @@ class ChromaDBWrapper:
         _touch_phrases()   # every phrase operation comes through here
         if self._phrases is None:
             try:
-                coll = self.client.get_collection(self.PHRASES_COLLECTION)
+                coll = self.client.get_collection(self.phrases_name)
                 if (coll.metadata or {}).get("hnsw:space") != "cosine":
                     raise RuntimeError(
-                        f"phrase collection '{self.PHRASES_COLLECTION}' is not in cosine space")
+                        f"phrase collection '{self.phrases_name}' is not in cosine space")
             except RuntimeError:
                 raise
             except Exception:
                 coll = self.client.create_collection(
-                    name=self.PHRASES_COLLECTION, metadata={"hnsw:space": "cosine"})
+                    name=self.phrases_name, metadata={"hnsw:space": "cosine"})
             self._phrases = coll
         return self._phrases
 
@@ -819,6 +825,17 @@ class ChromaDBWrapper:
                 "metadatas": [self._row_meta(r) for r in keep],
                 "embeddings": [vec[r[2]] for r in keep]}
 
+    def facets_restamp(self, model: str) -> int:
+        """Stamp every row of the title -> phrase map with ``model``. The map
+        is shared by every embedding profile (phrase ids are text hashes),
+        but its stamp is what nanogenres reads to notice a model change:
+        the migration flip and its rollback set it. Returns the rows."""
+        with self._fmap_lock:
+            con = self._facet_map()
+            n = con.execute("UPDATE facet_map SET emb_model = ?", (model,)).rowcount
+            con.commit()
+        return n
+
     def facets_page(self, offset: int, limit: int, embeddings: bool = True) -> Dict:
         """One page of the facets (title x phrase), ordered by title, for a
         whole-index walk (services/nanogenres)."""
@@ -1024,11 +1041,15 @@ class ChromaDBWrapper:
         )
         return True
 
-    def use_collection(self, collection_name: str) -> None:
-        """Re-point THIS wrapper at another collection, in place. Modules
-        bind the wrapper at import (``from … import chroma_db``); swapping
-        the object on a profile flip left them querying the old collection,
-        and query()'s empty-result fallback hid it as "no neighbours"."""
+    def use_collection(self, collection_name: str, phrases_name: str = None) -> None:
+        """Re-point THIS wrapper at another collection (and phrase index),
+        in place. Modules bind the wrapper at import (``from … import
+        chroma_db``); swapping the object on a profile flip left them
+        querying the old collection, and query()'s empty-result fallback hid
+        it as "no neighbours"."""
+        if phrases_name and phrases_name != getattr(self, "phrases_name", None):
+            self.phrases_name = phrases_name
+            self._phrases = None
         if collection_name == self.collection_name:
             return
         old = self.collection_name
@@ -1330,7 +1351,7 @@ def get_chroma_db() -> ChromaDBWrapper:
     """
     inst = _cached_wrapper()
     try:
-        inst.use_collection(_wanted_collection())
+        inst.use_collection(_wanted_collection(), _wanted_phrases())
     except Exception as e:
         # The wrapper stays on the OLD collection: after a profile flip every
         # query and write goes to the wrong model's vectors. Not DEBUG.
@@ -1344,12 +1365,17 @@ def _wanted_collection() -> str:
     return get_profile().get("collection") or "media_knowledge_v2"
 
 
+def _wanted_phrases() -> str:
+    from src.services.embed_service import get_profile
+    return get_profile().get("phrases_collection") or ChromaDBWrapper.PHRASES_COLLECTION
+
+
 def refresh_singleton() -> None:
     """Re-point the live wrapper at the active profile's collection (called
     by embed_service.set_profile). No wrapper built yet → nothing to do; the
     first get_chroma_db() opens the right collection anyway."""
     if _cached_wrapper.cache_info().currsize:
-        _cached_wrapper().use_collection(_wanted_collection())
+        _cached_wrapper().use_collection(_wanted_collection(), _wanted_phrases())
 
 
 # ── Off-loop bulk reads ───────────────────────────────────────────────────────

@@ -43,8 +43,12 @@ def _month(dt: datetime) -> str:
 
 
 def _embed_model() -> str:
-    from src.config import settings
-    return settings.EMBEDDING_MODEL or ""
+    """The model the stored item vectors come from - the embedding
+    profile's, not the .env setting: after a migration the setting still
+    names the old model, and a month built on the new vectors must not
+    look current to a check against the old name."""
+    from src.services.embed_service import effective_embedding_model
+    return effective_embedding_model() or ""
 
 
 def due(now: Optional[datetime] = None) -> list:

@@ -44,7 +44,6 @@
   "test_drop_centroid.py": 15,
   "test_editions.py": 10,
   "test_embed_service.py": 13,
-  "test_embedding_migration_guard.py": 5,
   "test_enrichment_backoff.py": 5,
   "test_enrichment_findings.py": 4,
   "test_enrichment_healing.py": 6,
