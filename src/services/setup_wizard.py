@@ -470,6 +470,8 @@ def current_env_config() -> dict:
         "opensubtitles_daily_budget": s.OPENSUBTITLES_DAILY_BUDGET,
         "gpu_pressure_gate":     bool(getattr(s, "GPU_PRESSURE_GATE", True)),
         "llm_cpu_lane":          bool(getattr(s, "LLM_CPU_LANE", True)),
+        "wrapup_openings":       bool(getattr(s, "WRAPUP_OPENINGS", False)),
+        "wrapup_characters":     bool(getattr(s, "WRAPUP_CHARACTERS", True)),
         "llm_cpu_threads":       int(getattr(s, "LLM_CPU_THREADS", 6)),
         "llm_cpu_min_free_mb":   int(getattr(s, "LLM_CPU_MIN_FREE_MB", 12000)),
         "jwt_secret":            s.effective_jwt_secret,
@@ -649,6 +651,8 @@ def write_env(config: dict) -> None:
         # explode on one that predates it.
         f"GPU_PRESSURE_GATE={'true' if config.get('gpu_pressure_gate', getattr(_live_settings(), 'GPU_PRESSURE_GATE', True)) else 'false'}",
         f"LLM_CPU_LANE={'true' if config.get('llm_cpu_lane', getattr(_live_settings(), 'LLM_CPU_LANE', True)) else 'false'}",
+        f"WRAPUP_OPENINGS={'true' if config.get('wrapup_openings', getattr(_live_settings(), 'WRAPUP_OPENINGS', False)) else 'false'}",
+        f"WRAPUP_CHARACTERS={'true' if config.get('wrapup_characters', getattr(_live_settings(), 'WRAPUP_CHARACTERS', True)) else 'false'}",
         f"LLM_CPU_THREADS={config.get('llm_cpu_threads', getattr(_live_settings(), 'LLM_CPU_THREADS', 6))}",
         f"LLM_CPU_MIN_FREE_MB={config.get('llm_cpu_min_free_mb', getattr(_live_settings(), 'LLM_CPU_MIN_FREE_MB', 12000))}",
         "",
@@ -1215,6 +1219,26 @@ SETUP_FIELDS = [
         "help": "Large model for chat and recommendations. Must be pulled in Ollama.",
         "category": "ollama",
         "type": "model_select",
+    },
+    {
+        "id": "wrapup_openings",
+        "label": "Anime openings in the Wrap-Up",
+        "required": False,
+        "default": False,
+        "type": "toggle",
+        "help": ("An anime's slide plays its opening, from animethemes.moe. Sent: the anime's AniList "
+                 "id, nothing else."),
+        "category": "metadata",
+    },
+    {
+        "id": "wrapup_characters",
+        "label": "Characters and scenes in the Wrap-Up",
+        "required": False,
+        "default": True,
+        "type": "toggle",
+        "help": ("A title's slide shows its characters as AniList draws them, or its scenes from "
+                 "TMDB - never a cast photo. Sent: the AniList or TMDB id."),
+        "category": "metadata",
     },
     {
         "id": "llm_cpu_lane",

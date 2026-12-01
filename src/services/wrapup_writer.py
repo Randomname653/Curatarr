@@ -198,7 +198,15 @@ def fix_style(text: str, names: list, lang: str = "en") -> str:
 # ── the evidence a sentence may stand on ────────────────────────────────────
 
 _NUM = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
-_CITE = re.compile(r"\[((?:[IU]\d{1,3})(?:\s*,\s*[IU]\d{1,3})*)\]")
+# Any bracketed id list: the writer cites cards [I03] and titles [U1], and
+# sometimes a fact id from inside a card as well ("[I02, F50]"). The old
+# pattern knew only I and U, so a group with an F in it was neither checked
+# nor stripped and stood on the page (2026-12-01). Only I/U ids count as
+# citations (_cites); every group is stripped.
+_CITE = re.compile(r"\[\s*((?:[A-Z]{1,2}\d{1,3})(?:\s*,\s*[A-Z]{1,2}\d{1,3})*)\s*\]")
+# An id written as a word: "U1 is a dust collector" (the title's id where its
+# name belongs). Titles (T/U) get their names back, other ids go.
+_BARE_ID = re.compile(r"(?<![\w\[])([A-Z]{1,2})(\d{1,3})(?![\w\]])")
 _SENT = re.compile(r"(?<=[.?])\s+(?=\S)")
 _SECTION = re.compile(r"^##\s*(I\d{2}|ROAST|TOAST|NEXT)\s*(?:\|\s*(.*?))?\s*$", re.M)
 
@@ -351,7 +359,8 @@ def _sentences(text: str) -> list:
     (the caller falls back to the section's own card)."""
     out, pending = [], []
     for sent in (s for s in _SENT.split(text.strip()) if s.strip()):
-        cites = [c.strip() for m in _CITE.findall(sent) for c in m.split(",")]
+        cites = [c.strip() for m in _CITE.findall(sent) for c in m.split(",")
+                 if c.strip()[:1] in ("I", "U")]
         if cites:
             out += [(p, cites) for p in pending] + [(sent, cites)]
             pending = []
@@ -427,11 +436,50 @@ def check_section(text: str, headline: str, own: list, ev: dict, known_titles: l
 def tuck_cites(text: str) -> str:
     """"…hours. [I03]" → "…hours [I03]." — a citation written after the full
     stop belongs to the sentence before it."""
-    return re.sub(r"([.?;])\s*(\[[IU]\d{1,3}(?:\s*,\s*[IU]\d{1,3})*\])", r" \2\1", text or "")
+    return re.sub(r"([.?;])\s*(" + _CITE.pattern + r")", r" \2\1", text or "")
 
 
-def strip_cites(text: str) -> str:
-    return re.sub(r"\s+([.,;?])", r"\1", _CITE.sub("", text)).strip()
+def strip_cites(text: str, refs: Optional[dict] = None) -> str:
+    """The text as the member reads it: every bracketed id group gone, and a
+    title id written as a word ("U1 is a dust collector") replaced by the
+    title's name when ``refs`` knows it. An id that is also a word of a
+    title stays: it may be a band's or a film's own name."""
+    out = re.sub(r"\s+([.,;?!])", r"\1", _CITE.sub("", text or "")).strip()
+    names = {k: (v or {}).get("title") for k, v in (refs or {}).items() if (v or {}).get("title")}
+    if names:
+        words = {w for t in names.values() for w in re.findall(r"\w+", t)}
+
+        def swap(m):
+            rid = m.group(0)
+            return names[rid] if rid in names and rid not in words else rid
+        out = _BARE_ID.sub(swap, out)
+    return re.sub(r"  +", " ", out)
+
+
+def clean_story(story: Optional[dict]) -> Optional[dict]:
+    """A stored story with its prose cleaned (strip_cites with its own
+    refs): stories written before the F-id fix still carried "[I02, F50]"
+    and "U1". Applied when a story is loaded; idempotent. Pure."""
+    if not isinstance(story, dict):
+        return story
+    refs = story.get("refs") or {}
+
+    def c(text):
+        return strip_cites(text, refs) if isinstance(text, str) else text
+    for s in story.get("slides") or []:
+        s["text"], s["headline"] = c(s.get("text")), c(s.get("headline"))
+    for ch in story.get("era_chapters") or []:
+        ch["commentary"], ch["title"] = c(ch.get("commentary")), c(ch.get("title"))
+    rt = story.get("roast_and_toast")
+    if isinstance(rt, dict):
+        rt["roast"], rt["toast"] = c(rt.get("roast")), c(rt.get("toast"))
+    hook = story.get("look_ahead_hook")
+    if isinstance(hook, dict):
+        hook["challenge"] = c(hook.get("challenge"))
+    for k in ("archetype_title", "archetype_subhead", "share_line"):
+        if k in story:
+            story[k] = c(story[k])
+    return story
 
 
 def parse_sections(raw: str) -> dict:
@@ -578,7 +626,7 @@ friend — dry, specific, affectionate underneath. Never a greeting card.
 RULES
 - A headline says what the titles and the hours did, never a verdict on the person or their choices.
 - End each sentence (or each two-sentence thought) with the cards it rests on in
-  brackets: [I03] or [I03, I07] or [U1].
+  brackets: [I03] or [I03, I07] or [U1]. Outside the brackets, a title by its name, never its id.
 - Numbers: only the cited cards' own, written as the card writes them or as one of its
   "Say" renderings. Never compute one.
 - Name a title only when a cited card has it.

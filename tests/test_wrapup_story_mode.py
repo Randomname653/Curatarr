@@ -67,9 +67,10 @@ const document = {};
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const act = (name, ...args) => `data-action="${name}"` + (args.length ? ` data-args='${JSON.stringify(args)}'` : '');
 const _posterImg = (url) => `<img src="${url}">`;
-const countTo = () => {}; const haptic = () => {}; const loc = () => undefined;
+const countTo = () => {}; const haptic = () => {}; const loc = () => undefined; const proxyImg = u => u;
 """ + body + """
 const data = %s;
+function fill(rgb, n, a = 255) { const o = []; for (let i = 0; i < n; i++) o.push(...rgb, a); return new Uint8ClampedArray(o); }
 const slides = build(data);
 const quiet = build({facts: {period: {label: 'x', start: '2026-10-01', end: '2026-10-31'},
   tempo: {hours: 3, plays: 5, active_days: 2}, top: [{title: 'A', hours: 3}]}, story: null, insights: [
@@ -82,6 +83,10 @@ console.log(JSON.stringify({
   axes: radarAxes(data.facts), axesThin: radarAxes({tempo: {}}), radarThin: radar({tempo: {}}),
   dwellShort: dwellMs('<b>10h</b>'), dwellLong: dwellMs('<p>' + 'word '.repeat(30) + '</p>'),
   dwellHuge: dwellMs('word '.repeat(500)),
+  red: pickColors(fill([220, 30, 40], 1024)), pale: pickColors(fill([250, 236, 150], 1024)),
+  grey: pickColors(fill([128, 128, 128], 1024)), clear: pickColors(fill([220, 30, 40], 1024, 0)),
+  mixed: pickColors(new Uint8ClampedArray([...fill([20, 60, 200], 700), ...fill([240, 200, 30], 324)])),
+  arts: slides.map(s => !!s.art),
 }));
 """ % json.dumps(DATA)
     r = subprocess.run([node, "-"], input=harness, capture_output=True, text=True, encoding="utf-8")
@@ -89,22 +94,24 @@ console.log(JSON.stringify({
         print(r.stderr[:1500])
     res = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {}
     cls = res.get("cls") or []
-    check("the period is told in order: number, prediction, reveal, rhythm, the curator's slides, "
+    check("the period is told in order: number, prediction, reveal, the top five, rhythm, the curator's slides, "
           "roast and toast, who you were, the send-off",
-          cls == ["open", "quiz", "reveal", "rhythm", "beat beat-court", "beat beat-balance",
-                  "beat beat-twist", "pair", "identity", "end"])
+          cls == ["open", "quiz", "reveal", "top5", "rhythm", "beat beat-court", "beat beat-balance",
+                  "beat beat-twist", "pair", "identity", "end"], cls)
     html = res.get("html") or []
     check("the identity comes last of the story, after the evidence",
-          "The Loyal Contrarian" in html[8] and "The Loyal Contrarian" not in "".join(html[:8]))
+          "The Loyal Contrarian" in html[9] and "The Loyal Contrarian" not in "".join(html[:9]))
     check("the court slide draws the debate bars, the balance slide the GB bars",
-          "wus-ct-you" in html[4] and "wus-bal-in" in html[5])
-    check("a slide's text is escaped", "&lt;b&gt;The twist&lt;/b&gt;" in html[6] and "<b>The twist" not in html[6])
+          "wus-ct-you" in html[5] and "wus-bal-in" in html[6])
+    check("a slide's text is escaped", "&lt;b&gt;The twist&lt;/b&gt;" in html[7] and "<b>The twist" not in html[7])
     check("no artwork, no empty frame: a poster only when there is a picture",
-          "<img" not in html[4] and '<img src="https://image.tmdb.org/t/p/w500/sev.jpg">' in html[2]
-          and '<img src="https://x/stalker.jpg">' in html[9])
+          "<img" not in html[5] and '<img src="https://image.tmdb.org/t/p/w500/sev.jpg">' in html[2]
+          and '<img src="https://x/stalker.jpg">' in html[10])
     check("the quiz offers the top titles; the end offers sharing and the details",
-          all(t in html[1] for t in ("Severance", "Heat", "Dune")) and 'data-action="shareWrapup"' in html[9]
-          and 'data-action="closeWrapupStory"' in html[9])
+          all(t in html[1] for t in ("Severance", "Heat", "Dune")) and 'data-action="shareWrapup"' in html[10]
+          and 'data-action="closeWrapupStory"' in html[10])
+    check("the top five follow the number one, in order, with their hours",
+          html[3].index("Severance") < html[3].index("Heat") < html[3].index("Dune") and "20 hours" in html[3], html[3][:300])
     check("a quiet period without a written story is short, told from the insight cards",
           res.get("quiet") == ["open", "reveal", "beat beat-open", "end"]
           and "Three hours." in res["quietHtml"][2])
@@ -118,6 +125,19 @@ console.log(JSON.stringify({
     check("a slide stays as long as its text takes to read (seen live: 7 s cut slides off)",
           res.get("dwellShort") == 6000 and res.get("dwellLong") == 3000 + 30 * 330
           and res.get("dwellHuge") == 20000)
+    red, pale = res.get("red") or {}, res.get("pale") or {}
+    check("a red cover paints its slide red with light ink, the accent another hue",
+          red.get("bg", "").startswith("hsl(35") or red.get("bg", "").startswith("hsl(356")
+          or red.get("bg", "").startswith("hsl(357"), red)
+    check("...light ink on the red, dark ink on a pale yellow cover",
+          red.get("ink") == "var(--wus-ink-light)" and pale.get("ink") == "var(--wus-ink-dark)", (red, pale))
+    check("a grey or empty cover gives no colour: the slide keeps its palette",
+          res.get("grey") is None and res.get("clear") is None, (res.get("grey"), res.get("clear")))
+    mixed = res.get("mixed") or {}
+    check("two colours: the bigger one is the background, the other the accent",
+          mixed.get("bg", "").startswith("hsl(22") and mixed.get("accent", "").startswith("hsl(4"), mixed)
+    check("the slides about a title (the reveal, who you were, the pick to end on) carry its cover",
+          res.get("arts") == [False, False, True, False, False, False, False, False, False, True, True], res.get("arts"))
     check("...and is left out under four known axes", res.get("radarThin") == "" and len(res.get("axesThin", [])) < 4)
 else:
     print("  (node not installed - render checked statically)")
@@ -132,11 +152,11 @@ for name in ("playWrapupStory", "answerWrapupStory", "closeWrapupStory", "nextWr
     check(f"action {name} is registered", re.search(rf"^\s+{name},$", APP, re.M) is not None)
 check("Escape closes it, the arrows move, holding pauses, a hold is not a tap",
       "e.key === 'Escape'" in JS and "ArrowRight" in JS and "_hold(true)" in JS and "_wasHold()" in JS)
-check("auto-advance waits the slide's reading time, also after a hold",
-      JS.count("setTimeout(nextWrapupSlide, dwellMs(") == 2 and "ADVANCE_MS" not in JS)
+check("auto-advance waits the slide's reading time; a hold keeps the time it had left",
+      "setTimeout(nextWrapupSlide, st.left)" in JS and "ADVANCE_MS" not in JS)
 check("reduced motion: no slide animation and no auto-advance",
       "@media (prefers-reduced-motion: reduce) { .wus-stage.is-in { animation: none; } }" in CSS
-      and "!REDUCED.matches) st.timer = setTimeout(nextWrapupSlide" in JS)
+      and "!REDUCED.matches) _arm(" in JS)
 src = (ROOT / "src/services/wrapup_facts.py").read_text(encoding="utf-8")
 check("the facts carry the hours of every active day for the heatmap", '"by_day_h":' in src)
 

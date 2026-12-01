@@ -8,7 +8,7 @@ import { serverLabel, state } from './state.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { _repBar as _bar, renderLedger } from './report.js';
 import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, escAttr, haptic, loc, toast } from './ui.js';
-import { periodLabel, playStory, seasonLabel } from './wrapup_story.js';
+import { asOf, periodLabel, playStory, seasonLabel } from './wrapup_story.js';
 import { t, th } from './i18n.js';
 import { brandMarkHtml } from './brand.js';
 
@@ -66,12 +66,24 @@ const _s = v => esc(String(v ?? ''));
 const _isMusic = mt => mt === 'music';
 const _poster = (f, title) => (f.posters || {})[title] || null;
 
+// The first open of the page in this tab: a fresh story ("Your November is
+// ready", not played yet) wins over the remembered selection - Koito and
+// Audiobookshelf open on the last finished period too. Once played or put
+// off, the member's own selection is back (services/wrapup_shelf).
+let _freshChecked = false;
+
 export async function loadWrapup() {
   const el = document.getElementById('wrapup-content');
   if (!el) return;
   if (!wu.data) el.innerHTML = skeletonHtml(t('wrapup.loading'), {kind: 'tiles'});
   try {
     wu.data = await api(`/api/wrapup?scope=${encodeURIComponent(wu.scope)}&period=${encodeURIComponent(_periodKey())}`);
+    if (!_freshChecked) {
+      _freshChecked = true;
+      const fresh = wu.data.fresh;
+      if (fresh && (fresh !== _periodKey() || wu.scope !== 'all')) return openWrapupPeriod(fresh);
+      if (fresh) wu.playOnLoad = true;
+    }
     if (!(wu.data.scopes || []).includes(wu.scope) && wu.scope !== 'all') {
       wu.scope = (wu.data.scopes || ['all'])[0];
       _save();
@@ -79,7 +91,8 @@ export async function loadWrapup() {
     }
     // A curator-written (v2) story opens as the story the first time it is
     // seen; its own prediction replaces the hero quiz.
-    const story = _storyDue();
+    const story = _storyDue() || (wu.playOnLoad && !!wu.data.story);
+    wu.playOnLoad = false;
     wu.quizOpen = !story && _quizDue();
     _render();
     if (story) { _markSeen(); playStory(wu.data); }
@@ -95,16 +108,26 @@ export function setWrapupPeriod(p) {
   _save(); haptic('tick'); loadWrapup();
 }
 // A card names a concrete week or month ("Your week", "Your month is ready"):
-// open the Wrap-Up on exactly that one.
-export function openWrapupPeriod(key) {
+// open the Wrap-Up on exactly that one - and on the card's media (services/
+// wrapup_cards writes the "all" story), not the tab the member last picked:
+// a remembered Music tab turned "Your November is ready" into the Music page
+// with no story (2026-12-01). "Play your month / year" plays the story once
+// it is there; the remembered selection itself is left as it was saved.
+export function openWrapupPeriod(key, scope = 'all') {
   const k = String(key || '');
   if (k.startsWith('week:')) { wu.period = 'week'; wu.weekKey = k; wu.monthKey = null; }
   else if (k.startsWith('month:')) { wu.period = 'month'; wu.monthKey = k; wu.weekKey = null; }
   else if (k.startsWith('year:')) { wu.period = 'year'; wu.year = Number(k.slice(5)) || null; }
   else return;
+  _freshChecked = true;
+  wu.scope = SCOPES.includes(scope) ? scope : 'all';
+  wu.playOnLoad = !k.startsWith('week:');
+  wu.snapshot = false;
   wu.data = null;
-  location.hash = '#wrapup';
-  loadWrapup();
+  // The route loads the view (nav.showView); setting the hash and loading
+  // here as well sent two requests that raced each other.
+  if (location.hash.replace(/^#\/?/, '').split('/')[0] === 'wrapup') loadWrapup();
+  else location.hash = '#wrapup';
 }
 // The anime season (services/wrapup_facts: Winter, Spring, Summer, Fall):
 // a wrap-up of the member's anime in that season.
@@ -132,14 +155,14 @@ function _render(reveal = false) {
   wu.tiles = [];
   if (f.empty || !f.eligible) {
     const plays = f.tempo?.plays || 0;
-    el.innerHTML = _controls(d) + `<div class="wu-empty card"><h2 class="wu-empty-title">${th('wrapup.empty_title')}</h2>
+    el.innerHTML = _shelf(d) + _controls(d) + `<div class="wu-empty card"><h2 class="wu-empty-title">${th('wrapup.empty_title')}</h2>
       <p>${plays ? th('wrapup.plays_so_far', {n: plays}) : th('wrapup.nothing_played')}
       ${th('wrapup.empty_hint')}</p></div>`;
     return;
   }
   el.innerHTML = wu.snapshot
     ? _controls(d) + _snapshot(f, d.story)
-    : _controls(d) + _hero(f, d) + `<h2 class="wu-explore">${th('wrapup.explore')}</h2>` + _bento(f) + _story(f, d) + _household(d) + _milestones(d) + _ledgerSlot(f);
+    : _shelf(d) + _controls(d) + _hero(f, d) + `<h2 class="wu-explore">${th('wrapup.explore')}</h2>` + _bento(f) + _story(f, d) + _household(d) + _milestones(d) + _ledgerSlot(f);
   if (reveal) el.querySelector('.wu-hero')?.classList.add('is-reveal');
   _armCounters(el);
   if (f.curatarr?.ledger && !wu.snapshot) {
@@ -148,10 +171,35 @@ function _render(reveal = false) {
   }
 }
 
+// ── the shelf: every written story of a named period ─────────────────────────
+// Newest first, never taken off (services/wrapup_shelf); a tap plays it.
+const SHELF_MAX = 12;
+function _shelf(d) {
+  const items = (d.shelf || []).slice(0, SHELF_MAX);
+  if (!items.length) return '';
+  const now = _periodKey();
+  return `<section class="wu-shelf" aria-labelledby="wu-shelf-h"><h2 id="wu-shelf-h" class="wu-shelf-h">${th('wrapup.shelf_title')}</h2>
+    <div class="wu-shelf-row">${items.map(it => {
+      const label = periodLabel({key: it.key}), on = it.key === now && wu.scope === 'all';
+      const fresh = it.key === d.fresh;
+      return `<button type="button" class="wu-shelf-item${on ? ' is-on' : ''}${fresh ? ' is-new' : ''}" aria-label="${th('wrapup.shelf_play', {label})}" ${act('openWrapupPeriod', it.key)}>
+        <span class="wu-shelf-play" aria-hidden="true">▶</span><span>${esc(label)}</span>${fresh ? `<span class="wu-shelf-new">${th('wrapup.shelf_new')}</span>` : ''}</button>`;
+    }).join('')}</div></section>`;
+}
+
 // ── controls ────────────────────────────────────────────────────────────────
+// "This week" / "This month" - unless a card opened an earlier one: then the
+// chip names it ("November 2026"), so the page never says "this month" over
+// last month's numbers. A click on it goes back to the current one.
+function _chipLabel(k) {
+  const now = new Date();
+  const named = k === 'week' && wu.period === 'week' && wu.weekKey && wu.weekKey !== _isoWeekKey(now) ? wu.weekKey
+    : k === 'month' && wu.period === 'month' && wu.monthKey && wu.monthKey !== _monthKey(now) ? wu.monthKey : null;
+  return named ? esc(periodLabel({key: named})) : th(`wrapup.chip.${k}`);
+}
 function _controls(d) {
   const seasons = d.seasons || [];
-  const per = PERIODS.map(k => `<button type="button" class="wu-chip${k === wu.period ? ' is-on' : ''}" aria-pressed="${k === wu.period}" ${act('setWrapupPeriod', k)}>${th(`wrapup.chip.${k}`)}</button>`).join('')
+  const per = PERIODS.map(k => `<button type="button" class="wu-chip${k === wu.period ? ' is-on' : ''}" aria-pressed="${k === wu.period}" ${act('setWrapupPeriod', k)}>${_chipLabel(k)}</button>`).join('')
     + (seasons.length ? `<button type="button" class="wu-chip${wu.period === 'season' ? ' is-on' : ''}" aria-pressed="${wu.period === 'season'}" ${act('setWrapupSeason', wu.season && seasons.includes(wu.season) ? wu.season : seasons[0])}>${th('wrapup.anime_season')}</button>` : '');
   const seasonChips = wu.period === 'season' && seasons.length > 1
     ? `<div class="wu-chips" role="group" aria-label="${th('wrapup.anime_season')}">${seasons.map(k => {
@@ -191,7 +239,7 @@ function _hero(f, d) {
   const gen = d.generating ? _ticker(0) : _genButton(d);
   return `<section class="card wu-hero" aria-labelledby="wu-arch">${art}
     <div class="wu-hero-text">
-      <div class="wu-eyebrow">${esc(periodLabel(f.period))} · ${esc(SCOPES.includes(f.scope) ? _scopeLabel(f.scope) : '')}</div>
+      <div class="wu-eyebrow">${esc(periodLabel(f.period))} · ${esc(SCOPES.includes(f.scope) ? _scopeLabel(f.scope) : '')}${asOf(f.period) ? ` · ${esc(asOf(f.period))}` : ''}</div>
       <h2 id="wu-arch" class="wu-arch">${esc(_archetype(f, s))}</h2>
       ${sub ? `<p class="wu-sub">${esc(sub)}</p>` : ''}
       ${badges ? `<div class="wu-badges" aria-label="${th('wrapup.also_earned')}">${badges}</div>` : ''}
@@ -217,7 +265,8 @@ function _quizDue() {
   try { return !(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).includes(_seenKey()); } catch (_) { return false; }
 }
 function _storyDue() {
-  if (wu.data?.story?.version !== 2) return false;
+  // a story borrowed from all media (one medium's tab) plays on request only
+  if (wu.data?.story?.version !== 2 || wu.data.story.sliced_from) return false;
   try { return !(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).includes(_seenKey()); } catch (_) { return false; }
 }
 // The paced story (wrapup_story.js); the page below is its Explore view.
@@ -227,6 +276,13 @@ export function playWrapupStory() {
   playStory(wu.data);
 }
 function _markSeen() {
+  // The bell and the sidebar's fresh pick go by the server's list: played
+  // once, on any device, it is no longer news. Only the all-media story of a
+  // named period is announced.
+  const key = _periodKey();
+  if (wu.scope === 'all' && /^(week|month|season|year):/.test(key) && wu.data?.story) {
+    api('/api/wrapup/seen', 'POST', {period: key}).catch(() => { /* best effort: the bell asks again */ });
+  }
   try {
     const seen = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]').filter(k => k !== _seenKey());
     seen.push(_seenKey());
@@ -410,14 +466,12 @@ function _story(f, d) {
   const refs = s.refs || {};
   const fan = it => `<div class="wu-fan-item">${_posterImg(it.poster || _poster(f, it.title), 84, _isMusic(it.media_type) ? 84 : 126, _isMusic(it.media_type))}</div>`;
   const own = s.era_chapters.map(c => (c.item_refs || []).map(r => refs[r]).filter(Boolean).slice(0, 4));
-  // A chapter about a number (hours, a streak, a day) names no title: it
-  // shows the next of the period's top titles no other chapter shows, so
-  // no card keeps an empty picture column; with none left, the column goes.
-  const shown = new Set(own.flat().map(it => it.title));
-  const spare = (f.top || []).filter(x => !shown.has(x.title) && _poster(f, x.title));
+  // A chapter shows only the titles it is about. One about a number (hours,
+  // a streak, a day) names none and goes without a picture column: it used
+  // to borrow the next top title's picture, which read as the wrong artwork
+  // for the chapter (2026-12-01).
   const ch = s.era_chapters.map((c, i) => {
-    const items = own[i].length ? own[i] : spare.splice(0, 1);
-    const posters = items.map(fan).join('');
+    const posters = own[i].filter(it => it.poster || _poster(f, it.title)).map(fan).join('');
     return `<article class="card wu-chapter${posters ? '' : ' wu-chapter-bare'}">
       ${posters ? `<div class="wu-fan" aria-hidden="true">${posters}</div>` : ''}
       <div class="wu-ch-body"><div class="wu-ch-n">${th('wrapup.chapter', {n: i + 1})}</div>
@@ -468,7 +522,7 @@ function _household(d) {
 
 // ── milestones (services/milestones): the whole history, newest first ─────
 const _cap = s => String(s || '').replace(/^./, c => c.toUpperCase());
-const _MS_KINDS = ['films', 'series', 'anime', 'episodes', 'hours', 'artists', 'years'];
+const _MS_KINDS = ['films', 'series', 'anime', 'episodes', 'hours', 'artists', 'tracks', 'years'];
 const _msKind = k => (_MS_KINDS.includes(k) ? t(`wrapup.ms_kind.${k}`) : k);
 
 function _msDate(iso) {

@@ -1307,6 +1307,7 @@
   "other": "{ord} anime series finished"
  },
  "milestone.artists": "{num} different artists heard",
+ "milestone.tracks": "{num} different songs heard",
  "milestone.episodes": "{num} episodes watched",
  "milestone.films": {
   "one": "first film watched",
@@ -2438,6 +2439,22 @@
  "story.number_one": "Your number one",
  "story.of_ten": "{x} of 10",
  "story.plays_on_days": "{plays} plays on {days} days.",
+ "story.as_of": "As of {date}",
+ "story.member_since": "Your story here began in {y}.",
+ "story.months": "Month by month",
+ "story.of_albums": "Out of {n} albums.",
+ "story.phase": "{name} phase",
+ "story.plays_unit": {
+  "one": "play",
+  "other": "plays"
+ },
+ "story.rank_of": "#1 of {n}",
+ "story.since": "First played in {y}",
+ "story.top5": "Your top 5",
+ "story.top_album": "Your top album",
+ "story.now_playing": "Now playing: {label}",
+ "story.sound_off": "Turn the sound off",
+ "story.sound_on": "Turn the sound on",
  "story.prev": "Previous",
  "story.quiz_eyebrow": "Before the reveal",
  "story.quiz_head": "Which one got the most of your time?",
@@ -2785,6 +2802,7 @@
  "wrapup.mostly": "mostly “{reason}”",
  "wrapup.ms_kind.anime": "Anime finished",
  "wrapup.ms_kind.artists": "Artists",
+ "wrapup.ms_kind.tracks": "Songs",
  "wrapup.ms_kind.episodes": "Episodes",
  "wrapup.ms_kind.films": "Films",
  "wrapup.ms_kind.hours": "Hours",
@@ -2865,6 +2883,9 @@
  "wrapup.share_failed": "Couldn't share — copy it by hand",
  "wrapup.share_tile": "Share {label}",
  "wrapup.share_title": "My Curatarr wrap-up",
+ "wrapup.shelf_new": "New",
+ "wrapup.shelf_play": "Play {label}",
+ "wrapup.shelf_title": "Your wrap-ups",
  "wrapup.shield_share": {
   "one": "{n} title kept over the curator's objection",
   "other": "{n} titles kept over the curator's objection"
@@ -2945,5 +2966,13 @@
  "wrapup.year": "Year",
  "wrapup.you": "you",
  "wrapup.you_rewatched": "you (rewatched)",
- "wrapup.your_wrapup": "your wrap-up"
+ "wrapup.your_wrapup": "your wrap-up",
+ "setup.v2.wrapup_heading": "Wrap-Up",
+ "setup.v2.wrapup_lead": "What the year and month stories show from outside sources. Only ids leave your server; both can be turned off.",
+ "setup.v2.openings_why": "An anime's slide plays its opening (with sound) from animethemes.moe, the community archive of anime openings.",
+ "setup.v2.characters_why": "A title's slide shows its characters as AniList draws them, or its scenes from TMDB - never a cast photo.",
+ "set.int.wrapup_openings": "Anime openings in the Wrap-Up (animethemes.moe)",
+ "set.int.wrapup_characters": "Characters and scenes in the Wrap-Up (AniList, TMDB)",
+ "setup.v2.openings_sends": "Sends: the anime's AniList id; the video file's name to animethemes' CDN.",
+ "setup.v2.characters_sends": "Sends: the AniList id (anime) or the TMDB id (series, films)."
 }

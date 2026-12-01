@@ -55,6 +55,42 @@ Condensed release history, newest first.
 - **New:** after an update an open tab says "Curatarr was updated", with Reload and the
   changes, as Sonarr does: after every deploy, not only when the pages themselves changed, and
   at once when the connection comes back (#400).
+- **Fixed:** "Your month is ready" and "Your year is ready" on the chat landing open that
+  month or year for all media and play its story. Before, the Wrap-Up opened on the media tab
+  you last picked (Music, say), played nothing, and the chip said "This month" over last
+  month's numbers; the chip now names the month a card opened (#403).
+- **New:** the bell tells every member when their month or year is ready (Play, or Not now),
+  and the Wrap-Up opens on that story until it was played, instead of the last selection. A
+  "Your wrap-ups" row on top keeps every written month, season and year to play again, and a
+  story of a period still running says how far its data goes ("As of 1 December") (#403).
+- **New:** the Wrap-Up story fills a phone screen and scales with it (a 9:16 card on a wide
+  screen) instead of a narrow column of small type. Each slide takes its colours from its
+  cover, or a bold palette without one; the next slide opens as a circle from where you
+  tapped, headlines rise word by word, rings, dots and the period's name move behind them.
+  Holding stops everything, and the slide keeps the time it had left (#403).
+- **New:** the Wrap-Up story has sound, from your own server: your most-played track opens and
+  closes it, an artist's slide plays your most-played song by them, a series or an anime its
+  theme song. On Plex a song starts at its loudest part (the loudness curve Plexamp draws),
+  on Jellyfin a quarter in. Songs cross-fade, a quiet whoosh opens each slide, "Now playing"
+  names the song, and the speaker in the corner turns it off (remembered). The links are
+  signed for you, the song and two hours; Plex and Jellyfin keep their tokens (#403).
+- **New:** more of the story in Spotify's and Apple's manner: your number one says how many it
+  beat and since when ("#1 of 48 · First played in 2023"), your top five follow it, music
+  gets a top album slide, and a longer period runs month by month with the genre phase a
+  month was in. A year opens with when your story here began. Milestones count different
+  songs heard (100 up to 10,000). One medium's tab (Anime, say) tells the all-media story's
+  slides of that medium instead of having none (#403).
+- **New:** on Plex, a film's slide in the Wrap-Up story plays the film's trailer behind the
+  words, muted and dimmed into the slide's colour, while the music goes on. The trailer comes
+  through Curatarr from Plex's trailer service; the Plex token never leaves the server (#403).
+- **New:** an anime's slide can play its opening, with sound, from animethemes.moe (off by
+  default until AnimeThemes confirms apps may stream it; Settings → Integrations), and a
+  title's slide shows its characters as AniList draws them, or its scenes from TMDB - never
+  a cast photo. Only the AniList or TMDB id leaves your server (#403).
+- **Fixed:** the Wrap-Up's chapters, roast and toast and the closing challenge no longer show
+  the curator's source codes ("[I02, F50]") or a title's code where its name belongs; stories
+  already written are cleaned too. A chapter about a number no longer borrows another title's
+  picture, and Deezer's blank artist picture counts as none (#403).
 
 ---
 
