@@ -804,14 +804,6 @@ async def arr_find(request: Request, near: str = "", _gate=Depends(require_admin
     return {"found": await find_arrs(hosts)}
 
 
-@router.get("/services")
-def setup_services(_gate=Depends(require_admin_or_first_run)):
-    """Every outside service, what it is for and what it sends
-    (services/external_services) - the wizard's and Settings' notes."""
-    from src.services.external_services import public
-    return {"services": public()}
-
-
 @router.get("/logo/{key}")
 async def setup_logo(key: str, lan: str = "", _gate=Depends(require_admin_or_first_run)):
     """A service's logo for the wizard, fetched live from its own website

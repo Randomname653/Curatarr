@@ -13,7 +13,6 @@ import { serverLabel, state } from './state.js';
 import { loadUnreadMessages } from './notifications.js';
 import { loadNodes } from './nodes.js';
 import { loadMediaServer } from './media_switch.js';
-import { loadServicesNote } from './setup.js';
 import { loadHostAdvice } from './host_advice.js';
 import { loadShokoUnmatched } from './shoko.js';
 import { closeMsgPanel } from './notifications.js';
@@ -274,14 +273,6 @@ export async function loadIntegrations() {
         loadShokoUnmatched();
       }
     }
-    // Where the data goes: every outside service, what it sends, its key,
-    // terms and how to support it (services/external_services).
-    const notes = document.createElement('details');
-    notes.className = 'section';
-    notes.innerHTML = `<summary class="section-head"><h3>${th('ext.heading')}</h3></summary>
-      <p class="fs-12 t2 mt-8">${th('ext.lead')}</p><div id="int-services-list" class="mt-8"></div>`;
-    shell.appendChild(notes);
-    loadServicesNote('int-services-list');
     loadHostAdvice();
   } catch (e) {
     shell.innerHTML = _errHtml(e, act('loadIntegrations'));

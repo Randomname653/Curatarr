@@ -44,17 +44,9 @@ SITES = {
     "sonarr": "https://sonarr.tv",
     "lidarr": "https://lidarr.audio",
     "soulsync": "https://github.com/Nezreka/SoulSync",
-    # the outside services' notes (services/external_services)
+    # the Wrap-Up's outside sources (services/wrapup_openings)
     "anilist": "https://anilist.co",
     "animethemes": "https://animethemes.moe",
-    "jikan": "https://jikan.moe",
-    "myanimelist": "https://myanimelist.net",
-    "wikipedia": "https://www.wikipedia.org",
-    "musicbrainz": "https://musicbrainz.org",
-    "deezer": "https://www.deezer.com",
-    "discogs": "https://www.discogs.com",
-    "opensubtitles": "https://www.opensubtitles.com",
-    "github": "https://github.com",
 }
 # Straight image addresses when a site's own page names no usable icon
 # (lidarr.audio answers /favicon.ico with HTML): the project's GitHub avatar.

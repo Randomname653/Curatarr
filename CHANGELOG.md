@@ -56,12 +56,6 @@ Condensed release history, newest first.
   default until AnimeThemes confirms apps may stream it; Settings → Integrations), and a
   title's slide shows its characters as AniList draws them, or its scenes from TMDB - never
   a cast photo. Only the AniList or TMDB id leaves your server.
-- **New:** "Where your data goes" in the setup wizard and Settings → Integrations, and
-  [docs/EXTERNAL_SERVICES.md](docs/EXTERNAL_SERVICES.md): every outside service Curatarr
-  talks to, what it is for, exactly what it receives, where its key comes from, its terms
-  and how to support it. A test now fails when the code reaches a service the list does not
-  name. The README's privacy notes are corrected: an imported Spotify history does send its
-  tracks' ids to Spotify (never who listened or when).
 
 ---
 
