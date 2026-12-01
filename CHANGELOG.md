@@ -51,10 +51,10 @@ Condensed release history, newest first.
 - **Fixed:** the search model offer waits until this machine is timed, CPU and graphics card,
   and then comes once with every number. Before, it showed a guess first (87 minutes, no GPU
   choice), and a timing taken beside a running switch put the card at 13 hours; the card does
-  123 documents a second on its own.
+  123 documents a second on its own (#400).
 - **New:** after an update an open tab says "Curatarr was updated", with Reload and the
   changes, as Sonarr does: after every deploy, not only when the pages themselves changed, and
-  at once when the connection comes back.
+  at once when the connection comes back (#400).
 
 ---
 
