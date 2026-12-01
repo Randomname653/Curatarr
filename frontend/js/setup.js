@@ -404,23 +404,6 @@ function metadataStepHtml() {
                           {id: 's-spotify-secret', field: 'spotify_client_secret', type: 'password', label: th('setup.spotify_secret'), ph: th('setup.spotify_secret')}]})}
       ${keyCard({name: 'ListenBrainz', logo: 'listenbrainz', badge: opt, why: th('setup.v2.listenbrainz_why'), href: 'https://listenbrainz.org/settings/', hrefText: 'listenbrainz.org/settings',
                  fields: [{id: 's-listenbrainz', field: 'listenbrainz_token', type: 'password', label: th('setup.listenbrainz'), ph: th('setup.listenbrainz_ph')}]})}
-    </div>
-    <h3 class="wiz-sub mt-20">${th('setup.v2.wrapup_heading')}</h3>
-    <p class="fs-12 t2 mb-12">${th('setup.v2.wrapup_lead')}</p>
-    <div class="wiz-grid">
-      ${switchCard('s-wrapup-openings', 'wrapup_openings', 'animethemes', 'AnimeThemes', th('setup.v2.openings_why'), th('setup.v2.openings_sends'), false)}
-      ${switchCard('s-wrapup-characters', 'wrapup_characters', 'anilist', ['AniList', 'TMDB'].join(' · '), th('setup.v2.characters_why'), th('setup.v2.characters_sends'))}
-    </div>`;
-}
-
-// A switch for one of the Wrap-Up's outside sources, with what it sends.
-function switchCard(id, field, logo, name, why, sends, on = true) {
-  const d = state.setupData;
-  return `<div class="wiz-card">
-      <label class="row pointer">${logoImg(logo)}<b class="grow">${esc(name)}</b>
-        <input type="checkbox" class="switch" id="${id}" ${(d[field] ?? on) ? 'checked' : ''} aria-label="${esc(name)}"></label>
-      <p class="fs-12 t2 mt-4">${why}</p>
-      <p class="fs-12 t3 mt-4">${sends}</p>
     </div>`;
 }
 
@@ -648,10 +631,6 @@ export function collectStep() {
                                ['s-soulsync-key', 'soulsync_api_key'], ['s-lastfm', 'lastfm_api_key'],
                                ['s-spotify-id', 'spotify_client_id'], ['s-spotify-secret', 'spotify_client_secret']]) {
       if (document.getElementById(id)) d[field] = val(id);
-    }
-    for (const [id, field] of [['s-wrapup-openings', 'wrapup_openings'], ['s-wrapup-characters', 'wrapup_characters']]) {
-      const box = document.getElementById(id);
-      if (box) d[field] = !!box.checked;
     }
   } else if (key === 'arr') {
     for (const a of ['radarr', 'sonarr', 'lidarr', 'soulsync']) {

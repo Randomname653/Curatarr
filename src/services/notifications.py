@@ -123,7 +123,7 @@ def forget_game_questions() -> None:
 
 _pc_update_hidden = {"until": 0.0}
 _BELL_ONLY = frozenset({"game_question", "pc_update", "sync_down", "pitcher_switch",
-                        "embedding_switch", "wrapup"})
+                        "embedding_switch"})
 
 
 def _pc_update_items() -> list[dict]:
@@ -206,20 +206,11 @@ def _pitcher_switch_items() -> list[dict]:
     return bell_items()
 
 
-def _wrapup_items(user) -> list[dict]:
-    """"Your November is ready" for this member, until played or put off
-    (services/wrapup_shelf)."""
-    from src.services.wrapup_shelf import bell_items
-    return bell_items(user)
-
-
 # (provider, admin_only) — append new kinds here.
 PROVIDERS = [(_model_update_items, True), (_game_question_items, True),
              (_pc_update_items, True), (_ollama_down_items, True),
              (_sync_down_items, True), (_pitcher_switch_items, True),
              (_embedding_switch_items, True)]
-# Providers about the member themself: called with the user, for everyone.
-USER_PROVIDERS = [_wrapup_items]
 
 
 def system_notifications(user) -> dict:
@@ -230,11 +221,6 @@ def system_notifications(user) -> dict:
         try:
             items += provider()
         except Exception as e:   # one broken source must not empty the bell
-            logger.warning("[notifications] %s failed: %s", provider.__name__, e)
-    for provider in USER_PROVIDERS:
-        try:
-            items += provider(user)
-        except Exception as e:
             logger.warning("[notifications] %s failed: %s", provider.__name__, e)
     return {"items": items,
             # a danger item has no button but must not hide behind a quiet bell

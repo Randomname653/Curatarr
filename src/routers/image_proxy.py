@@ -84,7 +84,6 @@ _ALLOWED_HOSTS_EXACT: frozenset[str] = frozenset({
     "lastfm.freetls.fastly.net",   # Last.fm artist images
     "artworks.thetvdb.com",        # TVDB cover art (Sonarr remoteUrl)
     "assets.fanart.tv",            # Fanart.tv (Sonarr/Radarr remoteUrl)
-    "s4.anilist.co",               # AniList character art (Wrap-Up story, services/wrapup_openings)
 })
 
 _ALLOWED_HOST_SUFFIXES: tuple[str, ...] = (

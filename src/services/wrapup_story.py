@@ -592,28 +592,3 @@ async def pregenerate_all(task=None) -> bool:
             if sub.status.value == "error":
                 ok = False
     return ok
-
-
-# ── one medium out of the all-media story ───────────────────────────────────
-
-def slice_story(story: dict | None, scope: str) -> dict | None:
-    """The all-media story told for one medium, without writing a new one:
-    the curator's slides whose titles are of that medium, and the pick to
-    end on if it is. The archetype and the roast and toast speak of the
-    whole period, so they stay out. None when no slide is left. Pure."""
-    from src.services.wrapup_facts import scope_types
-    if not story or story.get("version") != 2 or scope == "all":
-        return None
-    types = set(scope_types(scope))
-    refs = story.get("refs") or {}
-
-    def ours(ref_ids):
-        kinds = [(refs.get(r) or {}).get("media_type") for r in ref_ids or []]
-        return bool(kinds) and any(k in types for k in kinds)
-    slides = [s for s in story.get("slides") or [] if ours(s.get("item_refs"))]
-    if not slides:
-        return None
-    hook = story.get("look_ahead_hook")
-    return {"version": 2, "slides": slides, "refs": refs, "lang": story.get("lang"),
-            "look_ahead_hook": hook if hook and ours([hook.get("item_ref")]) else None,
-            "sliced_from": "all"}

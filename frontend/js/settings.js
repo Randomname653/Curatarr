@@ -224,8 +224,6 @@ const INTEGRATION_CARDS = [
     {id: 'tmdb_api_key', label: 'set.int.tmdb_key', secret: true, test: 'tmdb'},
     {id: 'omdb_api_key', label: 'set.int.omdb_key', secret: true},
     {id: 'mal_client_id', label: 'set.int.mal_id', secret: true},
-    {id: 'wrapup_openings', label: 'set.int.wrapup_openings', toggle: true},
-    {id: 'wrapup_characters', label: 'set.int.wrapup_characters', toggle: true},
   ]},
   {key: 'music', title: 'set.int.music', fields: [
     {id: 'lastfm_api_key', label: 'set.int.lastfm_key', secret: true, test: 'lastfm'},

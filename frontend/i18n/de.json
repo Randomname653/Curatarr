@@ -1307,7 +1307,6 @@
   "other": "{ord} Anime-Serie beendet"
  },
  "milestone.artists": "{num} verschiedene Künstler gehört",
- "milestone.tracks": "{num} verschiedene Songs gehört",
  "milestone.episodes": "{num} Folgen geschaut",
  "milestone.films": {
   "one": "Erster Film geschaut",
@@ -2439,22 +2438,6 @@
  "story.number_one": "Deine Nummer eins",
  "story.of_ten": "{x} von 10",
  "story.plays_on_days": "{plays} Wiedergaben an {days} Tagen.",
- "story.as_of": "Stand: {date}",
- "story.member_since": "Deine Geschichte hier begann {y}.",
- "story.months": "Monat für Monat",
- "story.of_albums": "Von {n} Alben.",
- "story.phase": "{name}-Phase",
- "story.plays_unit": {
-  "one": "Wiedergabe",
-  "other": "Wiedergaben"
- },
- "story.rank_of": "Platz 1 von {n}",
- "story.since": "Zum ersten Mal {y}",
- "story.top5": "Deine Top 5",
- "story.top_album": "Dein Top-Album",
- "story.now_playing": "Läuft: {label}",
- "story.sound_off": "Ton ausschalten",
- "story.sound_on": "Ton einschalten",
  "story.prev": "Zurück",
  "story.quiz_eyebrow": "Vor der Auflösung",
  "story.quiz_head": "Was hat am meisten deiner Zeit bekommen?",
@@ -2802,7 +2785,6 @@
  "wrapup.mostly": "meist „{reason}“",
  "wrapup.ms_kind.anime": "Beendete Anime",
  "wrapup.ms_kind.artists": "Künstler",
- "wrapup.ms_kind.tracks": "Songs",
  "wrapup.ms_kind.episodes": "Folgen",
  "wrapup.ms_kind.films": "Filme",
  "wrapup.ms_kind.hours": "Stunden",
@@ -2883,9 +2865,6 @@
  "wrapup.share_failed": "Teilen ging nicht – kopier es von Hand",
  "wrapup.share_tile": "{label} teilen",
  "wrapup.share_title": "Mein Curatarr-Wrap-Up",
- "wrapup.shelf_new": "Neu",
- "wrapup.shelf_play": "{label} abspielen",
- "wrapup.shelf_title": "Deine Rückblicke",
  "wrapup.shield_share": {
   "one": "{n} Titel gegen den Einwand des Kurators behalten",
   "other": "{n} Titel gegen den Einwand des Kurators behalten"
@@ -2966,13 +2945,5 @@
  "wrapup.year": "Jahr",
  "wrapup.you": "du",
  "wrapup.you_rewatched": "du (wiedergesehen)",
- "wrapup.your_wrapup": "dein Wrap-Up",
- "setup.v2.wrapup_heading": "Wrap-Up",
- "setup.v2.wrapup_lead": "Was die Jahres- und Monats-Storys aus externen Quellen zeigen. Nur IDs verlassen deinen Server; beides lässt sich abschalten.",
- "setup.v2.openings_why": "Die Folie eines Anime spielt sein Opening (mit Ton) von animethemes.moe, dem Community-Archiv für Anime-Openings.",
- "setup.v2.characters_why": "Die Folie eines Titels zeigt seine Figuren, wie AniList sie zeichnet, oder Szenen von TMDB – nie ein Foto der Besetzung.",
- "set.int.wrapup_openings": "Anime-Openings im Wrap-Up (animethemes.moe)",
- "set.int.wrapup_characters": "Figuren und Szenen im Wrap-Up (AniList, TMDB)",
- "setup.v2.openings_sends": "Sendet: die AniList-ID des Anime; an das CDN von animethemes den Namen der Videodatei.",
- "setup.v2.characters_sends": "Sendet: die AniList-ID (Anime) oder die TMDB-ID (Serien, Filme)."
+ "wrapup.your_wrapup": "dein Wrap-Up"
 }

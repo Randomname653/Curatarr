@@ -44,9 +44,6 @@ SITES = {
     "sonarr": "https://sonarr.tv",
     "lidarr": "https://lidarr.audio",
     "soulsync": "https://github.com/Nezreka/SoulSync",
-    # the Wrap-Up's outside sources (services/wrapup_openings)
-    "anilist": "https://anilist.co",
-    "animethemes": "https://animethemes.moe",
 }
 # Straight image addresses when a site's own page names no usable icon
 # (lidarr.audio answers /favicon.ico with HTML): the project's GitHub avatar.
