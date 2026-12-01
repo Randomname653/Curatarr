@@ -96,7 +96,7 @@ Condensed release history, newest first.
   for the artist, a dance trio for a metal band); it no longer guesses between namesakes, and
   the music server's own id comes first where MusicBrainz knows it by that name. A nightly
   step corrects the ids already on the plays, the disagreements with the library first, and
-  swaps the genres the wrong id brought.
+  swaps the genres the wrong id brought (#404).
 
 ---
 
