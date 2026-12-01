@@ -30,11 +30,11 @@ Condensed release history, newest first.
   running install: the bell offers the switch once, with the time it takes for your library.
   Switch re-embeds the library, its theme phrases, chat memories and principles in the
   background on the CPU; everything keeps working on the old model until it flips. Undo goes
-  back for a week, and the bell then offers to remove the old index.
+  back for a week, and the bell then offers to remove the old index (#397).
 - **Fixed:** the setup no longer suggests the separate deletion model on 4 GB cards. A misread
   benchmark log made it look as if gemma4:12b fit there; it runs too slowly, with 1 of its 49
   layers on the card. From 6 GB up nothing changes. The benchmark also rules out judges that
-  cut more than half the titles.
+  cut more than half the titles (#397).
 
 ---
 
