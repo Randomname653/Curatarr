@@ -296,6 +296,12 @@ check("layers: the split of the load AFTER the mark is read, not an older one",
       _perf.gpu_layers(_log, _mark) == {"gpu_layers": [17, 36], "gpu_share_layers_pct": 47})
 check("layers: no line or no log -> nothing",
       _perf.gpu_layers(_log, _perf.log_mark(_log)) == {} and _perf.gpu_layers(None, 0) == {})
+_mark = _perf.log_mark(_log)
+with _log.open("a", encoding="utf-8") as _f:
+    _f.write("load_tensors: offloaded 1/49 layers to GPU\n"
+             "print_info: model params = 422.86 M\nload_tensors: offloaded 5/5 layers to GPU\n")
+check("layers: a draft model loaded after the main one does not count (gemma4:12b at 4 GB)",
+      _perf.gpu_layers(_log, _mark) == {"gpu_layers": [1, 49], "gpu_share_layers_pct": 2})
 _e4b = {**ok, "gpu_share_pct": 100, "ps_implausible": True, "vram_model_mib": 4712}
 check("ps implausible without a layer split is still a K.O.",
       matrix.perf_ok(_e4b)[0] is False)
@@ -318,6 +324,17 @@ check("a judge that never cuts on 40 titles is a K.O., below 20 verdicts it is n
       matrix.degenerate({"artifacts": [judge_file("nocut", ["HARD_KEEP", "STAGNANT", "KEEP_WITH_FLAG", "HARD_KEEP"] * 10)]})
       == "degenerate judge: no CUT in 40 verdicts"
       and matrix.degenerate({"artifacts": [judge_file("nocut-small", ["HARD_KEEP", "STAGNANT", "KEEP_WITH_FLAG"] * 5)]}) == "")
+check("a CUT flood under the 75 % line is a K.O. (24 of 40, as qwen3.5:9b)",
+      matrix.degenerate({"artifacts": [judge_file("flood", ["CUT"] * 24 + ["HARD_KEEP"] * 15 + ["STAGNANT"])]})
+      == "degenerate judge: CUT on 24 of 40 titles")
+check("...half the titles is not (the catalog's highest is 38 %)",
+      matrix.degenerate({"artifacts": [judge_file("half", ["CUT", "HARD_KEEP"] * 20)]}) == "")
+check("quality_ko: a failed gate first, else the verdict spread",
+      matrix.quality_ko({"metrics": {**qm, "gate_valid_pct": 50},
+                         "artifacts": [judge_file("gate", ["CUT"] * 30 + ["HARD_KEEP"] * 10)]}).startswith("JSON gate")
+      and matrix.quality_ko({"metrics": qm, "artifacts": [judge_file("gate", ["CUT"] * 30 + ["HARD_KEEP"] * 10)]})
+      == "degenerate judge: CUT on 30 of 40 titles"
+      and matrix.quality_ko({"metrics": qm, "artifacts": [judge_file("fine", V * 8)]}) == "")
 
 # Recommendation gates: comfort, then the quality window.
 def _opt(name, score, tok, judge, prov=False, share=60):
@@ -453,7 +470,7 @@ for srv, vram in (("default", 21000), ("q8", 19500)):
     PL.add_run(pk, "perf", {**_run.perf_base(cfg, "large", "S1", 3), "tier_gb": "full", "num_gpu": 99},
                env={}, metrics={"vram_model_mib": vram})
 PL.add_run(pk, "quality", _run.quality_settings(_run.SERVERS["default"], "large", "S1", "sub40", True),
-           env={}, metrics={})
+           env={}, metrics=qm, artifacts=[judge_file("pending-f16", V * 8)])
 check("pending: everything but a KV pass known -> no re-pull by default",
       not _run.pending_work(cand, A, PL, kv=False))
 check("pending: ...but the q8 pass (saves 1.5 GB) is still work when KV counts",
@@ -480,6 +497,25 @@ check("pending: an MoE's q8 saves 336 MiB on the full card -> no KV pass by defa
       not _run.pending_work(cand, A, ML, kv=True))
 check("...--kv-quality makes it work anyway (q8 is what serves the small tiers)",
       _run.pending_work(cand, _ap.Namespace(**{**vars(A), "kv_quality": True}), ML, kv=True))
+
+# A KV pass only inherits the f16 pass's quality: behind a K.O. it is
+# GPU time (and a download) that can never be offered.
+KL = Ledger(tmp / "ko.json")
+kk = KL.upsert_model("m:1b", "sha256:feedface0000")
+for srv, vram in (("default", 21000), ("q8", 19500)):
+    _cfg = _run.SERVERS[srv]
+    KL.add_run(kk, "ctx_sweep", _run.sweep_settings(_cfg), env={}, metrics={})
+    KL.add_run(kk, "perf", {**_run.perf_base(_cfg, "large", "S1", 3), "tier_gb": "full", "num_gpu": 99},
+               env={}, metrics={"vram_model_mib": vram})
+check("no f16 pass yet: nothing to hold the KV pass back",
+      _run.default_quality_ko(KL, kk, "large", "S1", "sub40") == "")
+KL.add_run(kk, "quality", _run.quality_settings(_run.SERVERS["default"], "large", "S1", "sub40", True),
+           env={}, metrics=qm, artifacts=[judge_file("ko-flood", ["CUT"] * 26 + ["HARD_KEEP"] * 14)])
+check("the f16 pass cut 26 of 40: its K.O. is read back from the ledger",
+      _run.default_quality_ko(KL, kk, "large", "S1", "sub40") == "degenerate judge: CUT on 26 of 40 titles")
+check("...so its q8 pass is no work (no download for it)", not _run.pending_work(cand, A, KL, kv=True))
+check("...unless --kv-quality asks for every pass",
+      _run.pending_work(cand, _ap.Namespace(**{**vars(A), "kv_quality": True}), KL, kv=True))
 
 # ── remote host (the NAS card) ─────────────────────────────────────────────
 from tests.benchmarks.hwbench import models as _models, server as _server  # noqa: E402

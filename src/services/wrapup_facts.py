@@ -1482,8 +1482,10 @@ def _drift_sync(category, now_rows, past_rows) -> dict:
         return c / n if n > 0 else c
 
     drift = round(float(1 - centroid(now_v) @ centroid(past_v)), 3)
+    from src.services import embed_models
     clusters = _cluster_centroids([(list(v), w, t) for v, w, t in now_v], max_k=3,
-                                  corpus_mean=mean if mean is not None and len(mean) == dim else None) or []
+                                  corpus_mean=mean if mean is not None and len(mean) == dim else None,
+                                  dup_cos=embed_models.threshold("taste_dup")) or []
     out_clusters = []
     if clusters:
         cents = np.stack([np.asarray(c["embedding"], dtype=float) for c in clusters])

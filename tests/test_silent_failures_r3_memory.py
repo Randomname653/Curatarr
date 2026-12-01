@@ -251,7 +251,7 @@ def test_semantic_dot_and_memo_model_key():
 
     posted = []
 
-    async def _post(model, inputs, num_ctx):
+    async def _post(model, inputs, num_ctx, gpu=False):
         posted.append(model)
         return [[0.0, 1.0, 0.0] for _ in inputs]
 
@@ -365,7 +365,7 @@ def test_cosine_mismatch_is_no_embedding():
           abs(em._cosine_similarity([1.0, 0.0], [1.0, 0.0]) - 1.0) < 1e-9)
     src = (ROOT / "src/services/episodic_memory.py").read_text(encoding="utf-8")
     check("retrieval scores a mismatch with the same neutral as no embedding",
-          "if sem_score is None:\n                        sem_score = _NEUTRAL_SEM" in src)
+          "if sem_score is None:\n                        sem_score = neutral_sem" in src)
 
 
 def test_embed_failure_warns():

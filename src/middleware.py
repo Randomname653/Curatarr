@@ -84,6 +84,65 @@ def _load_refresh_subject(user_id: int):
 _refresh_warned = {"at": float("-inf")}
 
 
+def frontend_build_id(root=None) -> str:
+    """A short hash of every file the browser loads (frontend/). Changes
+    with any deployed frontend change, not with a restart. Blocking: once,
+    at startup."""
+    import hashlib
+    from pathlib import Path
+
+    from src.paths import frontend_root
+    base = Path(root) if root else frontend_root()
+    h = hashlib.sha1(usedforsecurity=False)
+    for p in sorted(x for x in base.rglob("*") if x.is_file()):
+        h.update(p.relative_to(base).as_posix().encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()[:12]
+
+
+def app_build_id(build: dict, frontend: str) -> str:
+    """``1.3.0+236567c.4f2a91``: version, commit (``dev`` without one) and
+    the frontend's hash. Changes with every deploy, as Sonarr's
+    X-Application-Version does - the owner expected the notice after a
+    backend-only update too - and with a frontend edit that has no commit
+    yet (a development checkout)."""
+    return f"{build.get('version') or '0'}+{build.get('short') or 'dev'}.{(frontend or '')[:6]}"
+
+
+def index_html(text: str, build: str) -> str:
+    """index.html carrying the build it was served with, as Sonarr's page
+    carries window.Sonarr.version: a tab compares later answers with what it
+    actually loaded, not with whichever answer came first."""
+    if not build or "<head>" not in text:
+        return text
+    return text.replace("<head>", f'<head>\n<meta name="curatarr-build" content="{build}">', 1)
+
+
+class FrontendBuildMiddleware:
+    """Every /api answer says which build the server runs
+    (``x-curatarr-build``, app_build_id). A tab left open across an update
+    keeps running the old JS: it got new bell items whose buttons it did not
+    know and showed them without any (2026-12-01). api() and the task
+    stream's reconnect compare it with the build the page was served with
+    and show "Curatarr was updated" with Reload, as Sonarr does."""
+
+    def __init__(self, app, build: str = ""):
+        self.app = app
+        self.build = (build or "").encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not self.build or not scope.get("path", "").startswith("/api/"):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_build(message):
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", []).append((b"x-curatarr-build", self.build))
+            await send(message)
+
+        await self.app(scope, receive, send_with_build)
+
+
 class TokenRefreshMiddleware:
     """Silently reissue a JWT that is past 1/7th of its life.
 

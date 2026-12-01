@@ -24,6 +24,37 @@ Condensed release history, newest first.
 - **Fixed:** after the deletion model switch the bell now says it is done, as it promised: what
   judges deletions where now, whether runs still wait for the PC, and which old model still
   takes disk space. Before, the "Changing the deletion model" notice only disappeared (#394).
+- **Fixed:** the setup's step bar marks finished steps with a check mark and "done" for screen readers, not only a slightly different colour (#395).
+- **Fixed:** the nightly backup no longer fails on a database that still holds sign-in session rows;
+  the backup copy now has them emptied, as it already had the Plex tokens blanked (#396).
+- **New:** a better search model. embeddinggemma finds what you describe better than
+  nomic-embed-text-v2-moe, above all in German, and tells a real match from a near miss more
+  reliably (embedding bench, 2026-12). New installs start on it. An update changes nothing on a
+  running install: the bell offers the switch once, with the time it takes for your library.
+  Switch re-embeds the library, its theme phrases, chat memories and principles in the
+  background on the CPU; everything keeps working on the old model until it flips. Undo goes
+  back for a week, and the bell then offers to remove the old index (#397).
+- **Fixed:** the setup no longer suggests the separate deletion model on 4 GB cards. A misread
+  benchmark log made it look as if gemma4:12b fit there; it runs too slowly, with 1 of its 49
+  layers on the card. From 6 GB up nothing changes. The benchmark also rules out judges that
+  cut more than half the titles (#397).
+- **New:** the search model switch can run on the graphics card. When the machine has one, the
+  bell asks where: on the GPU it takes minutes instead of hours, and the card is used only while
+  no other model needs it, so a chat or a curation run takes it back at once. The time left is
+  now right (documents and phrases no longer counted at one rate), and Cancel in Activity is
+  shown in the bell at once and leaves the offer as it was (#398).
+- **New:** a tab left open across an update says so and offers a reload, as the *arr apps do.
+  Before, it kept the old version's buttons and new bell notices showed up without any (#398).
+- **Fixed:** the search model offer now really asks about the graphics card. Ollama kept the
+  embedder on the CPU when a request did not name the GPU layers, so the card's timing ran on
+  the CPU and the question never came; earlier measurements are taken again (#399).
+- **Fixed:** the search model offer waits until this machine is timed, CPU and graphics card,
+  and then comes once with every number. Before, it showed a guess first (87 minutes, no GPU
+  choice), and a timing taken beside a running switch put the card at 13 hours; the card does
+  123 documents a second on its own (#400).
+- **New:** after an update an open tab says "Curatarr was updated", with Reload and the
+  changes, as Sonarr does: after every deploy, not only when the pages themselves changed, and
+  at once when the connection comes back (#400).
 - **Fixed:** "Your month is ready" and "Your year is ready" on the chat landing open that
   month or year for all media and play its story. Before, the Wrap-Up opened on the media tab
   you last picked (Music, say), played nothing, and the chip said "This month" over last

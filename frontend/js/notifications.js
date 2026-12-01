@@ -52,12 +52,16 @@ export async function loadUnreadMessages(seen) {
       html += sys.items.map(n => {
         const run = n.action && SYS_ACTIONS[n.action.key];
         const run2 = n.secondary && SYS_ACTIONS[n.secondary.key];
+        // A third answer ("Keep current" next to two ways to switch) sits
+        // under the two, quieter: the question is where, not whether.
+        const run3 = n.tertiary && SYS_ACTIONS[n.tertiary.key];
         const tone = n.severity === 'danger' ? 'danger' : n.severity === 'warn' ? 'amber' : 'muted';
         return `<div class="cursor-default msg-item">
           <div class="mi-text"><span class="fs-10 mr-4 badge ${tone}">${esc(n.kind.replace('_', ' '))}</span><b>${esc(n.title)}</b></div>
           <div class="fs-12 t2 mt-4">${esc(n.text)}</div>
           ${run ? `<div class="flex gap-8 mt-10"><button class="flex-1 btn btn-primary btn-sm" ${run(n.action)}>${esc(n.action.label)}</button>${
             run2 ? `<button class="flex-1 btn btn-secondary btn-sm" ${run2(n.secondary)}>${esc(n.secondary.label)}</button>` : ''}</div>` : ''}
+          ${run && run3 ? `<div class="flex mt-6"><button class="flex-1 btn btn-ghost btn-sm" ${run3(n.tertiary)}>${esc(n.tertiary.label)}</button></div>` : ''}
         </div>`;
       }).join('');
     }
@@ -115,6 +119,13 @@ const SYS_ACTIONS = {
   pitcher_switch: () => act('answerPitcherSwitch', 'switch', EL),
   pitcher_keep: () => act('answerPitcherSwitch', 'keep', EL),
   pitcher_ack: () => act('answerPitcherSwitch', 'ack', EL),
+  embedding_switch: () => act('answerEmbeddingSwitch', 'switch', EL),
+  embedding_switch_gpu: () => act('answerEmbeddingSwitch', 'switch_gpu', EL),
+  embedding_keep: () => act('answerEmbeddingSwitch', 'keep', EL),
+  embedding_ack: () => act('answerEmbeddingSwitch', 'ack', EL),
+  embedding_undo: () => act('answerEmbeddingSwitch', 'undo', EL),
+  embedding_cleanup: () => act('answerEmbeddingSwitch', 'cleanup', EL),
+  embedding_keep_old: () => act('answerEmbeddingSwitch', 'keep_old', EL),
   wrapup_play: a => act('playWrapupFromBell', a.arg),
   wrapup_later: a => act('laterWrapupFromBell', a.arg, EL),
 };
@@ -147,6 +158,26 @@ export async function answerPitcherSwitch(action, btn) {
     await api('/api/setup/pitcher-switch', 'POST', {action});
     if (action === 'switch') toast(t('bell.pitcher_switch_started'), 'info');
     else if (action === 'keep') toast(t('bell.pitcher_kept'), 'success');
+    btnDone(btn, null, {keepDisabled: true});
+  } catch (e) {
+    toast(_errMsg(e), e.status === 409 ? 'info' : 'danger');
+    btnDone(btn);
+  }
+  loadUnreadMessages();
+}
+
+// "A better search model is available" (services/embedding_switch): Switch
+// re-embeds the library in the background, Undo rolls it back, Remove
+// clears the old index after the undo week.
+const _EMB_TOAST = {switch: 'bell.embedding_switch_started', switch_gpu: 'bell.embedding_switch_started',
+                    keep: 'bell.embedding_kept', undo: 'bell.embedding_undone',
+                    cleanup: 'bell.embedding_removed'};
+export async function answerEmbeddingSwitch(action, btn) {
+  const starts = action === 'switch' || action === 'switch_gpu';
+  btnBusy(btn, t(starts ? 'activity.starting' : 'bell.saving'));
+  try {
+    await api('/api/setup/embedding-switch', 'POST', {action});
+    if (_EMB_TOAST[action]) toast(t(_EMB_TOAST[action]), starts ? 'info' : 'success');
     btnDone(btn, null, {keepDisabled: true});
   } catch (e) {
     toast(_errMsg(e), e.status === 409 ? 'info' : 'danger');

@@ -235,6 +235,16 @@ def quality_settings(cfg, profile: str, snap_id: str, items: str, default: bool)
             "phases": ["gate", "judge", "mono", "chat"] if default else ["gate", "judge"]}
 
 
+def default_quality_ko(led: Ledger, key: str, profile: str, snap_id: str, items: str) -> str:
+    """Why the model's f16 quality pass with these settings is out, or empty
+    (also when there is none yet). A quantised-KV pass only inherits that
+    pass's quality, so behind a K.O. it is GPU time that can never be
+    offered."""
+    fp = fingerprint(key, "quality", quality_settings(SERVERS["default"], profile, snap_id, items, True))
+    done = [r for r in led.runs(key, "quality") if r["fingerprint"] == fp]
+    return matrix.quality_ko(done[-1]) if done else ""
+
+
 def pending_work(c: dict, args, led: Ledger, kv: bool = True) -> bool:
     """Is anything of this model still unmeasured — decided from the ledger
     alone, BEFORE a download? The 2026-10-19 --no-tiers restart re-pulled
@@ -278,6 +288,9 @@ def pending_work(c: dict, args, led: Ledger, kv: bool = True) -> bool:
                 continue
             if sname != "default":
                 if not kv:
+                    continue
+                if not getattr(args, "kv_quality", False) and default_quality_ko(
+                        led, key, profile, snap_id, args.items):
                     continue
                 vram = {}
                 for srv in (SERVERS["default"], cfg):
@@ -489,6 +502,13 @@ def bench_model(c: dict, args, led: Ledger, bench: server.BenchServer,
                         this_fit and (default_fit is None or this_fit < default_fit)):
                     log(f"  {cfg.label} {profile}: no smaller tier than f16 — skipping KV quality")
                     continue
+                if sname != "default" and not getattr(args, "kv_quality", False):
+                    # (--kv-quality asks for every pass, K.O. or not: the
+                    # repeat and KV measurements of 2026-11-29 needed them.)
+                    ko = default_quality_ko(led, key, profile, snap["id"], args.items)
+                    if ko:
+                        log(f"  {cfg.label} {profile}: the f16 pass is out ({ko}) - skipping KV quality")
+                        continue
                 qs = quality_settings(cfg, profile, snap["id"], args.items, sname == "default")
                 qphases = qs["phases"]
                 if led.has_run(fingerprint(key, "quality", qs)) and not args.force:

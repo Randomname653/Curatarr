@@ -1,7 +1,45 @@
 // ── API ───────────────────────────────────────────────────────────────────────
 import { state } from './state.js';
 import { t, th } from './i18n.js';
-import { API, confirmDialog } from './ui.js';
+import { API, confirmDialog, esc, openModal } from './ui.js';
+
+// ── UPDATE NOTICE ────────────────────────────────────────────────────────────
+// A tab left open across an update keeps running the old frontend: it got
+// the new bell items and showed them without buttons it did not know
+// (2026-12-01). As Sonarr does it: the page carries the build it was served
+// with (<meta name="curatarr-build">, like window.Sonarr.version), the
+// server names its build on every /api answer (x-curatarr-build, like
+// X-Application-Version), and the task stream's reconnect after a restart
+// asks at once (like SignalR's version message). A different build opens
+// "Curatarr was updated" with Reload, once per tab.
+// Build ids: "1.3.0+236567c.4f2a91" (version + commit . frontend hash).
+const _REPO = 'https://github.com/Randomname653/Curatarr';
+let _build = (typeof document !== 'undefined'
+  && document.querySelector('meta[name="curatarr-build"]')?.content) || null;
+let _buildToldOnce = false;
+function _parseBuild(b) {
+  const [version, rest = ''] = String(b || '').split('+');
+  const sha = rest.split('.')[0];
+  return {version, sha: /^[0-9a-f]{7,40}$/.test(sha) ? sha : ''};
+}
+export function noteBuild(build) {
+  if (!build) return false;
+  if (_build === null) { _build = build; return false; }
+  if (build === _build || _buildToldOnce) return false;
+  _buildToldOnce = true;
+  const was = _parseBuild(_build), now = _parseBuild(build);
+  const label = now.sha ? `${now.version} (${now.sha})` : now.version;
+  const changes = was.sha && now.sha ? `${_REPO}/compare/${was.sha}...${now.sha}` : `${_REPO}/releases`;
+  openModal({
+    title: t('app.updated_title'), size: 'narrow',
+    body: `<p>${esc(t('app.updated_body', {version: label}))}</p>`,
+    foot: `<a class="btn btn-secondary row-end" href="${esc(changes)}" target="_blank" rel="noopener noreferrer">${esc(t('app.recent_changes'))}</a>
+           <button type="button" class="btn btn-primary" id="app-updated-reload">${esc(t('common.reload'))}</button>`,
+  });
+  const btn = document.getElementById('app-updated-reload');
+  if (btn) btn.onclick = () => location.reload();
+  return true;
+}
 // First-run wizard from ANOTHER device: the server prints a one-time setup
 // code to its log and wants it on every setup call until the first admin
 // exists (a browser on the server itself, at localhost, is exempt). The
@@ -44,6 +82,7 @@ export async function api(path, method='GET', body=null, _retried=false, headers
   // not, so this reads before the ok-check below, not after. A client that
   // ignores the header just keeps its fixed 7-day expiry; picking it up
   // makes a session under active use effectively immortal.
+  noteBuild(r.headers.get('x-curatarr-build'));
   const freshToken = r.headers.get('x-curatarr-refreshed-token');
   if (freshToken) { state.token = freshToken; localStorage.setItem('curatarr_token', freshToken); }
   if (!r.ok) {

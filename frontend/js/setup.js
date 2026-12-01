@@ -261,7 +261,7 @@ function aiStepHtml() {
       <div class="fs-13 mb-8" id="wiz-plan-head">${th('setup.v2.plan')}</div>
       <div class="wiz-plan-row"><span class="t3">${th('setup.v2.role_curator')}</span><span class="row">${sel('s-curator-model', 'gemma4:31b', th('setup.curator_model'), actOn('change', 'onSetupCuratorChange'), `gemma4:31b (${th('setup.recommended_docs')})`)}<span class="wiz-have" data-have="s-curator-model"></span></span></div>
       <div class="wiz-plan-row"><span class="t3">${th('setup.v2.role_summarizer')}</span><span class="row">${sel('s-summarizer-model', 'granite4.1:8b', th('setup.summarizer_model'), changed)}<span class="wiz-have" data-have="s-summarizer-model"></span></span></div>
-      <div class="wiz-plan-row"><span class="t3">${th('setup.v2.role_embed')}</span><span class="row">${sel('s-embed-model', 'nomic-embed-text-v2-moe', th('setup.embed_model'), changed)}<span class="wiz-have" data-have="s-embed-model"></span></span></div>
+      <div class="wiz-plan-row"><span class="t3">${th('setup.v2.role_embed')}</span><span class="row">${sel('s-embed-model', 'embeddinggemma', th('setup.embed_model'), changed)}<span class="wiz-have" data-have="s-embed-model"></span></span></div>
       <div class="hint mt-8" id="wiz-plan-note"></div>
       <div class="mt-8" id="model-recs"></div>
     </div>
@@ -574,6 +574,14 @@ const SETUP_CONTENT = {
   done: () => `<h2 class="setup-heading">${th('setup.v2.sum_heading')}</h2>${summaryHtml()}`,
 };
 
+// A finished step says so in words and a check mark, not only by a duller colour (WCAG 1.4.1).
+export function setupDotHtml(key, i, step) {
+  const done = i < step;
+  const mark = done ? `<span aria-hidden="true">\u2713 </span>` : '';
+  const sr = done ? `<span class="sr-only"> (${th('setup.step_done')})</span>` : '';
+  return `<div class="setup-step-dot${i === step ? ' active' : done ? ' done' : ''}"${i === step ? ' aria-current="step"' : ''}>${mark}${th(DOT_KEYS[key])}${sr}</div>`;
+}
+
 export function renderSetupStep(step) {
   _brandHeader();
   state.setupStep = step;
@@ -583,7 +591,7 @@ export function renderSetupStep(step) {
   document.getElementById('setup-body').innerHTML = SETUP_CONTENT[key]();
   const dots = document.getElementById('setup-steps');
   if (dots) {
-    dots.innerHTML = SETUP_STEPS.map((s, i) => `<div class="setup-step-dot${i === step ? ' active' : i < step ? ' done' : ''}"${i === step ? ' aria-current="step"' : ''}>${th(DOT_KEYS[s])}</div>`).join('');
+    dots.innerHTML = SETUP_STEPS.map((s, i) => setupDotHtml(s, i, step)).join('');
   }
   const steps = SETUP_STEPS.length - 1;   // the closing overview is not a step
   document.getElementById('setup-step-label').textContent = step < steps ? t('setup.step_of', {n: step + 1, total: steps}) : '';
@@ -617,7 +625,7 @@ export function collectStep() {
     d.ollama_endpoint = val('s-ollama') || d.ollama_endpoint || 'http://localhost:11434';
     d.base_curator_model = document.getElementById('s-curator-model')?.value || 'gemma4:31b';
     d.base_summarizer_model = document.getElementById('s-summarizer-model')?.value || 'granite4.1:8b';
-    d.embedding_model = document.getElementById('s-embed-model')?.value || 'nomic-embed-text-v2-moe';
+    d.embedding_model = document.getElementById('s-embed-model')?.value || 'embeddinggemma';
     state.setupData.enable_pitcher = !!document.getElementById('s-pitcher-enable')?.checked;
     d.base_pitcher_model = document.getElementById('s-pitcher-model')?.value || 'gemma4:12b';
     d.vram_gb = parseFloat(document.getElementById('s-vram')?.value) || d.vram_gb || null;

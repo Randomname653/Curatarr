@@ -325,7 +325,10 @@ class SetupCompleteRequest(BaseModel):
     ollama_endpoint: str = "http://localhost:11434"
     base_curator_model: str = "gemma4:31b"
     base_summarizer_model: str = "granite4.1:8b"
-    embedding_model: str = "nomic-embed-text-v2-moe"
+    # The recommended embedder (model_catalog.EMBEDDING_MODELS). A new
+    # install starts on it; an install with a library keeps its model and
+    # gets the switch offered in the bell (services/embedding_switch).
+    embedding_model: str = "embeddinggemma"
     tmdb_api_key: str = ""
     # omdb was in SETUP_FIELDS and in the .env template from the start, but
     # never in this request model — pydantic silently dropped the value, so
@@ -506,6 +509,11 @@ async def complete_setup(
         from src.services.media_server.jellyfin_connect import release
         release(ticket)
 
+    # A library without vectors yet starts on the chosen embedding model
+    # (before the build below pulls the profile's model).
+    from src.services.embedding_switch import start_profile_for_new_install
+    await asyncio.to_thread(start_profile_for_new_install, req.embedding_model)
+
     # Build Ollama models in background (takes a moment). The pitcher bake
     # used to be unreachable from here - only the post-setup rebuild built it.
     from src.services.llm_utils import _PROFILE_NUM_CTX
@@ -631,6 +639,47 @@ async def pitcher_switch_endpoint(req: PitcherSwitchRequest, _admin=Depends(requ
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
     return {"ok": True, "started": [t["host"] for t in todo]}
+
+
+class EmbeddingSwitchRequest(BaseModel):
+    action: Literal["switch", "switch_gpu", "keep", "ack", "undo", "cleanup", "keep_old"]
+
+
+@router.post("/embedding-switch")
+async def embedding_switch_endpoint(req: EmbeddingSwitchRequest, _admin=Depends(require_admin)):
+    """The bell's answers around "a better search model is available"
+    (services/embedding_switch): ``switch`` re-embeds the library on the
+    recommended model in the background and flips at the end (``switch_gpu``:
+    on the graphics card while it is free, else the CPU); ``keep``
+    remembers the decision; ``ack`` is OK on "Search model changed";
+    ``undo`` rolls back; ``cleanup`` removes the old index, ``keep_old``
+    asks again in a week."""
+    from src.services import embedding_switch as es
+    if req.action == "keep":
+        return {"ok": True, "kept": await asyncio.to_thread(es.keep)}
+    if req.action == "ack":
+        await asyncio.to_thread(es.ack)
+        return {"ok": True}
+    if req.action == "keep_old":
+        await asyncio.to_thread(es.keep_old)
+        return {"ok": True}
+    if req.action == "cleanup":
+        return {"ok": True, **await asyncio.to_thread(es.cleanup)}
+    if req.action == "undo":
+        out = await es.undo()
+        if not out.get("ok"):
+            raise HTTPException(status_code=409, detail=out.get("reason", "nothing to undo"))
+        return out
+    try:
+        c = await asyncio.to_thread(es.start, req.action == "switch_gpu")
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    task = asyncio.create_task(es.switch(c, gpu=req.action == "switch_gpu"))
+    _bg_tasks.add(task)
+    task.add_done_callback(_bg_tasks.discard)
+    return {"ok": True, "model": c["desired"], "minutes": c["minutes"]}
 
 
 # Strong references: a bare create_task can be collected mid-run.

@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 LIFT_MAX = 3
 LIFT_MIN = 0.2          # centred cosine: below this a pick is no neighbour of the loved title
+                        # (nomic's; the live call passes the embedding model's, embed_models)
 LANES = ("library", "because")
 
 
@@ -125,7 +126,9 @@ async def lift_near(user_id: int, category: str, loved_title: str,
             return []
         cands = [((embs.get(doc[i]) or {}).get("embedding"), (i, t))
                  for i, t in picks if doc[i]]
-        chosen = nearest(seed_vec, [c for c in cands if c[0] is not None], mean)
+        from src.services import embed_models
+        chosen = nearest(seed_vec, [c for c in cands if c[0] is not None], mean,
+                         min_fit=await embed_models.athreshold("lift_min"))
         if not chosen:
             return []
         if not await run_write(_mark, [i for _, (i, _t) in chosen], loved_title, now or datetime.utcnow(),

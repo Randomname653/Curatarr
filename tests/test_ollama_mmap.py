@@ -76,7 +76,7 @@ finally:
 src = {p: (ROOT / p).read_text(encoding="utf-8") for p in (
     "src/services/embed_service.py", "src/services/model_updates.py", "src/services/model_update_eval.py")}
 check("embeddings carry the embed host's runner options",
-      '"options": {**host_for("embed").runner, "num_gpu": 0, "num_ctx": num_ctx}' in src["src/services/embed_service.py"])
+      'opts = {**host_for("embed").runner, "num_ctx": num_ctx,' in src["src/services/embed_service.py"])
 check("model updates measure on the server with the server's options, never the node's",
       src["src/services/model_updates.py"].count("host=_main()") == 2
       and "**main_host().runner" in src["src/services/model_update_eval.py"])

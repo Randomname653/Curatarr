@@ -2,7 +2,7 @@
 Curatarr — central embedding service (eval package 2).
 
 ALL embedding traffic goes through this module: one place for the model,
-the endpoint, the Nomic task prefixes, batching, normalization — and the
+the endpoint, the input formats (embed_models: per model), batching, normalization — and the
 atomic migration flip. The four previously-duplicated raw POST callsites
 (embedding_generator, taste_engine, episodic_memory, plex_sync's evict)
 now delegate here.
@@ -24,7 +24,9 @@ Endpoint: /api/embed (batched, unit-normalized, defined truncation) —
 the legacy /api/embeddings returned RAW vectors (norm ~13) and is
 deprecated. Vectors are L2-normalized again on receipt, defensively.
 num_gpu=0 everywhere: a GPU-resident embedder pushes the packed 27B into
-partial offload (0.5 t/s measured).
+partial offload (0.5 t/s measured). The one exception is a bulk re-embed
+the owner put on the GPU (embedding_migration): ``gpu=True`` per call,
+and only while no other model holds the card.
 """
 from __future__ import annotations
 
@@ -37,6 +39,7 @@ from typing import Optional
 import httpx
 
 from src.config import settings
+from src.services import embed_models
 from src.services.ollama_hosts import host_for, ollama_for
 from src.services.http_client import tls_context
 
@@ -44,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 PROFILE_KEY = "embedding_profile"
 _BATCH = 32
+GPU_ALL_LAYERS = 999   # more than any embedder has: Ollama puts them all on the card
 _TIMEOUT = 120.0   # a cold CPU load + a 32-batch takes a while
 
 _profile_cache: dict = {"value": None}
@@ -142,15 +146,22 @@ def _l2(vec: list) -> Optional[list]:
     return [x / norm for x in vec]
 
 
-async def _post_embed(model: str, inputs: list, num_ctx: int) -> list:
-    """One /api/embed call. Returns a vector list per input, or [] on error."""
+async def _post_embed(model: str, inputs: list, num_ctx: int, gpu: bool = False) -> list:
+    """One /api/embed call. Returns a vector list per input, or [] on error.
+    ``gpu``: every layer on the card, let go after 30 s, so a curator load
+    finds the card empty again. The layer count must be explicit: a request
+    without num_gpu reuses a runner already loaded with num_gpu=0 (Ollama
+    reloads only when num_gpu is given and differs), so the first GPU timing
+    on the NAS ran on the CPU and the bell never asked (2026-12-01)."""
+    opts = {**host_for("embed").runner, "num_ctx": num_ctx,
+            "num_gpu": GPU_ALL_LAYERS if gpu else 0}
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT) as client:
             r = await client.post(
                 f"{ollama_for("embed")}/api/embed",
                 json={"model": model, "input": inputs,
-                      "keep_alive": "2m",
-                      "options": {**host_for("embed").runner, "num_gpu": 0, "num_ctx": num_ctx}},
+                      "keep_alive": "30s" if gpu else "2m",
+                      "options": opts},
             )
         if r.status_code != 200:
             logger.warning("[embed] HTTP %s from /api/embed — is %r pulled?",
@@ -162,15 +173,15 @@ async def _post_embed(model: str, inputs: list, num_ctx: int) -> list:
         return []
 
 
-async def embed_documents(texts: list, profile: dict = None) -> list:
+async def embed_documents(texts: list, profile: dict = None, gpu: bool = False) -> list:
     """Embed document-side texts (index items, memories, taste inputs).
     Returns one Optional[vector] per input text, unit-normalized."""
     prof = profile or get_profile()
-    prefix = "search_document: " if prof.get("prefixes") else ""
+    fmt = embed_models.formats(prof)["document"]
     out: list = []
     for i in range(0, len(texts), _BATCH):
-        chunk = [prefix + (t or "") for t in texts[i:i + _BATCH]]
-        vecs = await _post_embed(prof["model"], chunk, int(prof.get("num_ctx") or 8192))
+        chunk = [embed_models.apply(fmt, t) for t in texts[i:i + _BATCH]]
+        vecs = await _post_embed(prof["model"], chunk, int(prof.get("num_ctx") or 8192), gpu=gpu)
         if len(vecs) != len(chunk):
             out.extend([None] * len(chunk))
             continue
@@ -180,10 +191,10 @@ async def embed_documents(texts: list, profile: dict = None) -> list:
 
 async def embed_query(text: str, profile: dict = None) -> Optional[list]:
     """Embed a retrieval QUERY (chat questions, semantic library search,
-    memory lookups) — the asymmetric side of the Nomic prefix schema."""
+    memory lookups) — the asymmetric side of the model's input formats."""
     prof = profile or get_profile()
-    prefix = "search_query: " if prof.get("prefixes") else ""
-    vecs = await _post_embed(prof["model"], [prefix + (text or "")],
+    fmt = embed_models.formats(prof)["query"]
+    vecs = await _post_embed(prof["model"], [embed_models.apply(fmt, text)],
                              int(prof.get("num_ctx") or 8192))
     return _l2(vecs[0]) if vecs else None
 
@@ -193,10 +204,10 @@ async def embed_queries(texts: list, profile: dict = None) -> list:
     round-trip per 32 queries instead of one each. One Optional[vector]
     per input."""
     prof = profile or get_profile()
-    prefix = "search_query: " if prof.get("prefixes") else ""
+    fmt = embed_models.formats(prof)["query"]
     out: list = []
     for i in range(0, len(texts), _BATCH):
-        chunk = [prefix + (t or "") for t in texts[i:i + _BATCH]]
+        chunk = [embed_models.apply(fmt, t) for t in texts[i:i + _BATCH]]
         vecs = await _post_embed(prof["model"], chunk, int(prof.get("num_ctx") or 8192))
         if len(vecs) != len(chunk):
             out.extend([None] * len(chunk))
