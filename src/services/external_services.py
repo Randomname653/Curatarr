@@ -46,7 +46,7 @@ SERVICES: list = [
     {"id": "anilist", "name": "AniList", "site": "https://anilist.co", "logo": "anilist", "group": "anime",
      "purpose": "Anime metadata and the anime id spine; characters in the Wrap-Up.",
      "sends": "An anime's title as a search, otherwise its AniList id.",
-     "key": None, "key_url": None, "switch": None,
+     "key": None, "key_url": None, "switch": "WRAPUP_CHARACTERS (the Wrap-Up's character art only)",
      "hosts": ["graphql.anilist.co", "s4.anilist.co"],
      "terms_url": 'https://anilist.gitbook.io/anilist-apiv2-docs/docs/guide/terms-of-use', "attribution": 'No notice required; non-commercial use.', "support_url": None},
     {"id": "jikan", "name": "Jikan (MyAnimeList)", "site": "https://jikan.moe", "logo": "jikan", "group": "anime",
