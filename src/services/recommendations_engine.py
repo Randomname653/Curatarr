@@ -2664,6 +2664,11 @@ async def generate_deletion_proposals(
             len(_protected), _dropped, _protected[:8],
         )
 
+    # Keep and delete reasons as typed aspects (services/keep_aspects),
+    # Phase A: what they WOULD do to this ranking goes to the log only.
+    from src.services.keep_aspects import log_shadow
+    await log_shadow(user_id, category, _consider_slice)
+
     # The pool: a stored proposal that is still a candidate stands, unjudged;
     # one that is not (watched, kept, protected, below the bar, gone) is
     # retired when the run is saved (pool_kept). Only the open slots are

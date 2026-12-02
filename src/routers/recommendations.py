@@ -2864,6 +2864,10 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                             "overview": m.get("overview", ""),
                             "ratings": m.get("ratings", {}),
                             "monitored": m.get("monitored", True),
+                            # TMDB collection: the franchise a keep-reason
+                            # names (services/keep_aspects)
+                            "collection_id": (m.get("collection") or {}).get("tmdbId"),
+                            "collection": (m.get("collection") or {}).get("title") or "",
                         })
                     _ARR_CACHE["radarr"] = {"items": items, "at": now}
                     logger.debug("Radarr: cached %d items", len(items))
