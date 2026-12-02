@@ -163,7 +163,7 @@ Condensed release history, newest first.
 - Behind the scenes: the reasons you give for keeping or deleting (keep notes, delete comments,
   and what you said in deletion discussions) are now read at night into typed reasons: a
   person, a franchise, a genre, a theme. For now they only go into the log next to each
-  deletion run, to be checked before they move any score (#409).
+  deletion run, to be checked before they move any score (#410).
 
 ---
 
