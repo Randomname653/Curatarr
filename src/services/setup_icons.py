@@ -55,6 +55,7 @@ SITES = {
     "discogs": "https://www.discogs.com",
     "opensubtitles": "https://www.opensubtitles.com",
     "github": "https://github.com",
+    "fanart": "https://fanart.tv",
 }
 # Straight image addresses when a site's own page names no usable icon
 # (lidarr.audio answers /favicon.ico with HTML): the project's GitHub avatar.

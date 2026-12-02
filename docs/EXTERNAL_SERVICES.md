@@ -149,6 +149,14 @@ SoulSync) are not listed: they are yours.
 - **Terms:** https://animethemes.moe/about/terms-of-service
 - **Support the project:** https://www.patreon.com/AnimeThemes
 
+### [fanart.tv](https://fanart.tv)
+
+- **For:** An artist's wide background and logo on the Wrap-Up's music slides.
+- **Sends:** The artist's MusicBrainz id; your fanart.tv key (a project or a personal key).
+- **Key:** `FANART_API_KEY` ([get one](https://fanart.tv/get-an-api-key/))
+- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Kept:** The image addresses a week, in memory; the pictures in the image cache like every poster.
+
 ## Account
 
 ### [plex.tv](https://www.plex.tv)

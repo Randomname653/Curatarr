@@ -227,6 +227,7 @@ const INTEGRATION_CARDS = [
     {id: 'mal_client_id', label: 'set.int.mal_id', secret: true},
     {id: 'wrapup_openings', label: 'set.int.wrapup_openings', toggle: true},
     {id: 'wrapup_characters', label: 'set.int.wrapup_characters', toggle: true},
+    {id: 'fanart_api_key', label: 'set.int.fanart_key', secret: true},
   ]},
   {key: 'music', title: 'set.int.music', fields: [
     {id: 'lastfm_api_key', label: 'set.int.lastfm_key', secret: true, test: 'lastfm'},

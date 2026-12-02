@@ -63,8 +63,8 @@ export function unlockSound() {
 export async function loadSoundPlan(scope, period) {
   try {
     const plan = await api(`/api/wrapup/soundtrack?scope=${encodeURIComponent(scope)}&period=${encodeURIComponent(period)}`);
-    // music, or only what moves behind a slide (openings, trailers, art)
-    snd.plan = plan && (plan.hero || ['titles', 'openings', 'trailers', 'art']
+    // music, or only what lies behind a slide (openings, trailers, art, fanart)
+    snd.plan = plan && (plan.hero || ['titles', 'openings', 'trailers', 'art', 'fanart']
       .some(k => Object.keys(plan[k] || {}).length)) ? plan : null;
   } catch {
     snd.plan = null;                 // no server, no soundtrack: the story plays silent

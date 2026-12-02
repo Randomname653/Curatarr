@@ -607,12 +607,15 @@ function _show(dir) {
 // wrapup_sound): an anime's opening, full-bleed WITH its sound - the music
 // steps aside; a film's trailer, muted, the music going on; otherwise the
 // title's characters as AniList draws them, or its scenes, as a collage of
-// five tilted cards. Never a cast photo. Returns whether an opening plays.
+// five tilted cards, over its fanart (a wide background: Sonarr/Radarr, an
+// artist's from fanart.tv). Never a cast photo. Returns whether an opening plays.
 function _backdrop(slide, sl) {
   if (!slide || !sl?.title || !st.plan || slide.dataset.backdrop) return slide?.dataset.backdrop === 'opening';
   const op = st.plan.openings?.[sl.title], tr = st.plan.trailers?.[sl.title], art = st.plan.art?.[sl.title];
+  const fa = st.plan.fanart?.[sl.title];
   const deco = slide.querySelector('.wus-deco');
   if (!deco) return false;
+  if (fa?.logo) _logo(slide, sl.title, fa.logo);
   if ((op || tr) && !REDUCED.matches) {
     const v = document.createElement('video');
     v.className = 'wus-bgvid';
@@ -627,6 +630,17 @@ function _backdrop(slide, sl) {
       v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });   // no sound allowed: muted
     }
     return !!op && !v.muted;
+  }
+  if (fa?.bg) {
+    slide.dataset.backdrop = 'fanart';
+    slide.classList.add('has-fanart');
+    const img = document.createElement('img');
+    img.className = 'wus-fanart';
+    img.alt = '';
+    img.decoding = 'async';
+    img.setAttribute('aria-hidden', 'true');
+    img.src = proxyImg(fa.bg);
+    deco.prepend(img);
   }
   if (art?.length) {
     slide.dataset.backdrop = 'art';
@@ -647,6 +661,21 @@ function _backdrop(slide, sl) {
     hydrateStyles(wrap);
   }
   return false;
+}
+
+// The title's logo above its heading; on a wide screen it stands for the
+// heading (CSS), which stays for screen readers.
+function _logo(slide, title, url) {
+  const h = [...slide.querySelectorAll('.wus-h')].find(n => n.textContent.trim() === title);
+  if (!h) return;
+  const img = document.createElement('img');
+  img.className = 'wus-logo';
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = proxyImg(url);
+  img.addEventListener('error', () => { img.remove(); h.classList.remove('is-logo'); });
+  h.before(img);
+  h.classList.add('is-logo');
 }
 
 // This slide's music (wrapup_sound.musicFor), and a moment's "now playing"

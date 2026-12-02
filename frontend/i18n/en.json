@@ -2991,6 +2991,8 @@
  "ext.myanimelist.sends": "An anime's title as a search, otherwise its MAL id; your own client id.",
  "ext.animethemes.purpose": "An anime's opening, played on its slide in the Wrap-Up story.",
  "ext.animethemes.sends": "The anime's AniList id; the video file's name to its CDN.",
+ "ext.fanart.purpose": "An artist's wide background and logo on the Wrap-Up's music slides.",
+ "ext.fanart.sends": "The artist's MusicBrainz id; your fanart.tv key (a project or a personal key).",
  "ext.anime-lists.purpose": "Which TVDB, AniDB, AniList and MAL ids are the same anime.",
  "ext.anime-lists.sends": "Nothing: both lists are downloaded whole.",
  "ext.musicbrainz.purpose": "Music ids, genres and band members; album art (Cover Art Archive).",
@@ -3029,5 +3031,8 @@
  "credits.all": "Every outside service, what it receives and how to support it",
  "credits.lic.by_sa": "CC BY-SA 4.0",
  "credits.lic.by_nc_sa": "CC BY-NC-SA 3.0",
- "credits.lic.by_nc": "CC BY-NC 4.0"
+ "credits.lic.by_nc": "CC BY-NC 4.0",
+ "setup.v2.fanart_why": "With a key, the Wrap-Up's music slides show the artist's wide background and logo; series and films take theirs from Sonarr and Radarr without one. A project key or your personal key, both free.",
+ "setup.v2.fanart_sends": "Sends: the artist's MusicBrainz id and the key.",
+ "set.int.fanart_key": "fanart.tv key (artist backgrounds in the Wrap-Up)"
 }

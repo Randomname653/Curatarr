@@ -357,6 +357,7 @@ class SetupCompleteRequest(BaseModel):
     wrapup_characters: bool = True
     # Outside services switched off in the wizard's list (services/external_services).
     disabled_services: str = "lastfm"
+    fanart_api_key: str = ""
     llm_cpu_min_free_mb: int = 12000
     # The bench's package for this card (None: the defaults, large / 16k / all
     # layers on the card).
@@ -417,6 +418,7 @@ class ReconfigureRequest(BaseModel):
     wrapup_openings: Optional[bool] = None
     wrapup_characters: Optional[bool] = None
     disabled_services: Optional[str] = None
+    fanart_api_key: Optional[str] = None
     llm_cpu_min_free_mb: Optional[int] = None
     llm_profile: Optional[str] = None
     curator_num_ctx: Optional[int] = None

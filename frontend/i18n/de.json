@@ -2991,6 +2991,8 @@
  "ext.myanimelist.sends": "Den Titel eines Anime als Suche, sonst seine MAL-ID; deine eigene Client-ID.",
  "ext.animethemes.purpose": "Das Opening eines Anime, abgespielt auf seiner Folie in der Wrap-Up-Story.",
  "ext.animethemes.sends": "Die AniList-ID des Anime; an das CDN den Namen der Videodatei.",
+ "ext.fanart.purpose": "Der breite Hintergrund und das Logo eines Künstlers auf den Musik-Folien im Wrap-Up.",
+ "ext.fanart.sends": "Die MusicBrainz-ID des Künstlers; dein fanart.tv-Schlüssel (Projekt- oder persönlicher Schlüssel).",
  "ext.anime-lists.purpose": "Welche TVDB-, AniDB-, AniList- und MAL-IDs zum selben Anime gehören.",
  "ext.anime-lists.sends": "Nichts: Beide Listen werden komplett heruntergeladen.",
  "ext.musicbrainz.purpose": "Musik-IDs, Genres und Bandmitglieder; Album-Cover (Cover Art Archive).",
@@ -3029,5 +3031,8 @@
  "credits.all": "Jeder externe Dienst, was er erhält und wie man ihn unterstützt",
  "credits.lic.by_sa": "CC BY-SA 4.0",
  "credits.lic.by_nc_sa": "CC BY-NC-SA 3.0",
- "credits.lic.by_nc": "CC BY-NC 4.0"
+ "credits.lic.by_nc": "CC BY-NC 4.0",
+ "setup.v2.fanart_why": "Mit Schlüssel zeigen die Musik-Folien im Wrap-Up den breiten Hintergrund und das Logo des Künstlers; Serien und Filme nehmen ihre ohne Schlüssel aus Sonarr und Radarr. Ein Projekt-Schlüssel oder dein persönlicher, beide kostenlos.",
+ "setup.v2.fanart_sends": "Sendet: die MusicBrainz-ID des Künstlers und den Schlüssel.",
+ "set.int.fanart_key": "fanart.tv-Schlüssel (Künstler-Hintergründe im Wrap-Up)"
 }
