@@ -1676,6 +1676,47 @@ html.vt .view.active { animation: none; }
 #chat-input-area:focus-within { border-color: var(--amber-line); }
 #send-btn { border-radius: 999px; box-shadow: 0 4px 14px var(--amber-line); }
 #new-chat-btn, #recheck-btn { border-radius: 999px; border-color: var(--hairline-strong); }
+/* The home landing (2026-12): one grid instead of a narrow stack - the
+   numbers as chips on top, Tonight on its backdrop beside the Wrap-Up
+   cards, the last-played posters and the starters across. On a big screen
+   it is wider than the conversation column (container units of #chat-view). */
+#chat-view { container-type: inline-size; }
+.landing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 4px; }
+.landing > div:empty { display: none; }
+.glance { display: flex; gap: 8px; flex-wrap: wrap; }
+.glance-chip { display: inline-flex; align-items: baseline; gap: 6px; background: var(--bg2); border: 1px solid var(--border); border-radius: 999px;
+  padding: 6px 12px; font-size: var(--fs-sm); color: var(--text2); cursor: pointer; transition: border-color var(--dur-1); }
+.glance-chip .num { color: var(--amber); font-size: var(--fs-md); }
+.glance-chip:hover { border-color: var(--amber); }
+.tonight { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg2); }
+.tonight-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .5; }
+.tonight.has-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--bg2) 20%, transparent 85%); }
+.tonight-body { position: relative; z-index: 1; display: flex; gap: 16px; align-items: flex-end; padding: 16px; }
+.tonight.has-bg .tonight-body { min-height: 230px; }
+.tonight-poster { width: 96px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-poster); flex-shrink: 0; box-shadow: var(--shadow-2); }
+.tonight-text { min-width: 0; }
+.tonight-headline { font-size: var(--fs-lg); }
+.moment-card + .moment-card { margin-top: 14px; }
+.starters { display: flex; gap: 8px; flex-wrap: wrap; }
+@container (min-width: 1000px) {
+  /* negative margins into the column's padding, up to 1120 px wide: a
+     wider box (width + centring) made the log scroll sideways */
+  .landing { margin-inline: calc(-1 * max(0px, min((1120px - var(--chat-col)) / 2, (100cqw - var(--chat-col)) / 2 - 24px)));
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    grid-template-areas: "glance glance" "followup followup" "tonight moments" "last last" "starters starters"; }
+  #glance-panel { grid-area: glance; }
+  #followup-panel { grid-area: followup; }
+  #tonight-panel { grid-area: tonight; }
+  #moments-panel { grid-area: moments; }
+  #last-played-panel { grid-area: last; }
+  #suggested-prompts { grid-area: starters; }
+  .landing:has(#moments-panel:empty) #tonight-panel, .landing:has(#tonight-panel:empty) #moments-panel { grid-column: 1 / -1; }
+  .landing .lp-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); overflow: visible; }
+  .landing .lp-chip { width: auto; }
+  .landing .lp-chip .poster-img { width: 100% !important; height: auto !important; aspect-ratio: 2 / 3; }
+  .starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .starters .sp-chip { border-radius: var(--radius-lg); text-align: left; padding: 10px 14px; white-space: normal; }
+}
 #jump-latest { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 6; border-radius: 999px; padding: 6px 14px;
   background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--shadow-2); animation: jumpIn var(--dur-2) var(--ease-spring) both; }
 @keyframes jumpIn { from { opacity: 0; transform: translate(-50%, 8px); } }

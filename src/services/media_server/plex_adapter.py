@@ -509,6 +509,20 @@ class PlexAdapter:
                     return {"path": path, "duration_s": (e.get("duration") or 0) / 1000}
         return None
 
+    _ITEM_KEY = re.compile(r"\d{1,12}")
+
+    def image_request(self, kind: str, key: str) -> Optional[tuple]:
+        """(url, headers) for an item's background ("art", 1280 wide) or
+        poster ("thumb", 342 wide), resized by the server itself; None for
+        anything but a plain item key."""
+        if kind not in ("art", "thumb") or not self._ITEM_KEY.fullmatch(str(key or "")):
+            return None
+        from urllib.parse import quote
+        w, h = (1280, 720) if kind == "art" else (342, 513)
+        src = quote(f"/library/metadata/{int(key)}/{kind}", safe="")
+        return (f"{self._base}/photo/:/transcode?width={w}&height={h}&minSize=1&upscale=1&url={src}",
+                {"X-Plex-Token": self._token, "Accept": "image/*"})
+
     def audio_request(self, kind: str, path: str) -> Optional[tuple]:
         """(url, headers) to stream ``path``, only for the shape ``kind``
         has. A part's file is served only as a download (a live server

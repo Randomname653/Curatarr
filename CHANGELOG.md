@@ -177,6 +177,12 @@ Condensed release history, newest first.
   "Why?" says which reason and where you said it ("you said so in a chat, 14 Oct 2026"). The
   curator reads the same reasons when it judges. Such memories are no longer matched as
   sentences, which is how notes about other titles got onto the wrong card (#411).
+- **New:** a new look for the home page. The numbers are small chips at the top. Tonight's pick lies
+  on its backdrop, with its poster, beside the Wrap-Up cards. The last-played posters and the
+  conversation starters run across a wider page on a big screen; a phone keeps one column. The
+  backdrop comes from whatever the install has: the arr's fanart, else the media server's own
+  picture (behind a signed link, the server's token never reaches the page), else the card keeps
+  its colours, so no key is needed for any of it (#414).
 
 ---
 

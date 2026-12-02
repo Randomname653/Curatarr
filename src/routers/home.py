@@ -4,6 +4,8 @@ actions every member surface shares (UX audit 2026-11-08, §2.1 A, §2.3 D).
 * GET /tonight - one pick for this moment of the member's week
   (services/tonight.tonight_card), with a link into their media server;
 * GET /moments - the Wrap-Up's cards for the moment (services/wrapup_cards);
+* GET /art/{kind}/{key} - a Tonight title's background or poster from the
+  media server, behind a signed link (services/server_art);
 * POST /watchlist - a title onto the member's own watchlist (the Swipe
   "Want to watch" write), from the Tonight card, a chat reply or a
   recommendation card;
@@ -35,9 +37,36 @@ async def tonight(user: User = Depends(get_current_user)):
     card = await run_read(tonight_card, user.id)
     if card:
         await attach_links(card["items"])
+        # the backdrop and poster: the arr's fanart, else the media server's
+        # own, signed (services/server_art); none at all keeps the colours
+        from src.services.server_art import pictures
+        try:
+            await run_read(pictures, user.id, card["items"])
+        except Exception as e:  # noqa: BLE001 - a card without pictures is still the card
+            logger.info("[home] tonight pictures skipped: %s", e)
         for it in card["items"]:
             it.pop("key", None)          # the link is what the client needs
     return {"card": card}
+
+
+@router.get("/art/{kind}/{key}")
+async def art(kind: str, key: str, u: int = 0, exp: int = 0, sig: str = ""):
+    """A title's background or poster from the media server, for the home
+    page. No Bearer header (an <img> sends none): the signature names the
+    member, the picture and when it ends; the member must still be active.
+    404 for anything else."""
+    from fastapi import HTTPException
+    from fastapi.responses import Response
+    from src.routers.wrapup import _active
+    from src.services import server_art
+    if not server_art.verify(u, kind, key, exp, sig) or not await run_read(_active, u):
+        raise HTTPException(404, "not found")
+    got = await server_art.fetch(kind, key)
+    if not got:
+        raise HTTPException(404, "not found")
+    ctype, body = got
+    return Response(body, media_type=ctype, headers={
+        "Cache-Control": "private, max-age=21600", "Content-Security-Policy": "sandbox"})
 
 
 @router.get("/moments")
