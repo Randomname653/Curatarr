@@ -541,6 +541,16 @@ async def _run_music_playlist_push(deep: bool = False, task=None) -> bool:
     return all_ok
 
 
+async def _run_soulsync_catalog(deep: bool = False, task=None) -> bool:
+    """SoulSync's whole artist catalogue into the metadata cache, page by
+    page: the music enrichment then asks no per-artist searches."""
+    from src.services.soulsync_client import load_catalog
+    n = await load_catalog(task=task)
+    if n is None:
+        raise TaskFailed("the SoulSync catalogue could not be read")
+    return True
+
+
 async def _run_music_catalog_sync(deep: bool = False, task=None) -> bool:
     """SoulSync→Lidarr catalog sync (Modell B): SoulSync owns the files,
     Lidarr is the passive structure index — this keeps it complete
@@ -1038,6 +1048,10 @@ def _registry() -> list[Task]:
              takes_task=True, needs=("arr",)),
         # Catalog mode: nightly SoulSync→Lidarr index completion (disarmed
         # adds + folder-drift report). No-op without SoulSync configured.
+        # SoulSync's artist catalogue, read in pages for the music
+        # enrichment (services/soulsync_client.load_catalog). No model.
+        Task("soulsync_catalog", "SoulSync artist catalogue", 24.0,
+             _run_soulsync_catalog, takes_task=True, needs=("soulsync",)),
         Task("music_catalog_sync", "SoulSync→Lidarr catalog sync", 24.0,
              _run_music_catalog_sync, takes_task=True, needs=("soulsync", "lidarr")),
         # Anime watched here goes to Shoko as watched, with its own date.
