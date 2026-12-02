@@ -1015,6 +1015,15 @@ def _load_consideration_rows(user_id: int, media_category: Optional[str]) -> dic
                 (EpisodicMemory.media_category.is_(None))
             )
         raw = q.all()
+        # A memory the night job turned into a title, franchise or person
+        # reason is matched as that reason (services/keep_aspects, by ids
+        # and credits), not as a sentence any more: it stays in the rows (the
+        # standout baseline) but is no keep-consideration.
+        from src.database.models import KeepAspect
+        typed = {sid for (sid,) in db.query(KeepAspect.source_id).filter(
+            KeepAspect.user_id == user_id, KeepAspect.source_kind == "memory",
+            KeepAspect.status == "active",
+            KeepAspect.kind.in_(("title", "franchise", "person"))).distinct()}
     rows, by_width, keep = [], {}, {}
     for mid, content, importance, emb_json, mcat, md in raw:
         if not emb_json or _is_superseded(md):
@@ -1029,7 +1038,7 @@ def _load_consideration_rows(user_id: int, media_category: Optional[str]) -> dic
         if width:
             by_width.setdefault(width, []).append((len(rows), vec))
         c = content or ""
-        if (not _CONSIDERATION_NEGATIVE_RE.search(c)
+        if (mid not in typed and not _CONSIDERATION_NEGATIVE_RE.search(c)
                 and _CONSIDERATION_POSITIVE_RE.search(c)):
             keep[len(rows)] = _consideration_tokens(content)
         rows.append((mid, content, importance, mcat, width))

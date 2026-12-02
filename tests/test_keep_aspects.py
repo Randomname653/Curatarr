@@ -183,6 +183,39 @@ check("an answer that cannot be read marks the statement as read: one odd answer
       done is True and ka.pending_sources(5) == [])
 check("...and the model is asked for at most six aspects", ka.SCHEMA["properties"]["aspects"]["maxItems"] == 6)
 
+print("the run's budget")
+for n in range(30):
+    memory(f"The user values quiet harbour stories number {n}.", title="")
+cp._curator_json = fake_curator
+try:
+    done = run(ka.run_keep_reasons())
+finally:
+    cp._curator_json = real_curator
+check("one run reads batch after batch, not only the first 25 (the backlog would have taken 30 hours)",
+      done is True and ka.pending_sources(5) == [])
+for n in range(3):
+    memory(f"The user values slow harbour stories number {n}.", title="")
+saved_budget = ka.RUN_BUDGET_S
+ka.RUN_BUDGET_S = 0
+cp._curator_json = fake_curator
+try:
+    done = run(ka.run_keep_reasons())
+finally:
+    cp._curator_json, ka.RUN_BUDGET_S = real_curator, saved_budget
+check("...until its time budget is spent; what is left waits for the next tick",
+      done is False and len(ka.pending_sources(5)) == 3)
+check("the Activity card can say how many are left", ka.pending_count() == 3)
+cards = []
+import src.services.task_monitor as tmod  # noqa: E402
+saved_upd = tmod.task_monitor.update
+tmod.task_monitor.update = lambda task, **kw: cards.append(kw)
+cp._curator_json = fake_curator
+try:
+    run(ka.run_keep_reasons(task=object()))
+finally:
+    cp._curator_json, tmod.task_monitor.update = real_curator, saved_upd
+check("...and shows 'N of M' while it reads",
+      cards and cards[-1]["total"] == 3 and "of 3" in cards[-1]["message"], cards[-1:] )
 # ── shadow matching ─────────────────────────────────────────────────────────
 print("shadow matching")
 with conn.get_db_session() as db:
@@ -285,27 +318,85 @@ check("'I don't like them, but I don't live alone': the drop stays with its own 
       and any(a["value"] == "Moonrise Saga" for a in h2.get(2, [])))
 
 
-async def boom(*a, **k):
-    raise RuntimeError("db away")
+# ── Phase B: the reasons move the score ─────────────────────────────────────
+print("phase B: points and Why?")
+from datetime import datetime as _dt  # noqa: E402
 
-import src.database.runner as runner  # noqa: E402
-saved = runner.run_read
-runner.run_read = boom
-try:
-    run(ka.log_shadow(1, "movie", [{"item": it} for it in items]))
-    raised = False
-except Exception:
-    raised = True
-finally:
-    runner.run_read = saved
-check("the shadow log never breaks the scan", raised is False)
+with conn.get_db_session() as db:
+    m1 = EpisodicMemory(user_id=1, memory_type="explicit_statement", content="The user loves Pia Lead's films.",
+                        media_category="show", importance=0.6, created_at=_dt(2026, 10, 14),
+                        embedding_json=json.dumps([0.1] * 8),
+                        metadata_json=json.dumps({"title": "", "source": "chat"}))
+    m2 = EpisodicMemory(user_id=1, memory_type="explicit_statement", content="The user loves slow detective shows.",
+                        media_category="show", importance=0.6, embedding_json=json.dumps([0.2] * 8),
+                        metadata_json=json.dumps({"title": "", "source": "chat"}))
+    db.add_all([m1, m2])
+    db.flush()
+    lg = CuratorResolutionLog(user_id=1, title="Glass Harbor 3", category="show", outcome="deleted",
+                              resolution_type="consensus", created_at=_dt(2026, 11, 2))
+    db.add(lg)
+    db.flush()
+    db.add_all([
+        KeepAspect(user_id=1, source_kind="memory", source_id=m1.id, kind="person", value="Pia Lead",
+                   scope="general", polarity="keep", intensity="strong", category="show"),
+        KeepAspect(user_id=1, source_kind="debate", source_id=lg.id, kind="franchise", value="Glass Harbor",
+                   scope="franchise", polarity="drop", intensity="clear", subject_title="Glass Harbor 3",
+                   category="show"),
+        KeepAspect(user_id=1, source_kind="debate", source_id=lg.id + 1000, kind="title", value="sounds dull",
+                   scope="this_title", polarity="drop", intensity="clear", subject_title="Quiet Rooms",
+                   category="show"),
+    ])
+    w3 = MediaWork(category="show", id_source="tmdb", work_id="9001", title="Night Ward")
+    db.add(w3)
+    db.flush()
+    db.add(MediaCredit(work_ref=w3.id, role="cast", name="Pia Lead", name_key="pia lead", ord=0))
+    db.commit()
+    M1, M2 = m1.id, m2.id
+
+items3 = [{"title": "Night Ward", "tmdb_id": 9001}, {"title": "Glass Harbor 4"}, {"title": "Quiet Rooms"},
+          {"title": "Unrelated Show"}]
+pts = ka.aspect_points(1, "show", items3)
+check("a person the owner loves takes 30 points off (20, strong x1.5)",
+      pts.get(0, {}).get("points") == -30.0, pts.get(0))
+check("a franchise the owner no longer wants adds 30", pts.get(1, {}).get("points") == 30.0, pts.get(1))
+check("a title-only drop moves nothing: that title was judged by a Keep or a Delete", 2 not in pts)
+check("an unrelated title is untouched", 3 not in pts)
+why = pts[0]["factors"][0]["label"]
+check("'Why?' names the reason, where and when it was said",
+      why == "You value Pia Lead's work (you said so in a chat, 14 Oct 2026)", why)
+check("...a debate says so too",
+      pts[1]["factors"][0]["label"] == "You don't want more of the Glass Harbor franchise "
+                                      "(you said so in a deletion discussion, 02 Nov 2026)",
+      pts[1]["factors"][0]["label"])
+big = ka.aspect_points(1, "movie", [{"title": "Starfall Returns", "collection_id": 42,
+                                     "collection": "Starfall Collection", "tmdb_id": 501}])
+check("each direction is capped at 45, the factors scaled to add up",
+      big and abs(sum(f["points"] for f in big[0]["factors"] if f["points"] < 0)) <= 45.0001)
+
+import src.services.recommendations_engine as reng  # noqa: E402
+fac = reng.deletion_score_factors(
+    mismatch=0.7, taste_src="embedding", size_pts=0, size_gb=1, size_ratio=None, rating=None,
+    rating_swing=0, user_rating=None, user_rating_swing=0, feedback_swing=0, drop_penalty=0,
+    play_prot=0, aspect_factors=pts[0]["factors"])
+check("the card's 'Why?' lists the reason with its points",
+      any(f["key"] == "keep_reason" and f["points"] == -30.0 and "Pia Lead" in f["label"] for f in fac))
+check("the judge reads the same reason as an owner signal",
+      ka.signals_for(1, "show", items3[0]) == [why])
+
+import src.services.episodic_memory as em  # noqa: E402
+loaded = em._load_consideration_rows(1, "show")
+pos = {r[0]: n for n, r in enumerate(loaded["rows"])}
+check("a memory that became a person reason no longer goes through the sentence matching",
+      M1 in pos and pos[M1] not in loaded["keep"])
+check("...one that did not still does", M2 in pos and pos[M2] in loaded["keep"])
 
 # ── wiring ──────────────────────────────────────────────────────────────────
 print("wiring")
 import src.services.data_custodian as dc  # noqa: E402
 task = next((t for t in dc._registry() if t.job_id == "keep_reasons"), None)
 check("the night job is a model task that waits for a free card",
-      task is not None and task.needs_llm and task.llm_role == "curator" and task.takes_task)
+      task is not None and task.needs_llm and task.llm_role == "curator" and task.takes_task
+      and task.takes_deep)
 
 import src.routers.recommendations as rr  # noqa: E402
 

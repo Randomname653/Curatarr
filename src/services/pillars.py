@@ -883,10 +883,21 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
         # lexical anchor or an exact-category match before feeding it in.
         cons = [c for c in cons
                 if c.get("overlap") or c.get("media_category") == category]
-        if cons:
+        # The owner's typed reasons that reach this title (a person they
+        # value, a franchise they keep or no longer want): the judge reads
+        # what moved the score (services/keep_aspects).
+        from src.database.runner import run_read as _rr
+        from src.services.keep_aspects import signals_for
+        try:
+            reasons = await _rr(signals_for, user_id, category, item)
+        except Exception as e:  # noqa: BLE001 - the score already carries them; the judge goes on
+            logger.warning("[pillars] keep reasons not read for %r: %s", title, e)
+            reasons = []
+        if cons or reasons:
             flags["owner_signal"] = True
             owner_signals = "".join(f"OWNER SIGNAL: {scrub_untrusted(c['content'])}\n"
                                     for c in cons)
+            owner_signals += "".join(f"OWNER SIGNAL: {scrub_untrusted(r)}\n" for r in reasons)
     except Exception as e:
         # The keep-reasons the owner gave are what stops a valued title being
         # trashed on taste alone: without them, defer rather than judge.

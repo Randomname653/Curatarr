@@ -534,7 +534,8 @@ def deletion_score_factors(*, mismatch: float, taste_src: str, size_pts: float,
                            household_taste_pts: float = 0.0,
                            household_name: str | None = None,
                            keep_value_pts: float = 0.0,
-                           considerations: list | None = None) -> list[dict]:
+                           considerations: list | None = None,
+                           aspect_factors: list | None = None) -> list[dict]:
     """The deletion score taken apart into the terms that built it, each with
     a plain-language label — what the Deletions card's "Why?" shows.
 
@@ -583,6 +584,10 @@ def deletion_score_factors(*, mismatch: float, taste_src: str, size_pts: float,
                 what = f": “{text[:80]}{'…' if len(text) > 80 else ''}”"
                 break
         add("keep_rules", -keep_value_pts, f"Matches something you said you value{what}")
+    # The owner's own reasons, typed (services/keep_aspects): already signed
+    # and labelled with where they were said.
+    for f in aspect_factors or []:
+        add(f.get("key") or "keep_reason", float(f.get("points") or 0), str(f.get("label") or ""))
     return out
 
 
@@ -597,7 +602,8 @@ def _score_factors(cand: dict) -> dict | None:
         return {"total": round(cand["score"], 1),
                 "factors": deletion_score_factors(
                     **terms, keep_value_pts=cand.get("keep_value_pts") or 0.0,
-                    considerations=cand.get("considerations"))}
+                    considerations=cand.get("considerations"),
+                    aspect_factors=cand.get("aspect_factors"))}
     except Exception as e:
         # The terms are our own numbers: a failure here is a bug, not data.
         logger.warning("[deletions] score factors failed for %r: %s",
@@ -2664,10 +2670,32 @@ async def generate_deletion_proposals(
             len(_protected), _dropped, _protected[:8],
         )
 
-    # Keep and delete reasons as typed aspects (services/keep_aspects),
-    # Phase A: what they WOULD do to this ranking goes to the log only.
-    from src.services.keep_aspects import log_shadow
-    await log_shadow(user_id, category, _consider_slice)
+    # Keep and delete reasons as typed aspects (services/keep_aspects,
+    # Phase B): a title, franchise, person or genre the owner named moves the
+    # score - a keep reason down, a delete reason up - and "Why?" says which
+    # and where it was said. Memories that became such reasons no longer go
+    # through the sentence matching above (episodic_memory skips them).
+    from src.services.keep_aspects import aspect_points
+    try:
+        _ap = await run_read(aspect_points, user_id, category,
+                             [c["item"] for c in _consider_slice])
+    except Exception as e:  # noqa: BLE001 - no reasons this run: the scan goes on without them
+        logger.warning("[deletions] %s: keep reasons not applied: %s", category, e)
+        _ap = {}
+    if _ap:
+        for _i, _hit in _ap.items():
+            cand = _consider_slice[_i]
+            cand["aspect_factors"] = _hit["factors"]
+            cand["score"] = cand["score"] + _hit["points"]
+        scored_candidates.sort(key=_judge_order, reverse=True)
+        _before = len(scored_candidates)
+        scored_candidates = [c for c in scored_candidates
+                             if c["score"] > SHORTLIST_SCORE or c.get("owner_low")]
+        logger.info(
+            "[deletions] %s: keep reasons moved %d candidate(s), %d fell below the bar: %s",
+            category, len(_ap), _before - len(scored_candidates),
+            "; ".join(f"{_consider_slice[i]['item'].get('title')!r} {h['points']:+g}"
+                      for i, h in list(_ap.items())[:8]))
 
     # The pool: a stored proposal that is still a candidate stands, unjudged;
     # one that is not (watched, kept, protected, below the bar, gone) is

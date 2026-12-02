@@ -172,6 +172,11 @@ Condensed release history, newest first.
   and what you said in deletion discussions) are now read at night into typed reasons: a
   person, a franchise, a genre, a theme. For now they only go into the log next to each
   deletion run, to be checked before they move any score (#410).
+- **New:** Deletions use the reasons you gave. A person whose work you value, a franchise you keep
+  or no longer want, a genre you named more than once now moves a title's deletion score, and
+  "Why?" says which reason and where you said it ("you said so in a chat, 14 Oct 2026"). The
+  curator reads the same reasons when it judges. Such memories are no longer matched as
+  sentences, which is how notes about other titles got onto the wrong card (#411).
 
 ---
 
