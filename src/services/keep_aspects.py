@@ -69,7 +69,7 @@ Rules:
 - A quality judgement is not a reason: "well made", "high quality", "good story", "great acting", "boring", "bad" alone are kind "title".
 - What a title LACKS is a reason for that quality: "lacks suspense" -> theme "suspense", polarity "keep", scope "general".
 - One person per aspect: "A and B" are two aspects.
-- Do not invent reasons the statement does not give.
+- Do not invent reasons the statement does not give. A question ("is it any good?") is no reason.
 - At most 6 aspects: the clearest reasons first.
 
 Also give:
@@ -328,16 +328,25 @@ def consolidated(user_id: int, category: Optional[str] = None) -> list[dict]:
         q = db.query(K).filter(K.user_id == user_id, K.status == "active", K.kind != "none")
         if category:
             q = q.filter((K.category == category) | (K.category.is_(None)))
-        for a in q:
+        rows = list(q)
+        # "I don't like these, but I don't live here alone": a household
+        # reason in the same statement keeps its drops to their own title
+        # (a franchise drop like that came out of the dry run, 2026-12-02).
+        household = {(a.source_kind, a.source_id) for a in rows
+                     if a.kind == "social" and a.polarity == "keep"}
+        for a in rows:
+            scope = a.scope
+            if a.polarity == "drop" and (a.source_kind, a.source_id) in household:
+                scope = "this_title"
             k = (a.kind, key(a.value), a.polarity)
             g = groups.setdefault(k, {"kind": a.kind, "value": a.value, "polarity": a.polarity,
-                                      "scope": a.scope, "intensity": a.intensity, "support": 0,
+                                      "scope": scope, "intensity": a.intensity, "support": 0,
                                       "subjects": set(), "qualifiers": set()})
             g["support"] += 1
             if rank.get(a.intensity, 1) > rank.get(g["intensity"], 1):
                 g["intensity"] = a.intensity
-            if a.scope == "general" or (a.scope == "franchise" and g["scope"] == "this_title"):
-                g["scope"] = a.scope
+            if scope == "general" or (scope == "franchise" and g["scope"] == "this_title"):
+                g["scope"] = scope
             if a.subject_title:
                 g["subjects"].add(a.subject_title)
             if a.qualifier:
@@ -374,11 +383,44 @@ def _people(db, items: list) -> dict:
     return out
 
 
+# Guards, from the dry run on a backup copy (2026-12-02): a genre named for
+# ONE title spread to whole genres - "keep anime" reached 2,073 of 2,440
+# anime, "drop comedy" 1,231, "keep action" 172 shows - and "documentary"
+# came out once to keep and once to drop.
+# A genre counts only when two or more statements give it, or one strong
+# statement does; the category's own name is no genre in it; an aspect
+# given both ways cancels; and nothing that reaches more than
+# BROAD_SHARE of the titles at hand counts at all (it says nothing about
+# THIS title).
+BROAD_SHARE = 0.10
+_CATEGORY_WORDS = {"anime": {"anime", "animation", "japanese animation"},
+                   "show": {"tv", "series", "tv series"}, "movie": {"movie", "film"}}
+
+
+def usable(aspects: list, category: Optional[str]) -> list:
+    """The consolidated aspects the matcher may use. Pure."""
+    by = {}
+    for a in aspects:
+        by.setdefault((a["kind"], key(a["value"])), set()).add(a["polarity"])
+    out = []
+    for a in aspects:
+        k = key(a["value"])
+        if len(by[(a["kind"], k)]) > 1:
+            continue                                   # given both ways: cancels
+        if a["kind"] == "genre":
+            if k in _CATEGORY_WORDS.get(category or "", set()):
+                continue
+            if a["support"] < 2 and a["intensity"] != "strong":
+                continue
+        out.append(a)
+    return out
+
+
 def shadow_matches(user_id: int, category: Optional[str], items: list) -> dict:
     """{item index: [aspect, ...]} for the identity-grade kinds and genre.
     Blocking (credits lookups): run_read."""
     from src.database.connection import get_db_session
-    aspects = [a for a in consolidated(user_id, category) if a["kind"] in MATCHED_KINDS]
+    aspects = usable([a for a in consolidated(user_id, category) if a["kind"] in MATCHED_KINDS], category)
     if not aspects or not items:
         return {}
     titles = [key(it.get("title") or "") for it in items]
@@ -391,10 +433,14 @@ def shadow_matches(user_id: int, category: Optional[str], items: list) -> dict:
     for a in aspects:
         v = key(a["value"])
         subj_colls = {coll_of_title.get(key(s)) for s in a["subjects"]} - {None}
+        reached = []
+        own = {key(s) for s in a["subjects"]}
         for i, it in enumerate(items):
             hit = False
+            if a["scope"] == "this_title" and titles[i] not in own:
+                continue                               # said about one title: that title only
             if a["kind"] == "title":
-                hit = titles[i] in {key(s) for s in a["subjects"]}
+                hit = titles[i] in own
             elif a["kind"] == "franchise":
                 coll = it.get("collection_id")
                 cname = key(it.get("collection") or "")
@@ -405,7 +451,12 @@ def shadow_matches(user_id: int, category: Optional[str], items: list) -> dict:
             elif a["kind"] == "genre":
                 hit = v in {key(g) for g in str(it.get("genres") or "").split(",")}
             if hit:
-                out.setdefault(i, []).append(a)
+                reached.append(i)
+        # a title reason reaches its own title, however few items there are
+        if a["kind"] != "title" and len(items) >= 20 and len(reached) > BROAD_SHARE * len(items):
+            continue                                   # too broad to say anything about one title
+        for i in reached:
+            out.setdefault(i, []).append(a)
     return out
 
 

@@ -225,6 +225,66 @@ check("a genre reason reaches the genre", "drop:genre:cooking competition" in na
 check("an unrelated title is untouched", 4 not in hits)
 
 
+print("guards from the dry run")
+
+
+def cons_(kind, value, polarity="keep", support=1, intensity="clear"):
+    return {"kind": kind, "value": value, "polarity": polarity, "support": support,
+            "intensity": intensity, "scope": "general", "subjects": set(), "qualifiers": set()}
+
+
+u = ka.usable([cons_("genre", "comedy", "drop"), cons_("genre", "anime", support=5),
+               cons_("genre", "documentary", "keep", 2), cons_("genre", "documentary", "drop", 2),
+               cons_("genre", "horror", "drop", 3), cons_("genre", "western", "keep", 1, "strong"),
+               cons_("person", "Ann Example")], "anime")
+vals = sorted(f"{a['polarity']}:{a['value']}" for a in u)
+check("a genre from one plain statement does not count (one title's 'comedy' reached 1,231 anime)",
+      "drop:comedy" not in vals)
+check("the category's own name is no genre in it ('anime' reached 2,073 of 2,440 anime)",
+      "keep:anime" not in vals)
+check("an aspect given both ways cancels", not any("documentary" in v for v in vals))
+check("a genre given by several statements, or one strong one, counts; a person always",
+      vals == ["drop:horror", "keep:Ann Example", "keep:western"], vals)
+broad = [{"title": f"Title {i}", "genres": "Horror" if i < 10 else "Drama"} for i in range(30)]
+real_cons = ka.consolidated
+ka.consolidated = lambda uid, cat=None: [cons_("genre", "horror", "drop", 3)]
+try:
+    wide = ka.shadow_matches(1, "movie", broad)
+    narrow = ka.shadow_matches(1, "movie", broad[:2] + [{"title": f"X{i}", "genres": "Drama"} for i in range(28)])
+finally:
+    ka.consolidated = real_cons
+check("an aspect that reaches more than a tenth of the titles at hand counts for none of them",
+      wide == {} and sorted(narrow) == [0, 1])
+
+
+print("scope and household")
+with conn.get_db_session() as db:
+    db.add_all([
+        KeepAspect(user_id=1, source_kind="debate", source_id=2001, kind="person", value="Dee Writer",
+                   scope="this_title", polarity="keep", intensity="clear", subject_title="Velvet Night",
+                   category="movie"),
+        KeepAspect(user_id=1, source_kind="debate", source_id=2002, kind="franchise", value="Moonrise Saga",
+                   scope="franchise", polarity="drop", intensity="clear", subject_title="Moonrise Saga 4",
+                   category="movie"),
+        KeepAspect(user_id=1, source_kind="debate", source_id=2002, kind="social", value="partner",
+                   scope="general", polarity="keep", intensity="clear", subject_title="Moonrise Saga 4",
+                   category="movie"),
+    ])
+    w2 = MediaWork(category="movie", id_source="tmdb", work_id="777", title="Other Film")
+    db.add(w2)
+    db.flush()
+    db.add(MediaCredit(work_ref=w2.id, role="writer", name="Dee Writer", name_key="dee writer", ord=0))
+    db.commit()
+items2 = [{"title": "Other Film", "tmdb_id": 777}, {"title": "Moonrise Saga 2", "collection": "Moonrise Saga Collection"},
+          {"title": "Moonrise Saga 4", "collection": "Moonrise Saga Collection"}]
+h2 = ka.shadow_matches(1, "movie", items2)
+check("a reason said about one title reaches no other title (a question about one film made its writer a keep)",
+      not any(a["value"] == "Dee Writer" for a in h2.get(0, [])))
+check("'I don't like them, but I don't live alone': the drop stays with its own title",
+      not any(a["value"] == "Moonrise Saga" for a in h2.get(1, []))
+      and any(a["value"] == "Moonrise Saga" for a in h2.get(2, [])))
+
+
 async def boom(*a, **k):
     raise RuntimeError("db away")
 
