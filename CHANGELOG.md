@@ -138,6 +138,12 @@ Condensed release history, newest first.
   can no longer reach the log: every line and traceback is scrubbed of `api_key=`,
   `apikey=`, `token=` and `client_secret=` values before it is written, and a refused TMDB
   scene-stills request in the Wrap-Up reports only the status, not the URL that held the key (#405).
+- **Fixed:** artists no longer get a namesake's MusicBrainz id, and with it its picture and genres.
+  The name search took the first artist of that name (an author for a rapper, a tribute band
+  for the artist, a dance trio for a metal band); it no longer guesses between namesakes, and
+  the music server's own id comes first where MusicBrainz knows it by that name. A nightly
+  step corrects the ids already on the plays, the disagreements with the library first, and
+  swaps the genres the wrong id brought (#404).
 
 ---
 

@@ -371,7 +371,7 @@ async def resolve_artist_mbids(user_id: int, batch: int = 200) -> dict:
 
     Returns {resolved, failed, queried, total_unique, remaining, parked}
     """
-    from src.services.music_metadata import fetch_musicbrainz_artist
+    from src.services.music_metadata import fetch_musicbrainz_artist, mbid_fits
     from src.services import music_misses
 
     # Find unresolved unique artist names (one row per name; we update ALL
@@ -435,6 +435,15 @@ async def resolve_artist_mbids(user_id: int, batch: int = 200) -> dict:
     resolved = 0
     failed   = 0
     queried  = 0
+    # The library's own id first (Plex's mbid:// guid, Jellyfin's
+    # MusicBrainzArtist), when MusicBrainz knows it by this name: a name
+    # search cannot tell namesakes apart (services/artist_ids).
+    try:
+        from src.services.artist_ids import library_mbids
+        lib = await asyncio.to_thread(library_mbids, names)
+    except Exception as e:  # noqa: BLE001 - no music index yet: the name search alone
+        logger.debug("[music_matcher] Phase 1.4: no library ids: %s", e)
+        lib = {}
 
     # Pass 16l: Phase 1.4 was previously silent in the UI for ~3.5 min on
     # the first run with 200+ unique artists. Match the progress shape
@@ -468,7 +477,11 @@ async def resolve_artist_mbids(user_id: int, batch: int = 200) -> dict:
                 break
 
         try:
-            profile = await fetch_musicbrainz_artist(name)
+            own = lib.get(name)
+            if own and await mbid_fits(name, own):
+                profile = await fetch_musicbrainz_artist(name, mbid=own)
+            else:
+                profile = await fetch_musicbrainz_artist(name)
             queried += 1
         except Exception as exc:
             log_topup_failure(logger, "[music_matcher] MB lookup", name, exc)
@@ -1018,6 +1031,15 @@ async def run_music_pipeline(user_id: int, batch: int = 300, task=None) -> dict:
     except Exception as e:
         logger.warning("[music_matcher] Phase 1b (arrivals) failed: %s", e)
         phase1b = {"error": str(e)}
+    # Phase 1.3: ids on the plays that are another artist's - the library's
+    # own id where it fits the name, else none (services/artist_ids).
+    _prog("Phase 1.3: checking artist ids against the library…", 1)
+    try:
+        from src.services.artist_ids import repair
+        phase1_3 = await repair(user_id)
+    except Exception as e:
+        logger.warning("[music_matcher] Phase 1.3 (artist ids) failed: %s", e)
+        phase1_3 = {"error": str(e)}
     _prog(f"Phase 1.4: resolving artist MBIDs (~1/s, batch {batch})…", 1)
     phase_mbid = await resolve_artist_mbids(user_id, batch=batch)
     # Genres: MusicBrainz first (tags CC BY-NC-SA, credited), Last.fm only
@@ -1036,6 +1058,7 @@ async def run_music_pipeline(user_id: int, batch: int = 300, task=None) -> dict:
     return {
         "phase1_plex_match":    phase1,
         "phase1b_arrivals":     phase1b,
+        "phase1_3_artist_ids":  phase1_3,
         "phase1_4_mbid":        phase_mbid,
         "phase2_lastfm_genres": phase2,
         "phase2_5_mb_genres":   phase2_5,

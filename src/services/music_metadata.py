@@ -133,7 +133,10 @@ async def fetch_deezer_id_via_mbid(mbid: str) -> Optional[str]:
 # no check of the hit (the first result won). On the owner's 40 most played
 # unmatched Spotify artists it found 1; aliases, escaping, the parts of
 # "X fka Y" / "X | Y" / "X (Y)" and a name check found 12.
-_MB_QUERY_VERSION = 2
+# 3 (2026-12-01): no guess between artists of the same name (mb_pick_artist);
+# a name search's hit is kept with the version it was found by, and one of an
+# older search is searched again.
+_MB_QUERY_VERSION = 3
 _LUCENE_SPECIAL = re.compile(r'([+\-&|!(){}\[\]^"~*?:\\/])')
 _SPLITS = (r"\s+f\.?k\.?a\.?\s+", r"\s+a\.?k\.?a\.?\s+", r"\s+\|\s+")
 
@@ -176,16 +179,70 @@ def mb_artist_query(name: str) -> str:
 
 
 def mb_pick_artist(artists: list, name: str, rejected=()) -> Optional[dict]:
-    """The first hit whose name, sort name or one of its aliases is one of
-    the variants once folded - never just the first hit."""
+    """The one hit the name is unambiguous for: a single artist whose own
+    name is one of the variants once folded, else a single one that has it
+    as its sort name or an alias. Two or more of the same name (three bands
+    of one name, from three countries) are not guessed between -
+    None, and the name keeps no id. Taking the first hit had filed an
+    author's id under a rapper and a tribute band's under the artist
+    (2026-12-01: 148 of 3,638 library artists disagreed with the library's
+    own ids)."""
     wanted = {_fold(v) for v in mb_name_variants(name)} - {""}
+    own, other = [], []
     for a in artists or []:
         if not a.get("id") or a.get("id") in rejected:
             continue
-        names = [a.get("name"), a.get("sort-name")] + [x.get("name") for x in a.get("aliases") or []]
-        if any(_fold(n) in wanted for n in names if n):
-            return a
-    return None
+        if _fold(a.get("name")) in wanted:
+            own.append(a)
+        elif any(_fold(n) in wanted for n in [a.get("sort-name")]
+                 + [x.get("name") for x in a.get("aliases") or []] if n):
+            other.append(a)
+    if own:
+        return own[0] if len(own) == 1 else None
+    return other[0] if len(other) == 1 else None
+
+
+async def mbid_fits(name: str, mbid: str) -> Optional[bool]:
+    """Whether the MusicBrainz artist ``mbid`` goes by ``name``: its name,
+    sort name or an alias is one of the name's variants once folded (a
+    renamed artist keeps the old name as an alias). None when MusicBrainz could not be
+    asked. Kept for a year: an artist's names do not move."""
+    if not mbid:
+        return False
+    names = await artist_names(mbid)
+    if names is None:
+        return None
+    wanted = {_fold(v) for v in mb_name_variants(name)} - {""}
+    return any(_fold(n) in wanted for n in names)
+
+
+async def artist_names(mbid: str) -> Optional[list]:
+    """The names MusicBrainz knows ``mbid`` by (name, sort name, aliases),
+    [] for an id it does not have, None when it could not be asked."""
+    key = f"mb:names:{mbid}"
+    cached = await asyncio.to_thread(_cache_get, key)
+    if cached and isinstance(cached.get("response"), list):
+        return cached["response"]
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
+            for attempt in range(3):
+                r = await _mb_request(client, f"{MB_BASE}/artist/{mbid}", {"inc": "aliases", "fmt": "json"})
+                if r.status_code != 503:
+                    break
+                await asyncio.sleep(2 * (attempt + 1))    # MusicBrainz's "slow down"
+    except httpx.HTTPError as e:
+        logger.debug("MusicBrainz names of %s: %s", mbid, e)
+        return None
+    if r.status_code == 404:
+        names: list = []
+    elif r.status_code != 200:
+        return None
+    else:
+        d = r.json()
+        names = [n for n in [d.get("name"), d.get("sort-name")]
+                 + [x.get("name") for x in d.get("aliases") or []] if n]
+    await asyncio.to_thread(_cache_set, key, names, 365)
+    return names
 
 
 async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
@@ -210,6 +267,7 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
     the query escaping.
     """
     rejected = set(rejected or ())
+    mbid_given = bool(mbid)
     cache_key = f"mb:artist:{mbid}" if mbid else f"mb:artist:{artist_name[:60].lower()}"
     cached = await asyncio.to_thread(_cache_get, cache_key)
     if cached:
@@ -221,6 +279,8 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
                 return None
         elif _resp is None and not mbid:
             pass
+        elif not mbid and isinstance(_resp, dict) and _resp.get("qv") != _MB_QUERY_VERSION:
+            pass            # found by an older name search, which guessed between namesakes
         elif not (rejected and isinstance(_resp, dict) and _resp.get("mbid") in rejected):
             return _resp
         # The cached hit is the one the owner just excluded — search again.
@@ -291,6 +351,8 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
                     if data.get("type") == "Group" else None),
         "source": "musicbrainz",
     }
+    if not mbid_given:
+        result["qv"] = _MB_QUERY_VERSION
 
     await asyncio.to_thread(_cache_set, cache_key, result, 60)
     return result
