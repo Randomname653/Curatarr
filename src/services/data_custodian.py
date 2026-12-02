@@ -505,9 +505,10 @@ async def _run_debate_outcomes(deep: bool = False, task=None) -> bool:
 
 async def _run_keep_reasons(deep: bool = False, task=None) -> bool:
     """The owner's keep and delete reasons, read into typed aspects by the
-    curator model (services/keep_aspects). Shadow only for now."""
+    curator model (services/keep_aspects): 15 minutes a run, an hour when
+    the owner set the PC to keep working."""
     from src.services.keep_aspects import run_keep_reasons
-    return await run_keep_reasons(task=task)
+    return await run_keep_reasons(task=task, deep=deep)
 
 
 async def _run_music_playlist_push(deep: bool = False, task=None) -> bool:
@@ -1010,7 +1011,7 @@ def _registry() -> list[Task]:
         # the deletion debates, read into typed aspects a batch at a time
         # while the card is free (docs/MEMORY_ASPECTS_DESIGN.md, Phase A).
         Task("keep_reasons", "Keep and delete reasons", 24.0, _run_keep_reasons,
-             needs_llm=True, takes_task=True),
+             needs_llm=True, takes_task=True, takes_deep=True),
         # Who made what, kept past the raw cache's TTL: the wrap-up's
         # director and studio constellations read it. No model.
         Task("credits_index", "Credits index", 24.0, _run_credits_index, takes_task=True),

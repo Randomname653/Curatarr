@@ -46,6 +46,10 @@ _BATCH = 25                 # sources per run; the custodian comes back while mo
 # (backup copy, 2026-12-02). Six aspects fit in 700 tokens.
 _MAX_ASPECTS = 6
 _NUM_PREDICT = 700
+# How long one run may read (seconds). "Keep working" (the sprint) passes
+# deep=True.
+RUN_BUDGET_S = 15 * 60
+RUN_BUDGET_DEEP_S = 60 * 60
 _STATEMENT_CHARS = 1500
 _DEBATE_TURN_CHARS = 400
 _DEBATE_MAX_TURNS = 8
@@ -293,27 +297,46 @@ async def extract(statement: str, subject: str = "", category: Optional[str] = N
     return validate(parsed, statement)[:_MAX_ASPECTS]
 
 
-async def run_keep_reasons(task=None) -> bool:
-    """The custodian job: read the next batch of statements. True when
-    nothing is left."""
+async def run_keep_reasons(task=None, deep: bool = False) -> bool:
+    """The custodian job: read statements batch after batch until the time
+    budget is spent, nothing is left, or the model cannot be asked. True when
+    nothing is left.
+
+    One batch of 25 per run, with the custodian back every 30 minutes, would
+    have taken over 30 hours for the owner's 1,563 sources (dry run on a
+    backup copy, 2026-12-02: the reading itself takes about 3.5 hours on the
+    curator model). The model gate still decides every call: a chat turn or
+    a game stops the run, and the next tick goes on where it stopped."""
+    import time
     from src.database.runner import run_read, run_write
     from src.services.task_monitor import task_monitor
-    sources = await run_read(pending_sources, _BATCH)
-    got = asked = 0
-    for i, src in enumerate(sources):
-        if task is not None:
-            task_monitor.update(task, processed=i, total=len(sources),
-                                message="Reading your keep and delete reasons…")
-        if not src["statement"]:
-            await run_write(store, src, [])
-            continue
-        aspects = await extract(src["statement"], src.get("subject") or "", src.get("category"))
-        if aspects is None:
-            break                                  # the model is not available: try later
-        asked += 1
-        got += await run_write(store, src, aspects)
-    if sources:
-        logger.info("[aspects] read %d statement(s), %d aspect(s)", asked, got)
+    budget = RUN_BUDGET_DEEP_S if deep else RUN_BUDGET_S
+    started = time.monotonic()
+    got = asked = marked = 0
+    stopped = False
+    while time.monotonic() - started < budget and not stopped:
+        sources = await run_read(pending_sources, _BATCH)
+        if not sources:
+            break
+        for src in sources:
+            if task is not None:
+                task_monitor.update(task, processed=asked + marked,
+                                    message=f"Reading your keep and delete reasons… ({asked} read)")
+            if not src["statement"]:
+                await run_write(store, src, [])
+                marked += 1
+                continue
+            aspects = await extract(src["statement"], src.get("subject") or "", src.get("category"))
+            if aspects is None:
+                stopped = True                     # the model is not available: next tick
+                break
+            asked += 1
+            got += await run_write(store, src, aspects)
+            if time.monotonic() - started >= budget:
+                break
+    if asked or marked:
+        logger.info("[aspects] read %d statement(s) (%d aspect(s)), marked %d without words",
+                    asked, got, marked)
     left = await run_read(pending_sources, 1)
     return not left
 

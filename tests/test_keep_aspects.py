@@ -183,6 +183,33 @@ check("an answer that cannot be read marks the statement as read: one odd answer
       done is True and ka.pending_sources(5) == [])
 check("...and the model is asked for at most six aspects", ka.SCHEMA["properties"]["aspects"]["maxItems"] == 6)
 
+print("the run's budget")
+for n in range(30):
+    memory(f"The user values quiet harbour stories number {n}.", title="")
+cp._curator_json = fake_curator
+try:
+    done = run(ka.run_keep_reasons())
+finally:
+    cp._curator_json = real_curator
+check("one run reads batch after batch, not only the first 25 (the backlog would have taken 30 hours)",
+      done is True and ka.pending_sources(5) == [])
+for n in range(3):
+    memory(f"The user values slow harbour stories number {n}.", title="")
+saved_budget = ka.RUN_BUDGET_S
+ka.RUN_BUDGET_S = 0
+cp._curator_json = fake_curator
+try:
+    done = run(ka.run_keep_reasons())
+finally:
+    cp._curator_json, ka.RUN_BUDGET_S = real_curator, saved_budget
+check("...until its time budget is spent; what is left waits for the next tick",
+      done is False and len(ka.pending_sources(5)) == 3)
+cp._curator_json = fake_curator
+try:
+    run(ka.run_keep_reasons())
+finally:
+    cp._curator_json = real_curator
+
 # ── shadow matching ─────────────────────────────────────────────────────────
 print("shadow matching")
 with conn.get_db_session() as db:
@@ -362,7 +389,8 @@ print("wiring")
 import src.services.data_custodian as dc  # noqa: E402
 task = next((t for t in dc._registry() if t.job_id == "keep_reasons"), None)
 check("the night job is a model task that waits for a free card",
-      task is not None and task.needs_llm and task.llm_role == "curator" and task.takes_task)
+      task is not None and task.needs_llm and task.llm_role == "curator" and task.takes_task
+      and task.takes_deep)
 
 import src.routers.recommendations as rr  # noqa: E402
 
