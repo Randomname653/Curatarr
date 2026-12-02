@@ -31,27 +31,30 @@ const st = {slides: [], i: 0, timer: null, paused: false, el: null, data: null, 
 
 // ── colours from the art ────────────────────────────────────────────────────
 // Spotify and Apple paint each slide in its cover's colour. A 32x32 draw of
-// the cover is bucketed 4 bits a channel (fast-average-color's "dominant"),
-// the buckets scored by how much, how vivid and how mid-light they are; the
-// winner is the background, clamped so a dull cover still gives a bold
-// slide, the next hue 40 degrees away the accent, the ink white or near-black
-// by contrast. A grey cover gives nothing - the slide keeps its palette.
-const _hsl = (h, s, l) => `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
-function _toHsl(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-  if (!d) return [0, 0, l];
-  const s = d / (1 - Math.abs(2 * l - 1));
-  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [(h * 60 + 360) % 360, s, l];
+// the cover is bucketed 4 bits a channel, each bucket measured in OKLCH (the
+// lightness people see, so one clamp gives every hue the same weight; HSL's
+// yellow and blue at "50 %" are worlds apart) and scored by how much and how
+// colourful; the winner is the background, held between 36 and 62 %
+// lightness so a dull or a pale cover still gives a bold slide; the accent
+// is the strongest other hue (40 degrees away) set far from the background's
+// lightness, so it always reads; the ink white or near-black. A grey cover
+// gives nothing - the slide keeps its palette.
+const _lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+/** [L 0-1, C, H degrees] of an sRGB colour (Björn Ottosson's OKLab). */
+export function oklch(r, g, b) {
+  const R = _lin(r), G = _lin(g), B = _lin(b);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  return [L, Math.hypot(a, bb), (Math.atan2(bb, a) * 180 / Math.PI + 360) % 360];
 }
-function _lum(h, s, l) {        // relative luminance of an HSL colour (WCAG)
-  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
-  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
-  const lin = c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(f(0)) + 0.7152 * lin(f(8)) + 0.0722 * lin(f(4));
-}
+const _ok = (L, C, H) => `oklch(${(L * 100).toFixed(1)}% ${C.toFixed(3)} ${Math.round(H)})`;
+const _clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const _hueGap = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+const INK_DARK_FROM = 0.6;          // a background this light takes dark ink
 
 /** {bg, accent, ink} for a slide from RGBA pixels (a small draw of its
  *  cover), or null for a cover without colour. Pure. */
@@ -67,18 +70,18 @@ export function pickColors(px) {
     total++;
   }
   const cands = [...buckets.values()].map(e => {
-    const [h, s, l] = _toHsl(e.r / e.n, e.g / e.n, e.b / e.n);
-    return {h, s, l, n: e.n, score: e.n * (0.25 + s) * (1 - Math.abs(l - 0.5))};
+    const [L, C, H] = oklch(e.r / e.n, e.g / e.n, e.b / e.n);
+    return {L, C, H, n: e.n, score: e.n * (0.03 + C) * (1.2 - Math.abs(L - 0.6))};
   }).sort((a, b) => b.score - a.score);
-  const vivid = cands.filter(c => c.s > 0.22 && c.l > 0.12 && c.l < 0.9 && c.n >= total * 0.02);
+  const vivid = cands.filter(c => c.C > 0.05 && c.L > 0.2 && c.L < 0.97 && c.n >= total * 0.02);
   const top = vivid[0];
   if (!top) return null;
-  const bgL = Math.min(0.58, Math.max(0.24, top.l)), bgS = Math.max(0.45, top.s);
-  const dark = _lum(top.h, bgS, bgL) > 0.3;
-  const other = vivid.find(c => _hueGap(c.h, top.h) > 40);
-  const accH = other ? other.h : (top.h + 150) % 360;
-  return {bg: _hsl(top.h, bgS, bgL), accent: _hsl(accH, Math.max(0.55, other?.s || 0.7), dark ? 0.28 : 0.7),
-          ink: dark ? 'var(--wus-ink-dark)' : 'var(--wus-ink-light)'};
+  const bgL = _clamp(top.L, 0.36, 0.62), bgC = _clamp(top.C, 0.09, 0.19);
+  const darkInk = bgL >= INK_DARK_FROM;
+  const other = vivid.find(c => _hueGap(c.H, top.H) > 40);
+  const accH = other ? other.H : (top.H + 150) % 360;
+  return {bg: _ok(bgL, bgC, top.H), accent: _ok(darkInk ? 0.32 : 0.86, _clamp(other?.C ?? 0.16, 0.11, 0.2), accH),
+          ink: darkInk ? 'var(--wus-ink-dark)' : 'var(--wus-ink-light)'};
 }
 const _art = new Map();
 function _artColors(url) {
@@ -107,6 +110,37 @@ function _paint(slide, url) {
     if (!c || !slide.isConnected) return;
     _vars(slide, {'--wus-bg': c.bg, '--wus-accent': c.accent, '--wus-ink': c.ink});
   });
+}
+
+// The cover, alive behind the slide (Apple Music's moving artwork): three
+// tiny draws of it, scaled up by CSS - the browser's smoothing is the blur,
+// no blur filter to pay for every frame - turning and drifting slowly
+// (transform only). Nothing when motion is reduced.
+const LIVE_PX = 24;
+function _live(box, slide, url) {
+  if (!box || !url || REDUCED.matches) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    if (!box.isConnected) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'wus-live';
+    wrap.setAttribute('aria-hidden', 'true');
+    try {
+      for (let k = 0; k < 3; k++) {
+        const c = document.createElement('canvas');
+        c.width = c.height = LIVE_PX;
+        c.className = 'wus-live-c';
+        const g = c.getContext('2d');
+        g.filter = 'saturate(1.6)';
+        g.drawImage(img, 0, 0, LIVE_PX, LIVE_PX);
+        wrap.appendChild(c);
+      }
+    } catch { return; }             // a broken image: the slide keeps its colour
+    box.prepend(wrap);
+    slide.classList.add('has-live');
+  };
+  img.src = proxyImg(String(url).replace(/\/w\d+\//, '/w185/'));
 }
 
 // Computed values (a cover's colour, a stagger, the tap point) go the one
@@ -634,6 +668,7 @@ function _show(dir) {
   clearTimeout(st.spotTimer);
   st.spotK = -1;
   if (sl.spot && !REDUCED.matches) { _spot(0); return; }
+  if (sl.art && !sl.title) _live(slide.querySelector('.wus-deco'), slide, sl.art);
   quietMusic(_backdrop(slide, sl));
   _music();
 }
@@ -661,7 +696,7 @@ function _spot(k) {
 // title's characters as AniList draws them, or its scenes, as a collage of
 // five tilted cards, over its fanart (a wide background: Sonarr/Radarr, an
 // artist's from fanart.tv). Never a cast photo. Returns whether an opening plays.
-const _BD_CLASSES = ['has-video', 'is-opening-video', 'is-trailer', 'has-fanart', 'has-art', 'has-cutouts'];
+const _BD_CLASSES = ['has-video', 'is-opening-video', 'is-trailer', 'has-fanart', 'has-art', 'has-cutouts', 'has-live'];
 function _img(cls, url, k = null) {
   const img = document.createElement('img');
   img.className = cls;
@@ -716,6 +751,8 @@ function _backdrop(slide, sl, title = sl?.title, {video = true} = {}) {
     slide.dataset.opening = op && !v.muted ? '1' : '';
     return !!op && !v.muted;
   }
+  // no fanart: the cover itself, alive
+  if (!fa.bg) _live(bd, slide, (st.data?.facts?.posters || {})[title] || (title === sl.title ? sl.art : null));
   // characters: fanart.tv's cut-outs as drawn, else AniList's cards, else scenes
   if (fa.cutouts?.length) {
     slide.classList.add('has-cutouts');

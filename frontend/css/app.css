@@ -2153,6 +2153,23 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-slide.has-art .wus-deco::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(to right, var(--wus-bg) 30%, transparent 85%); }
 @media (prefers-reduced-motion: reduce) { .wus-card { animation: none; } }
+/* The cover alive behind its slide (wrapup_story.js _live): tiny canvases
+   scaled up (the smoothing is the blur), turning and drifting - transform
+   only, held by a hold like everything else. The slide's colour lies over
+   it toward the words. */
+.wus-live { position: absolute; inset: -25%; opacity: .5; }
+.wus-live-c { position: absolute; border-radius: 50%; will-change: transform; }
+.wus-live-c:nth-child(1) { left: 0; top: 0; width: 80%; height: 80%; animation: wusLive1 34s linear infinite; }
+.wus-live-c:nth-child(2) { right: 0; top: 18%; width: 62%; height: 62%; opacity: .8; animation: wusLive2 46s linear infinite; }
+.wus-live-c:nth-child(3) { left: 24%; bottom: 0; width: 54%; height: 54%; opacity: .7;
+  animation: wusLive3 23s ease-in-out infinite alternate; }
+@keyframes wusLive1 { to { transform: rotate(360deg); } }
+@keyframes wusLive2 { from { transform: rotate(0deg) translateX(8%); } to { transform: rotate(-360deg) translateX(8%); } }
+@keyframes wusLive3 { from { transform: translate(-10%, 6%) rotate(-25deg); } to { transform: translate(10%, -8%) rotate(30deg) scale(1.18); } }
+.wus-slide.has-live .wus-deco::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to right, var(--wus-bg) 12%, color-mix(in srgb, var(--wus-bg) 55%, transparent) 60%,
+    color-mix(in srgb, var(--wus-bg) 20%, transparent)); }
+@media (prefers-reduced-motion: reduce) { .wus-live-c { animation: none; } }
 /* What lies behind a slide about a title (wrapup_story.js _backdrop): one
    layer, replaced as a list slide's spotlight moves on. */
 .wus-bd { position: absolute; inset: 0; }
