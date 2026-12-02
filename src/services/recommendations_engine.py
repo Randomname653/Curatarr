@@ -406,6 +406,11 @@ def _pool_plan(scored: list, pooled: dict, profile: str | None = None) -> tuple:
 # The stored proposals each category's last finished run kept (see
 # pool_kept); in-memory like the summary below, which counts them.
 _POOL_KEPT: dict[str, set] = {}
+# This run's "Why?" breakdown for each of them (arr id -> score_factors):
+# a standing proposal is not judged again, but its score is recomputed every
+# run, and the card should say what the score is NOW (2026-12: a wrongly
+# matched keep-memory stayed on standing cards after the matching was fixed).
+_POOL_FACTORS: dict[str, dict] = {}
 
 # A category's share of the Arr sync bar (in thousandths) that scoring fills;
 # judging, the slow part (seconds per title), fills the rest.
@@ -679,9 +684,18 @@ def _record_deletion_run(category: str, *, judged: int = 0, flagged: int = 0,
     DELETION_RUN_SUMMARY[category] = run
     if kept is None:
         _POOL_KEPT.pop(category, None)
+        _POOL_FACTORS.pop(category, None)
     else:
         _POOL_KEPT[category] = set(kept)
     return run
+
+
+def pool_factors(category: str) -> dict:
+    """{arr id: score_factors} for the stored proposals the last finished
+    run of ``category`` kept standing; {} when it did not pool."""
+    if pool_kept(category) is None:
+        return {}
+    return {k: v for k, v in (_POOL_FACTORS.get(category) or {}).items() if v}
 
 
 def pool_kept(category: str) -> set | None:
@@ -2659,8 +2673,12 @@ async def generate_deletion_proposals(
     if pooling:
         from src.services.ollama_hosts import routed_host
         _host_now = routed_host("judge")
+        _all_scored = scored_candidates
         kept, scored_candidates, target_cuts, judge_cap = _pool_plan(
             scored_candidates, pooled, getattr(_host_now, "profile", None))
+        _POOL_FACTORS[category] = {
+            str(c["item"].get("arr_id")): _score_factors(c)
+            for c in _all_scored if str(c["item"].get("arr_id")) in kept}
         _reach = judge_cap * (1 + REUSE_FACTOR)
         if not target_cuts:
             _msg(f"{category}: the pool is full - {len(kept)} open proposals still stand, "

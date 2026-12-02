@@ -859,8 +859,11 @@ async def job_arr_sync():
                 # Proposals of an arr switched off since (Lidarr, 2026-10-06) can
                 # never be carried out; the step below only supersedes pending
                 # rows of re-proposed categories, so limbo ones stayed for good.
-                from src.routers.recommendations import _replace_scope, _retire_switched_off
+                from src.routers.recommendations import (
+                    _refresh_pool_factors, _replace_scope, _retire_switched_off)
                 _retire_switched_off(db, user_id)
+                for cat in by_cat:
+                    _refresh_pool_factors(db, user_id, cat)
                 for cat, cat_proposals in by_cat.items():
                     # Pass 90b: SUPERSEDE stale pending rows instead of
                     # hard-DELETE. The earlier hard-delete freed ROWIDs that

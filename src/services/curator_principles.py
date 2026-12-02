@@ -31,6 +31,7 @@ CONTRADICTION flag is the one human touch-point; otherwise the loop is autonomou
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -234,10 +235,10 @@ def _build_novelty_user(candidates: list[str], existing: list, taste: str,
 
 # ── EMBEDDING + REINFORCEMENT ────────────────────────────────────────────────
 
-async def _embed(text: str):
+async def _embed(text: str, kind: str = "document"):
     try:
         from src.services.episodic_memory import _embed as em_embed
-        return await em_embed(text)
+        return await em_embed(text, kind=kind)
     except Exception as e:
         # em_embed already logs and returns None on an embed outage, so
         # anything landing here is a bug, not a transient.
@@ -548,41 +549,136 @@ async def retrieve_principles(user_id: int, category: str | None = None,
     given we rank by embedding similarity and keep the top_k, else return all
     active (there are few). Shadow principles are never injected — that is the
     whole point of the shadow rollout."""
-    def _load():
-        with get_db_session() as db:
-            q = db.query(CuratorPrinciple).filter(
-                CuratorPrinciple.user_id == user_id,
-                CuratorPrinciple.status == "active")
-            if category:
-                q = q.filter((CuratorPrinciple.category == category)
-                             | (CuratorPrinciple.category.is_(None)))
-            return [(p.text, p.embedding_json) for p in q.all() if p.text]
-
-    rows = await run_read(_load)
+    rows = await run_read(_load_active, user_id, category)
     if not rows:
         return []
     if not item_profile or len(rows) <= top_k:
-        return [t for t, _ in rows]
-    # rank by relevance to this title
+        return [t for _, t, _ in rows]
+    # Rank by relevance to this title. The title is the QUERY side of the
+    # embedding (it was embedded as a document, the principles' own side),
+    # and each principle's cosine is read against its own spread over the
+    # category's titles: by raw cosine one broadly worded principle made the
+    # top six for 98 % of all anime on the owner's backup, whatever the
+    # title. See _principle_columns.
     try:
         from src.services.episodic_memory import _cosine_similarity
-        qe = await _embed(item_profile)
+        qe = await _embed(item_profile, kind="query")
         if qe:
+            cols = await _principle_columns(user_id, category)
+            mu0 = sorted(v[0] for v in cols.values())[len(cols) // 2] if cols else 0.0
+            sd0 = sorted(v[1] for v in cols.values())[len(cols) // 2] if cols else 1.0
             scored = []
-            for text, emb_json in rows:
+            for pid, text, emb_json in rows:
                 try:
-                    sem = _cosine_similarity(qe, json.loads(emb_json)) if emb_json else 0.0
+                    sem = _cosine_similarity(qe, json.loads(emb_json)) if emb_json else None
                 except (ValueError, TypeError):
-                    sem = 0.0
+                    sem = None
                 if sem is None:
-                    sem = 0.0   # dimension mismatch ranks like "no embedding"
+                    scored.append((float("-inf"), text))   # no vector ranks last
+                    continue
+                if cols:
+                    mu, sd = cols.get(pid, (mu0, sd0))
+                    sem = (sem - mu) / max(sd, 0.02)
                 scored.append((sem, text))
             scored.sort(key=lambda x: x[0], reverse=True)
             return [t for _, t in scored[:top_k]]
     except Exception as e:
         from src.services.enrichment_state import log_topup_failure
         log_topup_failure(logger, "[principles] retrieve ranking", category, e)
-    return [t for t, _ in rows[:top_k]]
+    return [t for _, t, _ in rows[:top_k]]
+
+
+def _load_active(user_id: int, category: str | None) -> list:
+    """[(id, text, embedding_json)] of the active principles that apply to
+    the category (its own + the global ones)."""
+    with get_db_session() as db:
+        q = db.query(CuratorPrinciple).filter(
+            CuratorPrinciple.user_id == user_id,
+            CuratorPrinciple.status == "active")
+        if category:
+            q = q.filter((CuratorPrinciple.category == category)
+                         | (CuratorPrinciple.category.is_(None)))
+        return [(p.id, p.text, p.embedding_json) for p in q.all() if p.text]
+
+
+# Each principle's mean and spread of cosines over a reference of the
+# category's titles, written by the deletion scan (the same batch the keep-
+# considerations use, episodic_memory.retrieve_considerations_many).
+_PRINCIPLE_COLUMNS_MIN = 30
+_principle_col_cache: dict = {}
+
+
+def _principle_col_key(user_id: int, category: str | None) -> str:
+    return f"principle_columns:{user_id}:{category or '-'}"
+
+
+async def note_title_reference(user_id: int, category: str | None, embs: list) -> None:
+    """Store each active principle's spread over these title embeddings
+    (query side). Fewer than _PRINCIPLE_COLUMNS_MIN titles say nothing."""
+    import time
+
+    import numpy as np
+    vecs = [e for e in embs if e]
+    if len(vecs) < _PRINCIPLE_COLUMNS_MIN:
+        return
+    rows = await run_read(_load_active, user_id, category)
+    dim = len(vecs[0])
+    keep = []
+    for pid, _t, emb_json in rows:
+        try:
+            v = json.loads(emb_json) if emb_json else None
+        except (ValueError, TypeError):
+            v = None
+        if v and len(v) == dim:
+            keep.append((pid, v))
+    if not keep:
+        return
+    q = np.asarray([v for v in vecs if len(v) == dim], dtype=np.float64)
+    q /= np.maximum(np.linalg.norm(q, axis=1), 1e-12)[:, None]
+    m = np.asarray([v for _, v in keep], dtype=np.float64)
+    m /= np.maximum(np.linalg.norm(m, axis=1), 1e-12)[:, None]
+    s = q @ m.T
+    from src.services.embed_service import get_profile
+    data = {"model": (await asyncio.to_thread(get_profile)).get("model"), "n": int(q.shape[0]),
+            "stats": {str(pid): [round(float(s[:, j].mean()), 4), round(float(s[:, j].std()), 4)]
+                      for j, (pid, _) in enumerate(keep)}}
+    from src.services.app_state import set_state
+    key = _principle_col_key(user_id, category)
+    try:
+        await run_write(set_state, key, json.dumps(data))
+    except Exception as e:  # noqa: BLE001 - the ranking falls back to the raw cosine
+        logger.warning("[principles] reference spread not stored: %s", e)
+    _principle_col_cache[key] = (time.monotonic(), data)
+
+
+async def _principle_columns(user_id: int, category: str | None) -> dict:
+    """{principle id: (mean, sd)} from the last scan; {} when none yet or
+    made with another embedding model (then the raw cosine ranks)."""
+    import time
+    key = _principle_col_key(user_id, category)
+    hit = _principle_col_cache.get(key)
+    if hit is None or time.monotonic() - hit[0] > 600:
+        from src.services.app_state import get_state
+        try:
+            raw = await run_read(get_state, key)
+            data = json.loads(raw) if raw else None
+        except (ValueError, TypeError):
+            data = None
+        hit = (time.monotonic(), data)
+        _principle_col_cache[key] = hit
+    data = hit[1]
+    if not isinstance(data, dict):
+        return {}
+    from src.services.embed_service import get_profile
+    if data.get("model") != (await asyncio.to_thread(get_profile)).get("model"):
+        return {}
+    out = {}
+    for k, v in (data.get("stats") or {}).items():
+        try:
+            out[int(k)] = (float(v[0]), float(v[1]))
+        except (ValueError, TypeError, IndexError):
+            continue
+    return out
 
 
 def format_principles_block(principles: list[str]) -> str:
