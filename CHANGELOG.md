@@ -148,6 +148,14 @@ Condensed release history, newest first.
   and Radarr already hold, and on a computer its logo stands for the title. With a fanart.tv
   key (Settings → Integrations, optional) a music slide gets the artist's background and logo;
   only the artist's MusicBrainz id and the key are sent; it is listed under where your data goes (#408).
+- **New:** the Wrap-Up gives each medium its number one - your top anime, series, film and artist -
+  with the next four, and walks its lists like Spotify's top songs: the first long enough for
+  its opening or trailer, then each title with its own picture, colour and music. With a fanart.tv
+  key, series and films get their logo and a series its characters as drawn, cut out.
+- **New:** Wrap-Up slides take their colours from the cover in OKLCH, with an accent that always
+  reads, and a slide without fanart has its cover moving slowly behind it. The slide pulses with
+  the music's beat, its parts come in one after another, and on a computer the number one's
+  cover stands big beside its words, the top five as a row of covers and the months as a grid.
 - **Fixed:** artists no longer get a namesake's MusicBrainz id, and with it its picture and genres.
   The name search took the first artist of that name (an author for a rapper, a tribute band
   for the artist, a dance trio for a metal band); it no longer guesses between namesakes, and

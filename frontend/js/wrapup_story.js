@@ -11,7 +11,7 @@
 import { _posterImg, act, countTo, esc, haptic, hydrateStyles, loc, proxyImg } from './ui.js';
 import { brandMark } from './brand.js';
 import { t, th } from './i18n.js';
-import { cueSound, holdSound, loadSoundPlan, musicFor, quietMusic, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
+import { cueSound, holdSound, loadSoundPlan, musicFor, onBeat, quietMusic, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
 
 // How long a slide stays: long enough to read it. A fixed 7 s cut the
 // curator's longer slides off mid-sentence (2026-10-25). About three words a
@@ -481,7 +481,7 @@ function build(d) {
   if (top.length) {
     const x = top[0];
     out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: (f.posters || {})[x.title], title: x.title,
-      html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 140, x.media_type === 'music' ? 140 : 210, x.media_type === 'music') : ''}
+      html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 240, x.media_type === 'music' ? 240 : 360, x.media_type === 'music') : ''}
         <h2 class="wus-h">${_s(x.title)}</h2><div class="wus-big"><span class="wus-n" data-count="${Math.round(x.hours)}">${Math.round(x.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(x.hours)})}</span></div>
         ${_rankLine(x, ex, f.period)}`});
   }
@@ -490,8 +490,8 @@ function build(d) {
     out.push({cls: 'top5', share: top.slice(0, 5).map((x, i) => `${i + 1}. ${x.title}`).join(' · '),
       ..._spotOf(top.slice(0, 5)),
       html: `<div class="wus-eyebrow">${period}</div><h2 class="wus-h">${th('story.top5')}</h2>
-        <ol class="wus-top5">${top.slice(0, 5).map((x, i) => `<li data-spot="${i}"><span class="wus-top5-n">${i + 1}</span>
-          ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 44, x.media_type === 'music' ? 44 : 66, x.media_type === 'music') : '<span class="wus-top5-ph"></span>'}
+        <ol class="wus-top5">${top.slice(0, 5).map((x, i) => `<li data-spot="${i}" class="${x.media_type === 'music' ? 'is-music' : ''}"><span class="wus-top5-n">${i + 1}</span>
+          ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 160, x.media_type === 'music' ? 160 : 240, x.media_type === 'music') : '<span class="wus-top5-ph"></span>'}
           <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}</ol>`});
   }
   // Each medium's number one, with its next four (Spotify's "top artists"):
@@ -506,10 +506,11 @@ function build(d) {
       share: `${t(`story.medium_one.${mt}`)}: ${one.title}`,
       html: `<div class="wus-eyebrow">${th(`story.medium_one.${mt}`)}</div>
         <ol class="wus-mlist">
-          <li data-spot="0" class="wus-mlist-one">${poster ? _posterImg(poster, 140, mt === 'music' ? 140 : 210, mt === 'music') : ''}
+          <li data-spot="0" class="wus-mlist-one">${poster ? _posterImg(poster, 240, mt === 'music' ? 240 : 360, mt === 'music') : ''}
             <h2 class="wus-h">${_s(one.title)}</h2>
             <div class="wus-big"><span class="wus-n" data-count="${Math.round(one.hours)}">${Math.round(one.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(one.hours)})}</span></div></li>
           ${list.slice(1).map((x, i) => `<li data-spot="${i + 1}"><span class="wus-top5-n">${i + 2}</span>
+            ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 66, mt === 'music' ? 66 : 99, mt === 'music') : '<span class="wus-top5-ph"></span>'}
             <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}
         </ol>`});
   }
@@ -671,6 +672,17 @@ function _show(dir) {
   if (sl.art && !sl.title) _live(slide.querySelector('.wus-deco'), slide, sl.art);
   quietMusic(_backdrop(slide, sl));
   _music();
+}
+
+// A beat in the music (wrapup_sound.onBeat): the slide's rings, dots, cover
+// and big number give a short pulse - the class is taken off and put back so
+// the CSS animation starts again. Not while held.
+function _beat() {
+  const fr = st.el?.querySelector('.wus-frame');
+  if (!fr || st.paused) return;
+  fr.classList.remove('is-beat');
+  void fr.offsetWidth;            // restart the pulse
+  fr.classList.add('is-beat');
 }
 
 // One step of a list slide's spotlight (_spotOf): the row lights up, and the
@@ -990,6 +1002,7 @@ export function playStory(data) {
   st.slides.forEach(sl => _artColors(sl.art));     // colours ready before their slide
   st.plan = null; st.playing = null;
   if (soundOn()) unlockSound();                     // inside the tap that opened it
+  if (!REDUCED.matches) onBeat(_beat);
   const f = data.facts || {};
   if (f.scope && f.period?.key) {
     loadSoundPlan(f.scope, f.period.key).then(plan => {
@@ -1043,6 +1056,7 @@ export function playStory(data) {
 export function closeWrapupStory() {
   clearTimeout(st.timer);
   clearTimeout(st.spotTimer);
+  onBeat(null);
   document.removeEventListener('keydown', _key);
   document.removeEventListener('visibilitychange', _visibility);
   if (st.el) stopSound();

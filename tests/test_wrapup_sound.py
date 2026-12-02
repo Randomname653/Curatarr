@@ -464,6 +464,7 @@ const fanartOnly = await loadSoundPlan('all', 'year:2026');
 REPLY = {hero: null, titles: {}, trailers: {}, openings: {}, art: {}, fanart: {}};
 const nothing = await loadSoundPlan('all', 'year:2026');
 console.log(JSON.stringify([!!artOnly, !!fanartOnly, nothing]));
+console.log(JSON.stringify([isBeat(120, 80, 400), isBeat(100, 80, 400), isBeat(120, 80, 200), isBeat(30, 10, 400)]));
 console.log(JSON.stringify([
   musicFor({cls: 'open'}, 0, plan), musicFor({cls: 'quiz'}, 1, plan),
   musicFor({cls: 'reveal', title: 'Starfall Archive'}, 2, plan), musicFor({cls: 'rhythm'}, 3, plan),
@@ -477,6 +478,8 @@ console.log(JSON.stringify([
     got = json.loads(lines[-1]) if lines else r.stderr[:500]
     check("a plan with only pictures, fanart or videos (no music) is kept; an empty one is not",
           json.loads(lines[0]) == [True, True, None] if len(lines) > 1 else False, lines[:1])
+    check("a beat is the bass a third above its last second, at most every 280 ms, never in near silence",
+          json.loads(lines[1]) == [True, False, False, False] if len(lines) > 2 else False, lines[1:2])
     check("a title's slide plays its music; the opening, 'who you were' and the end the hero; "
           "other slides (and a film without music) keep what plays",
           got == [{"url": "H"}, None, {"url": "S"}, None, None, {"url": "H"}, {"url": "M"}, None], got)

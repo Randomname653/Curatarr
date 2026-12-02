@@ -164,7 +164,7 @@ check("Escape closes it, the arrows move, holding pauses, a hold is not a tap",
 check("auto-advance waits the slide's reading time; a hold keeps the time it had left",
       "setTimeout(nextWrapupSlide, st.left)" in JS and "ADVANCE_MS" not in JS)
 check("reduced motion: no slide animation and no auto-advance",
-      "@media (prefers-reduced-motion: reduce) { .wus-stage.is-in { animation: none; } }" in CSS
+      "@media (prefers-reduced-motion: reduce) {\n  .wus-stage.is-in > *, " in CSS
       and "!REDUCED.matches) _arm(" in JS)
 src = (ROOT / "src/services/wrapup_facts.py").read_text(encoding="utf-8")
 check("the facts carry the hours of every active day for the heatmap", '"by_day_h":' in src)

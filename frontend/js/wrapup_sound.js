@@ -53,6 +53,7 @@ export function unlockSound() {
       return {a, g, url: null};
     });
     snd.ctx.resume?.().catch(() => { /* the next tap tries again */ });
+    if (BEAT.cb) onBeat(BEAT.cb);   // asked for before there was sound
   } catch (e) {
     console.warn('[wrapup] no sound', e);
     snd.ctx = null;
@@ -147,15 +148,59 @@ export function holdSound(on) {
   (on ? snd.ctx.suspend?.() : snd.ctx.resume?.())?.catch?.(() => {});
 }
 
+// ── the beat: the slide pulses with the music ─────────────────────────────
+// An AnalyserNode on the decks' own graph (same-origin audio, so it reads
+// real samples): the bass band (40-150 Hz) against its own last second; a
+// jump of a third, at most every 280 ms, is a beat. Where it reads flat
+// (some iOS versions give zeros) nothing pulses and the slide's own
+// animation goes on.
+const BEAT = {cb: null, timer: null, avg: 0, last: 0, data: null};
+const BEAT_TICK_MS = 33, BEAT_JUMP = 1.3, BEAT_GAP_MS = 280, BEAT_FLOOR = 40;
+export function onBeat(cb) {
+  BEAT.cb = cb;
+  clearInterval(BEAT.timer);
+  BEAT.timer = null;
+  if (!cb || !snd.ctx) return;
+  if (!snd.analyser) {
+    try {
+      snd.analyser = snd.ctx.createAnalyser();
+      snd.analyser.fftSize = 2048;
+      snd.analyser.smoothingTimeConstant = 0.5;
+      snd.master.connect(snd.analyser);
+      BEAT.data = new Uint8Array(snd.analyser.frequencyBinCount);
+    } catch { snd.analyser = null; return; }
+  }
+  BEAT.timer = setInterval(_beatTick, BEAT_TICK_MS);
+}
+/** Whether the bass energy ``e`` is a beat after a running average ``avg``
+ *  and the last beat ``since`` ms ago. Pure. */
+export function isBeat(e, avg, since) {
+  return e > BEAT_FLOOR && e > avg * BEAT_JUMP && since > BEAT_GAP_MS;
+}
+function _beatTick() {
+  const a = snd.analyser;
+  if (!a || !snd.ctx || snd.ctx.state !== 'running' || snd.quiet) return;
+  a.getByteFrequencyData(BEAT.data);
+  const hz = snd.ctx.sampleRate / a.fftSize;
+  const lo = Math.max(1, Math.floor(40 / hz)), hi = Math.max(lo, Math.ceil(150 / hz));
+  let e = 0;
+  for (let i = lo; i <= hi; i++) e += BEAT.data[i];
+  e /= hi - lo + 1;
+  const now = performance.now();
+  if (isBeat(e, BEAT.avg, now - BEAT.last)) { BEAT.last = now; BEAT.cb?.(); }
+  BEAT.avg = BEAT.avg * 0.94 + e * 0.06;
+}
+
 export function stopSound() {
   clearTimeout(snd.settle);
+  onBeat(null);
   const ctx = snd.ctx, decks = snd.decks;
   if (ctx) for (const d of decks) _ramp(d.g, 0, FADE_OUT_S);
   setTimeout(() => {
     for (const d of decks) { d.a.pause(); d.a.removeAttribute('src'); }
     ctx?.close?.().catch(() => {});
   }, FADE_OUT_S * 1000 + 80);
-  Object.assign(snd, {ctx: null, master: null, decks: [], cur: null, wanted: null, plan: null, quiet: false});
+  Object.assign(snd, {ctx: null, master: null, analyser: null, decks: [], cur: null, wanted: null, plan: null, quiet: false});
 }
 
 // ── small sounds, made in the browser (no files) ────────────────────────────

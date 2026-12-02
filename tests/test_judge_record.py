@@ -169,7 +169,7 @@ s = Session()
 check("bulk updates are not filtered", s.query(W).update({"title": "x"}) == 3)
 s.rollback()
 s.close()
-for path, n in (("src/services/wrapup_facts.py", 3), ("src/services/taste_snapshots.py", 2),
+for path, n in (("src/services/wrapup_facts.py", 4), ("src/services/taste_snapshots.py", 2),
                 ("src/routers/wrapup.py", 1), ("src/services/plex_sync.py", 1)):
     check(f"{path} reads the hidden plays ({n})",
           (ROOT / path).read_text(encoding="utf-8").count("orphaned.include(db)") == n)
