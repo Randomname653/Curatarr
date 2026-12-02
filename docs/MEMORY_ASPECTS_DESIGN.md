@@ -250,7 +250,12 @@ list. Aspects show only where they act:
   - A log line per scan says what the aspects would have done.
   - Check: the extraction quality on the 60 memories, read by the owner.
 - **B: Identity-grade aspects move the score.** Keep-memories that resolve to title, franchise or
-  person stop going through sentence matching.
+  person stop going through sentence matching. Built in #411:
+  - points: title 45, franchise 30, person 20, genre 8; times 0.5 / 1 / 1.5 for mild / clear /
+    strong; each direction capped at 45;
+  - a title-only drop moves nothing, because that title was judged by a Keep or a Delete;
+  - "Why?" names the reason and where and when it was said;
+  - the judge gets the same lines as OWNER SIGNALS.
 - **C: Topic aspects go to the judge with confirmation.** This includes the prompt bench.
 - **D: Lifecycle.** Reinforcement from keeps, ratings and deletions, the bell question, and the
   correction by chat. Then the sentence-matching path for keep-memories goes away; principles

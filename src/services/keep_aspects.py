@@ -1,12 +1,14 @@
 """
 Curatarr — the owner's keep and delete REASONS as typed aspects.
 
-Phase A of docs/MEMORY_ASPECTS_DESIGN.md (2026-12): shadow only. The night
-job reads what the owner said - keep-memories, delete reasons, and the
-deletion debates whose memory only says "deleted via in-chat discussion" -
-asks the curator model for the reasons in it, checks the answer, and stores
-one KeepAspect row per reason. The deletion scan then logs what the aspects
-WOULD have matched; nothing here touches a score yet.
+docs/MEMORY_ASPECTS_DESIGN.md (2026-12). The night job reads what the
+owner said - keep-memories, delete reasons, and the deletion debates whose
+memory only says "deleted via in-chat discussion" - asks the curator model
+for the reasons in it, checks the answer, and stores one KeepAspect row per
+reason (Phase A). The deletion scan applies the title, franchise, person
+and genre reasons to the score - a keep reason down, a delete reason up -
+names them under "Why?" with where they were said, and hands them to the
+judge as owner signals (Phase B, aspect_points).
 
 Why aspects: a keep-memory is one sentence, and matching that sentence
 against a synopsis compared two kinds of text. A person, a franchise, a
@@ -26,6 +28,7 @@ import json
 import logging
 import re
 import unicodedata
+from datetime import datetime
 from typing import Optional
 
 logger = logging.getLogger(__name__)
@@ -315,7 +318,7 @@ async def run_keep_reasons(task=None) -> bool:
     return not left
 
 
-# ── shadow matching (Phase A: logged, never scored) ──────────────────────────
+# ── matching ──────────────────────────
 
 def consolidated(user_id: int, category: Optional[str] = None) -> list[dict]:
     """The active aspects of one user, one entry per (kind, value, polarity),
@@ -341,8 +344,9 @@ def consolidated(user_id: int, category: Optional[str] = None) -> list[dict]:
             k = (a.kind, key(a.value), a.polarity)
             g = groups.setdefault(k, {"kind": a.kind, "value": a.value, "polarity": a.polarity,
                                       "scope": scope, "intensity": a.intensity, "support": 0,
-                                      "subjects": set(), "qualifiers": set()})
+                                      "subjects": set(), "qualifiers": set(), "sources": set()})
             g["support"] += 1
+            g["sources"].add((a.source_kind, a.source_id))
             if rank.get(a.intensity, 1) > rank.get(g["intensity"], 1):
                 g["intensity"] = a.intensity
             if scope == "general" or (scope == "franchise" and g["scope"] == "this_title"):
@@ -460,29 +464,96 @@ def shadow_matches(user_id: int, category: Optional[str], items: list) -> dict:
     return out
 
 
-async def log_shadow(user_id: int, category: Optional[str], candidates: list) -> None:
-    """One log line per scan: what the aspects WOULD have done to this
-    ranking. Never raises, never scores."""
-    from src.database.runner import run_read
-    try:
-        items = [c.get("item") or {} for c in candidates]
-        hits = await run_read(shadow_matches, user_id, category, items)
-    except Exception as e:  # noqa: BLE001 - shadow only: a failure costs a log line
-        logger.warning("[aspects] shadow match failed for %s: %s", category, e)
-        return
+# ── Phase B: the identity-grade reasons move the deletion score ──────────────
+# Points off (keep) or on (drop) the deletion score, before intensity. A
+# reason the owner gave for one title protects that title like a keep-memory
+# did (45, the old keep-value cap); a franchise or a person carries further
+# but weaker; a genre only nudges. Dry run on the 2026-12-02 backup: 2 of 50
+# pending movies moved, both by a person the owner named, none below the bar.
+WEIGHTS = {"title": 45.0, "franchise": 30.0, "person": 20.0, "genre": 8.0}
+INTENSITY_FACTOR = {"mild": 0.5, "clear": 1.0, "strong": 1.5}
+POINTS_CAP = 45.0
+SCORED_KINDS = tuple(WEIGHTS)
+
+
+def _source_notes(db, sources: set) -> dict:
+    """{(source_kind, source_id): (when, how)}: when the owner said it and
+    where, for the "Why?" line."""
+    from src.database.models import CuratorResolutionLog as L, EpisodicMemory as E
+    out: dict = {}
+    mem = [i for k, i in sources if k == "memory"]
+    deb = [i for k, i in sources if k == "debate"]
+    for mid, when, md in (db.query(E.id, E.created_at, E.metadata_json).filter(E.id.in_(mem)) if mem else []):
+        try:
+            src = (json.loads(md or "{}") or {}).get("source") or ""
+        except (TypeError, ValueError):
+            src = ""
+        out[("memory", mid)] = (when, "in a comment on a deletion" if src == "deletion_comment" else "in a chat")
+    for rid, when in (db.query(L.id, L.created_at).filter(L.id.in_(deb)) if deb else []):
+        out[("debate", rid)] = (when, "in a deletion discussion")
+    return out
+
+
+def label(a: dict, when=None, how: str = "") -> str:
+    """The "Why?" line for one reason. Plain words, the owner's own value."""
+    v, keep = a["value"], a["polarity"] == "keep"
+    kind = a["kind"]
+    if kind == "person":
+        text = f"You value {v}'s work" if keep else f"You'd rather not keep {v}'s work"
+    elif kind == "franchise":
+        text = f"You keep the {v} franchise" if keep else f"You don't want more of the {v} franchise"
+    elif kind == "genre":
+        text = f"You value {v}" if keep else f"You don't want {v}"
+    else:
+        text = f"Your reason to keep it: {v}"
+    if how:
+        text += f" (you said so {how}" + (f", {when:%d %b %Y}" if when else "") + ")"
+    return text
+
+
+def aspect_points(user_id: int, category: Optional[str], items: list) -> dict:
+    """{item index: {"points": signed points (drop +, keep -), "factors":
+    [{"key", "points", "label"}]}} for the items the reasons reach.
+    A title-only drop moves nothing: a title the owner judged is decided
+    by that judgement (a Keep, a Delete), not by its score. Each direction
+    is capped at POINTS_CAP. Blocking: run_read."""
+    from src.database.connection import get_db_session
+    hits = shadow_matches(user_id, category, items)
     if not hits:
-        logger.info("[aspects] shadow %s: no aspect matches %d candidate(s)", category, len(candidates))
-        return
-    keep = sum(1 for v in hits.values() if any(a["polarity"] == "keep" for a in v))
-    drop = sum(1 for v in hits.values() if any(a["polarity"] == "drop" for a in v))
-    kinds: dict = {}
-    for v in hits.values():
-        for a in v:
-            kinds[a["kind"]] = kinds.get(a["kind"], 0) + 1
-    sample = "; ".join(
-        f"{(candidates[i].get('item') or {}).get('title')!r} <- "
-        + ", ".join(f"{a['polarity']} {a['kind']} {a['value']!r}" for a in v[:2])
-        for i, v in list(hits.items())[:6])
-    logger.info("[aspects] shadow %s: %d of %d candidate(s) touched (%d keep, %d drop; %s). %s",
-                category, len(hits), len(candidates), keep, drop,
-                ", ".join(f"{k} {n}" for k, n in sorted(kinds.items())), sample)
+        return {}
+    srcs = set()
+    for aa in hits.values():
+        for a in aa:
+            srcs |= a.get("sources") or set()
+    with get_db_session() as db:
+        notes = _source_notes(db, srcs) if srcs else {}
+    out: dict = {}
+    for i, aa in hits.items():
+        rows = {"keep": [], "drop": []}
+        for a in aa:
+            if a["kind"] not in SCORED_KINDS or (a["kind"] == "title" and a["polarity"] == "drop"):
+                continue
+            pts = WEIGHTS[a["kind"]] * INTENSITY_FACTOR.get(a["intensity"], 1.0)
+            latest = max((notes[s] for s in a.get("sources") or () if s in notes),
+                         key=lambda n: n[0] or datetime.min, default=(None, ""))
+            rows[a["polarity"]].append((pts, label(a, *latest)))
+        factors, total = [], 0.0
+        for pol, sign in (("keep", -1.0), ("drop", 1.0)):
+            raw = sum(p for p, _ in rows[pol])
+            if not raw:
+                continue
+            scale = min(1.0, POINTS_CAP / raw)
+            for p, text in sorted(rows[pol], key=lambda r: -r[0]):
+                factors.append({"key": "keep_reason" if pol == "keep" else "drop_reason",
+                                "points": round(sign * p * scale, 1), "label": text})
+            total += sign * raw * scale
+        if factors:
+            out[i] = {"points": round(total, 1), "factors": factors}
+    return out
+
+
+def signals_for(user_id: int, category: Optional[str], item: dict) -> list[str]:
+    """The reasons that reach this title, as lines for the judge's OWNER
+    SIGNALS. Blocking: run_read."""
+    got = aspect_points(user_id, category, [item]).get(0) or {}
+    return [f["label"] for f in got.get("factors") or []]
