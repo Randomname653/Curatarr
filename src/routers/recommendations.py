@@ -548,6 +548,29 @@ def _dump_score_factors(sf):
     return json.dumps(sf) if sf else None
 
 
+def _refresh_pool_factors(db: Session, user_id: int, category: str) -> int:
+    """Give the proposals a pool run kept standing this run's score breakdown
+    (recommendations_engine.pool_factors). The total and the factors are
+    replaced; what the verdict added (the guard) stays. Returns how many."""
+    from src.services.recommendations_engine import pool_factors
+    fresh = pool_factors(category)
+    if not fresh:
+        return 0
+    n = 0
+    for row in (db.query(DeletionProposal)
+                .filter(DeletionProposal.user_id == user_id,
+                        DeletionProposal.status.in_(_OPEN_STATUSES),
+                        DeletionProposal.category == category,
+                        DeletionProposal.media_id.in_(sorted(fresh)))):
+        new = fresh.get(row.media_id)
+        old = _load_score_factors(row.score_factors) or {}
+        merged = {**old, "total": new["total"], "factors": new["factors"]}
+        if merged != old:
+            row.score_factors = _dump_score_factors(merged)
+            n += 1
+    return n
+
+
 @router.get("/protections")
 def list_judge_protections(
     user: User = Depends(require_admin),   # curation = admin only
@@ -1316,6 +1339,8 @@ async def get_deletion_proposals(
                     synchronize_session=False,
                 )
                 _retire_switched_off(dbs, user.id)
+                for _c in _run_cats:
+                    _refresh_pool_factors(dbs, user.id, _c)
 
                 saved = []
                 for p in enriched:

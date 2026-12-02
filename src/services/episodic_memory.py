@@ -725,6 +725,67 @@ _CONSIDERATION_STOP = {
     "like", "liked", "enjoy", "enjoys", "enjoyed", "watch", "watches", "early",
     "portions", "featured", "original", "considers", "comprehensive", "part", "still",
 }
+# Function words. Until 2026-12 the list above was all there was, so "but",
+# "from", "found", "new", "despite", "world" counted as a shared concept: a
+# keep-memory with a "but" in it soft-kept every title whose synopsis said
+# "but" (12 of 71 pending proposals on the owner's backup).
+_FUNCTION_WORDS = {
+    "about", "above", "across", "after", "again", "against", "all", "almost", "along",
+    "already", "also", "although", "always", "among", "another", "any", "anyone",
+    "anything", "around", "away", "back", "became", "because", "become", "becomes",
+    "been", "before", "behind", "being", "below", "beside", "best", "better", "between",
+    "beyond", "both", "but", "can", "cannot", "could", "despite", "did", "does", "doing",
+    "done", "down", "during", "each", "either", "else", "even", "ever", "every", "few",
+    "find", "finds", "first", "found", "from", "get", "gets", "getting", "give", "given",
+    "goes", "going", "got", "had", "has", "have", "having", "her", "here", "hers",
+    "herself", "him", "himself", "his", "how", "however", "into", "just", "last",
+    "later", "least", "less", "let", "made", "make", "makes", "many", "may", "might",
+    "more", "most", "much", "must", "near", "need", "needs", "never", "new", "next",
+    "nor", "not", "nothing", "now", "off", "often", "once", "one", "only", "onto",
+    "other", "others", "our", "out", "over", "own", "per", "rather", "really", "same",
+    "see", "seems", "several", "she", "should", "since", "some", "something", "soon",
+    "such", "take", "takes", "than", "then", "there", "these", "thing", "things",
+    "those", "though", "three", "through", "throughout", "thus", "too", "toward",
+    "towards", "two", "under", "until", "upon", "use", "used", "uses", "very", "was",
+    "way", "well", "were", "what", "when", "where", "whether", "which", "while", "who",
+    "whom", "whose", "why", "will", "with", "within", "without", "would", "yet", "you",
+    "your", "world", "life", "time", "years", "year", "day", "days", "man", "woman",
+    "people", "story", "high", "old", "young", "long", "great", "good", "little",
+    "big", "small", "come", "comes", "came", "put", "set", "says", "said",
+    "tell", "tells", "told", "went", "knows", "know", "look", "looks",
+    "turn", "turns", "work", "works", "kept", "keeping", "based", "enough",
+    # every anime is Japanese: no concept there
+    "japanese", "japan",
+    # German, for the odd German synopsis or memory
+    "der", "die", "das", "und", "ist", "nicht", "mit", "auf", "für", "ein", "eine",
+    "einer", "eines", "den", "dem", "des", "von", "sich", "als", "auch", "aber",
+    "wie", "wird", "noch", "nach", "bei", "aus", "sein", "seine", "ihre", "sie",
+}
+_CONSIDERATION_STOP |= _FUNCTION_WORDS
+
+# A shared word must be rare among the owner's memories to say anything:
+# one that appears in more than this share of them is common vocabulary of
+# how memories are written, not a concept. Judged only with enough memories
+# to count (a fresh install has a handful).
+_COMMON_TOKEN_SHARE = 0.03
+_COMMON_TOKEN_MIN_ROWS = 30
+
+# Hub memories (2026-12). The standout test compares one title against all
+# memories, never one memory against all titles, so a memory whose text sits
+# near EVERY title of a category stood out for every title: on the owner's
+# backup two anime keep-memories matched a third of all 392 anime each. A
+# memory now also has to be close to THIS title compared with how close it
+# is to titles in general - its own mean and spread over a reference of the
+# category's titles (the deletion scan's candidate slice, kept per user and
+# category). Measured on the same backup: no memory matched more than 1-2 %
+# of titles at z >= 2.5, and what stayed was mostly the franchise, the
+# sequel, the spin-off a memory names.
+CONSIDERATION_COLUMN_Z = 2.5
+# A shared-word hit needs less: the word is the evidence, the topics only
+# have to be closer than usual for this memory.
+CONSIDERATION_COLUMN_Z_LEXICAL = 1.0
+_COLUMN_MIN_TITLES = 30
+_column_cache: dict = {}
 
 
 def _word_prefix_re(terms) -> "re.Pattern":
@@ -798,9 +859,83 @@ async def retrieve_considerations(
     if not item_emb:
         return []
     loaded = await run_read(_load_consideration_rows, user_id, media_category)
+    loaded["columns"] = await _column_stats(user_id, media_category, loaded)
     # Scored in a worker: a library-sized memory set is a few ms of NumPy.
     return await asyncio.to_thread(_score_considerations, item_emb, item_profile,
                                    loaded, top_k)
+
+
+def _column_key(user_id: int, media_category: Optional[str]) -> str:
+    return f"consideration_columns:{user_id}:{media_category or '-'}"
+
+
+def _columns_from(embs: list, loaded: dict) -> Optional[dict]:
+    """Each keep-memory's mean and spread of cosines over the given title
+    embeddings: {"model", "n", "stats": {memory id: [mean, sd]}}; None with
+    fewer than _COLUMN_MIN_TITLES titles (too few to call anything usual)."""
+    import numpy as np
+    vecs = [e for e in embs if e]
+    if len(vecs) < _COLUMN_MIN_TITLES or not loaded["keep"]:
+        return None
+    dim = len(vecs[0])
+    if dim not in loaded["mats"]:
+        return None
+    pos, m, norms = loaded["mats"][dim]
+    q = np.asarray([v for v in vecs if len(v) == dim], dtype=np.float64)
+    q /= np.maximum(np.linalg.norm(q, axis=1), 1e-12)[:, None]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s = (q @ m.T) / np.where(norms == 0, 1.0, norms)
+    rows = loaded["rows"]
+    stats = {}
+    for j, p in enumerate(pos):
+        if p in loaded["keep"]:
+            col = s[:, j]
+            stats[str(rows[p][0])] = [round(float(col.mean()), 4), round(float(col.std()), 4)]
+    from src.services.embed_service import get_profile
+    return {"model": get_profile().get("model"), "n": int(q.shape[0]), "stats": stats}
+
+
+async def _column_stats(user_id: int, media_category: Optional[str], loaded: dict) -> dict:
+    """The stored per-memory spread for this user and category (written by
+    the last deletion scan), {memory id: (mean, sd)}; {} when there is none
+    yet or it was made with another embedding model - then the hub test is
+    off and the title-vs-memories test decides alone, as before."""
+    import time
+    key = _column_key(user_id, media_category)
+    hit = _column_cache.get(key)
+    if hit is None or time.monotonic() - hit[0] > 600:
+        from src.services.app_state import get_state
+        try:
+            raw = await run_read(get_state, key)
+            data = json.loads(raw) if raw else None
+        except (ValueError, TypeError):
+            data = None
+        hit = (time.monotonic(), data)
+        _column_cache[key] = hit
+    data = hit[1]
+    if not isinstance(data, dict):
+        return {}
+    from src.services.embed_service import get_profile
+    if data.get("model") != (await asyncio.to_thread(get_profile)).get("model"):
+        return {}
+    out = {}
+    for k, v in (data.get("stats") or {}).items():
+        try:
+            out[int(k)] = (float(v[0]), float(v[1]))
+        except (ValueError, TypeError, IndexError):
+            continue
+    return out
+
+
+async def _store_column_stats(user_id: int, media_category: Optional[str], data: dict) -> None:
+    import time
+    from src.services.app_state import set_state
+    key = _column_key(user_id, media_category)
+    try:
+        await run_write(set_state, key, json.dumps(data))
+    except Exception as e:  # noqa: BLE001 - the run uses its own stats either way
+        logger.warning("[considerations] hub stats not stored: %s", e)
+    _column_cache[key] = (time.monotonic(), data)
 
 
 async def retrieve_considerations_many(
@@ -826,6 +961,21 @@ async def retrieve_considerations_many(
     if not any(embs):
         return out
     loaded = await run_read(_load_consideration_rows, user_id, media_category)
+    # This batch IS a reference of the category's titles: each keep-memory's
+    # spread over it is what the hub test compares against, here and in the
+    # single calls until the next scan (_column_stats).
+    cols = await asyncio.to_thread(_columns_from, embs, loaded)
+    if cols is not None:
+        await _store_column_stats(user_id, media_category, cols)
+        loaded["columns"] = {int(k): (v[0], v[1]) for k, v in cols["stats"].items()}
+    else:
+        loaded["columns"] = await _column_stats(user_id, media_category, loaded)
+    # The learned principles rank against the same reference.
+    try:
+        from src.services.curator_principles import note_title_reference
+        await note_title_reference(user_id, media_category, embs)
+    except Exception as e:  # noqa: BLE001 - the ranking falls back to the raw cosine
+        logger.warning("[considerations] principle reference not noted: %s", e)
     scored = await asyncio.to_thread(_score_considerations_many, embs,
                                      [profiles[i] for i in want], loaded, top_k)
     for i, cons in zip(want, scored):
@@ -887,7 +1037,16 @@ def _load_consideration_rows(user_id: int, media_category: Optional[str]) -> dic
     for width, items in by_width.items():
         m = np.stack([v for _, v in items])
         mats[width] = ([pos for pos, _ in items], m, np.linalg.norm(m, axis=1))
-    return {"rows": rows, "keep": keep, "mats": mats}
+    # Words common across the memories say how memories are written, not
+    # what one is about (see _COMMON_TOKEN_SHARE).
+    common: set = set()
+    if len(rows) >= _COMMON_TOKEN_MIN_ROWS:
+        df: dict = {}
+        for r in rows:
+            for w in _consideration_tokens(r[1]):
+                df[w] = df.get(w, 0) + 1
+        common = {w for w, n in df.items() if n / len(rows) > _COMMON_TOKEN_SHARE}
+    return {"rows": rows, "keep": keep, "mats": mats, "common": common}
 
 
 def _score_considerations_many(embs: list, profiles: list, loaded: dict,
@@ -939,12 +1098,22 @@ def _score_considerations(item_emb: list, item_profile: str, loaded: dict,
     item_tokens = _consideration_tokens(item_profile)
 
     keep = loaded["keep"]
+    common = loaded.get("common") or set()
+    columns = loaded.get("columns") or {}
     out = []
     for sem, k, mid, content, importance, mcat in sims:
         if k not in keep:
             continue
-        overlap = item_tokens & keep[k]
+        overlap = (item_tokens & keep[k]) - common
         embed_standout = sem >= threshold
+        col = columns.get(mid)
+        if col is not None:
+            # The hub test: close to THIS title, measured against how close
+            # this memory is to titles in general.
+            col_z = (sem - col[0]) / max(col[1], 0.02)
+            embed_standout = embed_standout and col_z >= CONSIDERATION_COLUMN_Z
+            if col_z < CONSIDERATION_COLUMN_Z_LEXICAL:
+                overlap = set()
         # lexical path: a shared distinctive concept (LGBTQ, a franchise name,
         # "partner") is a reliable signal the embedding misses — but require the
         # topics to be at least cluster-average close so a coincidental shared

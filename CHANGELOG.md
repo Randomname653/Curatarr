@@ -150,6 +150,12 @@ Condensed release history, newest first.
   the music server's own id comes first where MusicBrainz knows it by that name. A nightly
   step corrects the ids already on the plays, the disagreements with the library first, and
   swaps the genres the wrong id brought (#404).
+- **Fixed:** Deletions no longer quote a keep-reason you gave about another title. A shared
+  filler word ("but", "from", "new") counted as a shared topic, and a few broadly worded
+  memories matched almost every title of their kind; now a memory has to fit this title
+  better than titles in general. Learned principles are ranked the same way, and standing
+  proposals get the current breakdown under "Why?" with the next run. A rework of how
+  memories are stored and matched follows (#407).
 
 ---
 
