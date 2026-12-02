@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _FRESH = timedelta(minutes=15)
-_POSTER_MAX = 16
+_POSTER_MAX = 36           # the top five, each medium's five, the chapters' titles
 
 
 def _period(scope: str, period: str, zone=None):
@@ -51,6 +51,9 @@ def poster_wants(facts: dict) -> dict:
 
     for t in facts.get("top") or []:
         add(t["title"], t["media_type"], t.get("tmdb_id"))
+    for items in ((facts.get("extras") or {}).get("top_by_type") or {}).values():
+        for t in items:
+            add(t["title"], t["media_type"], t.get("tmdb_id"))
     for key in ("contrarian", "dismissal", "comfort"):
         x = facts.get(key) or {}
         add(x.get("title"), x.get("media_type"))
@@ -162,13 +165,33 @@ async def current_facts(user: User, scope: str, period: str) -> tuple:
     if facts and facts.get("facts_version") != FACTS_VERSION:
         facts = None          # built on older watch data: a closed year thaws once
     if facts and (_final(p, row) or (row.get("facts_at") and datetime.utcnow() - row["facts_at"] < _FRESH)):
+        if not facts.get("empty") and "top_by_type" not in (facts.get("extras") or {}):
+            # stored before the per-medium tops existed: added, not rebuilt
+            # (a rebuild would change nothing the story was written for)
+            await _with_tops(user, scope, period, facts)
+            await attach_posters(facts)
+            await run_write(save_facts, user.id, scope, period, facts)
         return facts, row
     facts = await run_read(build_wrapup_facts, user.id, scope, period,
                            is_admin=bool(user.is_admin))
     if not facts.get("empty"):
+        await _with_tops(user, scope, period, facts)
         await attach_posters(facts)
         await run_write(save_facts, user.id, scope, period, facts)
     return facts, row
+
+
+async def _with_tops(user: User, scope: str, period: str, facts: dict) -> None:
+    """facts["extras"]["top_by_type"]: each medium's top five (presentation
+    only, outside facts_hash - services/wrapup_facts.top_by_type)."""
+    from src.database.runner import run_read
+    from src.services.wrapup_facts import top_by_type
+    try:
+        tops = await run_read(top_by_type, user.id, scope, period)
+    except Exception as e:  # noqa: BLE001 - no per-medium moments, the story stands
+        logger.debug("[wrapup] tops per medium: %s", e)
+        tops = {}
+    facts.setdefault("extras", {})["top_by_type"] = tops
 
 
 @router.get("")

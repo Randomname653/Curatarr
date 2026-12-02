@@ -199,8 +199,8 @@ with MetadataCache() as cache:
     cache.set_cache("enriched:movie:556", {"title": "The Lantern Room", "tmdb_id": 888})
 ids = ws.pick(UID, "all", "month:2026-11", now=NOW)["ids"]
 check("an anime finds its AniList id and a series its TMDB id in the enrichment profile",
-      ids.get("Starfall Archive") == {"media_type": "anime", "anilist_id": 4242, "tmdb_id": None}
-      and ids.get("Harbour Lights") == {"media_type": "show", "anilist_id": None, "tmdb_id": 777}, ids)
+      ids.get("Starfall Archive") == {"media_type": "anime", "anilist_id": 4242, "tmdb_id": None, "tvdb_id": None}
+      and ids.get("Harbour Lights") == {"media_type": "show", "anilist_id": None, "tmdb_id": 777, "tvdb_id": None}, ids)
 check("...a profile not enriched yet is not asked", "The Lantern Room" not in ids, ids)
 
 # ── fanart: the arrs' backgrounds and logos, an artist's from fanart.tv ─────
@@ -294,6 +294,25 @@ check("a 429 is waited out as its Retry-After says: nothing more is asked meanwh
 FAN["answer"] = None
 fanart_tv._backoff["until"] = 0.0
 fan_asked.clear()
+tv = fanart_tv.pick_title({
+    "hdtvlogo": [{"url": "https://assets.fanart.tv/fanart/tv/77/hdtvlogo/star-ja.png", "likes": "9", "lang": "ja"},
+                 {"url": "https://assets.fanart.tv/fanart/tv/77/hdtvlogo/star-en.png", "likes": "1", "lang": "en"}],
+    "showbackground": [{"url": "https://assets.fanart.tv/fanart/tv/77/showbackground/bg.jpg", "likes": "3",
+                        "copyright": "Unknown"}],
+    "characterart": [{"url": f"https://assets.fanart.tv/fanart/tv/77/characterart/c{k}.png", "likes": str(k)}
+                     for k in range(6)] + [{"url": "https://elsewhere.example/c.png", "likes": "99"}]}, "tv")
+check("a series from fanart.tv: an English or wordless logo before a better liked Japanese one, its "
+      "background without an unknown credit, four of its drawn characters, only from its CDN",
+      tv == {"logo": "https://assets.fanart.tv/fanart/tv/77/hdtvlogo/star-en.png",
+             "bg": "https://assets.fanart.tv/fanart/tv/77/showbackground/bg.jpg",
+             "cutouts": [f"https://assets.fanart.tv/fanart/tv/77/characterart/c{k}.png" for k in (5, 4, 3, 2)]}, tv)
+check("...a film gets its logo, and never characters", fanart_tv.pick_title({
+    "hdmovielogo": [{"url": "https://assets.fanart.tv/fanart/movies/603/hdmovielogo/m.png"}],
+    "characterart": [{"url": "https://assets.fanart.tv/fanart/movies/603/characterart/x.png"}]}, "movies")
+      == {"logo": "https://assets.fanart.tv/fanart/movies/603/hdmovielogo/m.png"})
+check("...asked only by a numeric id of a known kind",
+      asyncio.run(fanart_tv.title("tv", "../1", client=fan_client)) == {}
+      and asyncio.run(fanart_tv.title("people", 5, client=fan_client)) == {})
 _was_off = settings.DISABLED_SERVICES
 settings.DISABLED_SERVICES = "fanart"
 check("fanart.tv switched off in Settings -> Integrations: nothing is asked, key or not",
@@ -445,6 +464,7 @@ const fanartOnly = await loadSoundPlan('all', 'year:2026');
 REPLY = {hero: null, titles: {}, trailers: {}, openings: {}, art: {}, fanart: {}};
 const nothing = await loadSoundPlan('all', 'year:2026');
 console.log(JSON.stringify([!!artOnly, !!fanartOnly, nothing]));
+console.log(JSON.stringify([isBeat(120, 80, 400), isBeat(100, 80, 400), isBeat(120, 80, 200), isBeat(30, 10, 400)]));
 console.log(JSON.stringify([
   musicFor({cls: 'open'}, 0, plan), musicFor({cls: 'quiz'}, 1, plan),
   musicFor({cls: 'reveal', title: 'Starfall Archive'}, 2, plan), musicFor({cls: 'rhythm'}, 3, plan),
@@ -458,6 +478,8 @@ console.log(JSON.stringify([
     got = json.loads(lines[-1]) if lines else r.stderr[:500]
     check("a plan with only pictures, fanart or videos (no music) is kept; an empty one is not",
           json.loads(lines[0]) == [True, True, None] if len(lines) > 1 else False, lines[:1])
+    check("a beat is the bass a third above its last second, at most every 280 ms, never in near silence",
+          json.loads(lines[1]) == [True, False, False, False] if len(lines) > 2 else False, lines[1:2])
     check("a title's slide plays its music; the opening, 'who you were' and the end the hero; "
           "other slides (and a film without music) keep what plays",
           got == [{"url": "H"}, None, {"url": "S"}, None, None, {"url": "H"}, {"url": "M"}, None], got)

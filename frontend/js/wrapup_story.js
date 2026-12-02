@@ -11,7 +11,7 @@
 import { _posterImg, act, countTo, esc, haptic, hydrateStyles, loc, proxyImg } from './ui.js';
 import { brandMark } from './brand.js';
 import { t, th } from './i18n.js';
-import { cueSound, holdSound, loadSoundPlan, musicFor, quietMusic, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
+import { cueSound, holdSound, loadSoundPlan, musicFor, onBeat, quietMusic, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
 
 // How long a slide stays: long enough to read it. A fixed 7 s cut the
 // curator's longer slides off mid-sentence (2026-10-25). About three words a
@@ -26,31 +26,35 @@ export function dwellMs(html) {
 const REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : {matches: false};
 const HOLD_MS = 400;
 const st = {slides: [], i: 0, timer: null, paused: false, el: null, data: null, answered: null, downAt: 0,
-            left: null, startedAt: 0, tap: null, hiddenPause: false, plan: null, playing: null, npTimer: null};
+            left: null, startedAt: 0, tap: null, hiddenPause: false, plan: null, playing: null, npTimer: null,
+            spotK: -1, spotTimer: null};
 
 // ── colours from the art ────────────────────────────────────────────────────
 // Spotify and Apple paint each slide in its cover's colour. A 32x32 draw of
-// the cover is bucketed 4 bits a channel (fast-average-color's "dominant"),
-// the buckets scored by how much, how vivid and how mid-light they are; the
-// winner is the background, clamped so a dull cover still gives a bold
-// slide, the next hue 40 degrees away the accent, the ink white or near-black
-// by contrast. A grey cover gives nothing - the slide keeps its palette.
-const _hsl = (h, s, l) => `hsl(${Math.round(h)} ${Math.round(s * 100)}% ${Math.round(l * 100)}%)`;
-function _toHsl(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-  if (!d) return [0, 0, l];
-  const s = d / (1 - Math.abs(2 * l - 1));
-  const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [(h * 60 + 360) % 360, s, l];
+// the cover is bucketed 4 bits a channel, each bucket measured in OKLCH (the
+// lightness people see, so one clamp gives every hue the same weight; HSL's
+// yellow and blue at "50 %" are worlds apart) and scored by how much and how
+// colourful; the winner is the background, held between 36 and 62 %
+// lightness so a dull or a pale cover still gives a bold slide; the accent
+// is the strongest other hue (40 degrees away) set far from the background's
+// lightness, so it always reads; the ink white or near-black. A grey cover
+// gives nothing - the slide keeps its palette.
+const _lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+/** [L 0-1, C, H degrees] of an sRGB colour (Björn Ottosson's OKLab). */
+export function oklch(r, g, b) {
+  const R = _lin(r), G = _lin(g), B = _lin(b);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  const bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  return [L, Math.hypot(a, bb), (Math.atan2(bb, a) * 180 / Math.PI + 360) % 360];
 }
-function _lum(h, s, l) {        // relative luminance of an HSL colour (WCAG)
-  const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
-  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
-  const lin = c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(f(0)) + 0.7152 * lin(f(8)) + 0.0722 * lin(f(4));
-}
+const _ok = (L, C, H) => `oklch(${(L * 100).toFixed(1)}% ${C.toFixed(3)} ${Math.round(H)})`;
+const _clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const _hueGap = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+const INK_DARK_FROM = 0.6;          // a background this light takes dark ink
 
 /** {bg, accent, ink} for a slide from RGBA pixels (a small draw of its
  *  cover), or null for a cover without colour. Pure. */
@@ -66,18 +70,18 @@ export function pickColors(px) {
     total++;
   }
   const cands = [...buckets.values()].map(e => {
-    const [h, s, l] = _toHsl(e.r / e.n, e.g / e.n, e.b / e.n);
-    return {h, s, l, n: e.n, score: e.n * (0.25 + s) * (1 - Math.abs(l - 0.5))};
+    const [L, C, H] = oklch(e.r / e.n, e.g / e.n, e.b / e.n);
+    return {L, C, H, n: e.n, score: e.n * (0.03 + C) * (1.2 - Math.abs(L - 0.6))};
   }).sort((a, b) => b.score - a.score);
-  const vivid = cands.filter(c => c.s > 0.22 && c.l > 0.12 && c.l < 0.9 && c.n >= total * 0.02);
+  const vivid = cands.filter(c => c.C > 0.05 && c.L > 0.2 && c.L < 0.97 && c.n >= total * 0.02);
   const top = vivid[0];
   if (!top) return null;
-  const bgL = Math.min(0.58, Math.max(0.24, top.l)), bgS = Math.max(0.45, top.s);
-  const dark = _lum(top.h, bgS, bgL) > 0.3;
-  const other = vivid.find(c => _hueGap(c.h, top.h) > 40);
-  const accH = other ? other.h : (top.h + 150) % 360;
-  return {bg: _hsl(top.h, bgS, bgL), accent: _hsl(accH, Math.max(0.55, other?.s || 0.7), dark ? 0.28 : 0.7),
-          ink: dark ? 'var(--wus-ink-dark)' : 'var(--wus-ink-light)'};
+  const bgL = _clamp(top.L, 0.36, 0.62), bgC = _clamp(top.C, 0.09, 0.19);
+  const darkInk = bgL >= INK_DARK_FROM;
+  const other = vivid.find(c => _hueGap(c.H, top.H) > 40);
+  const accH = other ? other.H : (top.H + 150) % 360;
+  return {bg: _ok(bgL, bgC, top.H), accent: _ok(darkInk ? 0.32 : 0.86, _clamp(other?.C ?? 0.16, 0.11, 0.2), accH),
+          ink: darkInk ? 'var(--wus-ink-dark)' : 'var(--wus-ink-light)'};
 }
 const _art = new Map();
 function _artColors(url) {
@@ -106,6 +110,37 @@ function _paint(slide, url) {
     if (!c || !slide.isConnected) return;
     _vars(slide, {'--wus-bg': c.bg, '--wus-accent': c.accent, '--wus-ink': c.ink});
   });
+}
+
+// The cover, alive behind the slide (Apple Music's moving artwork): three
+// tiny draws of it, scaled up by CSS - the browser's smoothing is the blur,
+// no blur filter to pay for every frame - turning and drifting slowly
+// (transform only). Nothing when motion is reduced.
+const LIVE_PX = 24;
+function _live(box, slide, url) {
+  if (!box || !url || REDUCED.matches) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    if (!box.isConnected) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'wus-live';
+    wrap.setAttribute('aria-hidden', 'true');
+    try {
+      for (let k = 0; k < 3; k++) {
+        const c = document.createElement('canvas');
+        c.width = c.height = LIVE_PX;
+        c.className = 'wus-live-c';
+        const g = c.getContext('2d');
+        g.filter = 'saturate(1.6)';
+        g.drawImage(img, 0, 0, LIVE_PX, LIVE_PX);
+        wrap.appendChild(c);
+      }
+    } catch { return; }             // a broken image: the slide keeps its colour
+    box.prepend(wrap);
+    slide.classList.add('has-live');
+  };
+  img.src = proxyImg(String(url).replace(/\/w\d+\//, '/w185/'));
 }
 
 // Computed values (a cover's colour, a stagger, the tap point) go the one
@@ -446,17 +481,38 @@ function build(d) {
   if (top.length) {
     const x = top[0];
     out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: (f.posters || {})[x.title], title: x.title,
-      html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 140, x.media_type === 'music' ? 140 : 210, x.media_type === 'music') : ''}
+      html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 240, x.media_type === 'music' ? 240 : 360, x.media_type === 'music') : ''}
         <h2 class="wus-h">${_s(x.title)}</h2><div class="wus-big"><span class="wus-n" data-count="${Math.round(x.hours)}">${Math.round(x.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(x.hours)})}</span></div>
         ${_rankLine(x, ex, f.period)}`});
   }
   // Spotify's block: the number one, then the five it led (Top Songs, Top Artists).
   if (top.length >= 3) {
     out.push({cls: 'top5', share: top.slice(0, 5).map((x, i) => `${i + 1}. ${x.title}`).join(' · '),
+      ..._spotOf(top.slice(0, 5)),
       html: `<div class="wus-eyebrow">${period}</div><h2 class="wus-h">${th('story.top5')}</h2>
-        <ol class="wus-top5">${top.slice(0, 5).map((x, i) => `<li><span class="wus-top5-n">${i + 1}</span>
-          ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 44, x.media_type === 'music' ? 44 : 66, x.media_type === 'music') : '<span class="wus-top5-ph"></span>'}
+        <ol class="wus-top5">${top.slice(0, 5).map((x, i) => `<li data-spot="${i}" class="${x.media_type === 'music' ? 'is-music' : ''}"><span class="wus-top5-n">${i + 1}</span>
+          ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 160, x.media_type === 'music' ? 160 : 240, x.media_type === 'music') : '<span class="wus-top5-ph"></span>'}
           <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}</ol>`});
+  }
+  // Each medium's number one, with its next four (Spotify's "top artists"):
+  // the overall top five of a music year held no anime, so an anime's
+  // opening and characters never had a slide (owner, 2026-12-02).
+  const tops = ex.top_by_type || {};
+  for (const mt of MEDIUM_ORDER) {
+    const list = tops[mt] || [];
+    if (!list.length || (top.length && top.slice(0, 5).every(x => x.media_type === mt))) continue;
+    const one = list[0], poster = (f.posters || {})[one.title];
+    out.push({cls: 'medium', title: one.title, art: poster, ..._spotOf(list),
+      share: `${t(`story.medium_one.${mt}`)}: ${one.title}`,
+      html: `<div class="wus-eyebrow">${th(`story.medium_one.${mt}`)}</div>
+        <ol class="wus-mlist">
+          <li data-spot="0" class="wus-mlist-one">${poster ? _posterImg(poster, 240, mt === 'music' ? 240 : 360, mt === 'music') : ''}
+            <h2 class="wus-h">${_s(one.title)}</h2>
+            <div class="wus-big"><span class="wus-n" data-count="${Math.round(one.hours)}">${Math.round(one.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(one.hours)})}</span></div></li>
+          ${list.slice(1).map((x, i) => `<li data-spot="${i + 1}"><span class="wus-top5-n">${i + 2}</span>
+            ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 66, mt === 'music' ? 66 : 99, mt === 'music') : '<span class="wus-top5-ph"></span>'}
+            <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}
+        </ol>`});
   }
   const al = ex.top_album;
   if (al?.album) {
@@ -567,6 +623,17 @@ function build(d) {
 // A slide replaces the last one at once, in its own colours, and only its
 // content moves in: two slides seen at the same time read as a glitch
 // (owner, 2026-12-02 - the circle reveal and the fade showed both).
+
+// A list slide walks its rows like Spotify's top songs: the first one long
+// enough for its opening or trailer, each next one with its own picture,
+// colour and music.
+const SPOT_FIRST_MS = 6500, SPOT_MS = 3000;
+const MEDIUM_ORDER = ['anime', 'show', 'movie', 'music'];
+/** The spotlight of a list slide: its titles and the time it needs. */
+function _spotOf(items) {
+  const spot = items.map(x => x.title).filter(Boolean);
+  return spot.length > 1 ? {spot, dwell: SPOT_FIRST_MS + (spot.length - 1) * SPOT_MS + 1500} : {};
+}
 // A speaker; .is-off on the button strikes it through (CSS).
 const SPEAKER = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
   + '<path d="M11 5 6 9H3v6h3l5 4z"/><path class="wus-sound-on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'
@@ -579,7 +646,7 @@ function _show(dir) {
   clearTimeout(st.timer);
   st.left = null;
   const sl = st.slides[st.i];
-  const dwell = dwellMs(sl.html);
+  const dwell = sl.dwell || dwellMs(sl.html);
   const bars = el.querySelector('.wus-bars');
   _vars(bars, {'--dwell': `${dwell}ms`});
   bars.innerHTML = st.slides.map((_, k) => `<i class="wus-seg${k < st.i ? ' is-done'
@@ -597,10 +664,42 @@ function _show(dir) {
   el.querySelector('.wus-share-btn')?.toggleAttribute('hidden', !sl.share);
   slide.querySelectorAll('.wus-n[data-count]').forEach(n => { n.textContent = '0'; countTo(n, +n.dataset.count, 900); });
   if (st.answered != null && sl.cls === 'quiz') _quizResult();
-  if (!sl.hold && !REDUCED.matches) _arm(dwellMs(sl.html));
+  if (!sl.hold && !REDUCED.matches) _arm(dwell);
   if (dir) whoosh();
+  clearTimeout(st.spotTimer);
+  st.spotK = -1;
+  if (sl.spot && !REDUCED.matches) { _spot(0); return; }
+  if (sl.art && !sl.title) _live(slide.querySelector('.wus-deco'), slide, sl.art);
   quietMusic(_backdrop(slide, sl));
   _music();
+}
+
+// A beat in the music (wrapup_sound.onBeat): the slide's rings, dots, cover
+// and big number give a short pulse - the class is taken off and put back so
+// the CSS animation starts again. Not while held.
+function _beat() {
+  const fr = st.el?.querySelector('.wus-frame');
+  if (!fr || st.paused) return;
+  fr.classList.remove('is-beat');
+  void fr.offsetWidth;            // restart the pulse
+  fr.classList.add('is-beat');
+}
+
+// One step of a list slide's spotlight (_spotOf): the row lights up, and the
+// slide takes that title's picture, colour and music.
+function _spot(k) {
+  const sl = st.slides[st.i], slide = _current();
+  if (!sl?.spot || !slide || k >= sl.spot.length) return;
+  st.spotK = k;
+  slide.querySelectorAll('[data-spot]').forEach(li => li.classList.toggle('is-lit', +li.dataset.spot === k));
+  slide.classList.add('is-spot');
+  const title = sl.spot[k];
+  const poster = (st.data?.facts?.posters || {})[title];
+  _paint(slide, poster || st.plan?.fanart?.[title]?.bg);
+  quietMusic(_backdrop(slide, sl, title, {video: k === 0}));
+  _music(title);
+  clearTimeout(st.spotTimer);
+  if (k + 1 < sl.spot.length && !st.paused) st.spotTimer = setTimeout(() => _spot(k + 1), k === 0 ? SPOT_FIRST_MS : SPOT_MS);
 }
 
 // What moves behind a slide about a title (services/wrapup_openings,
@@ -609,61 +708,77 @@ function _show(dir) {
 // title's characters as AniList draws them, or its scenes, as a collage of
 // five tilted cards, over its fanart (a wide background: Sonarr/Radarr, an
 // artist's from fanart.tv). Never a cast photo. Returns whether an opening plays.
-function _backdrop(slide, sl) {
-  if (!slide || !sl?.title || !st.plan || slide.dataset.backdrop) return slide?.dataset.backdrop === 'opening';
-  const op = st.plan.openings?.[sl.title], tr = st.plan.trailers?.[sl.title], art = st.plan.art?.[sl.title];
-  const fa = st.plan.fanart?.[sl.title];
+const _BD_CLASSES = ['has-video', 'is-opening-video', 'is-trailer', 'has-fanart', 'has-art', 'has-cutouts', 'has-live'];
+function _img(cls, url, k = null) {
+  const img = document.createElement('img');
+  img.className = cls;
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = proxyImg(url);
+  if (k != null) img.dataset.style = `--i:${k}`;
+  return img;
+}
+function _backdrop(slide, sl, title = sl?.title, {video = true} = {}) {
+  if (!slide || !title || !st.plan) return false;
   const deco = slide.querySelector('.wus-deco');
   if (!deco) return false;
-  if (fa?.logo) _logo(slide, sl.title, fa.logo);
-  if ((op || tr) && !REDUCED.matches) {
-    const v = document.createElement('video');
-    v.className = 'wus-bgvid';
-    v.loop = true; v.playsInline = true; v.preload = 'auto';
-    v.muted = !op || !soundOn();
-    v.setAttribute('aria-hidden', 'true');
-    v.src = `${(op || tr).url}#t=${Math.max(0, +(op || tr).start || 0)}`;
-    slide.classList.add('has-video', op ? 'is-opening-video' : 'is-trailer');
-    slide.dataset.backdrop = op ? 'opening' : 'trailer';
-    deco.prepend(v);
-    if (!st.paused) {
-      v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });   // no sound allowed: muted
-    }
-    return !!op && !v.muted;
-  }
-  if (fa?.bg) {
-    slide.dataset.backdrop = 'fanart';
+  if (slide.dataset.backdrop === title) return slide.dataset.opening === '1';
+  // a spotlight moving on: the last title's pictures and video go
+  const last = deco.querySelector('.wus-bd');
+  last?.querySelectorAll('video').forEach(v => v.pause());
+  last?.remove();
+  slide.classList.remove(..._BD_CLASSES);
+  slide.dataset.backdrop = title;
+  slide.dataset.opening = '';
+  const op = st.plan.openings?.[title], tr = st.plan.trailers?.[title], art = st.plan.art?.[title];
+  const fa = st.plan.fanart?.[title] || {};
+  const bd = document.createElement('div');
+  bd.className = 'wus-bd';
+  bd.setAttribute('aria-hidden', 'true');
+  deco.prepend(bd);
+  if (fa.logo && title === sl.title) _logo(slide, title, fa.logo);
+  // the fanart first: it stands at once, under a video until that plays
+  if (fa.bg) {
     slide.classList.add('has-fanart');
-    const img = document.createElement('img');
-    img.className = 'wus-fanart';
-    img.alt = '';
-    img.decoding = 'async';
-    img.setAttribute('aria-hidden', 'true');
-    img.src = proxyImg(fa.bg);
-    deco.prepend(img);
+    bd.appendChild(_img('wus-fanart', fa.bg));
     if (fa.bg_credit) {             // the holder fanart.tv recorded for the picture
       const c = document.createElement('span');
       c.className = 'wus-credit';
       c.textContent = `© ${fa.bg_credit}`;
-      deco.appendChild(c);
+      bd.appendChild(c);
     }
   }
-  if (art?.length) {
-    slide.dataset.backdrop = 'art';
+  if ((op || tr) && video && !REDUCED.matches) {
+    const v = document.createElement('video');
+    v.className = 'wus-bgvid is-wait';
+    v.loop = true; v.playsInline = true; v.preload = 'auto';
+    v.muted = !op || !soundOn();
+    v.src = `${(op || tr).url}#t=${Math.max(0, +(op || tr).start || 0)}`;
+    v.addEventListener('playing', () => v.classList.remove('is-wait'), {once: true});
+    slide.classList.add('has-video', op ? 'is-opening-video' : 'is-trailer');
+    bd.appendChild(v);
+    if (!st.paused) {
+      v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });   // no sound allowed: muted
+    }
+    slide.dataset.opening = op && !v.muted ? '1' : '';
+    return !!op && !v.muted;
+  }
+  // no fanart: the cover itself, alive
+  if (!fa.bg) _live(bd, slide, (st.data?.facts?.posters || {})[title] || (title === sl.title ? sl.art : null));
+  // characters: fanart.tv's cut-outs as drawn, else AniList's cards, else scenes
+  if (fa.cutouts?.length) {
+    slide.classList.add('has-cutouts');
+    const wrap = document.createElement('div');
+    wrap.className = 'wus-cutouts';
+    fa.cutouts.slice(0, 3).forEach((u, k) => wrap.appendChild(_img('wus-cut', u, k)));
+    bd.appendChild(wrap);
+    hydrateStyles(wrap);
+  } else if (art?.length) {
     slide.classList.add('has-art');
     const wrap = document.createElement('div');
     wrap.className = 'wus-collage';
-    wrap.setAttribute('aria-hidden', 'true');
-    art.slice(0, 5).forEach((u, k) => {
-      const img = document.createElement('img');
-      img.className = 'wus-card';
-      img.alt = '';
-      img.decoding = 'async';
-      img.src = proxyImg(u);
-      img.dataset.style = `--i:${k}`;
-      wrap.appendChild(img);
-    });
-    deco.prepend(wrap);
+    art.slice(0, 5).forEach((u, k) => wrap.appendChild(_img('wus-card', u, k)));
+    bd.appendChild(wrap);
     hydrateStyles(wrap);
   }
   return false;
@@ -686,8 +801,9 @@ function _logo(slide, title, url) {
 
 // This slide's music (wrapup_sound.musicFor), and a moment's "now playing"
 // when it changes to a song with a name.
-function _music() {
-  const m = musicFor(st.slides[st.i], st.i, st.plan);
+function _music(title) {
+  const sl = st.slides[st.i];
+  const m = musicFor(title ? {...sl, title} : sl, st.i, st.plan);
   if (!m) return;
   const changed = m.url !== st.playing;
   st.playing = m.url;
@@ -743,6 +859,11 @@ function _hold(on) {
     if (on) a.pause(); else a.play();
   }
   st.el.querySelectorAll('.wus-bgvid').forEach(v => (on ? v.pause() : v.play().catch(() => {})));
+  clearTimeout(st.spotTimer);
+  const sl = st.slides[st.i];
+  if (!on && sl?.spot && st.spotK >= 0 && st.spotK + 1 < sl.spot.length && !REDUCED.matches) {
+    st.spotTimer = setTimeout(() => _spot(st.spotK + 1), SPOT_MS);
+  }
   if (on) {
     clearTimeout(st.timer);
     if (st.left != null) st.left = Math.max(0, st.left - (Date.now() - st.startedAt));
@@ -881,13 +1002,20 @@ export function playStory(data) {
   st.slides.forEach(sl => _artColors(sl.art));     // colours ready before their slide
   st.plan = null; st.playing = null;
   if (soundOn()) unlockSound();                     // inside the tap that opened it
+  if (!REDUCED.matches) onBeat(_beat);
   const f = data.facts || {};
   if (f.scope && f.period?.key) {
     loadSoundPlan(f.scope, f.period.key).then(plan => {
       if (st.data !== data || !st.el) return;
       st.plan = plan;
-      quietMusic(_backdrop(_current(), st.slides[st.i]));
-      _music();
+      const sl = st.slides[st.i];
+      if (sl?.spot && st.spotK >= 0) {
+        quietMusic(_backdrop(_current(), sl, sl.spot[st.spotK], {video: st.spotK === 0}));
+        _music(sl.spot[st.spotK]);
+      } else {
+        quietMusic(_backdrop(_current(), sl));
+        _music();
+      }
     });
   }
   const el = document.createElement('div');
@@ -927,6 +1055,8 @@ export function playStory(data) {
 
 export function closeWrapupStory() {
   clearTimeout(st.timer);
+  clearTimeout(st.spotTimer);
+  onBeat(null);
   document.removeEventListener('keydown', _key);
   document.removeEventListener('visibilitychange', _visibility);
   if (st.el) stopSound();

@@ -2019,6 +2019,30 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
   .wus-frame .wus-stage { max-width: calc(118 * var(--u)); }
   .wus-frame .wus-collage { inset: 14% 5% 10% auto; width: 50%; }
   .wus-frame .wus-card { width: calc(36 * var(--u)); }
+  .wus-frame .wus-cutouts { width: 50%; height: 86%; opacity: 1; }
+  /* The wide stage: the number one's picture big on the right of its words,
+     the top five as a row of covers, each medium's five as the one and its
+     four, the months as a grid - the screen used, not a phone column. */
+  .wus-frame .wus-s-reveal, .wus-frame .wus-s-medium, .wus-frame .wus-s-top5, .wus-frame .wus-s-months {
+    max-width: calc(176 * var(--u)); }
+  .wus-frame .wus-s-reveal { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: calc(9 * var(--u));
+    align-items: center; }
+  .wus-frame .wus-s-reveal > * { grid-column: 1; }
+  .wus-frame .wus-slide .wus-s-reveal > .poster-img { grid-column: 2; grid-row: 1 / span 6; width: calc(54 * var(--u)) !important; }
+  .wus-frame .wus-top5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: calc(3.4 * var(--u)); }
+  .wus-frame .wus-top5 li { display: flex; flex-direction: column; align-items: flex-start; gap: calc(1.4 * var(--u)); }
+  .wus-frame .wus-slide .wus-top5 .poster-img, .wus-frame .wus-top5-ph { width: 100% !important; height: auto; aspect-ratio: 2 / 3; }
+  .wus-frame .wus-slide .wus-top5 li.is-music .poster-img { aspect-ratio: 1; }
+  .wus-frame .wus-top5-t { white-space: normal; }
+  .wus-frame .wus-slide.is-spot .wus-top5 [data-spot].is-lit { transform: translateY(calc(-1.6 * var(--u))); }
+  .wus-frame .wus-mlist { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: calc(9 * var(--u));
+    row-gap: calc(2.4 * var(--u)); align-items: center; }
+  .wus-frame .wus-mlist-one { grid-column: 1; grid-row: 1 / span 4; margin: 0; }
+  .wus-frame .wus-mlist > li:not(.wus-mlist-one) { grid-column: 2; grid-template-columns: calc(8 * var(--u)) calc(14 * var(--u)) 1fr auto; }
+  .wus-frame .wus-slide .wus-mlist-one .poster-img { width: calc(34 * var(--u)) !important; }
+  .wus-frame .wus-slide .wus-mlist > li:not(.wus-mlist-one) .poster-img { width: calc(14 * var(--u)) !important; }
+  .wus-frame .wus-months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: calc(6 * var(--u));
+    row-gap: calc(3 * var(--u)); }
   .wus-frame .wus-logo { display: block; max-width: calc(70 * var(--u)); max-height: calc(24 * var(--u)); object-fit: contain;
     object-position: left center; filter: drop-shadow(0 2px 10px color-mix(in srgb, black 45%, transparent)); }
   .wus-frame .wus-h.is-logo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
@@ -2095,9 +2119,33 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-stage { position: relative; z-index: 2; width: 100%; display: flex; flex-direction: column; align-items: flex-start;
   text-align: left; gap: calc(3.6 * var(--u)); }
 .wus-stage button, .wus-stage a { pointer-events: auto; }
-.wus-stage.is-in { animation: wusIn .45s ease-out both; }
+/* A slide's parts come in one after another - the small line, the heading
+   (its words rise on their own), the number, the picture, the list - the
+   way Spotify's slides build, instead of the whole stage at once. */
+.wus-stage.is-in > * { animation: wusIn .55s cubic-bezier(.22, 1, .36, 1) both; }
+.wus-stage.is-in > :nth-child(2) { animation-delay: 90ms; }
+.wus-stage.is-in > :nth-child(3) { animation-delay: 180ms; }
+.wus-stage.is-in > :nth-child(4) { animation-delay: 270ms; }
+.wus-stage.is-in > :nth-child(5) { animation-delay: 360ms; }
+.wus-stage.is-in > :nth-child(n+6) { animation-delay: 450ms; }
+.wus-stage.is-in .wus-top5 > li, .wus-stage.is-in .wus-mlist > li, .wus-stage.is-in .wus-months > li {
+  animation: wusIn .5s cubic-bezier(.22, 1, .36, 1) both; }
+.wus-stage.is-in .wus-top5 > li:nth-child(2), .wus-stage.is-in .wus-mlist > li:nth-child(2) { animation-delay: 300ms; }
+.wus-stage.is-in .wus-top5 > li:nth-child(3), .wus-stage.is-in .wus-mlist > li:nth-child(3) { animation-delay: 380ms; }
+.wus-stage.is-in .wus-top5 > li:nth-child(4), .wus-stage.is-in .wus-mlist > li:nth-child(4) { animation-delay: 460ms; }
+.wus-stage.is-in .wus-top5 > li:nth-child(5), .wus-stage.is-in .wus-mlist > li:nth-child(5) { animation-delay: 540ms; }
 @keyframes wusIn { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .wus-stage.is-in { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .wus-stage.is-in > *, .wus-stage.is-in .wus-top5 > li, .wus-stage.is-in .wus-mlist > li,
+  .wus-stage.is-in .wus-months > li { animation: none; }
+}
+/* The beat (wrapup_sound.onBeat): a short pulse on what lies behind the
+   words and on the big number. */
+.wus-frame.is-beat .wus-rings, .wus-frame.is-beat .wus-dots, .wus-frame.is-beat .wus-live { animation: wusBeat .3s ease-out; }
+.wus-frame.is-beat .wus-n { animation: wusBeatN .3s ease-out; }
+@keyframes wusBeat { 40% { transform: scale(1.045); } }
+@keyframes wusBeatN { 40% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .wus-frame.is-beat * { animation: none; } }
 .wus-slide .wus-eyebrow { font-size: calc(3.3 * var(--u)); color: var(--text2); }
 .wus-h { font-size: calc(8.4 * var(--u)); line-height: 1.12; font-weight: 800; color: var(--text); margin: 0; letter-spacing: -.01em; }
 .wus-arch { font-size: calc(11 * var(--u)); line-height: 1.04; font-weight: 800; color: var(--amber); margin: 0; letter-spacing: -.02em; }
@@ -2152,6 +2200,55 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-slide.has-art .wus-deco::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(to right, var(--wus-bg) 30%, transparent 85%); }
 @media (prefers-reduced-motion: reduce) { .wus-card { animation: none; } }
+/* The cover alive behind its slide (wrapup_story.js _live): tiny canvases
+   scaled up (the smoothing is the blur), turning and drifting - transform
+   only, held by a hold like everything else. The slide's colour lies over
+   it toward the words. */
+.wus-live { position: absolute; inset: -25%; opacity: .5; }
+.wus-live-c { position: absolute; border-radius: 50%; will-change: transform; }
+.wus-live-c:nth-child(1) { left: 0; top: 0; width: 80%; height: 80%; animation: wusLive1 34s linear infinite; }
+.wus-live-c:nth-child(2) { right: 0; top: 18%; width: 62%; height: 62%; opacity: .8; animation: wusLive2 46s linear infinite; }
+.wus-live-c:nth-child(3) { left: 24%; bottom: 0; width: 54%; height: 54%; opacity: .7;
+  animation: wusLive3 23s ease-in-out infinite alternate; }
+@keyframes wusLive1 { to { transform: rotate(360deg); } }
+@keyframes wusLive2 { from { transform: rotate(0deg) translateX(8%); } to { transform: rotate(-360deg) translateX(8%); } }
+@keyframes wusLive3 { from { transform: translate(-10%, 6%) rotate(-25deg); } to { transform: translate(10%, -8%) rotate(30deg) scale(1.18); } }
+.wus-slide.has-live .wus-deco::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(to right, var(--wus-bg) 12%, color-mix(in srgb, var(--wus-bg) 55%, transparent) 60%,
+    color-mix(in srgb, var(--wus-bg) 20%, transparent)); }
+@media (prefers-reduced-motion: reduce) { .wus-live-c { animation: none; } }
+/* What lies behind a slide about a title (wrapup_story.js _backdrop): one
+   layer, replaced as a list slide's spotlight moves on. */
+.wus-bd { position: absolute; inset: 0; }
+/* A list slide walks its rows: the lit one stands out, the others step back,
+   and the slide's colour follows the lit title. */
+.wus-slide.is-spot { transition: background-color .6s ease; }
+.wus-slide.is-spot [data-spot] { transition: opacity .35s ease, transform .35s ease; }
+.wus-slide.is-spot [data-spot]:not(.is-lit) { opacity: .45; }
+.wus-slide.is-spot [data-spot].is-lit { transform: translateX(calc(1.2 * var(--u))); }
+.wus-slide.is-spot .wus-mlist-one.is-lit { transform: none; }
+/* Each medium's number one with its next four. */
+.wus-mlist { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column;
+  gap: calc(2.2 * var(--u)); }
+.wus-mlist > li:not(.wus-mlist-one) { display: grid; grid-template-columns: calc(8 * var(--u)) calc(11 * var(--u)) 1fr auto;
+  align-items: center; gap: calc(2.6 * var(--u)); }
+.wus-slide .wus-mlist > li:not(.wus-mlist-one) .poster-img { width: calc(11 * var(--u)) !important; }
+.wus-mlist-one { display: flex; flex-direction: column; align-items: flex-start; gap: calc(2.4 * var(--u));
+  margin-bottom: calc(1.6 * var(--u)); }
+.wus-mlist-one .wus-n { font-size: calc(17 * var(--u)); }
+.wus-slide .wus-mlist-one .poster-img { width: calc(26 * var(--u)) !important; }
+/* A video waits under the fanart until it plays. */
+.wus-bgvid.is-wait { opacity: 0 !important; }
+.wus-bgvid { transition: opacity .6s ease; }
+/* A series' characters as drawn, cut out (fanart.tv characterart). */
+.wus-cutouts { position: absolute; right: 0; bottom: 0; width: 62%; height: 72%; display: flex; align-items: flex-end;
+  justify-content: flex-end; opacity: .5; }
+.wus-cut { height: 100%; max-width: 60%; object-fit: contain; object-position: bottom; margin-left: -14%;
+  filter: drop-shadow(0 calc(1 * var(--u)) calc(3 * var(--u)) color-mix(in srgb, black 45%, transparent));
+  animation: wusCut .7s cubic-bezier(.22, 1, .36, 1) both; animation-delay: calc(var(--i, 0) * 120ms + 100ms); }
+@keyframes wusCut { from { transform: translateY(12%); opacity: 0; } }
+.wus-slide.has-cutouts .wus-rings, .wus-slide.has-cutouts .wus-dots, .wus-slide.has-cutouts .wus-mq { display: none; }
+@media (prefers-reduced-motion: reduce) { .wus-cut { animation: none; } }
 /* A title's fanart behind its slide, dimmed into the slide's colour; the
    collage of characters lies on top of it. */
 .wus-fanart { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .38; }

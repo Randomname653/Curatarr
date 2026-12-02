@@ -44,6 +44,7 @@ _MAX_TRACKS = 40
 _MAX_SHOWS = 12
 _MAX_FILMS = 8
 _MAX_FANART = 12               # artists asked at fanart.tv per story
+_IDS_PER_TYPE = 8              # titles per medium the outside pictures are looked up for
 TRAILER_START_S = 20           # past the studio cards
 _resolved: dict = {}                # (server kind, item kind, key) -> (monotonic, entry or None)
 
@@ -148,20 +149,27 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
         if vt:
             key = func.coalesce(W.series_title, W.title)
             total = func.sum(func.coalesce(W.view_offset_ms, W.duration_ms, 0))
-            rows = (db.query(key, W.media_type, total).filter(*base, W.media_type.in_(vt))
-                    .group_by(key, W.media_type).order_by(total.desc()).limit(_MAX_SHOWS).all())
-            items = [{"title": t, "media_type": mt} for t, mt, _n in rows if t]
+            # each medium's own most watched: a year of series once left its
+            # anime (13th of all video) without an id and so without pictures
+            items = []
+            for mt in vt:
+                rows = (db.query(key, total).filter(*base, W.media_type == mt)
+                        .group_by(key).order_by(total.desc()).limit(_IDS_PER_TYPE).all())
+                items += [{"title": t, "media_type": mt} for t, _n in rows if t]
             idents = _identities(db, items)
             profiles = _profile_ids(db, items)
+            arr = _arr_index()
             for it in items:
                 mi = idents.get((it["title"].lower(), it["media_type"]))
                 pr = profiles.get((it["title"].lower(), it["media_type"])) or {}
                 anilist = (mi and mi.anilist_id) or pr.get("anilist_id")
                 tmdb = (mi and mi.tmdb_id) or pr.get("tmdb_id")
-                if anilist or tmdb:
+                svc = "radarr" if it["media_type"] == "movie" else "sonarr"
+                tvdb = (mi and mi.tvdb_id) or (arr.get((svc, it["title"].lower())) or {}).get("tvdb")
+                if anilist or tmdb or tvdb:
                     out["ids"][it["title"]] = {"media_type": it["media_type"], "anilist_id": anilist,
-                                               "tmdb_id": tmdb}
-            out["fanart"] = _arr_fanart(items, out["ids"])
+                                               "tmdb_id": tmdb, "tvdb_id": tvdb if svc == "sonarr" else None}
+            out["fanart"] = _arr_fanart(items, out["ids"], arr)
     return out
 
 
@@ -181,11 +189,10 @@ def _art_url(url) -> Optional[str]:
     return url.replace("image.tmdb.org/t/p/original/", "image.tmdb.org/t/p/w1280/")
 
 
-def _arr_fanart(items: list, ids: dict) -> dict:
-    """{title: {"bg"?, "logo"?}}: the series' and films' fanart (a wide
-    background) and clear logo, from the Sonarr/Radarr library Curatarr
-    already holds (routers/library's cache) - nothing is asked outside for
-    it. By title, a film also by its TMDB id. Blocking, cheap."""
+def _arr_index() -> dict:
+    """{(service, lower title) | ("tmdb", id): {"bg"?, "logo"?, "tvdb"?}}
+    from the Sonarr/Radarr library Curatarr already holds (routers/library's
+    cache). Blocking, cheap."""
     try:
         from src.routers.library import _LIB_CACHE
     except Exception:   # noqa: BLE001 - no library cache: no fanart
@@ -201,20 +208,31 @@ def _arr_fanart(items: list, ids: dict) -> dict:
                 url = kind and _art_url((im or {}).get("remoteUrl"))
                 if url and kind not in pics:
                     pics[kind] = url
+            if svc == "sonarr" and str(it.get("tvdbId") or "").isdigit() and int(it["tvdbId"]):
+                pics["tvdb"] = int(it["tvdbId"])
             if not pics:
                 continue
             if it.get("title"):
                 index.setdefault((svc, str(it["title"]).lower()), pics)
             if svc == "radarr" and str(it.get("tmdbId") or "").isdigit():
                 index.setdefault(("tmdb", int(it["tmdbId"])), pics)
+    return index
+
+
+def _arr_fanart(items: list, ids: dict, index: Optional[dict] = None) -> dict:
+    """{title: {"bg"?, "logo"?}}: the series' and films' fanart (a wide
+    background) and clear logo from the arrs' library (_arr_index) - nothing
+    is asked outside for it. By title, a film also by its TMDB id."""
+    index = _arr_index() if index is None else index
     out: dict = {}
     for it in items:
         svc = "radarr" if it["media_type"] == "movie" else "sonarr"
         tmdb = (ids.get(it["title"]) or {}).get("tmdb_id")
         pics = index.get((svc, it["title"].lower())) or (
             svc == "radarr" and tmdb and index.get(("tmdb", int(tmdb))))
+        pics = {k: v for k, v in (pics or {}).items() if k in ("bg", "logo")}
         if pics:
-            out[it["title"]] = dict(pics)
+            out[it["title"]] = pics
     return out
 
 
@@ -293,7 +311,7 @@ async def _outside(picks: dict, out: dict) -> None:
     from src.config import settings
     from src.services import wrapup_openings as wo
     want_op, want_art = bool(settings.WRAPUP_OPENINGS), bool(settings.WRAPUP_CHARACTERS)
-    await _artist_fanart(picks, out)
+    await _fanart_tv(picks, out)
     if not (want_op or want_art):
         return
 
@@ -316,9 +334,10 @@ async def _outside(picks: dict, out: dict) -> None:
     await asyncio.gather(*(one(t, i) for t, i in (picks.get("ids") or {}).items()))
 
 
-async def _artist_fanart(picks: dict, out: dict) -> None:
-    """The artists' backgrounds and logos from fanart.tv, when a key is set
-    (services/fanart_tv). Never raises."""
+async def _fanart_tv(picks: dict, out: dict) -> None:
+    """From fanart.tv, when a key is set (services/fanart_tv): the artists'
+    backgrounds and logos, and the series' and films' logos and drawn
+    characters. What the arrs already gave stays first. Never raises."""
     import asyncio
     from src.config import settings
     if not settings.fanart_key:
@@ -327,13 +346,28 @@ async def _artist_fanart(picks: dict, out: dict) -> None:
     sem = asyncio.Semaphore(4)
     fanart = out.setdefault("fanart", {})
 
-    async def one(name, mbid):
+    def merge(name, got):
+        if not got:
+            return
+        have = fanart.setdefault(name, {})
+        if "bg" in have and have.get("bg") != got.get("bg"):
+            got = {k: v for k, v in got.items() if k != "bg_credit"}   # the credit is the other picture's
+        for k, v in got.items():
+            have.setdefault(k, v)
+
+    async def artist(name, mbid):
         async with sem:
-            got = await fanart_tv.artist(mbid)
-        if got:
-            fanart[name] = got
+            merge(name, await fanart_tv.artist(mbid))
+
+    async def title(name, ids):
+        kind, id_ = (("movies", ids.get("tmdb_id")) if ids.get("media_type") == "movie"
+                     else ("tv", ids.get("tvdb_id")))
+        if id_:
+            async with sem:
+                merge(name, await fanart_tv.title(kind, id_))
     try:
-        await asyncio.gather(*(one(a, m) for a, m in list((picks.get("mbids") or {}).items())[:_MAX_FANART]))
+        await asyncio.gather(*(artist(a, m) for a, m in list((picks.get("mbids") or {}).items())[:_MAX_FANART]),
+                             *(title(t, i) for t, i in (picks.get("ids") or {}).items()))
     except Exception as e:   # noqa: BLE001 - no backgrounds: the slides keep their colours
         logger.debug("[wrapup-sound] fanart.tv: %s", e)
 

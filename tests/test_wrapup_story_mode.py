@@ -126,16 +126,25 @@ console.log(JSON.stringify({
           res.get("dwellShort") == 6000 and res.get("dwellLong") == 3000 + 30 * 330
           and res.get("dwellHuge") == 20000)
     red, pale = res.get("red") or {}, res.get("pale") or {}
-    check("a red cover paints its slide red with light ink, the accent another hue",
-          red.get("bg", "").startswith("hsl(35") or red.get("bg", "").startswith("hsl(356")
-          or red.get("bg", "").startswith("hsl(357"), red)
+
+    def okl(v):     # "oklch(57.3% 0.190 26)" -> (57.3, 0.19, 26)
+        m = re.fullmatch(r"oklch\(([0-9.]+)% ([0-9.]+) ([0-9]+)\)", v or "")
+        return tuple(float(x) for x in m.groups()) if m else None
+    rb, ra, pb = okl(red.get("bg")), okl(red.get("accent")), okl(pale.get("bg"))
+    check("a red cover paints its slide red (OKLCH), bold and mid-light, with light ink; the accent "
+          "another hue, far lighter so it reads",
+          rb and 18 <= rb[2] <= 34 and 36 <= rb[0] <= 62 and rb[1] >= 0.09
+          and ra and abs(ra[2] - rb[2]) > 40 and ra[0] - rb[0] >= 20, red)
+    check("...a pale yellow cover is held at a bold lightness, never washed out",
+          pb and pb[0] <= 62 and pb[1] >= 0.09, pale)
     check("...light ink on the red, dark ink on a pale yellow cover",
           red.get("ink") == "var(--wus-ink-light)" and pale.get("ink") == "var(--wus-ink-dark)", (red, pale))
     check("a grey or empty cover gives no colour: the slide keeps its palette",
           res.get("grey") is None and res.get("clear") is None, (res.get("grey"), res.get("clear")))
     mixed = res.get("mixed") or {}
-    check("two colours: the bigger one is the background, the other the accent",
-          mixed.get("bg", "").startswith("hsl(22") and mixed.get("accent", "").startswith("hsl(4"), mixed)
+    mb, ma = okl(mixed.get("bg")), okl(mixed.get("accent"))
+    check("two colours: the bigger one (blue) is the background, the other (yellow) the accent",
+          mb and 250 <= mb[2] <= 280 and ma and 80 <= ma[2] <= 110, mixed)
     check("the slides about a title (the reveal, who you were, the pick to end on) carry its cover",
           res.get("arts") == [False, False, True, False, False, False, False, False, False, True, True], res.get("arts"))
     check("...and is left out under four known axes", res.get("radarThin") == "" and len(res.get("axesThin", [])) < 4)
@@ -155,7 +164,7 @@ check("Escape closes it, the arrows move, holding pauses, a hold is not a tap",
 check("auto-advance waits the slide's reading time; a hold keeps the time it had left",
       "setTimeout(nextWrapupSlide, st.left)" in JS and "ADVANCE_MS" not in JS)
 check("reduced motion: no slide animation and no auto-advance",
-      "@media (prefers-reduced-motion: reduce) { .wus-stage.is-in { animation: none; } }" in CSS
+      "@media (prefers-reduced-motion: reduce) {\n  .wus-stage.is-in > *, " in CSS
       and "!REDUCED.matches) _arm(" in JS)
 src = (ROOT / "src/services/wrapup_facts.py").read_text(encoding="utf-8")
 check("the facts carry the hours of every active day for the heatmap", '"by_day_h":' in src)
