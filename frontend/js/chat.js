@@ -56,12 +56,14 @@ export async function newChat() {
       // aria-live="off" keeps their late-loading tiles from being read out.
       msgs.innerHTML = `
         <div class="msg assistant">${th('chat.fresh')}</div>
-        <div id="followup-panel" aria-live="off"></div>
-        <div id="moments-panel" aria-live="off"></div>
-        <div id="tonight-panel" aria-live="off"></div>
-        <div id="glance-panel" aria-live="off"></div>
-        <div id="last-played-panel" aria-live="off"></div>
-        <div class="flex gap-8 flex-wrap mt-14" id="suggested-prompts" aria-live="off">${_staticChipsHtml()}</div>`;
+        <div id="landing" class="landing" aria-live="off">
+          <div id="glance-panel" aria-live="off"></div>
+          <div id="followup-panel" aria-live="off"></div>
+          <div id="tonight-panel" aria-live="off"></div>
+          <div id="moments-panel" aria-live="off"></div>
+          <div id="last-played-panel" aria-live="off"></div>
+          <div class="starters" id="suggested-prompts" aria-live="off">${_staticChipsHtml()}</div>
+        </div>`;
       loadFollowupCard();
       loadMomentsCards();
       loadTonightCard();
@@ -217,7 +219,7 @@ export async function sendMessage() {
   const text = inp.value.trim(); if (!text) return;
   inp.value = ''; inp.style.height = 'auto';
   inp.disabled = btn.disabled = true;
-  ['followup-panel', 'moments-panel', 'tonight-panel', 'glance-panel', 'last-played-panel', 'suggested-prompts'].forEach(id => document.getElementById(id)?.remove());
+  document.getElementById('landing')?.remove();
   showEarlierChat();           // a send continues the thread: its history shows above it
   haptic('medium');
   addMsg(text, 'user');
@@ -427,11 +429,12 @@ export async function loadGlancePanel() {
 
   if (!tiles.length) return; // every source failed -- say nothing rather than show an empty shell
 
-  el.innerHTML = `<div class="mt-16 mb-4 stat-row">` + tiles.map(t => `
-    <div class="pointer stat-box" role="button" tabindex="0" aria-label="${th('glance.go_to', {what: t.lbl})}" ${act('goToView', t.view)} ${actOn('keydown', 'keyActivate', EVENT, EL)}>
-      <div class="fs-16 num"${t.small ? '' : ''}>${esc(String(t.num))}</div>
-      <div class="lbl">${esc(t.lbl)}</div>
-    </div>`).join('') + `</div>`;
+  // A row of small chips at the top of the landing (2026-12): three big
+  // tiles in the middle of the page read as a dashboard nobody asked for.
+  el.innerHTML = `<div class="glance">` + tiles.map(t => `
+    <button type="button" class="glance-chip" aria-label="${th('glance.go_to', {what: t.lbl})}" ${act('goToView', t.view)}>
+      <b class="num">${esc(String(t.num))}</b><span class="lbl">${esc(t.lbl)}</span>
+    </button>`).join('') + `</div>`;
 }
 
 // ── CHAT EMPTY-STATE "LAST PLAYED" STRIP ────────────────────────────────────
@@ -556,7 +559,7 @@ export async function loadMomentsCards() {
   try {
     const { cards } = await api('/api/home/moments');
     const hidden = new Set(_hiddenMoments());
-    el.innerHTML = (cards || []).filter(c => !hidden.has(c.key)).map(c => `<div class="card mt-14" data-moment="${escAttr(c.key)}">
+    el.innerHTML = (cards || []).filter(c => !hidden.has(c.key)).map(c => `<div class="card moment-card" data-moment="${escAttr(c.key)}">
       <div class="inline-flex gap-6 mb-4"><span class="mi-badge">${esc(c.label)}</span></div>
       ${(c.lines || []).map(l => `<p>${_bold(l)}</p>`).join('')}
       <div class="flex gap-8 flex-wrap mt-10">
@@ -615,9 +618,17 @@ function _paintTonight() {
   const it = _tonight?.items[_tonight.at];
   if (!it) { el.innerHTML = ''; return; }
   const canList = ['because', 'library', 'rediscover'].includes(it.kind);
-  el.innerHTML = `<div class="card mt-14">
+  // The title's backdrop and poster (routers/home: the arr's fanart, else
+  // the media server's own); without them the card keeps its colours.
+  const art = it.art || {};
+  const bg = art.bg ? proxyImg(art.bg) : '', poster = art.poster ? proxyImg(art.poster) : '';
+  el.innerHTML = `<div class="tonight${bg ? ' has-bg' : ''}">
+    ${bg ? `<img class="tonight-bg" src="${escAttr(bg)}" alt="" decoding="async" ${actOn('error', 'hideOnError', EL)}>` : ''}
+    <div class="tonight-body">
+    ${poster ? `<img class="tonight-poster" src="${escAttr(poster)}" alt="" decoding="async" ${actOn('error', 'hideOnError', EL)}>` : ''}
+    <div class="tonight-text">
     <div class="inline-flex gap-6 mb-4"><span class="mi-badge">${esc(_tonight.label || _tonightLabel(_tonight.moment))}</span></div>
-    <p>${_bold(it.headline)}</p>
+    <p class="tonight-headline">${_bold(it.headline)}</p>
     <p class="fs-12 t3 mt-4">${esc(it.why)}</p>
     <div class="flex gap-8 flex-wrap mt-10">
       ${it.link ? `<a class="btn btn-primary btn-sm" href="${escAttr(it.link)}" target="_blank" rel="noopener">${th('actions.open_in', {server: serverLabel()})}</a>` : ''}
@@ -625,7 +636,7 @@ function _paintTonight() {
       ${_tonight.items.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" ${act('tonightNext')}>${th('tonight.something_else')}</button>` : ''}
       ${_tonight.ask ? `<button type="button" class="btn btn-ghost btn-sm" ${act('askTonight')}>${th('tonight.ask')}</button>` : ''}
       <button type="button" class="btn btn-ghost btn-sm" ${act('hideTonight')}>${th('common.not_now')}</button>
-    </div></div>`;
+    </div></div></div></div>`;
 }
 // "Ask the curator": the card's own question, in the member's language, sent
 // as the evening question (kind 'tonight').
@@ -925,7 +936,7 @@ export async function restoreChatHistory() {
   const msgs = document.getElementById('messages');
   if (seq !== _threadSeq || !msgs || state.pendingDiscussContext
       || msgs.querySelector('.msg.user')) return;
-  const anchor = document.getElementById('glance-panel');
+  const anchor = document.getElementById('landing');
   if (history === null) {
     // keep the greeting and the landing panels, but say the history is missing
     msgs.querySelector('.msg.load-err')?.remove();

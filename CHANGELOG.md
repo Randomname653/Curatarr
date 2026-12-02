@@ -189,6 +189,12 @@ Condensed release history, newest first.
   A music pick gets no Add button where nothing can take it (it showed an error), a wish says
   why it waits when SoulSync is not set up, and the chat bar's buttons sit on its middle line
   (#413).
+- **New:** a new look for the home page. The numbers are small chips at the top. Tonight's pick lies
+  on its backdrop, with its poster, beside the Wrap-Up cards. The last-played posters and the
+  conversation starters run across a wider page on a big screen; a phone keeps one column. The
+  backdrop comes from whatever the install has: the arr's fanart, else the media server's own
+  picture (behind a signed link, the server's token never reaches the page), else the card keeps
+  its colours, so no key is needed for any of it (#414).
 
 ---
 

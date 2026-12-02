@@ -895,6 +895,17 @@ class JellyfinAdapter:
         tid = normalize_jellyfin_id(str((((themes or {}).get("Items") or [None])[0] or {}).get("Id") or ""))
         return {"path": f"/Audio/{tid}/stream?static=true"} if tid else None
 
+    _ITEM_ID = re.compile(r"[0-9a-f]{32}")
+
+    def image_request(self, kind: str, key: str) -> Optional[tuple]:
+        """(url, headers) for an item's backdrop ("art", 1280 wide) or poster
+        ("thumb", 342 wide); None for anything but an item id."""
+        if kind not in ("art", "thumb") or not self._ITEM_ID.fullmatch(str(key or "")):
+            return None
+        typ, w = ("Backdrop", 1280) if kind == "art" else ("Primary", 342)
+        return (f"{self._base}/Items/{key}/Images/{typ}?maxWidth={w}&quality=85",
+                {"Authorization": self._headers()["Authorization"], "Accept": "image/*"})
+
     def audio_request(self, kind: str, path: str) -> Optional[tuple]:
         """(url, headers) to stream ``path`` - a track or a theme song."""
         if kind in ("track", "theme") and self._AUDIO_PATH.fullmatch(path or ""):

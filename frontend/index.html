@@ -278,14 +278,17 @@
         <div class="msg assistant">
           <span data-i18n="chat.welcome">Hey! I'm Curatarr — your personal media curator. Ask me what to watch</span><span class="admin-action-row" hidden data-i18n="chat.welcome_admin">, how to clean up your library,</span> <span data-i18n="chat.welcome_end">or anything about your taste.</span>
         </div>
-        <!-- landing panels: inside the live log, not conversation, so not read out -->
-        <div id="followup-panel" aria-live="off"></div>
-        <div id="moments-panel" aria-live="off"></div>
-        <div id="tonight-panel" aria-live="off"></div>
-        <div id="glance-panel" aria-live="off"></div>
-        <div id="last-played-panel" aria-live="off"></div>
-        <!-- the fallback chips, in the user's language: chat.paintStaticChips at sign-in -->
-        <div class="flex gap-8 flex-wrap mt-14" id="suggested-prompts" aria-live="off"></div>
+        <!-- landing panels: inside the live log, not conversation, so not read out;
+             one grid (.landing), wider than the conversation on a big screen -->
+        <div id="landing" class="landing" aria-live="off">
+          <div id="glance-panel" aria-live="off"></div>
+          <div id="followup-panel" aria-live="off"></div>
+          <div id="tonight-panel" aria-live="off"></div>
+          <div id="moments-panel" aria-live="off"></div>
+          <div id="last-played-panel" aria-live="off"></div>
+          <!-- the fallback chips, in the user's language: chat.paintStaticChips at sign-in -->
+          <div class="starters" id="suggested-prompts" aria-live="off"></div>
+        </div>
       </div>
       <button type="button" class="btn btn-secondary btn-sm" id="jump-latest" data-action="jumpLatest" hidden data-i18n="chat.jump_latest">New reply ↓</button>
       <div id="chat-input-area">
