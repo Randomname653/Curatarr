@@ -1676,6 +1676,10 @@ html.vt .view.active { animation: none; }
 #chat-input-area:focus-within { border-color: var(--amber-line); }
 #send-btn { border-radius: 999px; box-shadow: 0 4px 14px var(--amber-line); }
 #new-chat-btn, #recheck-btn { border-radius: 999px; border-color: var(--hairline-strong); }
+/* The buttons sit at the bottom (a long message grows the field upward), and
+   they are a little shorter than a one-line field: 3 px up puts them on its
+   middle line (they sat 3-4 px low, 2026-12). */
+#chat-input-area > button { margin-bottom: 3px; }
 #jump-latest { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 6; border-radius: 999px; padding: 6px 14px;
   background: var(--glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur); box-shadow: var(--shadow-2); animation: jumpIn var(--dur-2) var(--ease-spring) both; }
 @keyframes jumpIn { from { opacity: 0; transform: translate(-50%, 8px); } }
@@ -1721,6 +1725,8 @@ html.vt .view.active { animation: none; }
   .discuss-banner { padding-left: 14px; padding-right: 14px; }
   #chat-input-area { margin: 0 8px 8px; border-radius: 24px; padding: 5px; background: var(--glass); }
   #chat-input-area button { flex-shrink: 0; }
+  /* phones: the icon buttons are as tall as the field already */
+  #chat-input-area > button { margin-bottom: 0; }
   #jump-latest { bottom: 76px; }
 }
 

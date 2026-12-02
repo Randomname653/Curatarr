@@ -183,6 +183,12 @@ Condensed release history, newest first.
   catalogue is read in pages once a day (about 30 requests instead of one search per artist),
   and its data comes first. The Knowledge Base also counts music vectors by artist, so the
   Music card no longer shows 1 (#412).
+- **Fixed:** the library pages name what they run on: the Music page said "via Plex · Lidarr",
+  and TV Shows / Movies said "· Sonarr" / "· Radarr" even with nothing set up. A Deletions tab
+  that is empty because its library is not connected says so, with "Configure …" for an admin.
+  A music pick gets no Add button where nothing can take it (it showed an error), a wish says
+  why it waits when SoulSync is not set up, and the chat bar's buttons sit on its middle line
+  (#413).
 
 ---
 

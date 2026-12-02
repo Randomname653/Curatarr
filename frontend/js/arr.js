@@ -66,11 +66,16 @@ export async function loadArrPage(svc, tab) {
   // Lidarr optional: the Music page runs on the Plex music index without it.
   const viaPlex = svc === 'lidarr' && !info.configured && info.music_source === 'plex';
   _arrMusicSource = svc === 'lidarr' ? (info.music_source || (info.configured ? 'lidarr' : null)) : _arrMusicSource;
+  // The header names what the page runs on, and nothing when it runs on
+  // nothing. It said "· Sonarr" / "· Radarr" / "· Lidarr" for good, and on
+  // the Plex index the title itself turned into "via Plex · Lidarr".
+  const svcEl = document.querySelector(`#arr-${svc}-view .view-header .view-svc`);
+  if (svcEl) {
+    const names = {sonarr: 'Sonarr', radarr: 'Radarr', lidarr: 'Lidarr'};
+    svcEl.textContent = viaPlex ? `· ${serverLabel()}` : (info.configured ? `· ${names[svc]}` : '');
+  }
   if (svc === 'lidarr') {
-    // the header says what the page runs on
-    const h = document.querySelector('#arr-lidarr-view .view-header');
-    const sub = h && h.querySelector('h1 span'), lead = h && h.querySelector('p');
-    if (sub) sub.textContent = viaPlex ? `via ${serverLabel()}` : 'via Lidarr';
+    const lead = document.querySelector('#arr-lidarr-view .view-header p');
     if (lead) lead.textContent = viaPlex
       ? t('arr.lead_plex', {server: serverLabel()})
       : t('arr.lead_lidarr');
@@ -90,7 +95,7 @@ export async function loadArrPage(svc, tab) {
         <div class="arr-setup-banner">
           <h3>${th('arr.not_configured', {svc: titleSvc})}</h3>
           <p>${th('arr.configure_hint')}</p>
-          <button class="btn btn-primary" ${act('goToLibrarySettings', svc)}>${th('arr.configure', {svc})}</button>
+          <button class="btn btn-primary" ${act('goToLibrarySettings', svc)}>${th('arr.configure', {svc: titleSvc})}</button>
         </div>
       `
       : `
@@ -717,6 +722,9 @@ export async function renderWanted(svc) {
   }
   const rows = data.wishes || [];
   const canSend = !!data.soulsync_ready && !!state.currentUser?.is_admin;
+  // An admin without SoulSync saw wishes stay "Wished" with no word why.
+  const hintKey = canSend ? 'arr.wanted_hint_send'
+    : (state.currentUser?.is_admin && !data.soulsync_ready ? 'arr.wanted_hint_no_soulsync' : 'arr.wanted_hint_owner');
   const body = rows.length ? rows.map(w => `
     <div class="panel-item" data-title="${escAttr(w.title)}">
       <div class="panel-item-head">
@@ -729,7 +737,7 @@ export async function renderWanted(svc) {
   contentEl.innerHTML = `<section class="section">
     <div class="section-head">
       <h3>${th('arr.tab.wanted')} <span class="badge muted badge-sm">${rows.length}</span></h3>
-      <span class="section-hint">${th('arr.wanted_hint_pre')} ${th(canSend ? 'arr.wanted_hint_send' : 'arr.wanted_hint_owner')}${th('arr.wanted_hint_post', {server: serverLabel()})}</span>
+      <span class="section-hint">${th('arr.wanted_hint_pre')} ${th(hintKey)}${th('arr.wanted_hint_post', {server: serverLabel()})}</span>
       <div class="section-actions"><button type="button" class="btn btn-secondary btn-sm" ${act('renderWanted', svc)}>${th('arr.refresh')}</button></div>
     </div>
     <div class="section-body">${body}</div></section>`;

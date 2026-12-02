@@ -130,6 +130,25 @@ function _delMoreHtml(shown, page) {
 }
 const _DEL_PAGE = 10;
 
+// A tab with nothing in it because its library is not connected said
+// "No proposals yet - Run analysis", and the analysis then found nothing
+// either. It says why now (and, for an admin, where to set it up).
+const _DEL_SOURCE = {movie: 'radarr', show: 'sonarr', anime: 'sonarr', music: 'lidarr'};
+const _SVC_NAME = {radarr: 'Radarr', sonarr: 'Sonarr', lidarr: 'Lidarr'};
+async function _explainEmptyTab(el, cat) {
+  const svc = _DEL_SOURCE[cat];
+  if (!svc) return;
+  let st;
+  try { st = await api('/api/library/status'); } catch { return; }
+  const info = (st || {})[svc] || {};
+  if (info.configured || (svc === 'lidarr' && info.music_source)) return;
+  if (state.currentDelCategory !== cat || !el.isConnected || state._delProposalsAll) return;
+  const isAdmin = !!(state.currentUser && state.currentUser.is_admin);
+  el.innerHTML = emptyHtml(th('del.no_source', {svc: _SVC_NAME[svc], what: t(`del.no_source_${cat}`)}),
+    isAdmin ? t('arr.configure', {svc: _SVC_NAME[svc]}) : '',
+    isAdmin ? act('goToLibrarySettings', svc) : '');
+}
+
 export function _renderDeletionProposals(proposals, page = null) {
   const el = document.getElementById('del-content');
   state._delProposalsAll = proposals?.length ? [...proposals] : null;
@@ -137,6 +156,7 @@ export function _renderDeletionProposals(proposals, page = null) {
   if (!proposals?.length) {
     el.innerHTML = emptyHtml(`${th('del.empty_pre')} <b>${th('del.run_analysis')}</b> ${th('del.empty_post')}`, t('del.run_analysis'), act('loadDeletions', state.currentDelCategory || null, null, true));
     updateDelBulkCount();
+    _explainEmptyTab(el, state.currentDelCategory || null);
     return;
   }
   el.innerHTML = `
@@ -389,7 +409,12 @@ export async function loadDeletions(category=null, btn=null, refresh=false) {
     // The arr history couldn't be read: the message (empty list) or this
     // banner (partial list) says so — never "nothing imported recently".
     _renderActivityBanner(r.message && !r.proposals?.length ? null : r.activity_note);
-    if (r.message && !r.proposals?.length) { el.innerHTML = loadingHtml(r.message); return; }
+    if (r.message && !r.proposals?.length) {
+      el.innerHTML = loadingHtml(r.message);
+      state._delProposalsAll = null;
+      _explainEmptyTab(el, state.currentDelCategory || null);
+      return;
+    }
 
     // Show enrichment coverage banner when data quality is low
     _renderEnrichmentCoverageBanner(r.enrichment_coverage);
