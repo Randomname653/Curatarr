@@ -138,18 +138,59 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
                     .group_by(key, W.media_type).order_by(total.desc()).limit(_MAX_SHOWS).all())
             items = [{"title": t, "media_type": mt} for t, mt, _n in rows if t]
             idents = _identities(db, items)
+            profiles = _profile_ids(db, items)
             for it in items:
                 mi = idents.get((it["title"].lower(), it["media_type"]))
-                if mi and (mi.anilist_id or mi.tmdb_id):
-                    out["ids"][it["title"]] = {"media_type": it["media_type"], "anilist_id": mi.anilist_id,
-                                               "tmdb_id": mi.tmdb_id}
+                pr = profiles.get((it["title"].lower(), it["media_type"])) or {}
+                anilist = (mi and mi.anilist_id) or pr.get("anilist_id")
+                tmdb = (mi and mi.tmdb_id) or pr.get("tmdb_id")
+                if anilist or tmdb:
+                    out["ids"][it["title"]] = {"media_type": it["media_type"], "anilist_id": anilist,
+                                               "tmdb_id": tmdb}
+    return out
+
+
+def _profile_ids(db, items: list) -> dict:
+    """{(lower title, media_type): {"anilist_id", "tmdb_id"}} from the
+    enrichment profiles. MediaIdentity has an AniList or TMDB id only when
+    the media server names it, and Plex's own agents name TVDB for series:
+    on the owner's data no anime and no series carried either id there,
+    while their profiles had them (16 of 17 titles, 2026-12)."""
+    from sqlalchemy import func
+    from src.database.models import EnrichmentStatus as ES
+    names = list({it["title"].lower() for it in items})
+    if not names:
+        return {}
+    keys: dict = {}
+    for key, title, cat in (db.query(ES.plex_rating_key, ES.title, ES.media_category)
+                            .filter(ES.enriched == True, func.lower(ES.title).in_(names))):  # noqa: E712
+        if key and title:
+            keys.setdefault(f"enriched:{cat}:{key}", (title.lower(), cat))
+    if not keys:
+        return {}
+    try:
+        from src.cache.metadata_cache import MetadataCache
+        with MetadataCache() as cache:
+            docs = cache.get_cache_many(list(keys))
+    except Exception as e:   # noqa: BLE001 - no profiles, no outside pictures
+        logger.debug("[wrapup-sound] profiles not read: %s", e)
+        return {}
+    out: dict = {}
+    for k, entry in docs.items():
+        doc = (entry or {}).get("response") or {}
+        got = out.setdefault(keys[k], {})
+        for f in ("anilist_id", "tmdb_id"):
+            v = doc.get(f) if isinstance(doc, dict) else None
+            if not got.get(f) and str(v or "").isdigit():
+                got[f] = int(v)
     return out
 
 
 # ── the server's answers (through the adapter: services/media_server) ──────
 
-async def _resolve_one(adapter, client, kind: str, key: str) -> Optional[dict]:
-    """{"path", "start"} for one item, kept for hours, or None."""
+async def _resolve_one(adapter, client, kind: str, key: str, failed: Optional[list] = None) -> Optional[dict]:
+    """{"path", "start"} for one item, kept for hours, or None. A request
+    that failed is told in ``failed`` and not kept."""
     hit = _resolved.get((adapter.kind, kind, key))
     if hit and time.monotonic() - hit[0] < _RESOLVED_TTL_S:
         return hit[1]
@@ -167,8 +208,12 @@ async def _resolve_one(adapter, client, kind: str, key: str) -> Optional[dict]:
             raw = await adapter.audio_theme(client, key)
             entry = raw and {"path": raw["path"], "start": 0.0}
     except Exception as e:   # noqa: BLE001 - one title without music: the slide keeps what plays
+        # Not kept: a refused or unreachable server (a stale token, 2026-12)
+        # must not leave the story silent for hours after it is fixed.
         logger.debug("[wrapup-sound] %s %s not resolved: %s", kind, key, e)
-        entry = None
+        if failed is not None:
+            failed.append(f"{type(e).__name__}: {e}"[:200])
+        return None
     _resolved[(adapter.kind, kind, key)] = (time.monotonic(), entry or None)
     return entry or None
 
@@ -223,11 +268,12 @@ async def resolve(picks: dict, adapter=None) -> dict:
     jobs += [("title", title, "theme", {"key": key, "title": title}) for title, key in (picks.get("shows") or {}).items()]
     jobs += [("trailer", title, "trailer", {"key": key, "title": title}) for title, key in (picks.get("films") or {}).items()]
     sem = asyncio.Semaphore(4)
+    failed: list = []
 
     async def one(client, job):
         role, title, kind, t = job
         async with sem:
-            entry = await _resolve_one(adapter, client, kind, t["key"])
+            entry = await _resolve_one(adapter, client, kind, t["key"], failed)
         if not entry:
             return
         label = f"{t['title']} — {t['artist']}" if kind == "track" and t.get("artist") else t["title"]
@@ -243,6 +289,11 @@ async def resolve(picks: dict, adapter=None) -> dict:
             await asyncio.gather(*(one(client, j) for j in jobs))
     except Exception as e:   # noqa: BLE001 - the server is away: what was found, or silence
         logger.debug("[wrapup-sound] soundtrack not resolved: %s", e)
+        failed.append(f"{type(e).__name__}: {e}"[:200])
+    if failed and not (out["hero"] or out["titles"] or out["trailers"]):
+        # the story then plays without music: say why where the owner looks
+        logger.warning("[wrapup-sound] the media server answered none of %d requests (%s) - "
+                       "the story plays without its music", len(jobs), failed[0])
     return out
 
 
