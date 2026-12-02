@@ -198,6 +198,11 @@ Condensed release history, newest first.
 - Behind the scenes: the check that keeps the page from serving files outside its own folder is
   written the way code scanning recognises (it was correct, the scanner kept flagging it), with
   tests that try the ways around it (#415).
+- **Fixed:** films and series that share their name with another title get a profile. Enrichment
+  kept one title per name, so a remake stayed behind the original, a series behind a film of the
+  same name, and a watched series' Sonarr entry sat at "queued" for good. A shared-id finding now
+  lands only on the holder that is wrong (the one your pin or AniList's own names do not back), so
+  pinning the right one no longer brings it back to Needs attention a week later (#417).
 
 ---
 
