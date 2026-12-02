@@ -32,7 +32,10 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-DUMP_URL = ("https://github.com/manami-project/anime-offline-database"
+# manami-project archived the database on 2026-07-04 (last release 2026-27);
+# cedya77 continues it weekly under the same licence (ODbL 1.0 + DbCL 1.0)
+# and the same file names. Credit: services/external_services, "anime-lists".
+DUMP_URL = ("https://github.com/cedya77/anime-offline-database"
             "/releases/latest/download/anime-offline-database-minified.json")
 # repo-root-anchored — background/standalone runners don't share the app CWD
 from src.paths import ROOT as _REPO_ROOT

@@ -421,6 +421,11 @@ async def _startup_sync():
 
 # ── APP ───────────────────────────────────────────────────────────────────────
 
+# A switched-off outside service gets no request, whichever code path asks
+# (services/external_services; DISABLED_SERVICES).
+from src.services.external_services import install_guard as _install_service_guard  # noqa: E402
+_install_service_guard()
+
 app = FastAPI(
     title="Curatarr",
     description="Personal AI media curator for Plex",

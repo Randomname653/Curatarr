@@ -275,19 +275,7 @@ def test_media_enricher_merge_pin_jikan_topups():
     check("owner pin unreadable → transient (item retried), not {} (pin ignored)",
           outcome == "transient")
 
-    def bad_shape(req):
-        return httpx.Response(200, json={"data": {"mal_id": 1, "title": "X",
-                                                  "genres": [{"nom": "Action"}]}})
-    with mock_http(bad_shape), capture(me.logger) as recs:
-        r = asyncio.run(me._fetch_jikan(mal_id=1))
-    check("Jikan: a parse error is a miss + WARNING, not a TRANSIENT outage",
-          r is None and warned(recs, "Jikan response parse failed"))
-
-    def down(req):
-        raise httpx.ConnectError("down", request=req)
-    with mock_http(down):
-        r = asyncio.run(me._fetch_jikan(mal_id=1))
-    check("Jikan: a network failure is still TRANSIENT", r is TRANSIENT)
+    # (Jikan's parse/outage checks: Jikan is gone, 2026-12-02)
 
     data = {"title": "X", "reception_checked": True, "relations_checked": True}
 

@@ -1,5 +1,5 @@
-"""MyAnimeList for anime: the official API with a client id, Jikan without,
-and Jikan paused while it is down.
+"""MyAnimeList for anime: the official API with a client id; nothing without
+one (Jikan, the keyless scraper, is gone since 2026-12-02).
 
 2026-10-06: Jikan had failed since 2026-08-28 (504 on every endpoint, then
 no connection at all). Anime that AniList could not match waited on it in
@@ -144,50 +144,26 @@ def test_search_takes_the_close_match_and_skips_rejected():
         _set_id(None)
 
 
-def test_jikan_pauses_after_three_failures_and_recovers():
-    ms._jikan.update(fails=0, until=0.0)
-    for _ in range(ms.JIKAN_PAUSE_AFTER - 1):
-        ms.jikan_result(False)
-    assert not ms.jikan_paused()
-    ms.jikan_result(True)
-    assert ms._jikan["fails"] == 0, "one answer clears the count"
-    for _ in range(ms.JIKAN_PAUSE_AFTER):
-        ms.jikan_result(False)
-    assert ms.jikan_paused()
-    ms._jikan["until"] = 0.0                       # the hour is over
-    assert not ms.jikan_paused()
-    ms.jikan_result(False)                         # tried once, failed again
-    assert ms.jikan_paused()
-    ms._jikan.update(fails=0, until=0.0)
-
-
-def test_the_enricher_asks_mal_or_a_paused_jikan_not_at_all():
+def test_the_enricher_asks_mal_only_with_a_client_id():
+    """Jikan, the keyless scraper, is gone (2026-12-02): no client id, no MAL."""
     from src.services import media_enricher as me
-    from src.services.enrichment_state import TRANSIENT
     seen = []
-
-    async def fake_jikan(mal_id, title, rejected):
-        seen.append(("jikan", mal_id, title))
-        return None
 
     async def fake_official(mal_id, title, rejected):
         seen.append(("mal", mal_id, title))
         return {"source": "mal", "mal_id": mal_id}
 
-    real = (me._fetch_jikan, me._fetch_mal_official)
-    me._fetch_jikan, me._fetch_mal_official = fake_jikan, fake_official
-    ms._jikan.update(fails=0, until=0.0)
+    real = me._fetch_mal_official
+    me._fetch_mal_official = fake_official
     try:
         _set_id("test-client-id")
         assert _run(me.fetch_mal_data(mal_id=5))["mal_id"] == 5
         _set_id(None)
         assert _run(me.fetch_mal_data(title="Grenadier")) is None
-        ms._jikan["until"] = 10 ** 12                 # paused
-        assert _run(me.fetch_mal_data(title="Grenadier")) is TRANSIENT
-        assert seen == [("mal", 5, None), ("jikan", None, "Grenadier")], seen
+        assert seen == [("mal", 5, None)], seen
+        assert not hasattr(me, "_fetch_jikan")
     finally:
-        me._fetch_jikan, me._fetch_mal_official = real
-        ms._jikan.update(fails=0, until=0.0)
+        me._fetch_mal_official = real
         _set_id(None)
 
 
@@ -219,38 +195,20 @@ def test_the_official_fetch_end_to_end():
         _set_id(None)
 
 
-def test_reception_goes_on_without_a_paused_jikan():
+def test_reception_takes_mal_scores_and_no_reviews():
+    """The official API has scores, no written reviews (those came from Jikan,
+    gone 2026-12-02); without a client id MAL adds nothing."""
     from src.services import reception as rc
-    calls = []
-
-    async def fake_jikan(client, path):
-        calls.append(path)
-        return None
-
-    real = rc._jikan
-    rc._jikan = fake_jikan
-    ms._jikan.update(fails=0, until=0.0)
     try:
-        # official scores, Jikan paused: the scores, no reviews, no waiting
         _set_id("test-client-id")
-        ms._jikan["until"] = 10 ** 12
         stats, revs = _with_client([("/anime/48736", 200, DETAIL)],
                                    lambda c: rc._mal_reception(c, 48736))[0]
         assert stats == {"score": 8.15, "scored_by": 700000, "members": 1200000}
-        assert revs == [] and calls == []
-        # no client id, Jikan paused: AniList carries it alone
+        assert revs == []
         _set_id(None)
         assert _with_client([], lambda c: rc._mal_reception(c, 48736))[0] == ({}, [])
-        # a single Jikan miss, not yet paused: the title waits for a retry
-        ms._jikan.update(fails=0, until=0.0)
-        try:
-            _with_client([], lambda c: rc._mal_reception(c, 48736))
-            raise AssertionError("expected TransientSourceError")
-        except rc.TransientSourceError:
-            pass
+        assert not hasattr(rc, "_jikan")
     finally:
-        rc._jikan = real
-        ms._jikan.update(fails=0, until=0.0)
         _set_id(None)
 
 

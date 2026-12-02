@@ -42,6 +42,10 @@ else:
     os.environ["ENRICHMENT_CACHE"] = str(TMP / "cache" / "enrichment.db")
     os.environ["CURATARR_ENV_FILE"] = str(TMP / ".env")
 os.environ.setdefault("JWT_SECRET", "test-only-secret-never-shipped-32-bytes-min-per-rfc7518")
+# Every outside service on in tests (the shipped default switches Last.fm off,
+# DISABLED_SERVICES="lastfm"): a suite that sets a key means that service to
+# answer. The default itself is checked in tests/test_service_switches.py.
+os.environ.setdefault("DISABLED_SERVICES", "")
 
 from _checks import _Checks, check, wait_until  # noqa: E402,F401  (re-exported)
 

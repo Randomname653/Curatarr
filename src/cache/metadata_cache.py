@@ -480,6 +480,15 @@ class MetadataCache:
         cur.close()
         return removed
 
+    def delete_cache(self, cache_key: str) -> bool:
+        """Remove one entry (versioned key). True when it was there."""
+        cur = self.conn.cursor()
+        cur.execute("DELETE FROM api_cache WHERE cache_key = ?", (f"{_CACHE_VERSION}:{cache_key}",))
+        gone = bool(cur.rowcount)
+        self.conn.commit()
+        cur.close()
+        return gone
+
     # Pass 48: removed methods (had zero callers in src/):
     #   - ``_generate_hash`` (only used internally by set_media)
     #   - ``get_media`` / ``set_media`` (media_items dead, see _init_db)

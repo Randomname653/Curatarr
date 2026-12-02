@@ -1621,8 +1621,8 @@ async def match_candidates(
             _ES.log_topup_failure(logger, f"[match] {service} lookup", title, e)
     # 2. TMDB for movies and shows (anime too — many are on TMDB as tv).
     mt = "movie" if category == "movie" else "tv"
-    if settings.TMDB_API_KEY and category != "music":
-        params = {"api_key": settings.TMDB_API_KEY, "query": title, "page": 1}
+    if settings.tmdb_key and category != "music":
+        params = {"api_key": settings.tmdb_key, "query": title, "page": 1}
         if year:
             params["year" if mt == "movie" else "first_air_date_year"] = year
         try:
@@ -1648,7 +1648,7 @@ async def match_candidates(
             out += await anilist_candidates(title)
         except Exception as e:
             _ES.log_topup_failure(logger, "[match] anilist candidates", title, e)
-    if not out and category != "music" and not settings.TMDB_API_KEY:
+    if not out and category != "music" and not settings.tmdb_key:
         return {"candidates": [], "category": category, "media_type": mt,
                 "error": "no TMDB key configured"}
     return {"candidates": out, "category": category, "media_type": mt}

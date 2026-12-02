@@ -1869,15 +1869,18 @@ def _expected_sources_for(media_type: str, is_anime: bool, ids: dict) -> list[st
     when AniList has no usable result + we'd be falling back to a TMDB
     search anyway.
     """
+    # A source the owner switched off (DISABLED_SERVICES) is never expected:
+    # it would only ever come back "away" and hold the item open.
+    on = settings.service_on
     if media_type == "music":
-        return ["mb", "lastfm"]
+        return [s for s, sid in (("mb", "musicbrainz"), ("lastfm", "lastfm")) if on(sid)]
     if is_anime:
-        sources = ["anilist"]
-        sources.append("jikan")  # Jikan can title-search too — always try (audit 11b: was `if … or True`)
-        return sources
+        # "jikan" is the MyAnimeList source key (stored in sources_state);
+        # since 2026-12-02 it is the official API only, with a client id.
+        return [s for s, sid in (("anilist", "anilist"), ("jikan", "myanimelist")) if on(sid)]
     # movie / show
-    sources = ["tmdb"]
-    if ids.get("imdb_id"):
+    sources = ["tmdb"] if on("tmdb") else []
+    if ids.get("imdb_id") and on("omdb"):
         sources.append("omdb")
     return sources
 
@@ -2388,10 +2391,10 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
         That's a real "no data" answer — caller is welcome to write a
         not_found sentinel.
     """
-    if not settings.TMDB_API_KEY:
+    if not settings.tmdb_key:
         return {}
     _ensure_concurrency_primitives()
-    p = {"api_key": settings.TMDB_API_KEY, "language": "en-US", **(params or {})}
+    p = {"api_key": settings.tmdb_key, "language": "en-US", **(params or {})}
     async with _SEM_TMDB:   # Pass 99-fu3: cap parallel TMDB calls (16 concurrent)
         try:
             r = await client.get(f"https://api.themoviedb.org/3{path}", params=p)
@@ -2523,7 +2526,7 @@ async def authoritative_tv_tmdb_id(tvdb_id, tmdb_id=None, *, cache=None):
         tvdb = int(tvdb_id or 0)
     except (TypeError, ValueError):
         tvdb = 0
-    if not tvdb or not settings.TMDB_API_KEY:
+    if not tvdb or not settings.tmdb_key:
         return tmdb_id
 
     ck = f"tvdb2tmdb:{tvdb}"
@@ -2779,7 +2782,7 @@ async def fetch_omdb_data(imdb_id: str) -> Optional[dict]:
     Requires OMDB_API_KEY in .env — silently returns None if unavailable,
     and None (transient, never stamped) once the day's budget is spent.
     """
-    omdb_key = getattr(settings, "OMDB_API_KEY", None)
+    omdb_key = settings.omdb_key
     if not omdb_key or not imdb_id:
         return None
     if await run_read(omdb_quota_left) <= 0:
@@ -2877,17 +2880,14 @@ async def fetch_omdb_data(imdb_id: str) -> Optional[dict]:
 
 async def fetch_mal_data(mal_id: int = None, title: str = None,
                          rejected=None) -> Optional[dict]:
-    """MyAnimeList's supplement for an anime: the official API when a client
-    id is configured, Jikan otherwise, and Jikan not at all while it is
-    paused (services/mal_source.py). The same return shape either way."""
+    """MyAnimeList's supplement for an anime, from its official API with this
+    install's client id (services/mal_source.py); nothing without one. Jikan,
+    the keyless scraper it once fell back to, is gone (2026-12-02): it
+    scraped MyAnimeList against its terms and has been down since August."""
     from src.services import mal_source
-    if mal_source.client_id():
-        return await _fetch_mal_official(mal_id, title, rejected)
-    if mal_source.jikan_paused():
-        return TRANSIENT
-    result = await _fetch_jikan(mal_id, title, rejected)
-    mal_source.jikan_result(result is not TRANSIENT)
-    return result
+    if not mal_source.client_id():
+        return None
+    return await _fetch_mal_official(mal_id, title, rejected)
 
 
 async def _fetch_mal_official(mal_id: int = None, title: str = None,
@@ -2909,116 +2909,6 @@ async def _fetch_mal_official(mal_id: int = None, title: str = None,
     if data is mal_source.UNAVAILABLE:
         return TRANSIENT
     return mal_source.to_supplement(data) if data else None
-
-
-async def _fetch_jikan(mal_id: int = None, title: str = None,
-                       rejected=None) -> Optional[dict]:
-    """
-    Fetch additional anime metadata from Jikan (MAL API proxy).
-    Free, no key needed. Returns synopsis, genres, themes, demographics, score.
-    ``rejected``: MAL ids the owner excluded ("Not this one") — skipped in
-    the title search.
-
-    Only the NETWORK step maps to ``TRANSIENT``. Parsing used to sit inside
-    the same ``except Exception``, so a shape change (a KeyError) read as a
-    Jikan outage and the source was paused as down; a parse failure is a bug
-    in our reader — logged at WARNING and returned as a miss (None).
-    """
-    _ensure_concurrency_primitives()
-    rejected = set(rejected or ())
-    try:
-        async with _SEM_JIKAN, httpx.AsyncClient(verify=tls_context(), timeout=10) as client:   # Pass 99-fu3: cap 2 concurrent
-            if mal_id:
-                r = await client.get(f"https://api.jikan.moe/v4/anime/{mal_id}/full")
-            elif title:
-                r = await client.get("https://api.jikan.moe/v4/anime",
-                    params={"q": title, "limit": 8})
-                if r.status_code == 200:
-                    try:
-                        matched = _jikan_pick_match(r.json(), title, rejected)
-                    except Exception as e:
-                        logger.warning("Jikan search parse failed for %r: %r", title, e)
-                        return None
-                    if not matched:
-                        return None
-                    mal_id = matched
-                    r = await client.get(f"https://api.jikan.moe/v4/anime/{mal_id}/full")
-            else:
-                return None
-    except Exception as e:
-        log_topup_failure(logger, "[jikan]", f"{mal_id}/{title}", e)
-        return TRANSIENT
-
-    if r.status_code == 429:
-        logger.debug("Jikan rate limited for '%s' — skipping supplement", title or mal_id)
-        return TRANSIENT          # throttled — not "no such anime"
-    if r.status_code >= 500:
-        return TRANSIENT          # Jikan down
-    if r.status_code != 200:
-        return None
-    try:
-        return _jikan_supplement(r.json().get("data", {}))
-    except Exception as e:
-        logger.warning("Jikan response parse failed for %s/%s: %r", mal_id, title, e)
-        return None
-
-
-def _jikan_pick_match(payload: dict, title: str, rejected: set) -> Optional[int]:
-    """The MAL id of the first search hit whose title is close enough, or None."""
-    results = [x for x in payload.get("data", [])
-               if x.get("mal_id") not in rejected]
-    if not results:
-        return None
-    # Validate title match before using any result
-    for result in results:
-        candidate_titles = [
-            result.get("title", ""),
-            result.get("title_english", ""),
-            result.get("title_japanese", ""),
-        ]
-        if _titles_close_enough(title, candidate_titles):
-            return result["mal_id"]
-    logger.debug(
-        "Jikan title search '%s' → no close match in top %d results, skipping",
-        title, len(results)
-    )
-    return None
-
-
-def _jikan_supplement(data: dict) -> Optional[dict]:
-    """Shape a Jikan ``/anime/{id}/full`` ``data`` object as a supplement."""
-    if not data:
-        return None
-
-    # Extract themes, demographics, explicit genres
-    explicit_genres = [g["name"] for g in data.get("explicit_genres", [])]
-    themes = [t["name"] for t in data.get("themes", [])]
-    demographics = [d["name"] for d in data.get("demographics", [])]
-    genres = [g["name"] for g in data.get("genres", [])]
-
-    return {
-        "source": "mal",
-        "mal_id": data.get("mal_id"),
-        # The entity Jikan resolved to — evidence for the match score /
-        # the "found X (year)" explanation; absent before the healing work.
-        "title": data.get("title_english") or data.get("title"),
-        "year": data.get("year") or ((data.get("aired") or {}).get("prop") or {})
-                                     .get("from", {}).get("year"),
-        "synopsis": (data.get("synopsis") or "")[:800],
-        "genres": genres,
-        "themes": themes,
-        "demographics": demographics,
-        "explicit_genres": explicit_genres,
-        "score": data.get("score"),
-        "scored_by": data.get("scored_by"),
-        "rank": data.get("rank"),
-        "popularity": data.get("popularity"),
-        "episodes": data.get("episodes"),
-        "status": data.get("status"),
-        "rating": data.get("rating"),  # e.g. "R - 17+ (violence & profanity)"
-        "studios": [s["name"] for s in data.get("studios", [])],
-        "source_material": data.get("source"),  # e.g. "Manga", "Light novel"
-    }
 
 
 _ADULT_TAGS = {
@@ -3191,8 +3081,22 @@ def _merge_raw_metadata(primary: dict, *supplements) -> dict:
         tag_list = ", ".join(sorted(matched_subversion))
         tone_hints.append(f"Subversive premise tags: [{tag_list}] — make the subversion explicit in plot_summary")
 
-    # Build overview_extended from the longest available plot text
-    best_plot = max(plot_sources.values(), key=len) if plot_sources else ""
+    # Which plot the curator reads (2026-12-02, the owner's call on the
+    # services' terms): MyAnimeList's synopsis only when no other source has a
+    # text (its API agreement forbids altering its content); where OMDb has a
+    # plot, TMDB's stays out of the curator's reading (TMDB's terms bar using
+    # its content with AI), and OMDb's, then AniList's, is the one it reads.
+    prim_src = str(primary.get("source", "")).lower()
+
+    def _src(k: str) -> str:
+        return prim_src if k == "primary" else str(k).lower()
+    if len(plot_sources) > 1 and any(not _src(k).startswith("mal") for k in plot_sources):
+        plot_sources = {k: v for k, v in plot_sources.items() if not _src(k).startswith("mal")}
+    if any(_src(k).startswith("omdb") for k in plot_sources):
+        plot_sources = {k: v for k, v in plot_sources.items() if not _src(k).startswith("tmdb")}
+    preferred = next((v for k, v in plot_sources.items() if _src(k).startswith("omdb")), "") \
+        or next((v for k, v in plot_sources.items() if _src(k).startswith("anilist")), "")
+    best_plot = preferred or (max(plot_sources.values(), key=len) if plot_sources else "")
     if best_plot and best_plot != primary_overview:
         merged["overview_extended"] = best_plot
 
@@ -3839,14 +3743,24 @@ def _rule_based_profile(m: dict) -> dict:
 
 # ── PRODUCER-CONSUMER SPLIT FUNCTIONS ────────────────────────────────────────
 
-async def _offline_anilist_id(title: str, year) -> Optional[int]:
-    """AniList id from the offline snapshot's names (anime_offline.
-    anilist_for_title) when nothing else gave one: the arr's English title
-    is often not what AniList's search knows. 9 of the owner's 19 "not found
-    in 2+ rounds" anime resolve this way, each to the right work."""
+async def _offline_anilist_id(title: str, year, mal_id=None) -> Optional[int]:
+    """AniList id from the offline snapshot when nothing else gave one: by
+    the MyAnimeList id first (the snapshot cross-references them: 252 of the
+    258 anime the owner had only MyAnimeList's text for, 2026-12-02, so
+    AniList supplies it and MyAnimeList's synopsis stays a last resort),
+    else by its names (anime_offline.anilist_for_title): the arr's English
+    title is often not what AniList's search knows. 9 of the owner's 19 "not
+    found in 2+ rounds" anime resolve that way, each to the right work."""
     try:
-        from src.services.anime_offline import anilist_for_title
-        got = await asyncio.to_thread(anilist_for_title, title, year)
+        from src.services.anime_offline import anilist_for_title, lookup
+
+        def _find():
+            if mal_id:
+                hit = lookup(mal_id=mal_id, year=year)
+                if hit and hit.get("anilist_id"):
+                    return hit["anilist_id"]
+            return anilist_for_title(title, year)
+        got = await asyncio.to_thread(_find)
     except Exception as e:  # noqa: BLE001 - a resolution hint; the search still runs
         logger.debug("[anime-offline] lookup for %r failed: %s", title, e)
         return None
@@ -4098,7 +4012,7 @@ async def fetch_and_prepare_raw(
         except Exception as e:
             log_topup_failure(logger, "[anime-lists]", tvdb_id, e)
     if is_anime and not anilist_id:
-        anilist_id = await _offline_anilist_id(title, year) or anilist_id
+        anilist_id = await _offline_anilist_id(title, year, mal_id) or anilist_id
 
     # Phase 2 #39: streaming-merge fetch.
     # All relevant per-source APIs fire IN PARALLEL via
@@ -4566,7 +4480,7 @@ async def enrich_media_item(
         except Exception as e:
             log_topup_failure(logger, "[anime-lists]", tvdb_id, e)
     if is_anime and not anilist_id:
-        anilist_id = await _offline_anilist_id(title, year) or anilist_id
+        anilist_id = await _offline_anilist_id(title, year, mal_id) or anilist_id
 
     # ── MUSIC: fetch via MusicBrainz + Last.fm, then LLM-summarize ──────────
     if media_type == "music":
@@ -5245,7 +5159,7 @@ async def _tmdb_search_and_fetch(
     the unfiltered search and prefer the result whose release year matches
     the hint.
     """
-    if not settings.TMDB_API_KEY:
+    if not settings.tmdb_key:
         return None
 
     params: dict = {"query": title}
@@ -5315,7 +5229,7 @@ async def _tmdb_search_and_fetch(
 
 async def _tmdb_fetch_by_external_id(imdb_id: str, media_type: str) -> Optional[dict]:
     """Fetch TMDB item using an external IMDb ID — more reliable than title search."""
-    if not settings.TMDB_API_KEY or not imdb_id:
+    if not settings.tmdb_key or not imdb_id:
         return None
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=10) as client:

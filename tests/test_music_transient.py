@@ -97,7 +97,7 @@ r = enrich(None, TRANSIENT, skip_mb=True)
 check("fast mode, Last.fm down -> TRANSIENT", r is TRANSIENT and writes == [])
 
 print("\n-- enrich_track fallback --")
-mm.settings = types.SimpleNamespace(LASTFM_API_KEY="k")
+mm.settings = types.SimpleNamespace(LASTFM_API_KEY="k", lastfm_key="k")
 track_status = {"code": 429}
 
 

@@ -60,6 +60,7 @@ const CREDITS = [
   ['anilist', 'https://anilist.co'],
   ['musicbrainz', 'https://musicbrainz.org', 'https://creativecommons.org/licenses/by-nc-sa/3.0/', 'credits.lic.by_nc_sa'],
   ['omdb', 'https://www.omdbapi.com', 'https://creativecommons.org/licenses/by-nc/4.0/', 'credits.lic.by_nc'],
+  ['aod', 'https://github.com/cedya77/anime-offline-database', 'https://opendatacommons.org/licenses/odbl/1-0/', 'credits.lic.odbl'],
 ];
 
 export function showCredits() {

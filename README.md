@@ -158,7 +158,7 @@ drag down to close.*
   protects similar titles in every future proposal. Principles it infers
   from your arguments wait for your approval before they count.
 - **Grounded, never hallucinated** — judgments reason from cached facts
-  (TMDB, OMDb, AniList, MusicBrainz, Last.fm, Wikipedia), not from the
+  (TMDB, OMDb, AniList, MusicBrainz, Wikipedia), not from the
   model's own memory of a title.
 - **It can hear the film and the music** — deletion candidates carry
   measured dialogue signals from the actual subtitle track (words
@@ -241,7 +241,7 @@ flowchart LR
   plex["Plex<br/>plays per member"] --> sync
   imports["Spotify / Netflix<br/>exports"] --> sync
   arr["Radarr · Sonarr<br/>(Lidarr optional)"] <-->|"library · deletions"| core
-  apis["TMDB · OMDb · AniList<br/>MusicBrainz · Last.fm · Wikipedia"] --> enrich
+  apis["TMDB · OMDb · AniList<br/>MusicBrainz · Wikipedia"] --> enrich
   subgraph core["Curatarr"]
     sync["Sync"] --> taste["Taste vectors<br/>per member"]
     enrich["Enrich"] --> embed["Embed<br/>ChromaDB"] --> taste
@@ -295,7 +295,8 @@ container image does not include it.
 | **Radarr / Sonarr / Lidarr** | optional — each one unlocks adds and deletions for its category; without them Curatarr learns the library from Plex or Jellyfin, watched titles first |
 | **Music index** | nothing to set up — without Lidarr, music runs on your Plex or Jellyfin library |
 | **TMDB API key** | recommended — the primary movie/show metadata source |
-| **OMDb / Last.fm / Spotify keys** | optional — extra ratings, awards and music genres |
+| **OMDb / MyAnimeList keys** | optional — extra ratings, awards, plots and anime scores |
+| **Last.fm key** | optional and off until you switch it on — needs a Last.fm Pro account (its terms) |
 
 AniList and MusicBrainz need no keys. Every key can be added later in
 Settings.
@@ -533,15 +534,17 @@ These are the options most people change:
 - **Your history stays local.** SQLite and ChromaDB live under `data/`;
   that directory, `.env` and personal exports are all gitignored.
 - **Titles go out, people do not.** Enrichment queries public
-  metadata APIs — TMDB, Wikipedia, Wikidata, MyAnimeList (or Jikan), AniList, MusicBrainz,
-  Last.fm, Deezer, Spotify — and most are searched by *name*, so those
-  services learn which titles and artists your library holds. OMDb,
-  OpenSubtitles and ListenBrainz are queried purely by id. One exception
-  for music: an imported Spotify listening history sends its tracks'
-  Spotify ids to Spotify (and their names to Last.fm, for tracks Spotify
-  does not know) to learn their genres. What is never sent: who in your
-  household watched or listened, when, how often, your ratings, your
-  taste profile, or anything you typed.
+  metadata APIs — TMDB, Wikipedia, Wikidata, MyAnimeList (with your own
+  client id), AniList, MusicBrainz, Deezer, and Last.fm only if you switch
+  it on — and most are searched by *name*, so those services learn which
+  titles and artists your library holds. OMDb, OpenSubtitles and
+  ListenBrainz are queried purely by id. An imported Spotify or Netflix
+  history stays on your server. What is never sent: who in your household
+  watched or listened, when, how often, your ratings, your taste profile,
+  or anything you typed.
+- **Every service can be switched off.** A tick per service in Settings →
+  Integrations ("Where your data goes", `DISABLED_SERVICES`): a service that
+  is off gets no request at all, and a test proves it.
 - **Every outside service, listed.** [docs/PRIVACY.md](docs/PRIVACY.md) says what is
   stored and kept for how long; [docs/EXTERNAL_SERVICES.md](docs/EXTERNAL_SERVICES.md)
   names each one, what it is for, exactly what it receives, where its
@@ -555,25 +558,38 @@ These are the options most people change:
   names go in the request). The "add to Plex watchlist" button sends the
   title to plex.tv under that member's own account. Wrap-Up trailers on
   Plex stream from Plex's trailer CDN, asked by the server alone.
-- **Your own keys, their terms.** TMDB, OMDb, Last.fm, Spotify,
-  OpenSubtitles and MyAnimeList each need a key you register yourself,
-  and each service's terms apply to that key — TMDB, OMDb, AniList,
-  Deezer and MusicBrainz allow private, non-commercial use. Two are
-  worth knowing before you enter a key: TMDB's terms cap caching at six
-  months and bar derivatives and AI use of its content (Curatarr refreshes
-  raw answers after 90 days, but its curator is an AI application, so TMDB
-  stays your call), and Last.fm's require a Last.fm Pro account, so
-  Curatarr keeps to its limits (two calls a second, 45,000 a month, no
-  pictures). TMDB, OMDb and Last.fm take the key as `?api_key=` in the
-  request URL; Curatarr scrubs `api_key=`, `apikey=`, `token=` and
-  `client_secret=` values from every log line and traceback before it is
-  written.
+- **Your own keys, their terms.** TMDB, OMDb, Last.fm, OpenSubtitles
+  and MyAnimeList each need a key you register yourself, and each
+  service's terms apply to that key — TMDB, OMDb, AniList, Deezer and
+  MusicBrainz allow private, non-commercial use. What Curatarr does about
+  the stricter ones:
+  - **TMDB** caps caching at six months and bars derivatives and AI use of
+    its content. Curatarr keeps nothing from TMDB older than six months
+    (profiles on TMDB data are rebuilt after 150 days, unconfirmed credit
+    entries removed after 180), and where OMDb has a plot the curator reads
+    that one instead of TMDB's. Its curator is still an AI application, so
+    TMDB stays your call; it can be switched off like every service.
+  - **Last.fm** requires a Last.fm Pro account, a temporary cache of at
+    most 50 MB and no pictures, so it is **off until you switch it on**;
+    MusicBrainz supplies the genres. Switched on, Curatarr keeps to its
+    limits (two calls a second, a monthly budget, no pictures).
+  - **Deezer** allows no local copy of its content: its artist pictures
+    pass through and are never stored.
+  - **MyAnimeList** wants one client id per application and its content
+    unaltered: Curatarr takes its scores, rank and content rating, and its
+    synopsis only when no other source has a text.
+  - **Spotify's** developer terms forbid feeding its content to an AI
+    model, so Curatarr no longer asks Spotify's API at all.
+
+  TMDB, OMDb and Last.fm take the key as `?api_key=` in the request URL;
+  Curatarr scrubs `api_key=`, `apikey=`, `token=` and `client_secret=`
+  values from every log line and traceback before it is written.
 - **What Curatarr keeps of what they answered.** Raw API answers are
   kept for 90 days and then deleted (a daily job). The curator's finished
   profile of a title — Curatarr's own text, built from those answers — is
   kept until its sources change, not by calendar. Pictures fetched for
   the cards sit in `data/cache/images/` up to `IMAGE_CACHE_MAX_MB`
-  (1 GB), oldest first out; Deezer's pictures a month, then they are fetched again.
+  (1 GB), oldest first out; Deezer's pictures are never stored.
 - **The Wrap-Up story's extras ask by id only.** Anime openings from
   animethemes.moe are off by default (`WRAPUP_OPENINGS`, until AnimeThemes
   confirms apps may stream them); character art from AniList and scene
@@ -643,8 +659,12 @@ reserved. A fork is welcome to the code, under its own name and logo.
   [MyAnimeList](https://myanimelist.net),
   [MusicBrainz](https://musicbrainz.org), [Last.fm](https://www.last.fm)
   and [Wikipedia](https://www.wikipedia.org) (text under
-  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). The
-  same credits sit behind the **Credits** button in the app's sidebar.
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).
+  Contains information from
+  [anime-offline-database](https://github.com/cedya77/anime-offline-database)
+  (manami-project, continued by cedya77), made available under the
+  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The same
+  credits sit behind the **Credits** button in the app's sidebar.
 
 > This product uses the TMDB API but is not endorsed or certified by TMDB.
 

@@ -18,9 +18,10 @@ what it says in three durable tables (``MediaWork``, ``MediaCredit``,
   collection (``fetch_tmdb_full``'s ``credits`` / ``companies`` /
   ``collection``); older rows only names, which still join across titles by
   ``name_key``;
-* an unchanged title is skipped by its fingerprint, so the daily walk
-  writes only what moved. A row that expires from the cache keeps its
-  index entry.
+* an unchanged title is skipped by its fingerprint (only its "seen" stamp
+  moves), so the daily walk writes only what moved. A title filed under a
+  TMDB id that no live raw answer has confirmed for six months is removed
+  (services/tmdb_freshness: TMDB's terms allow no longer cache).
 
 The anime cast TMDB lists is the voice cast: it is filed as ``voice``.
 """
@@ -218,6 +219,10 @@ def persist(works: list) -> dict:
             row = (db.query(MediaWork).filter_by(category=w["category"], id_source=w["id_source"],
                                                  work_id=w["work_id"]).first())
             if row is not None and row.fingerprint == w["fingerprint"]:
+                # Seen again in a live raw answer: its data is that fresh.
+                # TMDB-filed rows nobody confirms for six months are removed
+                # (services/tmdb_freshness, TMDB's caching limit).
+                row.indexed_at = datetime.utcnow()
                 counts["unchanged"] += 1
                 continue
             if row is None:

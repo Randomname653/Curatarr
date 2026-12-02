@@ -1,5 +1,5 @@
 """
-Curatarr — Community-reception layer (AniList + Jikan/MAL + TMDB reviews).
+Curatarr — Community-reception layer (AniList + MyAnimeList scores + TMDB reviews).
 
 The judge goes nearly blind on obscure titles: Takamine-san showed a bare
 5.8 TMDB rating and no Wikipedia article while MAL actually held 6.17/10
@@ -40,8 +40,6 @@ from src.services.enrichment_state import (  # noqa: E402
     load_walker_attempts, log_topup_failure, save_walker_attempts)
 
 ANILIST_URL = "https://graphql.anilist.co"
-JIKAN_URL = "https://api.jikan.moe/v4"
-_JIKAN_PAUSE_S = 1.2          # politeness: jikan allows ~60/min
 _MAX_REVIEWS = 4              # per source, clipped — plenty for a verdict
 
 _ANILIST_FIELDS = """
@@ -159,62 +157,28 @@ async def _anilist_media(client: httpx.AsyncClient, *, anilist_id=None,
     return scored[0] if abs((scored[0].get("seasonYear") or 0) - year) <= 1 else {}
 
 
-async def _jikan(client: httpx.AsyncClient, path: str):
-    """A dict on 200, None on anything else — Jikan rate-limits aggressively
-    and its silence must stay distinguishable from an empty answer."""
-    try:
-        r = await client.get(f"{JIKAN_URL}{path}")
-        return r.json() if r.status_code == 200 else None
-    except ValueError:
-        return None    # a 200 that is not JSON: no answer
-    except Exception as e:
-        log_topup_failure(logger, "[reception] jikan", path, e)
-        return None
-
-
 async def _mal_reception(client: httpx.AsyncClient, mal_id) -> tuple[dict, list]:
-    """MyAnimeList's half of an anime's reception: the scores from the
-    official API when a client id is configured (else Jikan), the written
-    reviews from Jikan only - the official API has none.
-
-    A Jikan miss holds the title for a retry, so one rate-limited pass cannot
-    stamp it "checked" with MAL's half missing. While Jikan is paused (down
-    since 2026-08-28, services/mal_source.py) waiting means never: the
-    AniList reviews carry the verdict alone."""
+    """MyAnimeList's half of an anime's reception: its scores, from the
+    official API with this install's client id. No written reviews: they came
+    from Jikan, which scraped MyAnimeList against its terms and is gone
+    (2026-12-02); AniList's reviews carry the verdict."""
     from src.services import mal_source
-    official = bool(mal_source.client_id())
-    stats: dict = {}
-    if official:
-        got = await mal_source.reception_stats(client, mal_id)
-        if got is mal_source.UNAVAILABLE:
-            raise TransientSourceError("myanimelist did not answer")
-        stats = got
-    if mal_source.jikan_paused():
-        return stats, []
-    core = None
-    if not official:
-        core = await _jikan(client, f"/anime/{mal_id}")
-        await asyncio.sleep(_JIKAN_PAUSE_S)
-    revs = await _jikan(client, f"/anime/{mal_id}/reviews")
-    ok = revs is not None and (official or core is not None)
-    mal_source.jikan_result(ok)
-    if not ok:
-        if mal_source.jikan_paused():
-            return stats, []
-        raise TransientSourceError("jikan did not answer")
-    if core is not None:
-        stats = core.get("data") or {}
-    return stats, (revs.get("data") or [])[:_MAX_REVIEWS]
+    if not mal_source.client_id():
+        return {}, []
+    got = await mal_source.reception_stats(client, mal_id)
+    if got is mal_source.UNAVAILABLE:
+        raise TransientSourceError("myanimelist did not answer")
+    return got, []
 
 
 async def _tmdb_reviews(client: httpx.AsyncClient, tmdb_id, media_type: str) -> list[dict]:
-    if not settings.TMDB_API_KEY or not tmdb_id:
+    if not settings.tmdb_key or not tmdb_id:
         return []
     kind = "movie" if media_type == "movie" else "tv"
     try:
         r = await client.get(
             f"https://api.themoviedb.org/3/{kind}/{tmdb_id}/reviews",
-            params={"api_key": settings.TMDB_API_KEY, "language": "en-US"},
+            params={"api_key": settings.tmdb_key, "language": "en-US"},
         )
         return (r.json().get("results") or []) if r.status_code == 200 else None
     except ValueError:
@@ -388,11 +352,7 @@ async def _finale_reception(client: httpx.AsyncClient, al: dict,
         return None
     f_title = ((last.get("title") or {}).get("english")
                or (last.get("title") or {}).get("romaji") or "final season")
-    mal_reviews = []
-    if last.get("idMal"):
-        await asyncio.sleep(_JIKAN_PAUSE_S)
-        revs = await _jikan(client, f"/anime/{last['idMal']}/reviews")
-        mal_reviews = ((revs or {}).get("data") or [])[:_MAX_REVIEWS]
+    mal_reviews: list = []      # written reviews came from Jikan, gone 2026-12-02
     al_reviews = (last.get("reviews") or {}).get("nodes") or []
     if not mal_reviews and not al_reviews:
         if last.get("averageScore"):

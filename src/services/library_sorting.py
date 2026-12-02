@@ -104,7 +104,7 @@ async def _tmdb_meta(client: httpx.AsyncClient, tvdb_id: int) -> tuple[list, boo
     try:
         r = await client.get(
             f"https://api.themoviedb.org/3/find/{tvdb_id}",
-            params={"external_source": "tvdb_id", "api_key": settings.TMDB_API_KEY},
+            params={"external_source": "tvdb_id", "api_key": settings.tmdb_key},
         )
         if r.status_code != 200:
             logger.debug("[lib-sort] TMDB meta lookup for tvdb %s -> HTTP %s",

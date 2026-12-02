@@ -111,7 +111,7 @@ async def stills(tmdb_id: int, kind: str, n: int = 5, client: Optional[httpx.Asy
     """A live-action title's scenes: TMDB backdrops without text, best rated
     first (image.tmdb.org URLs). Sends: the TMDB id and the TMDB key."""
     from src.config import settings
-    key_ = settings.TMDB_API_KEY
+    key_ = settings.tmdb_key
     if not key_ or kind not in ("movie", "tv"):
         return []
     key = ("stills", kind, int(tmdb_id))

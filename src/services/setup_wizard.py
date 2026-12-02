@@ -325,27 +325,6 @@ async def test_tmdb(api_key: str) -> dict:
         return _test_failed(_HOSTED, e)
 
 
-async def test_spotify(client_id: str, client_secret: str) -> dict:
-    import base64
-    credentials = base64.b64encode(f"{client_id}:{client_secret}".encode()).decode()
-    try:
-        async with httpx.AsyncClient(verify=tls_context(), timeout=10) as client:
-            r = await client.post(
-                "https://accounts.spotify.com/api/token",
-                headers={
-                    "Authorization": f"Basic {credentials}",
-                    "Content-Type": "application/x-www-form-urlencoded",
-                },
-                data={"grant_type": "client_credentials"},
-            )
-        data = r.json()
-        if r.status_code == 200 and "access_token" in data:
-            return {"ok": True}
-        return {"ok": False, "error": data.get("error_description", f"HTTP {r.status_code}")}
-    except Exception as e:
-        return _test_failed(_HOSTED, e)
-
-
 async def test_lastfm(api_key: str) -> dict:
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
@@ -408,7 +387,7 @@ def _restrict_env_acl(path) -> None:
 SECRET_KEYS = frozenset({
     "plex_token", "jellyfin_api_key", "jwt_secret", "radarr_api_key", "sonarr_api_key",
     "lidarr_api_key", "tmdb_api_key", "omdb_api_key", "lastfm_api_key",
-    "spotify_client_secret", "soulsync_api_key", "shoko_api_key", "listenbrainz_token",
+    "soulsync_api_key", "shoko_api_key", "listenbrainz_token",
     "opensubtitles_api_key", "opensubtitles_password", "mal_client_id",
 })
 
@@ -461,8 +440,6 @@ def current_env_config() -> dict:
         "omdb_api_key":          s.OMDB_API_KEY or "",
         "mal_client_id":         s.MAL_CLIENT_ID or "",
         "lastfm_api_key":        s.LASTFM_API_KEY or "",
-        "spotify_client_id":     s.SPOTIFY_CLIENT_ID or "",
-        "spotify_client_secret": s.SPOTIFY_CLIENT_SECRET or "",
         "listenbrainz_token":    s.LISTENBRAINZ_TOKEN or "",
         "opensubtitles_api_key":      s.OPENSUBTITLES_API_KEY or "",
         "opensubtitles_username":     s.OPENSUBTITLES_USERNAME or "",
@@ -472,6 +449,7 @@ def current_env_config() -> dict:
         "llm_cpu_lane":          bool(getattr(s, "LLM_CPU_LANE", True)),
         "wrapup_openings":       bool(getattr(s, "WRAPUP_OPENINGS", False)),
         "wrapup_characters":     bool(getattr(s, "WRAPUP_CHARACTERS", True)),
+        "disabled_services":     str(getattr(s, "DISABLED_SERVICES", "lastfm") or ""),
         "llm_cpu_threads":       int(getattr(s, "LLM_CPU_THREADS", 6)),
         "llm_cpu_min_free_mb":   int(getattr(s, "LLM_CPU_MIN_FREE_MB", 12000)),
         "jwt_secret":            s.effective_jwt_secret,
@@ -559,6 +537,14 @@ def _given(config: dict, key: str, live_key: str, default):
     return value if value is not None else getattr(_live_settings(), live_key, default)
 
 
+def _disabled_line(value) -> str:
+    """DISABLED_SERVICES as written: the known switchable ids it names, in
+    the registry's order (no stray text reaches the .env)."""
+    from src.services.external_services import switchable
+    want = {x.strip().lower() for x in str(value or "").split(",")}
+    return ",".join(sid for sid in switchable() if sid in want)
+
+
 def write_env(config: dict) -> None:
     """Write a validated config dict to .env file."""
     # Carry the live secret forward: the wizard's request never includes it,
@@ -635,8 +621,6 @@ def write_env(config: dict) -> None:
         f"OMDB_API_KEY={config.get('omdb_api_key', '')}",
         f"MAL_CLIENT_ID={_plain(config.get('mal_client_id', _live_settings().MAL_CLIENT_ID or ''))}",
         f"LASTFM_API_KEY={config.get('lastfm_api_key', '')}",
-        f"SPOTIFY_CLIENT_ID={config.get('spotify_client_id', '')}",
-        f"SPOTIFY_CLIENT_SECRET={config.get('spotify_client_secret', '')}",
         f"LISTENBRAINZ_TOKEN={_plain(config.get('listenbrainz_token', _live_settings().LISTENBRAINZ_TOKEN or ''))}",
         "",
         "# Subtitles (optional - dialogue evidence for the judge)",
@@ -653,6 +637,9 @@ def write_env(config: dict) -> None:
         f"LLM_CPU_LANE={'true' if config.get('llm_cpu_lane', getattr(_live_settings(), 'LLM_CPU_LANE', True)) else 'false'}",
         f"WRAPUP_OPENINGS={'true' if config.get('wrapup_openings', getattr(_live_settings(), 'WRAPUP_OPENINGS', False)) else 'false'}",
         f"WRAPUP_CHARACTERS={'true' if config.get('wrapup_characters', getattr(_live_settings(), 'WRAPUP_CHARACTERS', True)) else 'false'}",
+        # Outside services switched off (services/external_services): only
+        # known ids reach the file, whatever the request carried.
+        f"DISABLED_SERVICES={_disabled_line(config.get('disabled_services', getattr(_live_settings(), 'DISABLED_SERVICES', 'lastfm')))}",
         f"LLM_CPU_THREADS={config.get('llm_cpu_threads', getattr(_live_settings(), 'LLM_CPU_THREADS', 6))}",
         f"LLM_CPU_MIN_FREE_MB={config.get('llm_cpu_min_free_mb', getattr(_live_settings(), 'LLM_CPU_MIN_FREE_MB', 12000))}",
         "",
@@ -1341,26 +1328,6 @@ SETUP_FIELDS = [
         "placeholder": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         "required": False,
         "help": "Free at last.fm/api. Needed for music tags and similar artist data. MusicBrainz works without a key.",
-        "used_for": ["music"],
-        "category": "metadata",
-        "secret": True,
-    },
-    {
-        "id": "spotify_client_id",
-        "label": "Spotify Client ID",
-        "placeholder": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-        "required": False,
-        "help": "Free at developer.spotify.com → Create App. Enables Spotify genre enrichment — no user login needed (Client Credentials flow).",
-        "used_for": ["music"],
-        "category": "metadata",
-        "test": "spotify",
-    },
-    {
-        "id": "spotify_client_secret",
-        "label": "Spotify Client Secret",
-        "placeholder": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-        "required": False,
-        "help": "From the same Spotify Developer App as the Client ID above.",
         "used_for": ["music"],
         "category": "metadata",
         "secret": True,

@@ -1,26 +1,21 @@
 """
-Curatarr — MyAnimeList data for anime: the official API v2 when a client id
-is configured, Jikan (the unofficial, keyless scraper) otherwise, behind a
-pause.
+Curatarr — MyAnimeList data for anime, from its official API v2 with this
+install's own client id (MyAnimeList's API agreement wants one per
+application, never shared). Without one, nothing is asked.
 
-Jikan has failed since 2026-08-28: HTTP 504 on every endpoint ("Jikan failed
-to connect to MyAnimeList", jikan-me/jikan-rest#612, no answer from its
-maintainers), and by 2026-10-06 it took no connections at all. Every anime
-AniList could not match waited on it for each run and stayed open, and anime
-reception, which demanded MAL's scores and reviews from Jikan, stood still
-for every title with a MAL id.
+The client id travels in the X-MAL-CLIENT-ID header (a free app at
+myanimelist.net/apiconfig, type "other", no secret). What Curatarr takes:
+scores, rank, popularity and the content rating (facts, not MyAnimeList's
+words), genres, studios and the source material where AniList has none, and
+the synopsis only as the last resort when AniList and TMDB have no text for
+a title (the agreement forbids altering MyAnimeList's content).
 
-The official API needs no user login for public data: the client id travels
-in the X-MAL-CLIENT-ID header (a free app at myanimelist.net/apiconfig, type
-"other", no secret). It carries scores, rank, popularity, genres (themes and
-demographics folded in; split back here), the content rating, studios and
-the source material, but no written reviews. Those stay Jikan's, while it
-answers.
+Jikan, the keyless scraper used before, is gone (2026-12-02): it scraped
+MyAnimeList against its terms and has been down since 2026-08-28.
 """
 from __future__ import annotations
 
 import logging
-import time
 from typing import Callable, Optional
 
 import httpx
@@ -32,17 +27,12 @@ logger = logging.getLogger(__name__)
 API = "https://api.myanimelist.net/v2"
 UNAVAILABLE = object()   # rate-limited, down, or the client id refused: ask again later
 
-# Jikan's pause: this many failures in a row and it is not asked for an hour;
-# one success clears the count.
-JIKAN_PAUSE_AFTER = 3
-JIKAN_PAUSE_S = 3600
-_jikan = {"fails": 0, "until": 0.0}
 _warned: set = set()
 
 _DETAIL_FIELDS = ("id,title,alternative_titles,start_date,start_season,synopsis,mean,rank,"
                   "popularity,num_list_users,num_scoring_users,nsfw,genres,media_type,status,"
                   "num_episodes,source,rating,studios")
-# MAL's own taxonomy: the API returns one "genres" list, Jikan returned four.
+# MAL's own taxonomy: the API returns one "genres" list; split into four here.
 _GENRES = frozenset({"Action", "Adventure", "Avant Garde", "Award Winning", "Boys Love",
                      "Comedy", "Drama", "Fantasy", "Girls Love", "Gourmet", "Horror",
                      "Mystery", "Romance", "Sci-Fi", "Slice of Life", "Sports",
@@ -57,29 +47,9 @@ _STATUS = {"finished_airing": "Finished Airing", "currently_airing": "Currently 
 
 
 def client_id() -> Optional[str]:
-    cid = (settings.MAL_CLIENT_ID or "").strip()
+    cid = settings.mal_key
     return cid or None
 
-
-# ── Jikan's pause ─────────────────────────────────────────────────────────────
-
-def jikan_paused() -> bool:
-    return time.monotonic() < _jikan["until"]
-
-
-def jikan_result(ok: bool) -> None:
-    """Count Jikan's answers: JIKAN_PAUSE_AFTER failures in a row pause it
-    for JIKAN_PAUSE_S; a success clears the count. After a pause the next
-    call is tried once, and one more failure pauses it again."""
-    if ok:
-        _jikan["fails"] = 0
-        return
-    _jikan["fails"] += 1
-    if _jikan["fails"] >= JIKAN_PAUSE_AFTER and not jikan_paused():
-        _jikan["until"] = time.monotonic() + JIKAN_PAUSE_S
-        logger.warning("[mal] Jikan failed %d times in a row: not asked for %d minutes%s",
-                       _jikan["fails"], JIKAN_PAUSE_S // 60,
-                       "" if client_id() else "; a MyAnimeList client id replaces it")
 
 
 # ── the official API ──────────────────────────────────────────────────────────

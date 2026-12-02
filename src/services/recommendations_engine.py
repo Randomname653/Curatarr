@@ -1092,7 +1092,7 @@ async def _get_trending(cat: str) -> list:
             return cached.get("titles") or []
     except Exception as e:
         logger.warning("[trending] cache unreadable for %s - refetching: %s", cat, e)
-    api_key = settings.TMDB_API_KEY
+    api_key = settings.tmdb_key
     if not api_key:
         return []
     if cat == "movie":

@@ -251,11 +251,11 @@ async def _run_spotify(deep: bool = False, task=None) -> bool:
     # whether the queue is empty is how many we got through, not how many
     # answered — the misses are parked by services/music_misses.py now.
     mbid = (r.get("phase1_4_mbid") or {})
-    sp = (r.get("phase1_5_spotify") or {})
+    sp = (r.get("phase2_5_mb_genres") or {})
     lf = (r.get("phase2_lastfm_genres") or {})
     busy = max(
         mbid.get("queried", 0) or 0,
-        sp.get("enriched_plays", 0) or 0,
+        sp.get("filled_plays", 0) or 0,
         lf.get("tracks_queried", 0) or 0,
     )
     # Nothing looked up in any phase: an empty run ("Done: 0 tracks queried
@@ -567,6 +567,14 @@ async def _run_deletion_returns(task=None) -> bool:
     from src.services.deletion_returns import run_daily
     res = await run_daily(task=task)
     return bool(res.get("ok"))
+
+
+async def _run_tmdb_freshness(task=None) -> bool:
+    """Nothing from TMDB older than six months (its API terms): profiles on
+    TMDB data go back into the enrichment queue after 150 days, credit
+    entries no raw answer confirmed for 180 days are removed."""
+    from src.services.tmdb_freshness import run_tmdb_freshness
+    return await run_tmdb_freshness(task=task)
 
 
 async def _run_raw_refresh(deep: bool = False, task=None) -> bool:
@@ -1072,6 +1080,8 @@ def _registry() -> list[Task]:
         # so evidence/zombie-rebuilds never stand on cold rows.
         Task("raw_refresh",      "Raw-cache refresh",    24.0,
              _run_raw_refresh, takes_deep=True, takes_task=True),
+        Task("tmdb_freshness",   "TMDB data under six months", 24.0,
+             _run_tmdb_freshness, takes_task=True),
         Task("custodian_audit",  "Profile audit",        168.0, _run_audit,
              takes_deep=True, takes_task=True),
         # Anime the audit flagged, settled by the TVDB -> AniDB -> AniList

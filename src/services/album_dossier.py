@@ -181,12 +181,12 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
     except Exception as e:
         logger.warning("[album] lyrics line failed: %s", e, exc_info=True)
 
-    if settings.LASTFM_API_KEY:
+    if settings.lastfm_key:
         try:
             async with httpx.AsyncClient(verify=tls_context(), timeout=15) as c:
                 lf = (await lastfm_budget.get(c, {
                     "method": "album.getinfo",
-                    "api_key": settings.LASTFM_API_KEY,
+                    "api_key": settings.lastfm_key,
                     "artist": artist.get("artistName"),
                     "album": alb.get("title"), "format": "json"})).json()
             a = lf.get("album") or {}

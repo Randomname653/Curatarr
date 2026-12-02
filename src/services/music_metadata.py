@@ -451,7 +451,7 @@ async def enrich_album(album_name: str, artist_name: str, mbid: str = None) -> O
     mb_data = await fetch_musicbrainz_album(mbid, album_name, artist_name)
 
     # Last.fm album tags
-    lastfm_key = getattr(settings, "LASTFM_API_KEY", None)
+    lastfm_key = settings.lastfm_key
     lastfm_tags = []
     if lastfm_key:
         try:
@@ -499,7 +499,7 @@ async def enrich_album(album_name: str, artist_name: str, mbid: str = None) -> O
 
 async def fetch_lastfm_artist(artist_name: str) -> Optional[dict]:
     """Fetch Last.fm artist info: tags, similar artists, bio."""
-    lastfm_key = getattr(settings, "LASTFM_API_KEY", None)
+    lastfm_key = settings.lastfm_key
     if not lastfm_key:
         return None
 
@@ -752,7 +752,7 @@ async def enrich_track(title: str, artist: str, album: str = "") -> Optional[dic
     Fetch track-level tags from Last.fm.
     Falls back to artist profile if track not found.
     """
-    lastfm_key = getattr(settings, "LASTFM_API_KEY", None)
+    lastfm_key = settings.lastfm_key
     if not lastfm_key:
         return await enrich_artist(artist)
 

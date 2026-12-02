@@ -182,15 +182,15 @@ async def _phase(user_id, batch=None):
 
 
 _mm_real = (mm.match_spotify_to_plex, mm.resolve_artist_mbids,
-            mm.enrich_music_genres_spotify, mm.enrich_music_genres_lastfm)
+            mm.fill_genres_from_musicbrainz, mm.enrich_music_genres_lastfm)
 mm.match_spotify_to_plex = mm.resolve_artist_mbids = _phase
-mm.enrich_music_genres_spotify = mm.enrich_music_genres_lastfm = _phase
+mm.fill_genres_from_musicbrainz = mm.enrich_music_genres_lastfm = _phase
 try:
     assert state_lease.acquire("music_pipeline_running")   # the endpoint's job
     _, err, sites = guarded(lambda: music._run_music_pipeline(1, 10))
 finally:
     (mm.match_spotify_to_plex, mm.resolve_artist_mbids,
-     mm.enrich_music_genres_spotify, mm.enrich_music_genres_lastfm) = _mm_real
+     mm.fill_genres_from_musicbrainz, mm.enrich_music_genres_lastfm) = _mm_real
 check(f"the pipeline runs no statement on the loop ({err!r}, {sites})", err is None and not sites)
 prog = json.loads(app_state.get_state("music_pipeline_progress") or "{}")
 check("...progress reaches 'done' with the phase counts",

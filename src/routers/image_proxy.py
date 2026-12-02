@@ -245,22 +245,21 @@ _RASTER_EXT = {
 _IMG_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable",
                 "Content-Security-Policy": "sandbox"}
 
-# Deezer's terms bar local copies. The cache only spares its servers, so its
-# pictures live a month on disk and a day in the browser, then are fetched
-# again; every other host keeps the long life (a TMDB poster does not change).
-_SHORT_LIVED_SUFFIXES = ("api.deezer.com", ".dzcdn.net")
-_SHORT_LIVED_MAX_AGE_S = 30 * 86400
-_SHORT_LIVED_HEADERS = {"Cache-Control": "public, max-age=86400",
-                        "Content-Security-Policy": "sandbox"}
+# Deezer's terms (27 October 2026) bar any local copy of its content, images
+# included: its pictures pass through, never written to disk, and the browser
+# is told not to keep them either (the owner's call, 2026-12-02). Every other
+# host keeps the long life (a TMDB poster does not change).
+_PASS_THROUGH_SUFFIXES = ("api.deezer.com", ".dzcdn.net")
+_PASS_THROUGH_HEADERS = {"Cache-Control": "no-store", "Content-Security-Policy": "sandbox"}
 
 
 def _headers_for(host) -> dict:
-    return _SHORT_LIVED_HEADERS if _short_lived(host or "") else _IMG_HEADERS
+    return _PASS_THROUGH_HEADERS if _pass_through(host or "") else _IMG_HEADERS
 
 
-def _short_lived(host: str) -> bool:
+def _pass_through(host: str) -> bool:
     host = (host or "").lower()
-    return any(host == suf.lstrip(".") or host.endswith(suf) for suf in _SHORT_LIVED_SUFFIXES)
+    return any(host == suf.lstrip(".") or host.endswith(suf) for suf in _PASS_THROUGH_SUFFIXES)
 
 
 def _ext_for_ct(ct: str) -> str:
@@ -269,19 +268,22 @@ def _ext_for_ct(ct: str) -> str:
 
 
 def _find_existing(url: str) -> Optional[Path]:
-    """Look for a cached file with any of the supported extensions. A picture
-    from a short-lived host (Deezer) past its age is deleted and counts as a
-    miss, so it is fetched again."""
+    """Look for a cached file with any of the supported extensions. A
+    pass-through host (Deezer) never has one: a file left from before is
+    deleted and counts as a miss."""
     h = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    try:
+        through = _pass_through(httpx.URL(url).host or "")
+    except Exception:  # noqa: BLE001 - an unparsable URL: no exception for it
+        through = False
     for ext in (".jpg", ".png", ".webp", ".gif", ".avif", ""):
         p = _CACHE_DIR / f"{h}{ext}"
         if p.is_file():
-            try:
-                if (_short_lived(httpx.URL(url).host or "")
-                        and time.time() - p.stat().st_mtime > _SHORT_LIVED_MAX_AGE_S):
+            if through:
+                try:
                     p.unlink(missing_ok=True)
-                    return None
-            except OSError:   # raced away or unreadable: a miss, the fetch rewrites it
+                except OSError:
+                    pass
                 return None
             return p
     return None
@@ -427,7 +429,10 @@ async def proxy_image(
             _inflight.pop(src, None)
             raise HTTPException(502, "Upstream image fetch failed")
 
-        # 5. Write cache
+        # 5. Write cache - except for a pass-through host, served from memory
+        if _pass_through(parsed.host or ""):
+            _inflight.pop(src, None)
+            return Response(content=body, media_type=ct, headers=_PASS_THROUGH_HEADERS)
         path = _cache_path(src, ct)
         try:
             await asyncio.to_thread(_store_and_sweep, path, body)

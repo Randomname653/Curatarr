@@ -121,8 +121,8 @@ def test_poster_bytes_are_cached_as_the_immutables_they_are():
     from src.routers import image_proxy as ip
     for host in ("image.tmdb.org", "artworks.thetvdb.com", "coverartarchive.org"):
         assert "max-age=31536000, immutable" in ip._headers_for(host)["Cache-Control"], host
-    # Deezer's terms bar local copies: its pictures are a day in the browser
-    assert "max-age=86400" in ip._headers_for("api.deezer.com")["Cache-Control"]
+    # Deezer's terms bar local copies: its pictures are kept nowhere, not even the browser
+    assert ip._headers_for("api.deezer.com")["Cache-Control"] == "no-store"
 
 
 def test_a_sign_in_in_another_tab_reloads_the_signed_out_tab():

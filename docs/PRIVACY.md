@@ -13,7 +13,9 @@ about it.
 
 The only contacts the project's own code makes are anonymous downloads from
 GitHub (the update check and two anime id lists, below). They carry your IP
-address and nothing else.
+address and nothing else. Each outside service can be switched off in
+Settings → Integrations (`DISABLED_SERVICES`); a service that is off gets no
+request at all.
 
 ## What is stored on your server
 
@@ -24,8 +26,9 @@ Everything lives under `data/` (and your tokens in `.env`), in plain files:
 | Watch and listening history, ratings, taste profile, chat | SQLite and ChromaDB in `data/` | until you delete it |
 | Sign-in tokens, API keys | `.env` | until you change them |
 | Raw answers from outside services | metadata cache | 90 days, then deleted daily |
+| TMDB's data in a title's profile and the credits index | metadata cache, SQLite | under six months (TMDB's terms): refreshed after 150 days, unconfirmed credits removed after 180 |
 | Curatarr's own profile of each title (written by your local model from those answers) | metadata cache | until its sources change |
-| Pictures for the cards | `data/cache/images/` | up to `IMAGE_CACHE_MAX_MB` (1 GB), oldest first; Deezer pictures 30 days |
+| Pictures for the cards | `data/cache/images/` | up to `IMAGE_CACHE_MAX_MB` (1 GB), oldest first; Deezer pictures are never stored (its terms bar local copies) |
 | Logs | `data/logs/` | rotating, 5 MB × 3; API keys are scrubbed before a line is written |
 | Backups | `data/backups/` | nightly copies, rotated; they hold no tokens |
 
@@ -38,13 +41,14 @@ Every outside service, what it is for, exactly what it receives and where
 its key comes from is in [EXTERNAL_SERVICES.md](EXTERNAL_SERVICES.md); the
 setup wizard and Settings → Integrations show the same list. In short:
 
-- **Titles and artist names** go to the metadata services you turn on
-  (TMDB, OMDb, AniList, MyAnimeList or Jikan, Wikipedia, Wikidata,
-  MusicBrainz, Last.fm, Deezer), so they learn what your library holds.
-  OMDb, OpenSubtitles and ListenBrainz are asked by id only.
-- **An imported Spotify listening history** sends the Spotify ids of its
-  tracks to Spotify, and artist and track names to Last.fm for tracks
-  Spotify does not know.
+- **Titles and artist names** go to the metadata services that are on
+  (TMDB, OMDb, AniList, MyAnimeList with your own client id, Wikipedia,
+  Wikidata, MusicBrainz, Deezer; Last.fm only if you switch it on), so they
+  learn what your library holds. OMDb, OpenSubtitles and ListenBrainz are
+  asked by id only.
+- **An imported Spotify listening history** stays on your server: nothing
+  of it goes to Spotify. Its artists get their genres from MusicBrainz (and
+  from Last.fm if you switched that on).
 - **Plex:** the "add to watchlist" button sends the title to plex.tv under
   that member's own account.
 - **Models:** the update check asks the Ollama registry about the names of
