@@ -95,49 +95,49 @@ Condensed release history, newest first.
   [docs/EXTERNAL_SERVICES.md](docs/EXTERNAL_SERVICES.md): every outside service Curatarr
   talks to, what it is for, exactly what it receives, where its key comes from, its terms
   and how to support it. A test now fails when the code reaches a service the list does not
-  name.
+  name (#405).
 - **New:** a **Credits** button in the sidebar, for every member (not only admins): TMDB's
   required notice, Last.fm, MyAnimeList, AniList, MusicBrainz and OMDb as sources, and
   Wikipedia's CC BY-SA 4.0 line, each with a link, as those services' terms ask. The README's
-  credits name MyAnimeList too.
+  credits name MyAnimeList too (#405).
 - **Fixed:** the README's privacy notes now say what was missing: the Ollama registry check, the
   Plex watchlist title and Wrap-Up trailers also leave the server; which services' terms bind
-  your own keys; how long raw answers, finished profiles and pictures are kept.
+  your own keys; how long raw answers, finished profiles and pictures are kept (#405).
 - **New:** [docs/PRIVACY.md](docs/PRIVACY.md): what Curatarr stores and for how long, what leaves your
   server, who is responsible (the person who runs the instance; the project sees nothing), how to
-  delete everything.
+  delete everything (#405).
 - **Fixed:** Last.fm calls keep to Last.fm's terms: two a second (were four), at most
   `LASTFM_MONTHLY_BUDGET` (45,000, under the 50,000 cap) a month, one gate for every caller; when the
   month is spent the work waits. The Last.fm picture host left the image proxy (its licence excludes
-  pictures; nothing used it).
+  pictures; nothing used it) (#405).
 - **Fixed:** Deezer's artist pictures pass through the image proxy and are never stored, on disk or in
-  the browser, as its terms (27 October 2026) ask: no local copy of its content. Other hosts are unchanged.
+  the browser, as its terms (27 October 2026) ask: no local copy of its content. Other hosts are unchanged (#405).
 - **New:** every outside service can be switched off: a tick per service in "Where your data goes"
-  (Settings → Integrations and the setup wizard). A service that is off gets no request at all.
+  (Settings → Integrations and the setup wizard). A service that is off gets no request at all (#405).
 - **Fixed:** Last.fm is off until you switch it on: its API terms need a Last.fm Pro account and allow
   only a temporary cache of 50 MB with no pictures. Music genres now come from MusicBrainz first, also
-  for plays nothing had looked up yet; Last.fm, when on, fills only what MusicBrainz has none for.
+  for plays nothing had looked up yet; Last.fm, when on, fills only what MusicBrainz has none for (#405).
 - **Fixed:** Curatarr no longer asks Spotify's API: its developer terms forbid feeding Spotify content
   to an AI model, and the genres it fetched went into the taste profile the curator reads. The Spotify
-  keys left the setup; an imported Spotify history stays on your server and gets MusicBrainz genres.
+  keys left the setup; an imported Spotify history stays on your server and gets MusicBrainz genres (#405).
 - **Fixed:** Jikan is gone from the code: it scraped MyAnimeList against its terms and has been down since
   August. MyAnimeList is asked only through its official API with your own client id: scores, rank and
   the content rating; its synopsis only when AniList and TMDB have no text (its agreement forbids
   altering its content). An anime only MyAnimeList knew now finds AniList through the offline
-  database's cross-reference (252 of 258 on the owner's library).
+  database's cross-reference (252 of 258 on the owner's library) (#405).
 - **Fixed:** nothing from TMDB is kept longer than its terms allow (six months): a title's profile built
   on TMDB data is rebuilt after 150 days, and credit entries no fresh TMDB answer confirmed for 180 days
   are removed. Where OMDb has a plot, the curator reads that one instead of TMDB's. TMDB can be
-  switched off like every service.
+  switched off like every service (#405).
 - **Fixed:** the anime offline database comes from its continuation (cedya77/anime-offline-database, same
   ODbL licence): the original was archived in July, and Curatarr had downloaded the same frozen file
-  every week since, without any anime from the summer on. The Credits name it with its ODbL notice.
+  every week since, without any anime from the summer on. The Credits name it with its ODbL notice (#405).
 - **Fixed:** the Credits window links the licence of Wikipedia (CC BY-SA 4.0), MusicBrainz
-  (CC BY-NC-SA 3.0) and OMDb (CC BY-NC 4.0), and credits Last.fm as "powered by AudioScrobbler and Last.fm".
+  (CC BY-NC-SA 3.0) and OMDb (CC BY-NC 4.0), and credits Last.fm as "powered by AudioScrobbler and Last.fm" (#405).
 - **Security:** an API key that travels in a URL (TMDB, OMDb, Last.fm take it as `?api_key=`)
   can no longer reach the log: every line and traceback is scrubbed of `api_key=`,
   `apikey=`, `token=` and `client_secret=` values before it is written, and a refused TMDB
-  scene-stills request in the Wrap-Up reports only the status, not the URL that held the key.
+  scene-stills request in the Wrap-Up reports only the status, not the URL that held the key (#405).
 
 ---
 
