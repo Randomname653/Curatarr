@@ -144,7 +144,7 @@ SERVICES: list = [
      "guard": ["webservice.fanart.tv"],
      "hosts": ["webservice.fanart.tv", "assets.fanart.tv"],
      "retention": "The image addresses a week, in memory; the pictures in the image cache like every poster.",
-     "terms_url": None, "attribution": None, "support_url": None},
+     "terms_url": None, "attribution": "Its terms ask no notice. The images' copyright stays with their owners: shown only on the household's own screens, never in a shared slide picture (those carry text only).", "support_url": None},
     # ── accounts and media ──────────────────────────────────────────────────
     {"id": "plex", "name": "plex.tv", "site": "https://www.plex.tv", "logo": "plex", "group": "account",
      "purpose": "Plex sign-in for every member, finding your server, adding to a member's watchlist; "

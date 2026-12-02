@@ -156,6 +156,7 @@ SoulSync) are not listed: they are yours.
 - **Key:** `FANART_API_KEY` ([get one](https://fanart.tv/get-an-api-key/))
 - **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
 - **Kept:** The image addresses a week, in memory; the pictures in the image cache like every poster.
+- **Attribution:** Its terms ask no notice. The images' copyright stays with their owners: shown only on the household's own screens, never in a shared slide picture (those carry text only).
 
 ## Account
 
