@@ -151,11 +151,11 @@ Condensed release history, newest first.
 - **New:** the Wrap-Up gives each medium its number one - your top anime, series, film and artist -
   with the next four, and walks its lists like Spotify's top songs: the first long enough for
   its opening or trailer, then each title with its own picture, colour and music. With a fanart.tv
-  key, series and films get their logo and a series its characters as drawn, cut out.
+  key, series and films get their logo and a series its characters as drawn, cut out (#409).
 - **New:** Wrap-Up slides take their colours from the cover in OKLCH, with an accent that always
   reads, and a slide without fanart has its cover moving slowly behind it. The slide pulses with
   the music's beat, its parts come in one after another, and on a computer the number one's
-  cover stands big beside its words, the top five as a row of covers and the months as a grid.
+  cover stands big beside its words, the top five as a row of covers and the months as a grid (#409).
 - **Fixed:** artists no longer get a namesake's MusicBrainz id, and with it its picture and genres.
   The name search took the first artist of that name (an author for a rapper, a tribute band
   for the artist, a dance trio for a metal band); it no longer guesses between namesakes, and
