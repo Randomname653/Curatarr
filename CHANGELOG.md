@@ -91,6 +91,12 @@ Condensed release history, newest first.
   the curator's source codes ("[I02, F50]") or a title's code where its name belongs; stories
   already written are cleaned too. A chapter about a number no longer borrows another title's
   picture, and Deezer's blank artist picture counts as none (#403).
+- **Fixed:** the Wrap-Up's anime slides show their characters: the AniList and TMDB ids now
+  also come from the enrichment, because Plex names only TVDB for series. A media server that
+  refuses Curatarr (an expired token) no longer keeps the story silent for hours after it is
+  fixed, and the log says when the soundtrack got no answer.
+- **Fixed:** a Wrap-Up slide replaces the last one at once instead of opening over it, and on a
+  computer the story fills the screen instead of a phone-shaped card in the middle.
 - **Fixed:** artists no longer get a namesake's MusicBrainz id, and with it its picture and genres.
   The name search took the first artist of that name (an author for a rapper, a tribute band
   for the artist, a dance trio for a metal band); it no longer guesses between namesakes, and
