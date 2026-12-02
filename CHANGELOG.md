@@ -195,6 +195,9 @@ Condensed release history, newest first.
   backdrop comes from whatever the install has: the arr's fanart, else the media server's own
   picture (behind a signed link, the server's token never reaches the page), else the card keeps
   its colours, so no key is needed for any of it (#414).
+- Behind the scenes: the check that keeps the page from serving files outside its own folder is
+  written the way code scanning recognises (it was correct, the scanner kept flagging it), with
+  tests that try the ways around it (#415).
 
 ---
 

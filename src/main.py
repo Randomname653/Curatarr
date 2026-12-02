@@ -734,12 +734,16 @@ async def catch_all(full_path: str):
     Resolves the requested path under frontend/ and verifies it stays inside
     the frontend root — guards against ``../`` traversal attempts.
     """
-    candidate = (_FRONTEND_ROOT / full_path).resolve()
-    try:
-        candidate.relative_to(_FRONTEND_ROOT)
-    except ValueError:
+    # The path resolved (symlinks, "..") and checked to stay under the
+    # frontend root - spelled as realpath + startswith, the shape code
+    # scanning knows as a guard (#230; Path.resolve + relative_to was the
+    # same check, but it kept the alert open).
+    root = str(_FRONTEND_ROOT)
+    resolved = os.path.realpath(os.path.join(root, full_path))
+    if not resolved.startswith(root + os.sep):
         # Path escaped the frontend root — fall back to SPA index.
         return _index()
+    candidate = Path(resolved)
 
     if candidate == _FRONTEND_ROOT / "index.html":   # the shell, with its build stamp
         return _index()

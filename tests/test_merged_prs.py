@@ -175,7 +175,7 @@ def test_the_spa_root_is_resolved_before_the_containment_check():
     traversal — resolving both sides removes the mismatch."""
     main = (_ROOT / "src/main.py").read_text(encoding="utf-8")
     assert "_FRONTEND_ROOT = frontend_root().resolve()" in main
-    assert "candidate.relative_to(_FRONTEND_ROOT)" in main, "the guard stays"
+    assert "if not resolved.startswith(root + os.sep):" in main, "the guard stays (#230: realpath + startswith)"
 
 
 if __name__ == "__main__":
