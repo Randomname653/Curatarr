@@ -147,7 +147,7 @@ Condensed release history, newest first.
 - **New:** Wrap-Up slides about a series or film lie on its fanart, the wide background Sonarr
   and Radarr already hold, and on a computer its logo stands for the title. With a fanart.tv
   key (Settings → Integrations, optional) a music slide gets the artist's background and logo;
-  only the artist's MusicBrainz id and the key are sent (#406).
+  only the artist's MusicBrainz id and the key are sent; it is listed under where your data goes.
 - **Fixed:** artists no longer get a namesake's MusicBrainz id, and with it its picture and genres.
   The name search took the first artist of that name (an author for a rapper, a tribute band
   for the artist, a dance trio for a metal band); it no longer guesses between namesakes, and
