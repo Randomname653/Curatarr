@@ -198,6 +198,9 @@ Condensed release history, newest first.
 - Behind the scenes: the check that keeps the page from serving files outside its own folder is
   written the way code scanning recognises (it was correct, the scanner kept flagging it), with
   tests that try the ways around it (#415).
+- **Fixed:** the Music card in Knowledge Base counts artists profiled from a play. Their profile is
+  filed under the play, so the card showed most artists as never enriched; it now matches them by
+  name (#416).
 
 ---
 
