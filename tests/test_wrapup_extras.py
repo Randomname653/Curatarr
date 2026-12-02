@@ -24,7 +24,7 @@ conn = app_db()
 
 from src.database.models import User, WatchHistoryEntry  # noqa: E402
 from src.services import milestones  # noqa: E402
-from src.services.wrapup_facts import build_wrapup_facts, facts_hash  # noqa: E402
+from src.services.wrapup_facts import build_wrapup_facts, facts_hash, top_by_type  # noqa: E402
 from src.services.wrapup_story import slice_story  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,6 +72,13 @@ check("the top album: the most hours, its artist, three plays at least",
 check("the extras are presentation: a story written before them is not out of date",
       facts_hash({**f, "extras": {"counts": {"titles": 999}}}) == f["facts_hash"])
 anime = build_wrapup_facts(UID, "anime", "year:2026", now=NOW).get("extras") or {}
+tops = top_by_type(UID, "all", "year:2026", now=NOW)
+check("each medium's own top: the anime, the series, the film and the artists, most played first",
+      [x["title"] for x in tops.get("anime", [])] == ["Starfall Archive"]
+      and [x["title"] for x in tops.get("show", [])] == ["Harbour Lights"]
+      and [x["title"] for x in tops.get("movie", [])] == ["The Lantern Room"]
+      and tops.get("music") and all(x["media_type"] == "music" for x in tops["music"]), tops)
+check("...one medium's story has only its own", set(top_by_type(UID, "anime", "year:2026", now=NOW)) == {"anime"})
 check("one medium counts only its own", anime.get("counts") == {"titles": 1, "series": 1}, anime.get("counts"))
 
 # ── milestones: songs ───────────────────────────────────────────────────────
@@ -118,7 +125,11 @@ if node:
         "tempo": {"hours": 40, "plays": 60, "active_days": 30},
         "top": [{"title": "Starfall Archive", "media_type": "anime", "hours": 12}, {"title": "Harbour Lights", "media_type": "show", "hours": 3},
                 {"title": "The Lantern Room", "media_type": "movie", "hours": 2}],
-        "extras": {"counts": {"titles": 5, "series": 48, "albums": 2}, "since": {"title": "Starfall Archive", "year": 2023},
+        "extras": {"top_by_type": {
+                       "anime": [{"title": "Starfall Archive", "media_type": "anime", "hours": 12},
+                                 {"title": "Paper Moon Club", "media_type": "anime", "hours": 5}],
+                       "music": [{"title": "The Tidewater Band", "media_type": "music", "hours": 1}]},
+                   "counts": {"titles": 5, "series": 48, "albums": 2}, "since": {"title": "Starfall Archive", "year": 2023},
                    "member_since": 2023, "top_album": {"album": "Low Tide", "artist": "The Tidewater Band", "plays": 6, "hours": 0.4}},
         "of_the_month": [{"month": "2026-03", "year": 2026, "title": "Starfall Archive"},
                          {"month": "2026-04", "year": 2026, "title": "Harbour Lights"},
@@ -130,11 +141,22 @@ const window = {matchMedia: () => ({matches: true})}; const document = {};
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const act = (n, ...a) => `data-action="${n}"`; const _posterImg = u => `<img src="${u}">`;
 const countTo = () => {}; const haptic = () => {}; const loc = () => 'en-US'; const proxyImg = u => u; const hydrateStyles = () => {};
-""" + body + "\nconst s = build(%s);\nconsole.log(JSON.stringify(s.map(x => [x.cls, x.html])));\n" % json.dumps(data)
+""" + body + ("\nconst s = build(%s);\nconsole.log(JSON.stringify(s.filter(x => x.cls === 'medium' || x.cls === 'top5')"
+              ".map(x => [x.cls, x.title || null, x.spot || null, x.dwell || null])));"
+              "\nconsole.log(JSON.stringify(s.map(x => [x.cls, x.html])));\n") % json.dumps(data)
     r = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8")
     slides = dict(json.loads(r.stdout.strip().splitlines()[-1])) if r.returncode == 0 else {}
     if r.returncode:
         print(r.stderr[:800])
+    spots = json.loads(r.stdout.strip().splitlines()[-2]) if r.returncode == 0 else []
+    medium_html = "".join(h for c, h in slides_list if c == "medium") if (slides_list := json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else []) else ""
+    check("each medium gets its number one with the rest of its five, walked one by one; the top five "
+          "is walked too; a medium of one title has no walk",
+          spots == [["top5", None, ["Starfall Archive", "Harbour Lights", "The Lantern Room"], 6500 + 2 * 3000 + 1500],
+                    ["medium", "Starfall Archive", ["Starfall Archive", "Paper Moon Club"], 6500 + 3000 + 1500],
+                    ["medium", "The Tidewater Band", None, None]], spots)
+    check("the number one anime's slide names it and lists the next one",
+          'data-spot="1"' in medium_html and "Paper Moon Club" in medium_html, medium_html[:300])
     check("the number one says how many it beat and since when",
           "#1 of 48 · First played in 2023" in slides.get("reveal", ""), slides.get("reveal", "")[-200:])
     check("a year's opening says when the member's story began", "Your story here began in 2023." in slides.get("open", ""))

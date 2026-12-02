@@ -199,8 +199,8 @@ with MetadataCache() as cache:
     cache.set_cache("enriched:movie:556", {"title": "The Lantern Room", "tmdb_id": 888})
 ids = ws.pick(UID, "all", "month:2026-11", now=NOW)["ids"]
 check("an anime finds its AniList id and a series its TMDB id in the enrichment profile",
-      ids.get("Starfall Archive") == {"media_type": "anime", "anilist_id": 4242, "tmdb_id": None}
-      and ids.get("Harbour Lights") == {"media_type": "show", "anilist_id": None, "tmdb_id": 777}, ids)
+      ids.get("Starfall Archive") == {"media_type": "anime", "anilist_id": 4242, "tmdb_id": None, "tvdb_id": None}
+      and ids.get("Harbour Lights") == {"media_type": "show", "anilist_id": None, "tmdb_id": 777, "tvdb_id": None}, ids)
 check("...a profile not enriched yet is not asked", "The Lantern Room" not in ids, ids)
 
 # ── fanart: the arrs' backgrounds and logos, an artist's from fanart.tv ─────
@@ -294,6 +294,25 @@ check("a 429 is waited out as its Retry-After says: nothing more is asked meanwh
 FAN["answer"] = None
 fanart_tv._backoff["until"] = 0.0
 fan_asked.clear()
+tv = fanart_tv.pick_title({
+    "hdtvlogo": [{"url": "https://assets.fanart.tv/fanart/tv/77/hdtvlogo/star-ja.png", "likes": "9", "lang": "ja"},
+                 {"url": "https://assets.fanart.tv/fanart/tv/77/hdtvlogo/star-en.png", "likes": "1", "lang": "en"}],
+    "showbackground": [{"url": "https://assets.fanart.tv/fanart/tv/77/showbackground/bg.jpg", "likes": "3",
+                        "copyright": "Unknown"}],
+    "characterart": [{"url": f"https://assets.fanart.tv/fanart/tv/77/characterart/c{k}.png", "likes": str(k)}
+                     for k in range(6)] + [{"url": "https://elsewhere.example/c.png", "likes": "99"}]}, "tv")
+check("a series from fanart.tv: an English or wordless logo before a better liked Japanese one, its "
+      "background without an unknown credit, four of its drawn characters, only from its CDN",
+      tv == {"logo": "https://assets.fanart.tv/fanart/tv/77/hdtvlogo/star-en.png",
+             "bg": "https://assets.fanart.tv/fanart/tv/77/showbackground/bg.jpg",
+             "cutouts": [f"https://assets.fanart.tv/fanart/tv/77/characterart/c{k}.png" for k in (5, 4, 3, 2)]}, tv)
+check("...a film gets its logo, and never characters", fanart_tv.pick_title({
+    "hdmovielogo": [{"url": "https://assets.fanart.tv/fanart/movies/603/hdmovielogo/m.png"}],
+    "characterart": [{"url": "https://assets.fanart.tv/fanart/movies/603/characterart/x.png"}]}, "movies")
+      == {"logo": "https://assets.fanart.tv/fanart/movies/603/hdmovielogo/m.png"})
+check("...asked only by a numeric id of a known kind",
+      asyncio.run(fanart_tv.title("tv", "../1", client=fan_client)) == {}
+      and asyncio.run(fanart_tv.title("people", 5, client=fan_client)) == {})
 _was_off = settings.DISABLED_SERVICES
 settings.DISABLED_SERVICES = "fanart"
 check("fanart.tv switched off in Settings -> Integrations: nothing is asked, key or not",

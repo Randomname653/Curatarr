@@ -151,8 +151,8 @@ SoulSync) are not listed: they are yours.
 
 ### [fanart.tv](https://fanart.tv)
 
-- **For:** An artist's wide background and logo on the Wrap-Up's music slides.
-- **Sends:** The artist's MusicBrainz id; your fanart.tv key (personal or project), in a header.
+- **For:** The Wrap-Up's pictures: an artist's wide background and logo; a series' or film's logo and background; a series' characters as drawn.
+- **Sends:** The artist's MusicBrainz id, a series' TheTVDB id or a film's TMDB id; your fanart.tv key (personal or project), in a header.
 - **Key:** `FANART_API_KEY` ([get one](https://fanart.tv/get-an-api-key/))
 - **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
 - **Kept:** The image addresses a week, in memory; the pictures in the image cache like every poster.

@@ -2019,6 +2019,7 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
   .wus-frame .wus-stage { max-width: calc(118 * var(--u)); }
   .wus-frame .wus-collage { inset: 14% 5% 10% auto; width: 50%; }
   .wus-frame .wus-card { width: calc(36 * var(--u)); }
+  .wus-frame .wus-cutouts { width: 50%; height: 86%; opacity: 1; }
   .wus-frame .wus-logo { display: block; max-width: calc(70 * var(--u)); max-height: calc(24 * var(--u)); object-fit: contain;
     object-position: left center; filter: drop-shadow(0 2px 10px color-mix(in srgb, black 45%, transparent)); }
   .wus-frame .wus-h.is-logo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
@@ -2152,6 +2153,37 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-slide.has-art .wus-deco::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(to right, var(--wus-bg) 30%, transparent 85%); }
 @media (prefers-reduced-motion: reduce) { .wus-card { animation: none; } }
+/* What lies behind a slide about a title (wrapup_story.js _backdrop): one
+   layer, replaced as a list slide's spotlight moves on. */
+.wus-bd { position: absolute; inset: 0; }
+/* A list slide walks its rows: the lit one stands out, the others step back,
+   and the slide's colour follows the lit title. */
+.wus-slide.is-spot { transition: background-color .6s ease; }
+.wus-slide.is-spot [data-spot] { transition: opacity .35s ease, transform .35s ease; }
+.wus-slide.is-spot [data-spot]:not(.is-lit) { opacity: .45; }
+.wus-slide.is-spot [data-spot].is-lit { transform: translateX(calc(1.2 * var(--u))); }
+.wus-slide.is-spot .wus-mlist-one.is-lit { transform: none; }
+/* Each medium's number one with its next four. */
+.wus-mlist { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column;
+  gap: calc(2.2 * var(--u)); }
+.wus-mlist > li:not(.wus-mlist-one) { display: grid; grid-template-columns: calc(8 * var(--u)) 1fr auto; align-items: center;
+  gap: calc(2.6 * var(--u)); }
+.wus-mlist-one { display: flex; flex-direction: column; align-items: flex-start; gap: calc(2.4 * var(--u));
+  margin-bottom: calc(1.6 * var(--u)); }
+.wus-mlist-one .wus-n { font-size: calc(17 * var(--u)); }
+.wus-slide .wus-mlist-one .poster-img { width: calc(26 * var(--u)) !important; }
+/* A video waits under the fanart until it plays. */
+.wus-bgvid.is-wait { opacity: 0 !important; }
+.wus-bgvid { transition: opacity .6s ease; }
+/* A series' characters as drawn, cut out (fanart.tv characterart). */
+.wus-cutouts { position: absolute; right: 0; bottom: 0; width: 62%; height: 72%; display: flex; align-items: flex-end;
+  justify-content: flex-end; opacity: .5; }
+.wus-cut { height: 100%; max-width: 60%; object-fit: contain; object-position: bottom; margin-left: -14%;
+  filter: drop-shadow(0 calc(1 * var(--u)) calc(3 * var(--u)) color-mix(in srgb, black 45%, transparent));
+  animation: wusCut .7s cubic-bezier(.22, 1, .36, 1) both; animation-delay: calc(var(--i, 0) * 120ms + 100ms); }
+@keyframes wusCut { from { transform: translateY(12%); opacity: 0; } }
+.wus-slide.has-cutouts .wus-rings, .wus-slide.has-cutouts .wus-dots, .wus-slide.has-cutouts .wus-mq { display: none; }
+@media (prefers-reduced-motion: reduce) { .wus-cut { animation: none; } }
 /* A title's fanart behind its slide, dimmed into the slide's colour; the
    collage of characters lies on top of it. */
 .wus-fanart { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .38; }

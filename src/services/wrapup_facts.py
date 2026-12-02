@@ -302,6 +302,38 @@ def _with_ids(db, items: list) -> list:
     return out
 
 
+TOP_PER_TYPE = 5
+
+
+def top_by_type(user_id: int, scope: str, period_key: str, now: Optional[datetime] = None) -> dict:
+    """{media_type: [{"title", "media_type", "hours", "plays", "tmdb_id"}]}:
+    each medium's five most played titles (an artist for music), for the
+    story's "your number one anime" moments - the overall top five of a
+    music year held no anime at all (owner's data, 2026-12). Presentation
+    only: attached to the stored facts' extras, never hashed. Blocking."""
+    from sqlalchemy import func
+    from src.database.models import WatchHistoryEntry as W
+    from src.database.connection import get_db_session
+    from src.services.user_time import user_zone_by_id
+    now = now or datetime.utcnow()
+    period = resolve_period(period_key, now, user_zone_by_id(user_id))
+    ms = played_ms_sql(W)
+    key = func.coalesce(W.series_title, W.title)
+    out: dict = {}
+    with get_db_session() as db:
+        orphaned.include(db)
+        for mt in scope_types(scope):
+            rows = (db.query(key, func.sum(ms), func.count(), func.max(W.tmdb_id))
+                    .filter(W.user_id == user_id, W.viewed_at >= period.start, W.viewed_at < period.end,
+                            W.media_type == mt, a_play(W))
+                    .group_by(key).order_by(func.sum(ms).desc()).limit(TOP_PER_TYPE).all())
+            items = [{"title": k, "media_type": mt, "hours": _h(v), "plays": int(n), "tmdb_id": tmdb}
+                     for k, v, n, tmdb in rows if k and v]
+            if items:
+                out[mt] = items
+    return out
+
+
 # ── the collector ───────────────────────────────────────────────────────────
 
 def build_wrapup_facts(user_id: int, scope: str, period_key: str,

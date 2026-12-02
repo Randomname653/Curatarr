@@ -1,5 +1,7 @@
-"""fanart.tv: an artist's wide background and logo, for the Wrap-Up's music
-slides (since Lidarr went off, music has only small artist photos).
+"""fanart.tv: pictures for the Wrap-Up's slides - an artist's wide background
+and logo (since Lidarr went off, music has only small artist photos), a
+film's or series' logo, and a series' characters as drawn, cut out
+("characterart": anime and cartoons, never a cast photo).
 
 Sends: the artist's MusicBrainz id and the key from Settings -> Integrations
 (FANART_API_KEY). Without a key nothing is asked. fanart.tv's API docs (v3.2,
@@ -21,10 +23,13 @@ import httpx
 logger = logging.getLogger(__name__)
 
 API = "https://webservice.fanart.tv/v3.2/music/{mbid}"
+API_TITLE = "https://webservice.fanart.tv/v3.2/{kind}/{id}"     # kind: tv (TheTVDB id) | movies (TMDB id)
 MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-# The only images taken: an artist's background or HD logo on fanart.tv's CDN.
-IMAGE = re.compile(r"https://assets[.]fanart[.]tv/fanart/music/[0-9a-f-]{36}/(?:artistbackground|hdmusiclogo)/"
-                   r"[A-Za-z0-9_.()%-]+[.](?:jpg|jpeg|png)")
+# The only images taken: these kinds, on fanart.tv's CDN.
+IMAGE = re.compile(r"https://assets[.]fanart[.]tv/fanart/(?:music/[0-9a-f-]{36}|tv/[0-9]+|movies/[0-9]+)/"
+                   r"(?:artistbackground|hdmusiclogo|hdtvlogo|clearlogo|hdmovielogo|characterart|"
+                   r"showbackground|moviebackground)/[A-Za-z0-9_.()%-]+[.](?:jpg|jpeg|png)")
+_LANGS = ("en", "00", "")          # a logo in English or without words first
 _UA = "Curatarr/1.0 (self-hosted media curation)"
 _TTL_S, _MISS_TTL_S = 7 * 24 * 3600, 6 * 3600
 _cache: dict = {}
@@ -32,8 +37,9 @@ _param: dict = {"name": None}      # "client-key" or "api-key", once one worked
 _backoff = {"until": 0.0}          # a 429's Retry-After
 
 
-def _best(rows) -> Optional[str]:
-    """The most liked image of a list, as an https URL on fanart.tv's CDN."""
+def _ranked(rows) -> list:
+    """The images of a list as https URLs on fanart.tv's CDN, a wordless or
+    English one before another language, then the most liked first."""
     good = []
     for r in rows or []:
         url = str((r or {}).get("url") or "")
@@ -44,8 +50,13 @@ def _best(rows) -> Optional[str]:
                 likes = int(r.get("likes") or 0)
             except (TypeError, ValueError):
                 likes = 0
-            good.append((-likes, url))
-    return min(good)[1] if good else None
+            good.append((str(r.get("lang") or "") not in _LANGS, -likes, url))
+    return [u for _l, _n, u in sorted(good)]
+
+
+def _best(rows) -> Optional[str]:
+    ranked = _ranked(rows)
+    return ranked[0] if ranked else None
 
 
 def _credit(rows, url) -> Optional[str]:
@@ -74,15 +85,52 @@ def pick(body: dict) -> dict:
     return out
 
 
+def pick_title(body: dict, kind: str) -> dict:
+    """{"bg"?, "bg_credit"?, "logo"?, "cutouts"?} from fanart.tv's answer for
+    a series (kind "tv") or a film ("movies"). Pure."""
+    body = body or {}
+    out: dict = {}
+    bg_rows = body.get("showbackground" if kind == "tv" else "moviebackground")
+    bg = _best(bg_rows)
+    if bg:
+        out["bg"] = bg
+        credit = _credit(bg_rows, bg)
+        if credit:
+            out["bg_credit"] = credit
+    logo = _best(body.get("hdtvlogo") or body.get("clearlogo")) if kind == "tv" else _best(body.get("hdmovielogo"))
+    if logo:
+        out["logo"] = logo
+    if kind == "tv":
+        cut = _ranked(body.get("characterart"))[:4]
+        if cut:
+            out["cutouts"] = cut
+    return out
+
+
+async def title(kind: str, id_, client: Optional[httpx.AsyncClient] = None) -> dict:
+    """A series' (TheTVDB id) or film's (TMDB id) pictures, as pick_title; {}
+    without a key or an id. Sends: the id and the key."""
+    if kind not in ("tv", "movies") or not str(id_ or "").isdigit() or not int(id_):
+        return {}
+    return await _fetch(f"{kind}:{int(id_)}", API_TITLE.format(kind=kind, id=int(id_)),
+                        lambda body: pick_title(body, kind), client)
+
+
 async def artist(mbid: str, client: Optional[httpx.AsyncClient] = None) -> dict:
     """The artist's background and logo, {"bg"?, "logo"?}, or {} (no key,
     no id, nothing there, the service away). Kept a week, a miss 6 hours."""
+    mbid = str(mbid or "").lower()
+    if not MBID.fullmatch(mbid):
+        return {}
+    return await _fetch(mbid, API.format(mbid=mbid), pick, client)
+
+
+async def _fetch(cache_key: str, url: str, parse, client: Optional[httpx.AsyncClient]) -> dict:
     from src.config import settings
     key_ = (settings.fanart_key or "").strip()   # empty when switched off
-    mbid = str(mbid or "").lower()
-    if not key_ or not MBID.fullmatch(mbid):
+    if not key_:
         return {}
-    hit = _cache.get(mbid)
+    hit = _cache.get(cache_key)
     if hit and time.monotonic() - hit[0] < (_TTL_S if hit[1] else _MISS_TTL_S):
         return dict(hit[1])
     if time.monotonic() < _backoff["until"]:
@@ -93,8 +141,7 @@ async def artist(mbid: str, client: Optional[httpx.AsyncClient] = None) -> dict:
     try:
         order = [_param["name"]] if _param["name"] else ["client-key", "api-key"]
         for name in order:
-            r = await client.get(API.format(mbid=mbid),
-                                 headers={name: key_, "User-Agent": _UA, "Accept": "application/json"})
+            r = await client.get(url, headers={name: key_, "User-Agent": _UA, "Accept": "application/json"})
             if r.status_code == 429:
                 try:
                     wait = min(3600.0, max(1.0, float(r.headers.get("retry-after") or 60)))
@@ -104,18 +151,18 @@ async def artist(mbid: str, client: Optional[httpx.AsyncClient] = None) -> dict:
                 return {}
             if r.status_code == 401 and name != order[-1]:
                 continue               # not a personal key: try it as a project one
-            if r.status_code == 404:   # fanart.tv has nothing for this artist
-                _cache[mbid] = (time.monotonic(), {})
+            if r.status_code == 404:   # fanart.tv has nothing for it
+                _cache[cache_key] = (time.monotonic(), {})
                 return {}
             r.raise_for_status()
             _param["name"] = name
-            got = pick(r.json())
-            _cache[mbid] = (time.monotonic(), got)
+            got = parse(r.json())
+            _cache[cache_key] = (time.monotonic(), got)
             return dict(got)
         return {}
     except Exception as e:   # noqa: BLE001 - no fanart: the slide keeps its colours
         # not kept: a wrong key or an outage must not outlast its fix
-        logger.debug("[fanart] %s: %s", mbid, e)
+        logger.debug("[fanart] %s: %s", cache_key, e)
         return {}
     finally:
         if own:

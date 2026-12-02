@@ -26,7 +26,8 @@ export function dwellMs(html) {
 const REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : {matches: false};
 const HOLD_MS = 400;
 const st = {slides: [], i: 0, timer: null, paused: false, el: null, data: null, answered: null, downAt: 0,
-            left: null, startedAt: 0, tap: null, hiddenPause: false, plan: null, playing: null, npTimer: null};
+            left: null, startedAt: 0, tap: null, hiddenPause: false, plan: null, playing: null, npTimer: null,
+            spotK: -1, spotTimer: null};
 
 // ── colours from the art ────────────────────────────────────────────────────
 // Spotify and Apple paint each slide in its cover's colour. A 32x32 draw of
@@ -453,10 +454,30 @@ function build(d) {
   // Spotify's block: the number one, then the five it led (Top Songs, Top Artists).
   if (top.length >= 3) {
     out.push({cls: 'top5', share: top.slice(0, 5).map((x, i) => `${i + 1}. ${x.title}`).join(' · '),
+      ..._spotOf(top.slice(0, 5)),
       html: `<div class="wus-eyebrow">${period}</div><h2 class="wus-h">${th('story.top5')}</h2>
-        <ol class="wus-top5">${top.slice(0, 5).map((x, i) => `<li><span class="wus-top5-n">${i + 1}</span>
+        <ol class="wus-top5">${top.slice(0, 5).map((x, i) => `<li data-spot="${i}"><span class="wus-top5-n">${i + 1}</span>
           ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 44, x.media_type === 'music' ? 44 : 66, x.media_type === 'music') : '<span class="wus-top5-ph"></span>'}
           <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}</ol>`});
+  }
+  // Each medium's number one, with its next four (Spotify's "top artists"):
+  // the overall top five of a music year held no anime, so an anime's
+  // opening and characters never had a slide (owner, 2026-12-02).
+  const tops = ex.top_by_type || {};
+  for (const mt of MEDIUM_ORDER) {
+    const list = tops[mt] || [];
+    if (!list.length || (top.length && top.slice(0, 5).every(x => x.media_type === mt))) continue;
+    const one = list[0], poster = (f.posters || {})[one.title];
+    out.push({cls: 'medium', title: one.title, art: poster, ..._spotOf(list),
+      share: `${t(`story.medium_one.${mt}`)}: ${one.title}`,
+      html: `<div class="wus-eyebrow">${th(`story.medium_one.${mt}`)}</div>
+        <ol class="wus-mlist">
+          <li data-spot="0" class="wus-mlist-one">${poster ? _posterImg(poster, 140, mt === 'music' ? 140 : 210, mt === 'music') : ''}
+            <h2 class="wus-h">${_s(one.title)}</h2>
+            <div class="wus-big"><span class="wus-n" data-count="${Math.round(one.hours)}">${Math.round(one.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(one.hours)})}</span></div></li>
+          ${list.slice(1).map((x, i) => `<li data-spot="${i + 1}"><span class="wus-top5-n">${i + 2}</span>
+            <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}
+        </ol>`});
   }
   const al = ex.top_album;
   if (al?.album) {
@@ -567,6 +588,17 @@ function build(d) {
 // A slide replaces the last one at once, in its own colours, and only its
 // content moves in: two slides seen at the same time read as a glitch
 // (owner, 2026-12-02 - the circle reveal and the fade showed both).
+
+// A list slide walks its rows like Spotify's top songs: the first one long
+// enough for its opening or trailer, each next one with its own picture,
+// colour and music.
+const SPOT_FIRST_MS = 6500, SPOT_MS = 3000;
+const MEDIUM_ORDER = ['anime', 'show', 'movie', 'music'];
+/** The spotlight of a list slide: its titles and the time it needs. */
+function _spotOf(items) {
+  const spot = items.map(x => x.title).filter(Boolean);
+  return spot.length > 1 ? {spot, dwell: SPOT_FIRST_MS + (spot.length - 1) * SPOT_MS + 1500} : {};
+}
 // A speaker; .is-off on the button strikes it through (CSS).
 const SPEAKER = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
   + '<path d="M11 5 6 9H3v6h3l5 4z"/><path class="wus-sound-on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'
@@ -579,7 +611,7 @@ function _show(dir) {
   clearTimeout(st.timer);
   st.left = null;
   const sl = st.slides[st.i];
-  const dwell = dwellMs(sl.html);
+  const dwell = sl.dwell || dwellMs(sl.html);
   const bars = el.querySelector('.wus-bars');
   _vars(bars, {'--dwell': `${dwell}ms`});
   bars.innerHTML = st.slides.map((_, k) => `<i class="wus-seg${k < st.i ? ' is-done'
@@ -597,10 +629,30 @@ function _show(dir) {
   el.querySelector('.wus-share-btn')?.toggleAttribute('hidden', !sl.share);
   slide.querySelectorAll('.wus-n[data-count]').forEach(n => { n.textContent = '0'; countTo(n, +n.dataset.count, 900); });
   if (st.answered != null && sl.cls === 'quiz') _quizResult();
-  if (!sl.hold && !REDUCED.matches) _arm(dwellMs(sl.html));
+  if (!sl.hold && !REDUCED.matches) _arm(dwell);
   if (dir) whoosh();
+  clearTimeout(st.spotTimer);
+  st.spotK = -1;
+  if (sl.spot && !REDUCED.matches) { _spot(0); return; }
   quietMusic(_backdrop(slide, sl));
   _music();
+}
+
+// One step of a list slide's spotlight (_spotOf): the row lights up, and the
+// slide takes that title's picture, colour and music.
+function _spot(k) {
+  const sl = st.slides[st.i], slide = _current();
+  if (!sl?.spot || !slide || k >= sl.spot.length) return;
+  st.spotK = k;
+  slide.querySelectorAll('[data-spot]').forEach(li => li.classList.toggle('is-lit', +li.dataset.spot === k));
+  slide.classList.add('is-spot');
+  const title = sl.spot[k];
+  const poster = (st.data?.facts?.posters || {})[title];
+  _paint(slide, poster || st.plan?.fanart?.[title]?.bg);
+  quietMusic(_backdrop(slide, sl, title, {video: k === 0}));
+  _music(title);
+  clearTimeout(st.spotTimer);
+  if (k + 1 < sl.spot.length && !st.paused) st.spotTimer = setTimeout(() => _spot(k + 1), k === 0 ? SPOT_FIRST_MS : SPOT_MS);
 }
 
 // What moves behind a slide about a title (services/wrapup_openings,
@@ -609,61 +661,75 @@ function _show(dir) {
 // title's characters as AniList draws them, or its scenes, as a collage of
 // five tilted cards, over its fanart (a wide background: Sonarr/Radarr, an
 // artist's from fanart.tv). Never a cast photo. Returns whether an opening plays.
-function _backdrop(slide, sl) {
-  if (!slide || !sl?.title || !st.plan || slide.dataset.backdrop) return slide?.dataset.backdrop === 'opening';
-  const op = st.plan.openings?.[sl.title], tr = st.plan.trailers?.[sl.title], art = st.plan.art?.[sl.title];
-  const fa = st.plan.fanart?.[sl.title];
+const _BD_CLASSES = ['has-video', 'is-opening-video', 'is-trailer', 'has-fanart', 'has-art', 'has-cutouts'];
+function _img(cls, url, k = null) {
+  const img = document.createElement('img');
+  img.className = cls;
+  img.alt = '';
+  img.decoding = 'async';
+  img.src = proxyImg(url);
+  if (k != null) img.dataset.style = `--i:${k}`;
+  return img;
+}
+function _backdrop(slide, sl, title = sl?.title, {video = true} = {}) {
+  if (!slide || !title || !st.plan) return false;
   const deco = slide.querySelector('.wus-deco');
   if (!deco) return false;
-  if (fa?.logo) _logo(slide, sl.title, fa.logo);
-  if ((op || tr) && !REDUCED.matches) {
-    const v = document.createElement('video');
-    v.className = 'wus-bgvid';
-    v.loop = true; v.playsInline = true; v.preload = 'auto';
-    v.muted = !op || !soundOn();
-    v.setAttribute('aria-hidden', 'true');
-    v.src = `${(op || tr).url}#t=${Math.max(0, +(op || tr).start || 0)}`;
-    slide.classList.add('has-video', op ? 'is-opening-video' : 'is-trailer');
-    slide.dataset.backdrop = op ? 'opening' : 'trailer';
-    deco.prepend(v);
-    if (!st.paused) {
-      v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });   // no sound allowed: muted
-    }
-    return !!op && !v.muted;
-  }
-  if (fa?.bg) {
-    slide.dataset.backdrop = 'fanart';
+  if (slide.dataset.backdrop === title) return slide.dataset.opening === '1';
+  // a spotlight moving on: the last title's pictures and video go
+  const last = deco.querySelector('.wus-bd');
+  last?.querySelectorAll('video').forEach(v => v.pause());
+  last?.remove();
+  slide.classList.remove(..._BD_CLASSES);
+  slide.dataset.backdrop = title;
+  slide.dataset.opening = '';
+  const op = st.plan.openings?.[title], tr = st.plan.trailers?.[title], art = st.plan.art?.[title];
+  const fa = st.plan.fanart?.[title] || {};
+  const bd = document.createElement('div');
+  bd.className = 'wus-bd';
+  bd.setAttribute('aria-hidden', 'true');
+  deco.prepend(bd);
+  if (fa.logo && title === sl.title) _logo(slide, title, fa.logo);
+  // the fanart first: it stands at once, under a video until that plays
+  if (fa.bg) {
     slide.classList.add('has-fanart');
-    const img = document.createElement('img');
-    img.className = 'wus-fanart';
-    img.alt = '';
-    img.decoding = 'async';
-    img.setAttribute('aria-hidden', 'true');
-    img.src = proxyImg(fa.bg);
-    deco.prepend(img);
+    bd.appendChild(_img('wus-fanart', fa.bg));
     if (fa.bg_credit) {             // the holder fanart.tv recorded for the picture
       const c = document.createElement('span');
       c.className = 'wus-credit';
       c.textContent = `© ${fa.bg_credit}`;
-      deco.appendChild(c);
+      bd.appendChild(c);
     }
   }
-  if (art?.length) {
-    slide.dataset.backdrop = 'art';
+  if ((op || tr) && video && !REDUCED.matches) {
+    const v = document.createElement('video');
+    v.className = 'wus-bgvid is-wait';
+    v.loop = true; v.playsInline = true; v.preload = 'auto';
+    v.muted = !op || !soundOn();
+    v.src = `${(op || tr).url}#t=${Math.max(0, +(op || tr).start || 0)}`;
+    v.addEventListener('playing', () => v.classList.remove('is-wait'), {once: true});
+    slide.classList.add('has-video', op ? 'is-opening-video' : 'is-trailer');
+    bd.appendChild(v);
+    if (!st.paused) {
+      v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });   // no sound allowed: muted
+    }
+    slide.dataset.opening = op && !v.muted ? '1' : '';
+    return !!op && !v.muted;
+  }
+  // characters: fanart.tv's cut-outs as drawn, else AniList's cards, else scenes
+  if (fa.cutouts?.length) {
+    slide.classList.add('has-cutouts');
+    const wrap = document.createElement('div');
+    wrap.className = 'wus-cutouts';
+    fa.cutouts.slice(0, 3).forEach((u, k) => wrap.appendChild(_img('wus-cut', u, k)));
+    bd.appendChild(wrap);
+    hydrateStyles(wrap);
+  } else if (art?.length) {
     slide.classList.add('has-art');
     const wrap = document.createElement('div');
     wrap.className = 'wus-collage';
-    wrap.setAttribute('aria-hidden', 'true');
-    art.slice(0, 5).forEach((u, k) => {
-      const img = document.createElement('img');
-      img.className = 'wus-card';
-      img.alt = '';
-      img.decoding = 'async';
-      img.src = proxyImg(u);
-      img.dataset.style = `--i:${k}`;
-      wrap.appendChild(img);
-    });
-    deco.prepend(wrap);
+    art.slice(0, 5).forEach((u, k) => wrap.appendChild(_img('wus-card', u, k)));
+    bd.appendChild(wrap);
     hydrateStyles(wrap);
   }
   return false;
@@ -686,8 +752,9 @@ function _logo(slide, title, url) {
 
 // This slide's music (wrapup_sound.musicFor), and a moment's "now playing"
 // when it changes to a song with a name.
-function _music() {
-  const m = musicFor(st.slides[st.i], st.i, st.plan);
+function _music(title) {
+  const sl = st.slides[st.i];
+  const m = musicFor(title ? {...sl, title} : sl, st.i, st.plan);
   if (!m) return;
   const changed = m.url !== st.playing;
   st.playing = m.url;
@@ -743,6 +810,11 @@ function _hold(on) {
     if (on) a.pause(); else a.play();
   }
   st.el.querySelectorAll('.wus-bgvid').forEach(v => (on ? v.pause() : v.play().catch(() => {})));
+  clearTimeout(st.spotTimer);
+  const sl = st.slides[st.i];
+  if (!on && sl?.spot && st.spotK >= 0 && st.spotK + 1 < sl.spot.length && !REDUCED.matches) {
+    st.spotTimer = setTimeout(() => _spot(st.spotK + 1), SPOT_MS);
+  }
   if (on) {
     clearTimeout(st.timer);
     if (st.left != null) st.left = Math.max(0, st.left - (Date.now() - st.startedAt));
@@ -886,8 +958,14 @@ export function playStory(data) {
     loadSoundPlan(f.scope, f.period.key).then(plan => {
       if (st.data !== data || !st.el) return;
       st.plan = plan;
-      quietMusic(_backdrop(_current(), st.slides[st.i]));
-      _music();
+      const sl = st.slides[st.i];
+      if (sl?.spot && st.spotK >= 0) {
+        quietMusic(_backdrop(_current(), sl, sl.spot[st.spotK], {video: st.spotK === 0}));
+        _music(sl.spot[st.spotK]);
+      } else {
+        quietMusic(_backdrop(_current(), sl));
+        _music();
+      }
     });
   }
   const el = document.createElement('div');
@@ -927,6 +1005,7 @@ export function playStory(data) {
 
 export function closeWrapupStory() {
   clearTimeout(st.timer);
+  clearTimeout(st.spotTimer);
   document.removeEventListener('keydown', _key);
   document.removeEventListener('visibilitychange', _visibility);
   if (st.el) stopSound();
