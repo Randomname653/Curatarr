@@ -47,7 +47,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Posters and pictures your Sonarr and Radarr point to, through Curatarr's image proxy.
 - **Sends:** Nothing but the image's address, which Sonarr or Radarr gave.
 - **Key:** none
-- **Off:** no switch
+- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
 
 ## Anime
 

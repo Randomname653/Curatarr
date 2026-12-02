@@ -133,7 +133,8 @@ SERVICES: list = [
      "group": "metadata",
      "purpose": "Posters and pictures your Sonarr and Radarr point to, through Curatarr's image proxy.",
      "sends": "Nothing but the image's address, which Sonarr or Radarr gave.",
-     "key": None, "key_url": None, "switch": None,
+     "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
+     "guard": ["artworks.thetvdb.com", "assets.fanart.tv"],
      "hosts": ["artworks.thetvdb.com", "assets.fanart.tv"],
      "terms_url": None, "attribution": None, "support_url": None},
     # ── accounts and media ──────────────────────────────────────────────────
