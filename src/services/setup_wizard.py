@@ -388,7 +388,7 @@ SECRET_KEYS = frozenset({
     "plex_token", "jellyfin_api_key", "jwt_secret", "radarr_api_key", "sonarr_api_key",
     "lidarr_api_key", "tmdb_api_key", "omdb_api_key", "lastfm_api_key",
     "soulsync_api_key", "shoko_api_key", "listenbrainz_token",
-    "opensubtitles_api_key", "opensubtitles_password", "mal_client_id",
+    "opensubtitles_api_key", "opensubtitles_password", "mal_client_id", "fanart_api_key",
 })
 
 
@@ -450,6 +450,7 @@ def current_env_config() -> dict:
         "wrapup_openings":       bool(getattr(s, "WRAPUP_OPENINGS", False)),
         "wrapup_characters":     bool(getattr(s, "WRAPUP_CHARACTERS", True)),
         "disabled_services":     str(getattr(s, "DISABLED_SERVICES", "lastfm") or ""),
+        "fanart_api_key":        getattr(s, "FANART_API_KEY", None) or "",
         "llm_cpu_threads":       int(getattr(s, "LLM_CPU_THREADS", 6)),
         "llm_cpu_min_free_mb":   int(getattr(s, "LLM_CPU_MIN_FREE_MB", 12000)),
         "jwt_secret":            s.effective_jwt_secret,
@@ -640,6 +641,7 @@ def write_env(config: dict) -> None:
         # Outside services switched off (services/external_services): only
         # known ids reach the file, whatever the request carried.
         f"DISABLED_SERVICES={_disabled_line(config.get('disabled_services', getattr(_live_settings(), 'DISABLED_SERVICES', 'lastfm')))}",
+        f"FANART_API_KEY={_plain(config.get('fanart_api_key', getattr(_live_settings(), 'FANART_API_KEY', None) or ''))}",
         f"LLM_CPU_THREADS={config.get('llm_cpu_threads', getattr(_live_settings(), 'LLM_CPU_THREADS', 6))}",
         f"LLM_CPU_MIN_FREE_MB={config.get('llm_cpu_min_free_mb', getattr(_live_settings(), 'LLM_CPU_MIN_FREE_MB', 12000))}",
         "",
@@ -1226,6 +1228,18 @@ SETUP_FIELDS = [
         "help": ("A title's slide shows its characters as AniList draws them, or its scenes from "
                  "TMDB - never a cast photo. Sent: the AniList or TMDB id (docs/EXTERNAL_SERVICES.md)."),
         "category": "metadata",
+    },
+    {
+        "id": "fanart_api_key",
+        "label": "fanart.tv API key",
+        "placeholder": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "required": False,
+        "help": ("Optional. Your personal key from fanart.tv (or a project key). The Wrap-Up's music "
+                 "slides get the artist's wide background and logo. Sent: the artist's MusicBrainz id "
+                 "and the key, in a header."),
+        "used_for": ["music"],
+        "category": "metadata",
+        "secret": True,
     },
     {
         "id": "llm_cpu_lane",

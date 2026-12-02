@@ -409,6 +409,10 @@ class Settings(BaseSettings):
     # docs say nothing on it; docs/EXTERNAL_SERVICES.md).
     WRAPUP_OPENINGS: bool = False
     WRAPUP_CHARACTERS: bool = True
+    # fanart.tv (services/fanart_tv): an artist's wide background and logo on
+    # the Wrap-Up's music slides. A personal or a project key; sent with the
+    # artist's MusicBrainz id. Without one nothing is asked.
+    FANART_API_KEY: Optional[str] = None
     # The nightly DB backup (data/backups) holds no tokens: users' Plex tokens
     # are blanked in the copy. Its files are 0600 like the live database;
     # true makes them 0640, readable by the app's group - for a NAS user in
@@ -482,6 +486,10 @@ class Settings(BaseSettings):
     @property
     def opensubtitles_key(self) -> str:
         return self._key("opensubtitles", self.OPENSUBTITLES_API_KEY)
+
+    @property
+    def fanart_key(self) -> str:
+        return self._key("fanart", self.FANART_API_KEY)
 
     @property
     def effective_plex_url(self) -> str:

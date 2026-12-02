@@ -407,6 +407,9 @@ function metadataStepHtml() {
     <div class="wiz-grid">
       ${switchCard('s-wrapup-openings', 'wrapup_openings', 'animethemes', 'AnimeThemes', th('setup.v2.openings_why'), 'animethemes', false)}
       ${switchCard('s-wrapup-characters', 'wrapup_characters', 'anilist', ['AniList', 'TMDB'].join(' · '), th('setup.v2.characters_why'), 'anilist')}
+      ${keyCard({name: 'fanart.tv', logo: 'fanart', badge: th('setup.v2.optional'), why: `${th('setup.v2.fanart_why')} ${th('setup.v2.fanart_sends')}`,
+                 href: 'https://fanart.tv/get-an-api-key/', hrefText: 'fanart.tv/get-an-api-key',
+                 fields: [{id: 's-fanart', field: 'fanart_api_key', label: th('setup.api_key_of', {service: 'fanart.tv'}), ph: th('setup.v2.key_ph')}]})}
     </div>
     <details class="section mt-20" id="wiz-services">
       <summary class="section-head"><h3>${th('ext.heading')}</h3></summary>
@@ -711,7 +714,8 @@ export function collectStep() {
   } else if (key === 'metadata') {
     for (const [id, field] of [['s-listenbrainz', 'listenbrainz_token'], ['s-tmdb', 'tmdb_api_key'],
                                ['s-omdb', 'omdb_api_key'], ['s-soulsync-url', 'soulsync_url'],
-                               ['s-soulsync-key', 'soulsync_api_key'], ['s-lastfm', 'lastfm_api_key']]) {
+                               ['s-soulsync-key', 'soulsync_api_key'], ['s-lastfm', 'lastfm_api_key'],
+                               ['s-fanart', 'fanart_api_key']]) {
       if (document.getElementById(id)) d[field] = val(id);
     }
     for (const [id, field] of [['s-wrapup-openings', 'wrapup_openings'], ['s-wrapup-characters', 'wrapup_characters']]) {

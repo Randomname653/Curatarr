@@ -157,7 +157,7 @@ asyncio.run(ws.resolve(picks, adapter=adapter))
 check("asked once: the answers are kept for hours", len(asked) == n_before)
 nobody = asyncio.run(ws.resolve(picks, adapter=SimpleNamespace(kind="plex", _client=lambda: (_ for _ in ()).throw(OSError("down")))))
 check("a server that is away: an empty plan, the story plays silent",
-      nobody == {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}}, nobody)
+      nobody == {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}, "fanart": {}}, nobody)
 
 # A server that refuses (a token that went stale, 2026-12): said in the log,
 # and not kept - once the token is renewed the story has its music again.
@@ -202,6 +202,117 @@ check("an anime finds its AniList id and a series its TMDB id in the enrichment 
       ids.get("Starfall Archive") == {"media_type": "anime", "anilist_id": 4242, "tmdb_id": None}
       and ids.get("Harbour Lights") == {"media_type": "show", "anilist_id": None, "tmdb_id": 777}, ids)
 check("...a profile not enriched yet is not asked", "The Lantern Room" not in ids, ids)
+
+# ── fanart: the arrs' backgrounds and logos, an artist's from fanart.tv ─────
+import src.routers.library as _lib  # noqa: E402
+from src.config import settings  # noqa: E402
+from src.services import fanart_tv  # noqa: E402
+_lib._LIB_CACHE["sonarr"] = {"items_raw": [
+    {"title": "Starfall Archive", "images": [
+        {"coverType": "poster", "remoteUrl": "https://artworks.thetvdb.com/banners/p.jpg"},
+        {"coverType": "fanart", "remoteUrl": "https://artworks.thetvdb.com/banners/fanart/original/77-1.jpg"},
+        {"coverType": "clearlogo", "remoteUrl": "https://artworks.thetvdb.com/banners/v4/series/77/clearlogo/x.png"}]},
+    {"title": "Harbour Lights", "images": [
+        {"coverType": "fanart", "remoteUrl": "https://lan.example/fanart.jpg"}]}], "tags": [], "at": 0}
+_lib._LIB_CACHE["radarr"] = {"items_raw": [
+    {"title": "Lantern Room, The", "tmdbId": 888, "images": [
+        {"coverType": "fanart", "remoteUrl": "http://image.tmdb.org/t/p/original/bg.jpg"}]}], "tags": [], "at": 0}
+MBID_A = "0a1b2c3d-0000-4000-8000-00000000000a"
+with conn.get_db_session() as db:
+    db.query(WatchHistoryEntry).filter(WatchHistoryEntry.series_title == "The Tidewater Band").update(
+        {"artist_mbid": MBID_A})
+    # the film's profile is done now: its TMDB id finds it in Radarr under another title
+    db.query(EnrichmentStatus).filter(EnrichmentStatus.plex_rating_key == "556").update({"enriched": True})
+    db.add(WatchHistoryEntry(user_id=UID, plex_user_id="snd-1", plex_item_id="112", title="Low Lanterns",
+                             series_title="Mira Vale", media_type="music", artist_mbid="not-an-id",
+                             duration_ms=H // 20, view_offset_ms=H // 20, completed=True,
+                             viewed_at=at + timedelta(days=1, hours=5)))
+    db.commit()
+fp = ws.pick(UID, "all", "month:2026-11", now=NOW)
+check("an artist is asked by the MusicBrainz id their plays carry; a malformed id is not used",
+      fp["mbids"] == {"The Tidewater Band": MBID_A}, fp["mbids"])
+check("a series takes its fanart and clear logo from Sonarr, a film its fanart from Radarr by TMDB id "
+      "(TMDB's original made 1280 wide, http made https)",
+      fp["fanart"].get("Starfall Archive") == {
+          "bg": "https://artworks.thetvdb.com/banners/fanart/original/77-1.jpg",
+          "logo": "https://artworks.thetvdb.com/banners/v4/series/77/clearlogo/x.png"}
+      and fp["fanart"].get("The Lantern Room") == {"bg": "https://image.tmdb.org/t/p/w1280/bg.jpg"}, fp["fanart"])
+check("...an image on any other host is not taken", "Harbour Lights" not in fp["fanart"], fp["fanart"])
+
+fan_asked = []
+FAN = {"answer": None}          # set to an httpx.Response to answer that instead
+
+
+def fanart_api(request: httpx.Request) -> httpx.Response:
+    keys = {k: v for k, v in request.headers.items() if k in ("api-key", "client-key")}
+    fan_asked.append({"query": dict(request.url.params), **keys})
+    if FAN["answer"] is not None:
+        return FAN["answer"]
+    if keys.get("client-key") == "project-key":     # a project key is no personal key
+        return httpx.Response(401, json={"error": "invalid API key"})
+    return httpx.Response(200, json={
+        "artistbackground": [
+            {"url": f"http://assets.fanart.tv/fanart/music/{MBID_A}/artistbackground/tide-1.jpg", "likes": "2",
+             "copyright": "Unknown"},
+            {"url": f"https://assets.fanart.tv/fanart/music/{MBID_A}/artistbackground/tide-2.jpg", "likes": "9",
+             "copyright": "Harbour  Records"},
+            {"url": "https://elsewhere.example/x.jpg", "likes": "99"}],
+        "hdmusiclogo": [{"url": f"https://assets.fanart.tv/fanart/music/{MBID_A}/hdmusiclogo/tide.png", "likes": "1"}]})
+
+
+fan_client = httpx.AsyncClient(transport=httpx.MockTransport(fanart_api))
+settings.FANART_API_KEY = None
+check("no fanart.tv key: nothing is asked", asyncio.run(fanart_tv.artist(MBID_A, client=fan_client)) == {}
+      and fan_asked == [])
+settings.FANART_API_KEY = "personal-key"
+got = asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
+check("a personal key goes as a header, never in the URL; the most liked background with its recorded "
+      "holder, and the logo, only from fanart.tv's CDN",
+      got == {"bg": f"https://assets.fanart.tv/fanart/music/{MBID_A}/artistbackground/tide-2.jpg",
+              "bg_credit": "Harbour Records",
+              "logo": f"https://assets.fanart.tv/fanart/music/{MBID_A}/hdmusiclogo/tide.png"}
+      and fan_asked == [{"query": {}, "client-key": "personal-key"}], (got, fan_asked))
+fanart_tv._cache.clear()
+fanart_tv._param["name"] = None
+fan_asked.clear()
+settings.FANART_API_KEY = "project-key"
+got = asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
+fanart_tv._cache.clear()
+asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
+check("a project key, refused as a personal one, is sent as a project key - and that way from then on",
+      bool(got.get("bg")) and fan_asked == [{"query": {}, "client-key": "project-key"},
+                                            {"query": {}, "api-key": "project-key"},
+                                            {"query": {}, "api-key": "project-key"}], fan_asked)
+check("an id that is not a MusicBrainz id is not sent", asyncio.run(fanart_tv.artist("../x", client=fan_client)) == {})
+fanart_tv._cache.clear()
+fan_asked.clear()
+FAN["answer"] = httpx.Response(429, headers={"Retry-After": "120"})
+first = asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
+second = asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
+check("a 429 is waited out as its Retry-After says: nothing more is asked meanwhile, nothing kept",
+      first == {} and second == {} and len(fan_asked) == 1 and MBID_A not in fanart_tv._cache, fan_asked)
+FAN["answer"] = None
+fanart_tv._backoff["until"] = 0.0
+fan_asked.clear()
+_was_off = settings.DISABLED_SERVICES
+settings.DISABLED_SERVICES = "fanart"
+check("fanart.tv switched off in Settings -> Integrations: nothing is asked, key or not",
+      asyncio.run(fanart_tv.artist(MBID_A, client=fan_client)) == {} and fan_asked == [], fan_asked)
+settings.DISABLED_SERVICES = _was_off
+
+
+async def _fanart_resolve():
+    orig = fanart_tv.artist
+    fanart_tv.artist = lambda mbid, client=None: orig(mbid, client=fan_client)
+    try:
+        return await ws.resolve(fp, adapter=renewed)
+    finally:
+        fanart_tv.artist = orig
+plan = ws.public(UID, asyncio.run(_fanart_resolve()))
+check("the browser's plan carries the arrs' fanart and the artist's from fanart.tv",
+      set(plan["fanart"]) == {"Starfall Archive", "The Lantern Room", "The Tidewater Band"}
+      and plan["fanart"]["The Tidewater Band"]["bg"].endswith("tide-2.jpg"), plan["fanart"])
+settings.FANART_API_KEY = None
 
 # ── Jellyfin: no loudness curve, theme songs where the files exist ─────────
 from src.services.media_server.jellyfin_adapter import JellyfinAdapter  # noqa: E402
@@ -329,9 +440,11 @@ let REPLY = {hero: null, titles: {}, trailers: {}, openings: {}, art: {'Harbour 
 const api = async () => REPLY;
 (async () => {
 const artOnly = await loadSoundPlan('all', 'year:2026');
-REPLY = {hero: null, titles: {}, trailers: {}, openings: {}, art: {}};
+REPLY = {hero: null, titles: {}, trailers: {}, openings: {}, art: {}, fanart: {'Mira Vale': {bg: 'b.jpg'}}};
+const fanartOnly = await loadSoundPlan('all', 'year:2026');
+REPLY = {hero: null, titles: {}, trailers: {}, openings: {}, art: {}, fanart: {}};
 const nothing = await loadSoundPlan('all', 'year:2026');
-console.log(JSON.stringify([!!artOnly, nothing]));
+console.log(JSON.stringify([!!artOnly, !!fanartOnly, nothing]));
 console.log(JSON.stringify([
   musicFor({cls: 'open'}, 0, plan), musicFor({cls: 'quiz'}, 1, plan),
   musicFor({cls: 'reveal', title: 'Starfall Archive'}, 2, plan), musicFor({cls: 'rhythm'}, 3, plan),
@@ -343,8 +456,8 @@ console.log(JSON.stringify([
     r = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8")
     lines = r.stdout.strip().splitlines() if r.returncode == 0 else []
     got = json.loads(lines[-1]) if lines else r.stderr[:500]
-    check("a plan with only pictures or videos (no music) is kept; an empty one is not",
-          json.loads(lines[0]) == [True, None] if len(lines) > 1 else False, lines[:1])
+    check("a plan with only pictures, fanart or videos (no music) is kept; an empty one is not",
+          json.loads(lines[0]) == [True, True, None] if len(lines) > 1 else False, lines[:1])
     check("a title's slide plays its music; the opening, 'who you were' and the end the hero; "
           "other slides (and a film without music) keep what plays",
           got == [{"url": "H"}, None, {"url": "S"}, None, None, {"url": "H"}, {"url": "M"}, None], got)
