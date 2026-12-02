@@ -177,6 +177,18 @@ Condensed release history, newest first.
   "Why?" says which reason and where you said it ("you said so in a chat, 14 Oct 2026"). The
   curator reads the same reasons when it judges. Such memories are no longer matched as
   sentences, which is how notes about other titles got onto the wrong card (#411).
+- **New:** every artist in your music library gets a profile, not only the ones someone played.
+  Without Lidarr, the artists you never played were never looked up, and they are exactly the
+  ones music deletions are about. They are now enriched behind the played ones. SoulSync's
+  catalogue is read in pages once a day (about 30 requests instead of one search per artist),
+  and its data comes first. The Knowledge Base also counts music vectors by artist, so the
+  Music card no longer shows 1 (#412).
+- **Fixed:** the library pages name what they run on: the Music page said "via Plex · Lidarr",
+  and TV Shows / Movies said "· Sonarr" / "· Radarr" even with nothing set up. A Deletions tab
+  that is empty because its library is not connected says so, with "Configure …" for an admin.
+  A music pick gets no Add button where nothing can take it (it showed an error), a wish says
+  why it waits when SoulSync is not set up, and the chat bar's buttons sit on its middle line
+  (#413).
 - **New:** a new look for the home page. The numbers are small chips at the top. Tonight's pick lies
   on its backdrop, with its poster, beside the Wrap-Up cards. The last-played posters and the
   conversation starters run across a wider page on a big screen; a phone keeps one column. The

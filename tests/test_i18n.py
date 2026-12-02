@@ -178,6 +178,7 @@ const _whyButton = () => '';
 const serverLabel = () => 'Plex';
 const state = {currentUser: {is_admin: true}};
 let _membersWishViaPlex = false;
+let _addTargets = null;
 const _LANES = ['library', 'discovery', 'because', 'rediscover'];
 const _laneMeta = lane => (_LANES.includes(lane)
   ? { title: t(`recs.lane.${lane}.title`), sub: t(`recs.lane.${lane}.sub`) } : { title: lane, sub: '' });

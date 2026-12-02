@@ -208,9 +208,16 @@ async def classified_items() -> list[dict]:
                                   EnrichmentStatus.match_basis,
                                   EnrichmentStatus.match_confidence).all()
             }
-        return arr_flags, es_rows
+            # A played artist's vector sits under the id of the play it came
+            # from (a track's key), never under the index's "lidarr:<key>":
+            # the Music card counted 1 vector for ~1,000 profiles (2026-12).
+            # Music is matched by name instead.
+            music_vec = {(t or "").casefold() for (t,) in db.query(EnrichmentStatus.title).filter(
+                EnrichmentStatus.media_category == "music",
+                EnrichmentStatus.vector_ready == True)}  # noqa: E712
+        return arr_flags, es_rows, music_vec
 
-    arr_flags, es_rows = await run_read(_status_rows)
+    arr_flags, es_rows, music_vec = await run_read(_status_rows)
     now_dt = datetime.utcnow()
 
     items: list[dict] = []
@@ -250,6 +257,8 @@ async def classified_items() -> list[dict]:
             mts = ("show", "anime") if cat in ("show", "anime") else (cat,)
             item["vector"] = any(f"{m}:{k}" in chroma_ids or k in chroma_ids
                                  for m in mts for k in cands)
+            if cat == "music" and not item["vector"]:
+                item["vector"] = title.casefold() in music_vec
             has_live = any(f"enriched:{m}:{k}" in live_enriched
                            for m in mts for k in cands)
             item["has_live"] = has_live

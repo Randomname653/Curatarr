@@ -182,19 +182,8 @@ async def list_artists_page(page: int = 1, limit: int = 100) -> Optional[dict]:
         return None
 
 
-async def artist_info(name: str) -> Optional[dict]:
-    """SoulSync's aggregated view of one artist (exact name match after
-    normalisation), or None. Normalised fields:
-    {name, genres[], lastfm_tags[], lastfm_bio, lastfm_listeners,
-     similar_artists[], mood, musicbrainz_id, external_ids{}, album_count}"""
-    if not name:
-        return None
-    data = await _get("/library/artists", {"search": name, "limit": 5})
-    want = _norm(name)
-    hit = next((a for a in (data or {}).get("artists") or []
-                if _norm(a.get("name")) == want), None)
-    if not hit:
-        return None
+def _artist_view(hit: dict) -> dict:
+    """SoulSync's raw artist record, normalised (artist_info's shape)."""
     tags = _norm_genres(hit.get("lastfm_tags"))
     similar = _norm_genres(hit.get("lastfm_similar"), names=True)
     ext = {k: hit.get(k) for k in
@@ -214,6 +203,105 @@ async def artist_info(name: str) -> Optional[dict]:
         "album_count": hit.get("album_count"),
         "is_watched": hit.get("is_watched"),
     }
+
+
+# ── the whole catalogue, read once a day (2026-12) ───────────────────────────
+# Enriching the owner's whole Plex music library asked SoulSync one search
+# per artist: about 6,000 calls for what 30 pages of 200 return. The
+# catalogue is read page by page into the metadata cache, one entry per
+# artist name; artist_info answers from there first. While the catalogue
+# read is fresh, a name it does not hold is not in SoulSync - no call.
+CATALOG_PAGE = 200
+CATALOG_DAYS = 8                        # outlives a missed daily run
+_CATALOG_MARK = "soulsync:catalog"
+
+
+def _artist_key(name: str) -> str:
+    return f"soulsync:artist:{_norm(name)}"
+
+
+def _cached_artist(name: str):
+    """(hit, catalog_fresh): the catalogue's entry for this name, and
+    whether the catalogue read is recent enough to trust a miss. Blocking."""
+    from src.cache.metadata_cache import MetadataCache
+    with MetadataCache() as cache:
+        hit = cache.get_cache(_artist_key(name))
+        mark = cache.get_cache(_CATALOG_MARK)
+    return ((hit or {}).get("response"), bool((mark or {}).get("response")))
+
+
+def _store_catalog(views: list) -> int:
+    """Write the catalogue's artists into the metadata cache, then the mark
+    that says the read is complete. Blocking."""
+    from datetime import datetime as _dt
+    from src.cache.metadata_cache import MetadataCache
+    n = 0
+    with MetadataCache() as cache:
+        for v in views:
+            if v.get("name"):
+                cache.set_cache(_artist_key(v["name"]), v, days=CATALOG_DAYS)
+                n += 1
+        cache.set_cache(_CATALOG_MARK, {"at": _dt.utcnow().isoformat(timespec="seconds"),
+                                        "artists": n}, days=2)
+    return n
+
+
+async def load_catalog(task=None, max_pages: int = 200) -> Optional[int]:
+    """Read SoulSync's whole artist catalogue into the cache. The number of
+    artists stored, or None when SoulSync is not set up or a page failed
+    (then the mark is not written, and artist_info keeps asking live)."""
+    import asyncio
+    if not _configured():
+        return None
+    views: list = []
+    page = 1
+    while page <= max_pages:
+        body = await list_artists_page(page=page, limit=CATALOG_PAGE)
+        if body is None:
+            logger.warning("[soulsync] catalogue read stopped at page %d - kept live lookups", page)
+            return None
+        views += [_artist_view(a) for a in body["artists"] if isinstance(a, dict)]
+        if task is not None:
+            from src.services.task_monitor import task_monitor
+            total = (body.get("pagination") or {}).get("total")
+            task_monitor.update(task, processed=len(views), total=total or len(views),
+                                message=f"Reading the SoulSync catalogue: {len(views):,} artists")
+        if not (body.get("pagination") or {}).get("has_next") or not body["artists"]:
+            break
+        page += 1
+    n = await asyncio.to_thread(_store_catalog, views)
+    logger.info("[soulsync] catalogue read: %d artists in %d page(s)", n, page)
+    return n
+
+
+async def artist_info(name: str) -> Optional[dict]:
+    """SoulSync's aggregated view of one artist (exact name match after
+    normalisation), or None. Normalised fields:
+    {name, genres[], lastfm_tags[], lastfm_bio, lastfm_listeners,
+     similar_artists[], mood, musicbrainz_id, external_ids{}, album_count}
+
+    From the cached catalogue first (load_catalog); live only when the
+    catalogue has not been read lately."""
+    import asyncio
+    if not name:
+        return None
+    if _configured():
+        try:
+            hit, fresh = await asyncio.to_thread(_cached_artist, name)
+        except Exception as e:  # noqa: BLE001 - the cache is a shortcut; the live search still works
+            logger.debug("[soulsync] catalogue cache unreadable: %s", e)
+            hit, fresh = None, False
+        if hit:
+            return hit
+        if fresh:
+            return None                     # the catalogue was read: SoulSync has no such artist
+    data = await _get("/library/artists", {"search": name, "limit": 5})
+    want = _norm(name)
+    hit = next((a for a in (data or {}).get("artists") or []
+                if _norm(a.get("name")) == want), None)
+    if not hit:
+        return None
+    return _artist_view(hit)
 
 
 async def album_info(artist_name: str, album_title: str) -> Optional[dict]:
