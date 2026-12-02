@@ -394,7 +394,7 @@ def _people(db, items: list) -> dict:
 # THIS title).
 BROAD_SHARE = 0.10
 _CATEGORY_WORDS = {"anime": {"anime", "animation", "japanese animation"},
-                   "show": {"tv", "series", "tv series"}, "movie": {"movie", "film"}}
+                   "show": {"tv", "series", "tv series", "anime"}, "movie": {"movie", "film", "anime"}}
 
 
 def usable(aspects: list, category: Optional[str]) -> list:
