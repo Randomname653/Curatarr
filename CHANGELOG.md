@@ -177,6 +177,12 @@ Condensed release history, newest first.
   "Why?" says which reason and where you said it ("you said so in a chat, 14 Oct 2026"). The
   curator reads the same reasons when it judges. Such memories are no longer matched as
   sentences, which is how notes about other titles got onto the wrong card (#411).
+- **Fixed:** the library pages name what they run on: the Music page said "via Plex · Lidarr",
+  and TV Shows / Movies said "· Sonarr" / "· Radarr" even with nothing set up. A Deletions tab
+  that is empty because its library is not connected says so, with "Configure …" for an admin.
+  A music pick gets no Add button where nothing can take it (it showed an error), a wish says
+  why it waits when SoulSync is not set up, and the chat bar's buttons sit on its middle line
+  (#413).
 
 ---
 

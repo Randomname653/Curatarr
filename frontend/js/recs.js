@@ -97,7 +97,7 @@ export function _recCard(rec, key) {
             ${isLib && rec.link ? `<a class="btn btn-primary btn-sm" href="${escAttr(rec.link)}" target="_blank" rel="noopener">${th('actions.open_in', {server: serverLabel()})}</a>` : ''}
             ${isLib && rec.category !== 'music' ? `<button type="button" class="btn btn-secondary btn-sm" ${act('titleWatchlist', rec.title, rec.category, EL)}>${th('actions.watchlist')}</button>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" data-discuss ${act('onDiscussRec', EL)} data-title="${escAttr(rec.title)}" data-reason="${escAttr(rec.reason||rec.pitch||'')}" data-category="${escAttr(rec.category)}">${th('actions.discuss')}</button>
-            ${rec.lane === 'discovery' && state.currentUser?.is_admin
+            ${rec.lane === 'discovery' && state.currentUser?.is_admin && (!_addTargets || _addTargets.has(rec.category))
               ? `<button type="button" class="btn btn-primary btn-sm" ${act('onAddRecToArr', EL)} data-title="${escAttr(rec.title)}" data-category="${escAttr(rec.category)}" data-year="${escAttr(rec.year||'')}">${th('recs.add')}</button>`
               : rec.lane === 'discovery' && rec.category === 'music' && _membersWishViaPlex
                 ? `<button type="button" class="btn btn-primary btn-sm" ${act('onWishRec', EL)} data-title="${escAttr(rec.title)}" title="${th('recs.wish_title')}">${th('recs.wish')}</button>`
@@ -128,7 +128,7 @@ export async function onAddRecToArr(btn) {
     if (svc === 'lidarr') {
       // Lidarr optional: without it a wanted artist is a wish the owner fulfils in SoulSync
       const lid = ((await api('/api/library/status')) || {}).lidarr || {};
-      if (!lid.configured && lid.music_source === 'plex') {
+      if (!lid.configured && lid.music_source) {
         const w = await api('/api/library/wish', 'POST', {title, source: 'rec'});
         btnDone(btn, t(w.in_library ? 'recs.lane_library' : 'recs.wished'), {keepDisabled: true});
         toast(t(w.in_library ? 'recs.already_your_music' : 'recs.on_wanted_list', {title, server: serverLabel()}), w.in_library ? 'info' : 'success');
@@ -165,12 +165,21 @@ export async function onAddRecToArr(btn) {
 // where wishes exist at all: no Lidarr, music through Plex. Read once per
 // Recommendations load; the owner's own "+ Add" covers every other case.
 let _membersWishViaPlex = false;
+// The categories an Add button can reach (an arr, or the music index's
+// wishes); null = unknown, every button shows. Without it a music pick on
+// an install with neither Lidarr nor a music index searched Lidarr and
+// showed an error.
+let _addTargets = null;
 async function _refreshWishMode() {
-  if (state.currentUser?.is_admin) { _membersWishViaPlex = false; return; }
-  try {
-    const lid = ((await api('/api/library/status')) || {}).lidarr || {};
-    _membersWishViaPlex = !lid.configured && lid.music_source === 'plex';
-  } catch { _membersWishViaPlex = false; }
+  let st = null;
+  try { st = (await api('/api/library/status')) || {}; } catch { st = null; }
+  const lid = (st || {}).lidarr || {};
+  _membersWishViaPlex = !state.currentUser?.is_admin && !lid.configured && !!lid.music_source;
+  _addTargets = st ? new Set([
+    ...(st.radarr?.configured ? ['movie'] : []),
+    ...(st.sonarr?.configured ? ['show', 'anime'] : []),
+    ...(lid.configured || lid.music_source ? ['music'] : []),
+  ]) : null;
 }
 
 export async function onWishRec(btn) {

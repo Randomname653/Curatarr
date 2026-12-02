@@ -259,7 +259,7 @@ try:
     js = {n: (ROOT / "frontend" / "js" / n).read_text(encoding="utf-8") for n in ("deletions.js", "arr.js", "state.js")}
     check("the deletion UI treats Jellyfin as a media server, not an arr",
           "new Set(['plex', 'jellyfin'])" in js["deletions.js"] and "jellyfin: 'Jellyfin'" in js["deletions.js"])
-    check("the Music page names the server", "via ${serverLabel()}" in js["arr.js"]
+    check("the Music page names the server", "`· ${serverLabel()}`" in js["arr.js"]
           and "export function serverLabel()" in js["state.js"])
     check("the ratings' source column is migrated",
           '("plex_ratings",           "source", "VARCHAR(16)")' in inspect.getsource(conn_mod._migrate_columns))

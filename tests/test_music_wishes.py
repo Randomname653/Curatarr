@@ -176,7 +176,7 @@ def test_the_pages_write_and_show_wishes():
     assert "act('wishArtist', svc, idx, EL)" in arr and "act('removeWish', w.id, EL)" in arr
     assert "['all', 'backlog', 'wanted'].includes(t.id)" in arr and "t.id !== 'wanted'" in arr
     recs = (_ROOT / "frontend/js/recs.js").read_text(encoding="utf-8")
-    assert "lid.music_source === 'plex'" in recs and "'/api/library/wish'" in recs
+    assert "!lid.configured && lid.music_source" in recs and "'/api/library/wish'" in recs
     app = (_ROOT / "frontend/js/app.js").read_text(encoding="utf-8")
     for name in ("wishArtist", "renderWanted", "removeWish"):
         assert f"  {name}," in app, name
