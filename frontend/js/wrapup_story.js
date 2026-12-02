@@ -641,6 +641,12 @@ function _backdrop(slide, sl) {
     img.setAttribute('aria-hidden', 'true');
     img.src = proxyImg(fa.bg);
     deco.prepend(img);
+    if (fa.bg_credit) {             // the holder fanart.tv recorded for the picture
+      const c = document.createElement('span');
+      c.className = 'wus-credit';
+      c.textContent = `© ${fa.bg_credit}`;
+      deco.appendChild(c);
+    }
   }
   if (art?.length) {
     slide.dataset.backdrop = 'art';

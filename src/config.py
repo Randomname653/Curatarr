@@ -410,7 +410,7 @@ class Settings(BaseSettings):
     WRAPUP_OPENINGS: bool = False
     WRAPUP_CHARACTERS: bool = True
     # fanart.tv (services/fanart_tv): an artist's wide background and logo on
-    # the Wrap-Up's music slides. A project or a personal key; sent with the
+    # the Wrap-Up's music slides. A personal or a project key; sent with the
     # artist's MusicBrainz id. Without one nothing is asked.
     FANART_API_KEY: Optional[str] = None
     # The nightly DB backup (data/backups) holds no tokens: users' Plex tokens

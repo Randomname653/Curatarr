@@ -240,16 +240,22 @@ check("a series takes its fanart and clear logo from Sonarr, a film its fanart f
 check("...an image on any other host is not taken", "Harbour Lights" not in fp["fanart"], fp["fanart"])
 
 fan_asked = []
+FAN = {"answer": None}          # set to an httpx.Response to answer that instead
 
 
 def fanart_api(request: httpx.Request) -> httpx.Response:
-    fan_asked.append(dict(request.url.params))
-    if request.url.params.get("api_key"):           # a personal key, not a project key
+    keys = {k: v for k, v in request.headers.items() if k in ("api-key", "client-key")}
+    fan_asked.append({"query": dict(request.url.params), **keys})
+    if FAN["answer"] is not None:
+        return FAN["answer"]
+    if keys.get("client-key") == "project-key":     # a project key is no personal key
         return httpx.Response(401, json={"error": "invalid API key"})
     return httpx.Response(200, json={
         "artistbackground": [
-            {"url": f"http://assets.fanart.tv/fanart/music/{MBID_A}/artistbackground/tide-1.jpg", "likes": "2"},
-            {"url": f"https://assets.fanart.tv/fanart/music/{MBID_A}/artistbackground/tide-2.jpg", "likes": "9"},
+            {"url": f"http://assets.fanart.tv/fanart/music/{MBID_A}/artistbackground/tide-1.jpg", "likes": "2",
+             "copyright": "Unknown"},
+            {"url": f"https://assets.fanart.tv/fanart/music/{MBID_A}/artistbackground/tide-2.jpg", "likes": "9",
+             "copyright": "Harbour  Records"},
             {"url": "https://elsewhere.example/x.jpg", "likes": "99"}],
         "hdmusiclogo": [{"url": f"https://assets.fanart.tv/fanart/music/{MBID_A}/hdmusiclogo/tide.png", "likes": "1"}]})
 
@@ -260,18 +266,33 @@ check("no fanart.tv key: nothing is asked", asyncio.run(fanart_tv.artist(MBID_A,
       and fan_asked == [])
 settings.FANART_API_KEY = "personal-key"
 got = asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
-check("a key the API refuses as a project key is sent as the personal one; the most liked background "
-      "and the logo, only from fanart.tv's CDN",
+check("a personal key goes as a header, never in the URL; the most liked background with its recorded "
+      "holder, and the logo, only from fanart.tv's CDN",
       got == {"bg": f"https://assets.fanart.tv/fanart/music/{MBID_A}/artistbackground/tide-2.jpg",
+              "bg_credit": "Harbour Records",
               "logo": f"https://assets.fanart.tv/fanart/music/{MBID_A}/hdmusiclogo/tide.png"}
-      and fan_asked == [{"api_key": "personal-key"}, {"client_key": "personal-key"}], (got, fan_asked))
+      and fan_asked == [{"query": {}, "client-key": "personal-key"}], (got, fan_asked))
 fanart_tv._cache.clear()
+fanart_tv._param["name"] = None
 fan_asked.clear()
+settings.FANART_API_KEY = "project-key"
+got = asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
+fanart_tv._cache.clear()
 asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
-check("...and is sent that way from then on; only the id and the key go out",
-      fan_asked == [{"client_key": "personal-key"}], fan_asked)
+check("a project key, refused as a personal one, is sent as a project key - and that way from then on",
+      bool(got.get("bg")) and fan_asked == [{"query": {}, "client-key": "project-key"},
+                                            {"query": {}, "api-key": "project-key"},
+                                            {"query": {}, "api-key": "project-key"}], fan_asked)
 check("an id that is not a MusicBrainz id is not sent", asyncio.run(fanart_tv.artist("../x", client=fan_client)) == {})
 fanart_tv._cache.clear()
+fan_asked.clear()
+FAN["answer"] = httpx.Response(429, headers={"Retry-After": "120"})
+first = asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
+second = asyncio.run(fanart_tv.artist(MBID_A, client=fan_client))
+check("a 429 is waited out as its Retry-After says: nothing more is asked meanwhile, nothing kept",
+      first == {} and second == {} and len(fan_asked) == 1 and MBID_A not in fanart_tv._cache, fan_asked)
+FAN["answer"] = None
+fanart_tv._backoff["until"] = 0.0
 fan_asked.clear()
 _was_off = settings.DISABLED_SERVICES
 settings.DISABLED_SERVICES = "fanart"

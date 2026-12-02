@@ -1234,8 +1234,9 @@ SETUP_FIELDS = [
         "label": "fanart.tv API key",
         "placeholder": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
         "required": False,
-        "help": ("Optional. A project or personal key from fanart.tv. The Wrap-Up's music slides get "
-                 "the artist's wide background and logo. Sent: the artist's MusicBrainz id and the key."),
+        "help": ("Optional. Your personal key from fanart.tv (or a project key). The Wrap-Up's music "
+                 "slides get the artist's wide background and logo. Sent: the artist's MusicBrainz id "
+                 "and the key, in a header."),
         "used_for": ["music"],
         "category": "metadata",
         "secret": True,

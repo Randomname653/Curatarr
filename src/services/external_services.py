@@ -139,7 +139,7 @@ SERVICES: list = [
      "terms_url": None, "attribution": None, "support_url": None},
     {"id": "fanart", "name": "fanart.tv", "site": "https://fanart.tv", "logo": "fanart", "group": "wrapup",
      "purpose": "An artist's wide background and logo on the Wrap-Up's music slides.",
-     "sends": "The artist's MusicBrainz id; your fanart.tv key (a project or a personal key).",
+     "sends": "The artist's MusicBrainz id; your fanart.tv key (personal or project), in a header.",
      "key": "FANART_API_KEY", "key_url": "https://fanart.tv/get-an-api-key/", "switch": "DISABLED_SERVICES",
      "guard": ["webservice.fanart.tv"],
      "hosts": ["webservice.fanart.tv", "assets.fanart.tv"],

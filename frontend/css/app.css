@@ -2158,6 +2158,9 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-slide.has-fanart .wus-deco::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(to right, var(--wus-bg) 18%, color-mix(in srgb, var(--wus-bg) 45%, transparent) 70%, transparent); }
 .wus-slide.has-fanart .wus-rings, .wus-slide.has-fanart .wus-dots, .wus-slide.has-fanart .wus-mq { display: none; }
+.wus-credit { position: absolute; z-index: 1; right: calc(4 * var(--u)); bottom: max(calc(3.4 * var(--u)), env(safe-area-inset-bottom, 0px));
+  max-width: 60%; font-size: calc(2.6 * var(--u)); color: var(--wus-ink); opacity: .6; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
 /* Its logo: on a wide screen in place of the heading (which stays for screen
    readers), on a phone not at all - the heading says it. */
 .wus-logo { display: none; }
