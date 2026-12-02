@@ -168,6 +168,21 @@ finally:
 check("a model that cannot be asked leaves the statement pending, the job not done",
       done is False and len(ka.pending_sources(5)) == 1)
 
+
+async def cut_answer(*a, **k):
+    # a long debate's answer cut off by the token budget (backup copy, 2026-12-02)
+    return json.loads('{"subject": "x", "aspects": [{"kind": "theme", "value": "unterminat')
+
+
+cp._curator_json = cut_answer
+try:
+    done = run(ka.run_keep_reasons())
+finally:
+    cp._curator_json = real_curator
+check("an answer that cannot be read marks the statement as read: one odd answer never holds the queue",
+      done is True and ka.pending_sources(5) == [])
+check("...and the model is asked for at most six aspects", ka.SCHEMA["properties"]["aspects"]["maxItems"] == 6)
+
 # ── shadow matching ─────────────────────────────────────────────────────────
 print("shadow matching")
 with conn.get_db_session() as db:

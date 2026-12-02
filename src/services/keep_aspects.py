@@ -38,6 +38,11 @@ INTENSITIES = ("mild", "clear", "strong")
 MATCHED_KINDS = ("title", "franchise", "person", "genre")
 
 _BATCH = 25                 # sources per run; the custodian comes back while more is left
+# A long debate gave so many aspects that 450 tokens cut the JSON off, and
+# the cut answer read as "model away": the job stopped there for good
+# (backup copy, 2026-12-02). Six aspects fit in 700 tokens.
+_MAX_ASPECTS = 6
+_NUM_PREDICT = 700
 _STATEMENT_CHARS = 1500
 _DEBATE_TURN_CHARS = 400
 _DEBATE_MAX_TURNS = 8
@@ -65,6 +70,7 @@ Rules:
 - What a title LACKS is a reason for that quality: "lacks suspense" -> theme "suspense", polarity "keep", scope "general".
 - One person per aspect: "A and B" are two aspects.
 - Do not invent reasons the statement does not give.
+- At most 6 aspects: the clearest reasons first.
 
 Also give:
 - subject: the title the statement is about, if it names or clearly means one, else ""."""
@@ -73,7 +79,7 @@ SCHEMA = {
     "type": "object",
     "properties": {
         "subject": {"type": "string"},
-        "aspects": {"type": "array", "items": {
+        "aspects": {"type": "array", "maxItems": _MAX_ASPECTS, "items": {
             "type": "object",
             "properties": {"kind": {"type": "string"}, "value": {"type": "string"},
                            "scope": {"type": "string"}, "polarity": {"type": "string"},
@@ -264,18 +270,24 @@ def store(source: dict, aspects: list[dict]) -> int:
 
 async def extract(statement: str, subject: str = "", category: Optional[str] = None) -> Optional[list]:
     """The checked aspects of one statement; None when the model could not
-    be asked (the source stays pending)."""
+    be asked (the source stays pending). An answer that cannot be read is
+    [] - the statement is marked as read, so one odd answer never holds the
+    whole queue."""
     from src.services.curator_principles import _curator_json
     user = (f"Category: {category or 'any'}\nStored title: {subject or '(none)'}\n"
             f"Statement: {statement}")
     try:
-        parsed = await _curator_json(SYSTEM, user, SCHEMA, num_predict=450)
+        parsed = await _curator_json(SYSTEM, user, SCHEMA, num_predict=_NUM_PREDICT)
+    except ValueError as e:                        # json: a cut or broken answer
+        logger.warning("[aspects] unreadable answer, statement marked as read: %s", e)
+        return []
     except Exception as e:  # noqa: BLE001 - the gate refused or the model is away: next run
         logger.info("[aspects] not asked this run: %s", e)
         return None
     if not isinstance(parsed, dict):
-        return None
-    return validate(parsed, statement)
+        logger.warning("[aspects] unreadable answer, statement marked as read")
+        return []
+    return validate(parsed, statement)[:_MAX_ASPECTS]
 
 
 async def run_keep_reasons(task=None) -> bool:
