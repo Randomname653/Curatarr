@@ -316,7 +316,7 @@ async def _fetch_tmdb(
         _TMDB_CACHE[cache_key] = (poster, None, time.monotonic())
         return poster, None
 
-    tmdb_key = settings.TMDB_API_KEY
+    tmdb_key = settings.tmdb_key
     if not tmdb_key:
         return None, None
     media_type = "movie" if category == "movie" else "tv"

@@ -239,17 +239,6 @@ finally:
 check("fast mode: a crashing Last.fm fetch is TRANSIENT and a WARNING",
       r is TRANSIENT and h.warned("[music] Last.fm"))
 
-# ── 6. Spotify persisted backoff ────────────────────────────────────────────
-print("spotify backoff")
-import src.services.spotify_client as spc  # noqa: E402
-
-spc._last_known_until = None
-app_state.get_state = _broken
-try:
-    wait = spc._persisted_backoff_remaining()
-finally:
-    app_state.get_state = _real_get
-check("an unreadable persisted ban backs off (was: 0 = call Spotify)", wait > 0)
-check("...and no stored ban is still no backoff", spc._persisted_backoff_remaining() == 0.0)
+# (6. the Spotify API client is gone: 2026-12-02, no genres from Spotify's API)
 
 check.done()

@@ -53,7 +53,7 @@ LB_HEADERS = {
 
 def _auth_headers() -> Optional[dict]:
     """Headers incl. the account token, or None when no token is set."""
-    token = getattr(settings, "LISTENBRAINZ_TOKEN", None)
+    token = settings.listenbrainz_key
     if not token:
         return None
     return {**LB_HEADERS, "Authorization": f"Token {token}"}

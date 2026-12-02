@@ -399,29 +399,94 @@ function metadataStepHtml() {
     <div class="wiz-grid">
       ${keyCard({name: 'Last.fm', logo: 'lastfm', badge: opt, why: th('setup.v2.lastfm_why'), href: 'https://www.last.fm/api/account/create', hrefText: 'last.fm/api', test: 'lastfm',
                  fields: [{id: 's-lastfm', field: 'lastfm_api_key', label: th('setup.api_key_of', {service: 'Last.fm'}), ph: th('setup.v2.key_ph')}]})}
-      ${keyCard({name: 'Spotify', logo: 'spotify', badge: opt, why: th('setup.v2.spotify_why'), href: 'https://developer.spotify.com/dashboard', hrefText: 'developer.spotify.com', test: 'spotify',
-                 fields: [{id: 's-spotify-id', field: 'spotify_client_id', label: th('setup.spotify_id'), ph: th('setup.spotify_id')},
-                          {id: 's-spotify-secret', field: 'spotify_client_secret', type: 'password', label: th('setup.spotify_secret'), ph: th('setup.spotify_secret')}]})}
       ${keyCard({name: 'ListenBrainz', logo: 'listenbrainz', badge: opt, why: th('setup.v2.listenbrainz_why'), href: 'https://listenbrainz.org/settings/', hrefText: 'listenbrainz.org/settings',
                  fields: [{id: 's-listenbrainz', field: 'listenbrainz_token', type: 'password', label: th('setup.listenbrainz'), ph: th('setup.listenbrainz_ph')}]})}
     </div>
     <h3 class="wiz-sub mt-20">${th('setup.v2.wrapup_heading')}</h3>
     <p class="fs-12 t2 mb-12">${th('setup.v2.wrapup_lead')}</p>
     <div class="wiz-grid">
-      ${switchCard('s-wrapup-openings', 'wrapup_openings', 'animethemes', 'AnimeThemes', th('setup.v2.openings_why'), th('setup.v2.openings_sends'), false)}
-      ${switchCard('s-wrapup-characters', 'wrapup_characters', 'anilist', ['AniList', 'TMDB'].join(' · '), th('setup.v2.characters_why'), th('setup.v2.characters_sends'))}
-    </div>`;
+      ${switchCard('s-wrapup-openings', 'wrapup_openings', 'animethemes', 'AnimeThemes', th('setup.v2.openings_why'), 'animethemes', false)}
+      ${switchCard('s-wrapup-characters', 'wrapup_characters', 'anilist', ['AniList', 'TMDB'].join(' · '), th('setup.v2.characters_why'), 'anilist')}
+    </div>
+    <details class="section mt-20" id="wiz-services">
+      <summary class="section-head"><h3>${th('ext.heading')}</h3></summary>
+      <p class="fs-12 t2 mt-8">${th('ext.lead')}</p>
+      <div id="wiz-services-list" class="mt-8"></div>
+    </details>`;
 }
 
-// A switch for one of the Wrap-Up's outside sources, with what it sends.
-function switchCard(id, field, logo, name, why, sends, on = true) {
+// A switch for an outside source, with what it sends and who it is
+// (services/external_services: the same words the notes list shows).
+function switchCard(id, field, logo, name, why, serviceId, on = true) {
   const d = state.setupData;
   return `<div class="wiz-card">
       <label class="row pointer">${logoImg(logo)}<b class="grow">${esc(name)}</b>
         <input type="checkbox" class="switch" id="${id}" ${(d[field] ?? on) ? 'checked' : ''} aria-label="${esc(name)}"></label>
       <p class="fs-12 t2 mt-4">${why}</p>
-      <p class="fs-12 t3 mt-4">${sends}</p>
+      <p class="fs-12 t3 mt-4" data-ext-sends="${esc(serviceId)}"></p>
     </div>`;
+}
+
+// ── where your data goes (services/external_services) ───────────────────
+/** One row per outside service: logo, name (its site), what for, what it
+ *  sends, where a key comes from, its attribution and how to support it. */
+export function servicesHtml(list) {
+  const word = (k, fallback) => { const v = t(k); return v === k ? fallback : v; };
+  return `<ul class="ext-list">${(list || []).map(sv => `<li class="ext-row">
+      <div class="row">${sv.logo ? logoImg(sv.logo) : ''}<a class="t-amber" href="${esc(sv.site)}" target="_blank" rel="noopener noreferrer"><b>${esc(sv.name)}</b></a></div>
+      ${sv.switchable ? `<label class="row pointer mt-4 ext-switch"><input type="checkbox" class="switch" ${sv.on ? 'checked' : ''} aria-label="${esc(t('ext.switch_aria', {name: sv.name}))}" ${act('toggleService', sv.id, EL)}><span class="fs-12 t2">${th(sv.on ? 'ext.on' : 'ext.off')}</span></label>` : ''}
+      <p class="fs-12 t2 mt-4">${esc(word(`ext.${sv.id}.purpose`, sv.purpose))}</p>
+      <p class="fs-12 t3 mt-4">${th('ext.sends')} ${esc(word(`ext.${sv.id}.sends`, sv.sends))}</p>
+      ${sv.attribution ? `<p class="fs-12 t3 mt-4">${esc(sv.attribution)}</p>` : ''}
+      <p class="fs-12 mt-4 ext-links">${[
+        sv.key_url ? `<a class="t-amber" href="${esc(sv.key_url)}" target="_blank" rel="noopener noreferrer">${th('ext.get_key')}</a>` : '',
+        sv.terms_url ? `<a href="${esc(sv.terms_url)}" target="_blank" rel="noopener noreferrer">${th('ext.terms')}</a>` : '',
+        sv.support_url ? `<a href="${esc(sv.support_url)}" target="_blank" rel="noopener noreferrer">${th('ext.support')}</a>` : '',
+      ].filter(Boolean).join(' · ')}</p>
+    </li>`).join('')}</ul>`;
+}
+let _services = null;
+// A tick per switchable service (DISABLED_SERVICES): in the wizard it joins
+// the setup's answers, in Settings it is saved and live at once.
+export async function toggleService(id, box) {
+  const on = !!box.checked;
+  const label = box.parentElement?.querySelector('span');
+  const sv = (_services || []).find(x => x.id === id);
+  if (box.closest('#wiz-services-list')) {
+    if (sv) sv.on = on;
+    state.setupData.disabled_services = (_services || []).filter(x => x.switchable && !x.on).map(x => x.id).join(',');
+    if (label) label.textContent = t(on ? 'ext.on' : 'ext.off');
+    return;
+  }
+  box.disabled = true;
+  try {
+    const r = await api(`/api/setup/services/${encodeURIComponent(id)}`, 'POST', {on});
+    _services = r.services || _services;
+    if (label) label.textContent = t(on ? 'ext.on' : 'ext.off');
+    toast(t(on ? 'ext.switched_on' : 'ext.switched_off', {name: sv ? sv.name : id}), 'success');
+  } catch (e) {
+    box.checked = !on;
+    toast(_errMsg(e), 'danger');
+  } finally {
+    box.disabled = false;
+  }
+}
+export async function loadServicesNote(listId) {
+  const el = document.getElementById(listId);
+  if (!el) return null;
+  try {
+    _services = _services || (await api('/api/setup/services')).services || [];
+  } catch (e) {
+    el.innerHTML = `<span class="test-status err">${esc(_errMsg(e))}</span>`;
+    return null;
+  }
+  el.innerHTML = servicesHtml(_services);
+  hydratePics(el);
+  for (const n of document.querySelectorAll('[data-ext-sends]')) {
+    const sv = _services.find(x => x.id === n.dataset.extSends);
+    if (sv) { const k = `ext.${sv.id}.sends`, v = t(k); n.textContent = `${t('ext.sends')} ${v === k ? sv.sends : v}`; }
+  }
+  return _services;
 }
 
 // ── step 4: arr apps ────────────────────────────────────────────────────────
@@ -598,6 +663,7 @@ export function renderSetupStep(step) {
   document.getElementById('setup-back').classList.toggle('invisible', step === 0);
   document.getElementById('setup-next').hidden = step === SETUP_STEPS.length - 1;
 
+  if (key === 'metadata') loadServicesNote('wiz-services-list');
   if (key === 'ollama') {
     // Detection runs by itself: the endpoint's models, this machine's card,
     // the programs open now.
@@ -645,8 +711,7 @@ export function collectStep() {
   } else if (key === 'metadata') {
     for (const [id, field] of [['s-listenbrainz', 'listenbrainz_token'], ['s-tmdb', 'tmdb_api_key'],
                                ['s-omdb', 'omdb_api_key'], ['s-soulsync-url', 'soulsync_url'],
-                               ['s-soulsync-key', 'soulsync_api_key'], ['s-lastfm', 'lastfm_api_key'],
-                               ['s-spotify-id', 'spotify_client_id'], ['s-spotify-secret', 'spotify_client_secret']]) {
+                               ['s-soulsync-key', 'soulsync_api_key'], ['s-lastfm', 'lastfm_api_key']]) {
       if (document.getElementById(id)) d[field] = val(id);
     }
     for (const [id, field] of [['s-wrapup-openings', 'wrapup_openings'], ['s-wrapup-characters', 'wrapup_characters']]) {
@@ -700,15 +765,6 @@ export async function testConn(service) {
   else if (['radarr', 'sonarr', 'lidarr'].includes(service)) { url = v(`s-${service}-url`); apiKey = v(`s-${service}-key`); }
   else if (service === 'tmdb') { apiKey = v('s-tmdb'); }
   else if (service === 'lastfm') { apiKey = v('s-lastfm'); }
-  else if (service === 'spotify') {
-    try {
-      const r = await api('/api/setup/test', 'POST', {service, client_id: v('s-spotify-id'), client_secret: v('s-spotify-secret')});
-      if (resultEl) resultEl.innerHTML = r.ok
-        ? `<div class="test-status ok">${th('setup.spotify_ok')}</div>`
-        : `<div class="test-status err">${esc(r.error)}</div>`;
-    } catch (e) { if (resultEl) resultEl.innerHTML = `<div class="test-status err">${esc(_errMsg(e))}</div>`; }
-    return;
-  }
 
   try {
     const r = await api('/api/setup/test', 'POST', {service, url, token: token_, api_key: apiKey});

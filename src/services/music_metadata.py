@@ -18,12 +18,12 @@ import httpx
 from src.config import settings
 from src.cache.metadata_cache import MetadataCache
 from src.services.enrichment_state import TRANSIENT, log_topup_failure
+from src.services import lastfm_budget
 from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
 
 MB_BASE = "https://musicbrainz.org/ws/2"
-LASTFM_BASE = "https://ws.audioscrobbler.com/2.0"
 MB_HEADERS = {
     "User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr)",
     "Accept": "application/json",
@@ -513,12 +513,12 @@ async def enrich_album(album_name: str, artist_name: str, mbid: str = None) -> O
     mb_data = await fetch_musicbrainz_album(mbid, album_name, artist_name)
 
     # Last.fm album tags
-    lastfm_key = getattr(settings, "LASTFM_API_KEY", None)
+    lastfm_key = settings.lastfm_key
     lastfm_tags = []
     if lastfm_key:
         try:
             async with httpx.AsyncClient(verify=tls_context(), timeout=10) as client:
-                r = await client.get(LASTFM_BASE, params={
+                r = await lastfm_budget.get(client, {
                     "method": "album.gettoptags",
                     "artist": artist_name,
                     "album": album_name,
@@ -561,7 +561,7 @@ async def enrich_album(album_name: str, artist_name: str, mbid: str = None) -> O
 
 async def fetch_lastfm_artist(artist_name: str) -> Optional[dict]:
     """Fetch Last.fm artist info: tags, similar artists, bio."""
-    lastfm_key = getattr(settings, "LASTFM_API_KEY", None)
+    lastfm_key = settings.lastfm_key
     if not lastfm_key:
         return None
 
@@ -572,9 +572,9 @@ async def fetch_lastfm_artist(artist_name: str) -> Optional[dict]:
 
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
-            r = await client.get(
-                LASTFM_BASE,
-                params={
+            r = await lastfm_budget.get(
+                client,
+                {
                     "method": "artist.getinfo",
                     "artist": artist_name,
                     "api_key": lastfm_key,
@@ -599,9 +599,9 @@ async def fetch_lastfm_artist(artist_name: str) -> Optional[dict]:
                 return None
 
             # Similar artists
-            r2 = await client.get(
-                LASTFM_BASE,
-                params={
+            r2 = await lastfm_budget.get(
+                client,
+                {
                     "method": "artist.getSimilar",
                     "artist": artist_name,
                     "api_key": lastfm_key,
@@ -814,7 +814,7 @@ async def enrich_track(title: str, artist: str, album: str = "") -> Optional[dic
     Fetch track-level tags from Last.fm.
     Falls back to artist profile if track not found.
     """
-    lastfm_key = getattr(settings, "LASTFM_API_KEY", None)
+    lastfm_key = settings.lastfm_key
     if not lastfm_key:
         return await enrich_artist(artist)
 
@@ -844,9 +844,9 @@ async def enrich_track(title: str, artist: str, album: str = "") -> Optional[dic
 
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=10) as client:
-            r = await client.get(
-                LASTFM_BASE,
-                params={
+            r = await lastfm_budget.get(
+                client,
+                {
                     "method": "track.getInfo",
                     "artist": artist,
                     "track": title,

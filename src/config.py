@@ -250,8 +250,12 @@ class Settings(BaseSettings):
     # tier's 1,000; a patron key allows more). 0 = no budget.
     OMDB_DAILY_LIMIT: int = 1000
     LASTFM_API_KEY: Optional[str] = None         # music tags + similar artists (optional)
-    SPOTIFY_CLIENT_ID: Optional[str] = None      # Client Credentials — no user login needed
-    SPOTIFY_CLIENT_SECRET: Optional[str] = None  # from developer.spotify.com
+    # Last.fm's terms cap an app at 50,000 calls a month and 2 a second (services/lastfm_budget);
+    # 0 turns the monthly count off.
+    LASTFM_MONTHLY_BUDGET: int = 45000
+    # SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET were for genres from the
+    # Spotify API; gone 2026-12-02 (its terms forbid feeding its content to an
+    # AI model). An old .env line is ignored ("extra": "allow").
     # SoulSync (optional LAN neighbour): aggregated music metadata from its 10
     # enrichment workers (genres, last.fm tags/bio, external ids per artist +
     # album). Read-only consumer — Curatarr never triggers downloads.
@@ -392,11 +396,17 @@ class Settings(BaseSettings):
     # Ask GitHub (anonymously, hourly) whether a newer build is published;
     # admins then see "Update available" under the sidebar (services/update_check.py).
     UPDATE_CHECK: bool = True
+    # Outside services switched off, by their id in services/external_services
+    # ("deezer,wikipedia"): no request reaches them, their keys read as unset.
+    # Last.fm is off until switched on: its API terms need a Last.fm Pro
+    # account, allow only a temporary cache (50 MB in all) and no images
+    # (2026-12-02). Settings -> Integrations writes this line.
+    DISABLED_SERVICES: str = "lastfm"
     # The Wrap-Up story's outside sources (services/wrapup_openings): anime
     # openings from animethemes.moe, character art from AniList and scene
-    # stills from TMDB. Only ids leave; off, nothing is asked.
+    # stills from TMDB. Only ids leave (docs/EXTERNAL_SERVICES.md); off, nothing is asked.
     # Off until AnimeThemes confirms that apps may stream its videos (its API
-    # docs say nothing on it).
+    # docs say nothing on it; docs/EXTERNAL_SERVICES.md).
     WRAPUP_OPENINGS: bool = False
     WRAPUP_CHARACTERS: bool = True
     # The nightly DB backup (data/backups) holds no tokens: users' Plex tokens
@@ -434,6 +444,44 @@ class Settings(BaseSettings):
     # str(ENV_FILE): the .env is found next to the app root regardless of the
     # process CWD (tray launcher / autostart shortcut / frozen build).
     model_config = {"env_file": str(ENV_FILE), "env_file_encoding": "utf-8", "extra": "allow"}
+
+    # ── outside services, switched (services/external_services) ─────────────
+    def service_on(self, service_id: str) -> bool:
+        """False when the owner switched the service off (DISABLED_SERVICES)."""
+        off = {x.strip().lower() for x in str(self.DISABLED_SERVICES or "").split(",") if x.strip()}
+        return service_id.lower() not in off
+
+    def _key(self, service_id: str, value) -> str:
+        if not self.service_on(service_id):
+            return ""
+        v = value.get_secret_value() if hasattr(value, "get_secret_value") else value
+        return (v or "").strip()
+
+    # The keys the code reads: "" while the service is off, so every "no key,
+    # skip" path also covers "switched off". The raw fields stay for Settings.
+    @property
+    def tmdb_key(self) -> str:
+        return self._key("tmdb", self.TMDB_API_KEY)
+
+    @property
+    def omdb_key(self) -> str:
+        return self._key("omdb", self.OMDB_API_KEY)
+
+    @property
+    def lastfm_key(self) -> str:
+        return self._key("lastfm", self.LASTFM_API_KEY)
+
+    @property
+    def mal_key(self) -> str:
+        return self._key("myanimelist", self.MAL_CLIENT_ID)
+
+    @property
+    def listenbrainz_key(self) -> str:
+        return self._key("listenbrainz", self.LISTENBRAINZ_TOKEN)
+
+    @property
+    def opensubtitles_key(self) -> str:
+        return self._key("opensubtitles", self.OPENSUBTITLES_API_KEY)
 
     @property
     def effective_plex_url(self) -> str:

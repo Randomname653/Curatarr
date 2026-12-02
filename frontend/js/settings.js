@@ -13,6 +13,7 @@ import { serverLabel, state } from './state.js';
 import { loadUnreadMessages } from './notifications.js';
 import { loadNodes } from './nodes.js';
 import { loadMediaServer } from './media_switch.js';
+import { loadServicesNote } from './setup.js';
 import { loadHostAdvice } from './host_advice.js';
 import { loadShokoUnmatched } from './shoko.js';
 import { closeMsgPanel } from './notifications.js';
@@ -229,8 +230,6 @@ const INTEGRATION_CARDS = [
   ]},
   {key: 'music', title: 'set.int.music', fields: [
     {id: 'lastfm_api_key', label: 'set.int.lastfm_key', secret: true, test: 'lastfm'},
-    {id: 'spotify_client_id', label: 'set.int.spotify_id'},
-    {id: 'spotify_client_secret', label: 'set.int.spotify_secret', secret: true, test: 'spotify'},
     {id: 'listenbrainz_token', label: 'set.int.listenbrainz_token', secret: true},
     {id: 'soulsync_url', label: 'set.int.soulsync_url', placeholder: 'http://192.168.1.100:12279'},
     {id: 'soulsync_api_key', label: 'set.int.soulsync_key', secret: true},
@@ -273,6 +272,14 @@ export async function loadIntegrations() {
         loadShokoUnmatched();
       }
     }
+    // Where the data goes: every outside service, what it sends, its key,
+    // terms and how to support it (services/external_services).
+    const notes = document.createElement('details');
+    notes.className = 'section';
+    notes.innerHTML = `<summary class="section-head"><h3>${th('ext.heading')}</h3></summary>
+      <p class="fs-12 t2 mt-8">${th('ext.lead')}</p><div id="int-services-list" class="mt-8"></div>`;
+    shell.appendChild(notes);
+    loadServicesNote('int-services-list');
     loadHostAdvice();
   } catch (e) {
     shell.innerHTML = _errHtml(e, act('loadIntegrations'));
@@ -422,9 +429,7 @@ export async function testIntegration(cardKey, btn) {
   else if (cardKey === 'models') body = {service: 'ollama', url: val('ollama_endpoint')};
   else if (cardKey === 'metadata') body = {service: 'tmdb', api_key: val('tmdb_api_key')};
   else if (cardKey === 'shoko') body = {service: 'shoko', url: val('shoko_url'), api_key: val('shoko_api_key')};
-  else if (cardKey === 'music') body = val('spotify_client_id') || val('spotify_client_secret')
-    ? {service: 'spotify', client_id: val('spotify_client_id'), client_secret: val('spotify_client_secret')}
-    : {service: 'lastfm', api_key: val('lastfm_api_key')};
+  else if (cardKey === 'music') body = {service: 'lastfm', api_key: val('lastfm_api_key')};
   else return;
   btnBusy(btn, t('set.int.testing_btn'));
   setStatus(msg, t('set.int.testing'), 'busy');

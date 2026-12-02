@@ -98,7 +98,7 @@ try:
           {"tengoku daimakyo", "heavenly delusion"} <= names and year == 2023)
     src = (ROOT / "src/services/media_enricher.py").read_text(encoding="utf-8")
     check("both anime resolution paths fall back to the snapshot after anime-lists",
-          src.count("anilist_id = await _offline_anilist_id(title, year) or anilist_id") == 2)
+          src.count("anilist_id = await _offline_anilist_id(title, year, mal_id) or anilist_id") == 2)
 finally:
     ao.OFFLINE_DB_PATH = saved_offline
 

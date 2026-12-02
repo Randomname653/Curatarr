@@ -75,7 +75,7 @@ def test_a_failed_lookup_never_repoints_an_entry():
     assert "return tmdb_id" in body[deferred:deferred + 200]
     assert body.index("cache.set_cache") > deferred
     # no key, no call
-    assert "not settings.TMDB_API_KEY" in body
+    assert "not settings.tmdb_key" in body     # (off, or no key: no call)
 
 
 # ── 2. the refresher must not confirm a blob against itself ───────────────

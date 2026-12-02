@@ -217,7 +217,6 @@ async def _run_music_pipeline(user_id: int, batch: int) -> None:
         from src.services.music_matcher import (
             match_spotify_to_plex,
             resolve_artist_mbids,
-            enrich_music_genres_spotify,
             enrich_music_genres_lastfm,
         )
 
@@ -268,37 +267,13 @@ async def _run_music_pipeline(user_id: int, batch: int) -> None:
             await run_write(set_state, "music_pipeline_last_run", datetime.utcnow().isoformat())
             return
 
-        # ── Phase 1.5: Spotify genre enrichment ──────────────────────────────
-        task_monitor.update(task, message="Phase 1.5: Fetching genres from Spotify…")
-        await run_write(set_state, "music_pipeline_progress", _json.dumps({
-            "phase":          "spotify_enrich",
-            "matched":        p1.get("matched", 0),
-            "unmatched":      p1.get("unmatched", 0),
-            "tracks_queried": 0,
-            "enriched_plays": 0,
-        }))
-
-        psp = await enrich_music_genres_spotify(user_id, batch=batch)
-        if psp.get("spotify_rate_limited"):
-            spot_msg = (
-                f"Spotify rate-limited at {psp.get('tracks_queried',0)} tracks — "
-                f"handing remainder to Last.fm"
-            )
-            logger.warning("[music_pipeline] %s", spot_msg)
-            task_monitor.update(task, message=spot_msg)
-        else:
-            task_monitor.update(task,
-                message=(
-                    f"Spotify done — {psp.get('enriched_plays',0)} plays enriched "
-                    f"({psp.get('tracks_resolved',0)}/{psp.get('tracks_queried',0)} tracks resolved)"
-                    if not psp.get("note") else f"Spotify skipped: {psp.get('note')}"
-                ))
-
-        if await run_read(get_state, "music_pipeline_stop_requested") == "1":
-            task_monitor.skip(task, "Stopped after Phase 1.5 (Spotify genres)")
-            await run_write(set_state, "music_pipeline_interrupted", "0")
-            await run_write(set_state, "music_pipeline_last_run", datetime.utcnow().isoformat())
-            return
+        # Phase 1.5 (Spotify API genres) is gone: MusicBrainz fills them (music_matcher).
+        from src.services.music_matcher import fill_genres_from_musicbrainz
+        task_monitor.update(task, message="Phase 1.5: MusicBrainz genres…")
+        pmb = await fill_genres_from_musicbrainz(user_id, batch=min(batch, 100))
+        task_monitor.update(task, message=f"MusicBrainz genres: {pmb.get('filled_plays', 0)} plays "
+                                          f"from {pmb.get('artists', 0)} artists")
+        psp = {}
 
         # ── Phase 2: Last.fm genres ───────────────────────────────────────────
         task_monitor.update(task, message="Phase 2: Fetching genres from Last.fm…")

@@ -26,7 +26,7 @@ from src.services.http_client import tls_context
 from src.services.endpoint_policy import (
     NEW_ADDRESS_NEEDS_KEY, resolved_refusal, secret_for_target, validate_service_url)
 from src.services.setup_wizard import (
-    test_plex, test_jellyfin, test_ollama, test_arr, test_shoko, test_tmdb, test_lastfm, test_spotify,
+    test_plex, test_jellyfin, test_ollama, test_arr, test_shoko, test_tmdb, test_lastfm,
     write_env, build_ollama_models, SETUP_FIELDS,
     endpoint_privacy_note,   # Pass 97
 )
@@ -82,7 +82,6 @@ def setup_status(request: Request):
         "has_ollama": bool(settings.effective_ollama),
         "has_tmdb": bool(settings.TMDB_API_KEY),
         "has_lastfm": bool(settings.LASTFM_API_KEY),
-        "has_spotify": bool(settings.SPOTIFY_CLIENT_ID and settings.SPOTIFY_CLIENT_SECRET),
         "has_radarr": bool(settings.RADARR_URL and settings.RADARR_API_KEY),
         "has_sonarr": bool(settings.SONARR_URL and settings.SONARR_API_KEY),
         "has_lidarr": bool(settings.LIDARR_URL and settings.LIDARR_API_KEY),
@@ -160,9 +159,6 @@ async def test_connection(
         result = await test_tmdb(req.api_key or _stored("TMDB_API_KEY"))
     elif req.service == "lastfm":
         result = await test_lastfm(req.api_key or _stored("LASTFM_API_KEY"))
-    elif req.service == "spotify":
-        result = await test_spotify(req.client_id or _stored("SPOTIFY_CLIENT_ID"),
-                                    req.client_secret or _stored("SPOTIFY_CLIENT_SECRET"))
     else:
         raise HTTPException(status_code=400, detail=f"Unknown service: {req.service}")
 
@@ -337,8 +333,6 @@ class SetupCompleteRequest(BaseModel):
     # now asserts the three agree.
     omdb_api_key: str = ""
     lastfm_api_key: str = ""
-    spotify_client_id: str = ""
-    spotify_client_secret: str = ""
     radarr_url: str = ""
     radarr_api_key: str = ""
     sonarr_url: str = ""
@@ -361,6 +355,8 @@ class SetupCompleteRequest(BaseModel):
     # The Wrap-Up story's outside sources (services/wrapup_openings).
     wrapup_openings: bool = False
     wrapup_characters: bool = True
+    # Outside services switched off in the wizard's list (services/external_services).
+    disabled_services: str = "lastfm"
     llm_cpu_min_free_mb: int = 12000
     # The bench's package for this card (None: the defaults, large / 16k / all
     # layers on the card).
@@ -400,8 +396,6 @@ class ReconfigureRequest(BaseModel):
     omdb_api_key: Optional[str] = None
     mal_client_id: Optional[str] = None
     lastfm_api_key: Optional[str] = None
-    spotify_client_id: Optional[str] = None
-    spotify_client_secret: Optional[str] = None
     soulsync_url: Optional[str] = None
     soulsync_api_key: Optional[str] = None
     shoko_url: Optional[str] = None
@@ -422,6 +416,7 @@ class ReconfigureRequest(BaseModel):
     llm_cpu_threads: Optional[int] = None
     wrapup_openings: Optional[bool] = None
     wrapup_characters: Optional[bool] = None
+    disabled_services: Optional[str] = None
     llm_cpu_min_free_mb: Optional[int] = None
     llm_profile: Optional[str] = None
     curator_num_ctx: Optional[int] = None
@@ -851,6 +846,35 @@ async def arr_find(request: Request, near: str = "", _gate=Depends(require_admin
     from src.services.arr_find import clean_host, find_arrs
     hosts = [h for h in (clean_host(near), clean_host(request.url.hostname)) if h]
     return {"found": await find_arrs(hosts)}
+
+
+@router.get("/services")
+def setup_services(_gate=Depends(require_admin_or_first_run)):
+    """Every outside service, what it is for and what it sends
+    (services/external_services) - the wizard's and Settings' notes."""
+    from src.services.external_services import public
+    return {"services": public()}
+
+
+class ServiceSwitchRequest(BaseModel):
+    on: bool
+
+
+@router.post("/services/{service_id}")
+async def switch_service(service_id: str, req: ServiceSwitchRequest, _admin=Depends(require_admin)):
+    """One outside service on or off (DISABLED_SERVICES): written to .env and
+    live at once. Only the switchable ones; the household's own accounts and
+    the system have no switch."""
+    from src.services.external_services import disabled_value, public, switchable
+    from src.services.setup_wizard import current_env_config, merge_env_config
+    if service_id not in switchable():
+        raise HTTPException(status_code=404, detail="No switch for that service")
+    value = disabled_value({service_id: req.on})
+    merged = merge_env_config(current_env_config(), {"disabled_services": value})
+    await asyncio.to_thread(_write_env_or_400, merged)
+    settings.__init__()
+    logger.info("[setup] %s switched %s by admin", service_id, "on" if req.on else "off")
+    return {"ok": True, "services": public()}
 
 
 @router.get("/logo/{key}")

@@ -367,7 +367,7 @@ def test_appsec_leftovers():
           wiz.count("await _refused_target(") == 5 and "await resolved_refusal(" in lib)
     hosted = wiz[wiz.index("async def test_tmdb"):wiz.index("# ── ENV WRITER")]
     check("no fixed-host test answers with exception text",
-          '"error": str(e)' not in hosted and hosted.count("_test_failed(_HOSTED, e)") == 3)
+          '"error": str(e)' not in hosted and hosted.count("_test_failed(_HOSTED, e)") == 2)   # TMDB, Last.fm (Spotify's test left 2026-12-02)
 
     from src.routers import auth
     real_secret = settings.JWT_SECRET

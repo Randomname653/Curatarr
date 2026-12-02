@@ -670,7 +670,7 @@ def _os_conf():
     def _plain(v):
         return v.get_secret_value() if hasattr(v, "get_secret_value") else v
 
-    return (_plain(getattr(settings, "OPENSUBTITLES_API_KEY", None)) or "",
+    return (settings.opensubtitles_key or "",
             _plain(getattr(settings, "OPENSUBTITLES_USERNAME", None)) or "",
             _plain(getattr(settings, "OPENSUBTITLES_PASSWORD", None)) or "",
             int(getattr(settings, "OPENSUBTITLES_DAILY_BUDGET", 0) or 0))

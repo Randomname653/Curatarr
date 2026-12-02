@@ -81,7 +81,6 @@ _ALLOWED_HOSTS_EXACT: frozenset[str] = frozenset({
     "image.tmdb.org",              # TMDB posters
     "api.deezer.com",              # Deezer ``/img/...`` paths
     "coverartarchive.org",         # MusicBrainz CAA
-    "lastfm.freetls.fastly.net",   # Last.fm artist images
     "artworks.thetvdb.com",        # TVDB cover art (Sonarr remoteUrl)
     "assets.fanart.tv",            # Fanart.tv (Sonarr/Radarr remoteUrl)
     "s4.anilist.co",               # AniList character art (Wrap-Up story, services/wrapup_openings)
@@ -246,6 +245,22 @@ _RASTER_EXT = {
 _IMG_HEADERS = {"Cache-Control": "public, max-age=31536000, immutable",
                 "Content-Security-Policy": "sandbox"}
 
+# Deezer's terms (27 October 2026) bar any local copy of its content, images
+# included: its pictures pass through, never written to disk, and the browser
+# is told not to keep them either (the owner's call, 2026-12-02). Every other
+# host keeps the long life (a TMDB poster does not change).
+_PASS_THROUGH_SUFFIXES = ("api.deezer.com", ".dzcdn.net")
+_PASS_THROUGH_HEADERS = {"Cache-Control": "no-store", "Content-Security-Policy": "sandbox"}
+
+
+def _headers_for(host) -> dict:
+    return _PASS_THROUGH_HEADERS if _pass_through(host or "") else _IMG_HEADERS
+
+
+def _pass_through(host: str) -> bool:
+    host = (host or "").lower()
+    return any(host == suf.lstrip(".") or host.endswith(suf) for suf in _PASS_THROUGH_SUFFIXES)
+
 
 def _ext_for_ct(ct: str) -> str:
     ct = (ct or "").split(";", 1)[0].strip().lower()
@@ -253,11 +268,23 @@ def _ext_for_ct(ct: str) -> str:
 
 
 def _find_existing(url: str) -> Optional[Path]:
-    """Look for a cached file with any of the supported extensions."""
+    """Look for a cached file with any of the supported extensions. A
+    pass-through host (Deezer) never has one: a file left from before is
+    deleted and counts as a miss."""
     h = hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+    try:
+        through = _pass_through(httpx.URL(url).host or "")
+    except Exception:  # noqa: BLE001 - an unparsable URL: no exception for it
+        through = False
     for ext in (".jpg", ".png", ".webp", ".gif", ".avif", ""):
         p = _CACHE_DIR / f"{h}{ext}"
         if p.is_file():
+            if through:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                return None
             return p
     return None
 
@@ -314,7 +341,7 @@ async def proxy_image(
     cached = _find_existing(src)
     if cached:
         ct = _CT_FOR_EXT.get(cached.suffix, "application/octet-stream")
-        return FileResponse(cached, media_type=ct, headers=_IMG_HEADERS)
+        return FileResponse(cached, media_type=ct, headers=_headers_for(parsed.host))
 
     # 3. Single-flight: if another coroutine is already fetching this URL,
     #    wait on its lock and then serve from cache.
@@ -325,7 +352,7 @@ async def proxy_image(
         cached = _find_existing(src)
         if cached:
             ct = _CT_FOR_EXT.get(cached.suffix, "application/octet-stream")
-            return FileResponse(cached, media_type=ct, headers=_IMG_HEADERS)
+            return FileResponse(cached, media_type=ct, headers=_headers_for(parsed.host))
 
         # 4. Fetch upstream — disable auto-redirect so the whitelist is
         #    enforced on every hop. With ``follow_redirects=True`` a
@@ -402,7 +429,10 @@ async def proxy_image(
             _inflight.pop(src, None)
             raise HTTPException(502, "Upstream image fetch failed")
 
-        # 5. Write cache
+        # 5. Write cache - except for a pass-through host, served from memory
+        if _pass_through(parsed.host or ""):
+            _inflight.pop(src, None)
+            return Response(content=body, media_type=ct, headers=_PASS_THROUGH_HEADERS)
         path = _cache_path(src, ct)
         try:
             await asyncio.to_thread(_store_and_sweep, path, body)
@@ -417,4 +447,4 @@ async def proxy_image(
                                      "Content-Security-Policy": "sandbox"})
 
     _inflight.pop(src, None)
-    return FileResponse(path, media_type=ct, headers=_IMG_HEADERS)
+    return FileResponse(path, media_type=ct, headers=_headers_for(parsed.host))
