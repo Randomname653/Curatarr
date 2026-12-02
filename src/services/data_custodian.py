@@ -503,6 +503,13 @@ async def _run_debate_outcomes(deep: bool = False, task=None) -> bool:
     return await run_debate_outcomes(task=task)
 
 
+async def _run_keep_reasons(deep: bool = False, task=None) -> bool:
+    """The owner's keep and delete reasons, read into typed aspects by the
+    curator model (services/keep_aspects). Shadow only for now."""
+    from src.services.keep_aspects import run_keep_reasons
+    return await run_keep_reasons(task=task)
+
+
 async def _run_music_playlist_push(deep: bool = False, task=None) -> bool:
     """Push/refresh every active user's Curatarr-Recommended MUSIC playlist
     (one unheard album per recommended artist). Token-less users are
@@ -999,6 +1006,11 @@ def _registry() -> list[Task]:
         # the debates a rule cannot decide, old and new alike.
         Task("debate_outcomes", "Debate outcomes", 24.0, _run_debate_outcomes,
              needs_llm=True, takes_task=True, llm_role="summarizer"),
+        # Why the owner keeps or deletes: keep-memories, delete reasons and
+        # the deletion debates, read into typed aspects a batch at a time
+        # while the card is free (docs/MEMORY_ASPECTS_DESIGN.md, Phase A).
+        Task("keep_reasons", "Keep and delete reasons", 24.0, _run_keep_reasons,
+             needs_llm=True, takes_task=True),
         # Who made what, kept past the raw cache's TTL: the wrap-up's
         # director and studio constellations read it. No model.
         Task("credits_index", "Credits index", 24.0, _run_credits_index, takes_task=True),

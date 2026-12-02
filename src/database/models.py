@@ -565,6 +565,46 @@ class CuratorPrinciple(Base):
     )
 
 
+class KeepAspect(Base):
+    """One REASON the owner gave for keeping or dropping media, as a typed
+    aspect (services/keep_aspects, docs/MEMORY_ASPECTS_DESIGN.md).
+
+    A keep-memory is one sentence; matching that sentence against a synopsis
+    compared two kinds of text and quoted memories about other titles under
+    "Why?" (#407). An aspect is matched against item data of its own kind:
+    a person against the credits, a franchise against the collection, a
+    theme against the title's theme phrases, the title against its ids.
+
+    One row per aspect of one source statement (a memory or a debate). A
+    source that yielded no aspect gets one row with kind "none", so the
+    night job does not ask about it again. Phase A (2026-12): rows are
+    written and matched in shadow only; nothing reads them for a score.
+    """
+    __tablename__ = "keep_aspects"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    source_kind = Column(String(16), nullable=False)   # memory / debate
+    source_id = Column(Integer, nullable=False)
+    kind = Column(String(16), nullable=False)          # title/franchise/person/theme/style/genre/format/social/none
+    value = Column(String(256), nullable=False, default="")
+    scope = Column(String(16), nullable=False, default="this_title")   # this_title / franchise / general
+    polarity = Column(String(8), nullable=False, default="keep")       # keep / drop
+    intensity = Column(String(8), nullable=False, default="clear")     # mild / clear / strong
+    qualifier = Column(String(128), nullable=True)     # "only the original", "not the NZ version"
+    subject_title = Column(String(512), nullable=True)
+    category = Column(String(32), nullable=True)       # movie/show/anime/music or NULL
+    ref_json = Column(Text, nullable=True)              # resolved ids: {"collection_id", "name_key"}
+    status = Column(String(16), nullable=False, default="active")      # active / superseded
+    invalid_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("idx_ka_user_kind", "user_id", "kind"),
+        Index("idx_ka_source", "source_kind", "source_id"),
+    )
+
+
 class CuratorResolutionLog(Base):
     """Append-only history of how each keep/delete debate resolved.
 

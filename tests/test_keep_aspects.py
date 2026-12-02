@@ -1,0 +1,275 @@
+"""Keep and delete reasons as typed aspects, Phase A (shadow only).
+
+The night job reads keep-memories, delete reasons and deletion debates,
+asks the curator model for the reasons, checks them and stores aspects; the
+deletion scan logs what they would match. Nothing is scored yet. The check
+covers what the curator model got wrong on real statements (2026-12-02):
+empty values, quality words as reasons, "lacks X" turned into a drop of X,
+two names in one person, a role instead of a name.
+
+    python tests/test_keep_aspects.py
+"""
+from _harness import app_db, check  # noqa: I001 - first: temp stores
+
+import asyncio
+import json
+
+conn = app_db()
+
+import src.services.curator_principles as cp  # noqa: E402
+import src.services.keep_aspects as ka  # noqa: E402
+from src.database.models import (ConversationMessage, CuratorResolutionLog, EpisodicMemory,  # noqa: E402
+                                 KeepAspect, MediaCredit, MediaWork, User)
+
+run = asyncio.run
+
+
+def asp(kind, value, scope="general", polarity="keep", intensity="clear", qualifier=""):
+    return {"kind": kind, "value": value, "scope": scope, "polarity": polarity,
+            "intensity": intensity, "qualifier": qualifier}
+
+
+# ── the check ───────────────────────────────────────────────────────────────
+print("checking the model's answer")
+v = ka.validate({"aspects": [asp("franchise", ""), asp("style", "well made"),
+                             asp("style", "high quality"), asp("style", "satirical dark humour")]}, "x")
+check("an empty value is dropped", all(a["value"] for a in v))
+check("a quality word is no general reason: it stays with its title",
+      [a["kind"] for a in v if a["value"] in ("well made", "high quality")] == ["title", "title"])
+check("a real style stays general", any(a["value"] == "satirical dark humour" and a["scope"] == "general" for a in v))
+
+v = ka.validate({"aspects": [asp("theme", "suspense", polarity="drop")]},
+                "The user finds it lacking suspense from start to end")
+check("'lacks X' is a reason to want X, not to drop it",
+      v and v[0]["polarity"] == "keep" and v[0]["scope"] == "general")
+v = ka.validate({"aspects": [asp("theme", "courtroom melodrama", polarity="drop")]},
+                "endless courtroom melodrama, I agree")
+check("...a plain drop stays a drop", v and v[0]["polarity"] == "drop")
+
+v = ka.validate({"aspects": [asp("person", "Ann Example and Bo Sample"), asp("person", "lead actor"),
+                             asp("person", "the main cast")]}, "x")
+check("two names are two people", sorted(a["value"] for a in v) == ["Ann Example", "Bo Sample"])
+check("a role without a name is no person", not any("actor" in a["value"] or "cast" in a["value"] for a in v))
+
+v = ka.validate({"aspects": [asp("franchise", "Starfall", scope="this_title"),
+                             asp("genre", "comedy", intensity="strongly", scope="this title"),
+                             asp("genre", "Comedy", intensity="mild")]}, "x")
+check("a franchise reaches its franchise, not only the title",
+      any(a["kind"] == "franchise" and a["scope"] == "franchise" for a in v))
+check("loose labels are read ('strongly' -> strong, 'this title' -> this_title)",
+      any(a["kind"] == "genre" and a["intensity"] == "strong" and a["scope"] == "this_title" for a in v))
+check("the same aspect twice in one statement counts once",
+      sum(1 for a in v if a["kind"] == "genre") == 1)
+check("anything that is not a dict reads as no aspect", ka.validate("nonsense", "x") == [])
+
+# ── what is still to read ───────────────────────────────────────────────────
+print("what is still to read")
+with conn.get_db_session() as db:
+    if not db.get(User, 1):
+        db.add(User(id=1, plex_user_id="1", plex_username="owner", is_admin=True))
+        db.commit()
+
+
+def memory(content, mtype="explicit_statement", title="", meta=None, cat="movie"):
+    with conn.get_db_session() as db:
+        m = EpisodicMemory(user_id=1, memory_type=mtype, content=content, media_category=cat,
+                           importance=0.6, metadata_json=json.dumps(meta or {"title": title}))
+        db.add(m)
+        db.commit()
+        return m.id
+
+
+KEEP = memory("The user values Ann Example's quiet performances.", title="Harbour Lights")
+REASON = memory("The user agreed to delete 'Mirror Lake'. Reason: space opera excess", "feedback", "Mirror Lake")
+PLAIN = memory("The user agreed to delete 'Slow Tide'. Reason: User deleted via in-chat discussion thread",
+               "feedback", "Slow Tide")
+GONE = memory("The user values long road movies.", meta={"title": "", "superseded_by": 1})
+CHAT = memory("Asked about: Copper Bay", "verification_asked")
+with conn.get_db_session() as db:
+    log = CuratorResolutionLog(user_id=1, title="Slow Tide", category="movie", outcome="deleted",
+                               resolution_type="consensus", thread_id="deletion_proposal:77")
+    quiet = CuratorResolutionLog(user_id=1, title="Paper Moons", category="movie", outcome="kept",
+                                 resolution_type="override", thread_id="deletion_proposal:78")
+    db.add_all([log, quiet])
+    db.flush()
+    LOG, QUIET = log.id, quiet.id
+    db.add_all([
+        ConversationMessage(user_id=1, role="assistant", content="It takes 40 GB for one season.",
+                            thread_id="deletion_proposal:77"),
+        ConversationMessage(user_id=1, role="user", content="i never watch cooking competitions, bin it",
+                            thread_id="deletion_proposal:77"),
+    ])
+    db.commit()
+
+src = ka.pending_sources(50)
+ids = {(s["source_kind"], s["source_id"]) for s in src}
+check("a keep-memory is read", ("memory", KEEP) in ids)
+check("a delete reason with its own text is read", ("memory", REASON) in ids)
+check("'deleted via in-chat discussion' is not read as a memory (the debate is)", ("memory", PLAIN) not in ids)
+check("a superseded memory and a plain question are not read",
+      ("memory", GONE) not in ids and ("memory", CHAT) not in ids)
+deb = next(s for s in src if s["source_kind"] == "debate" and s["source_id"] == LOG)
+check("a debate is read in the owner's own words, not the curator's",
+      "cooking competitions" in deb["statement"] and "40 GB" not in deb["statement"]
+      and "deleted 'Slow Tide'" in deb["statement"])
+check("a debate where the owner said nothing has no statement",
+      next(s for s in src if s["source_kind"] == "debate" and s["source_id"] == QUIET)["statement"] == "")
+
+# ── the night job ───────────────────────────────────────────────────────────
+print("the night job")
+asked = []
+
+
+async def fake_curator(system, user, schema, num_predict=800, host=None):
+    asked.append(user)
+    if "Ann Example" in user:
+        return {"subject": "Harbour Lights", "aspects": [asp("person", "Ann Example", intensity="strong")]}
+    if "space opera excess" in user:
+        return {"subject": "Mirror Lake", "aspects": [asp("style", "space opera excess", polarity="drop")]}
+    if "cooking competitions" in user:
+        return {"subject": "Slow Tide", "aspects": [asp("genre", "cooking competition", polarity="drop",
+                                                        intensity="strong")]}
+    return {"subject": "", "aspects": []}
+
+
+real_curator = cp._curator_json
+cp._curator_json = fake_curator
+try:
+    done = run(ka.run_keep_reasons())
+finally:
+    cp._curator_json = real_curator
+class _Row:
+    def __init__(self, r):
+        self.kind, self.polarity, self.subject_title = r.kind, r.polarity, r.subject_title
+
+
+with conn.get_db_session() as db:
+    by_src = {(r.source_kind, r.source_id): _Row(r) for r in db.query(KeepAspect).all()}
+check("each statement was asked once; the silent debate was not asked",
+      len(asked) == 3 and not any("Paper Moons" in u for u in asked))
+check("the aspects are stored with their source and subject",
+      by_src[("memory", KEEP)].kind == "person" and by_src[("memory", KEEP)].subject_title == "Harbour Lights"
+      and by_src[("debate", LOG)].polarity == "drop")
+check("a statement with nothing to say is marked, never asked again", by_src[("debate", QUIET)].kind == "none")
+check("the job says when nothing is left", done is True and ka.pending_sources(5) == [])
+
+memory("The user loves Bo Sample's films.", title="")
+
+
+async def gate_says_no(*a, **k):
+    raise RuntimeError("the chat has the card")
+
+
+cp._curator_json = gate_says_no
+try:
+    done = run(ka.run_keep_reasons())
+finally:
+    cp._curator_json = real_curator
+check("a model that cannot be asked leaves the statement pending, the job not done",
+      done is False and len(ka.pending_sources(5)) == 1)
+
+# ── shadow matching ─────────────────────────────────────────────────────────
+print("shadow matching")
+with conn.get_db_session() as db:
+    for i, (kind, value, scope, pol, subj, inten) in enumerate([
+            ("franchise", "Starfall", "franchise", "keep", "Starfall: Origins", "clear"),
+            ("franchise", "Starfall", "franchise", "keep", "Starfall II", "strong"),
+            ("franchise", "Copper Saga", "franchise", "drop", "Copper Saga 3", "strong"),
+            ("person", "Cleo Character", "general", "keep", "", "clear")]):
+        db.add(KeepAspect(user_id=1, source_kind="memory", source_id=1000 + i, kind=kind, value=value,
+                          scope=scope, polarity=pol, intensity=inten, subject_title=subj, category="movie"))
+    w = MediaWork(category="movie", id_source="tmdb", work_id="501", title="Low Lanterns")
+    db.add(w)
+    db.flush()
+    db.add_all([MediaCredit(work_ref=w.id, role="cast", name="Ann Example", name_key="ann example", ord=0),
+                MediaCredit(work_ref=w.id, role="voice", name="Someone", name_key="someone", ord=1,
+                            character="Cleo Character")])
+    db.commit()
+
+cons = {(a["kind"], ka.key(a["value"]), a["polarity"]): a for a in ka.consolidated(1, "movie")}
+st = cons[("franchise", "starfall", "keep")]
+check("two statements of the same reason are one aspect with support 2, its strongest intensity",
+      st["support"] == 2 and st["intensity"] == "strong")
+
+items = [
+    {"title": "Starfall: Origins", "collection_id": 42, "collection": "Starfall Collection"},
+    {"title": "Starfall Returns", "collection_id": 42, "collection": "Starfall Collection"},
+    {"title": "Copper Saga 4", "collection_id": 7, "collection": "The Copper Saga Collection"},
+    {"title": "Low Lanterns", "tmdb_id": 501, "genres": "Drama, Cooking Competition"},
+    {"title": "Unrelated", "tmdb_id": 999, "genres": "Comedy"},
+    {"title": "Starfall Tales", "genres": "Animation"},         # a series: no collection, title prefix
+]
+hits = ka.shadow_matches(1, "movie", items)
+names = {i: sorted(f"{a['polarity']}:{a['kind']}:{a['value']}" for a in v) for i, v in hits.items()}
+check("a franchise reaches another film of the same collection", "keep:franchise:Starfall" in names.get(1, []))
+check("...and a drop franchise by its collection name", "drop:franchise:Copper Saga" in names.get(2, []))
+check("a series without a collection is reached by its title", "keep:franchise:Starfall" in names.get(5, []))
+check("a person is found in the credits, a character too",
+      "keep:person:Ann Example" in names.get(3, []) and "keep:person:Cleo Character" in names.get(3, []))
+check("a genre reason reaches the genre", "drop:genre:cooking competition" in names.get(3, []))
+check("an unrelated title is untouched", 4 not in hits)
+
+
+async def boom(*a, **k):
+    raise RuntimeError("db away")
+
+import src.database.runner as runner  # noqa: E402
+saved = runner.run_read
+runner.run_read = boom
+try:
+    run(ka.log_shadow(1, "movie", [{"item": it} for it in items]))
+    raised = False
+except Exception:
+    raised = True
+finally:
+    runner.run_read = saved
+check("the shadow log never breaks the scan", raised is False)
+
+# ── wiring ──────────────────────────────────────────────────────────────────
+print("wiring")
+import src.services.data_custodian as dc  # noqa: E402
+task = next((t for t in dc._registry() if t.job_id == "keep_reasons"), None)
+check("the night job is a model task that waits for a free card",
+      task is not None and task.needs_llm and task.llm_role == "curator" and task.takes_task)
+
+import src.routers.recommendations as rr  # noqa: E402
+
+
+class _Resp:
+    status_code = 200
+
+    def json(self):
+        return [{"id": 3, "title": "Starfall Returns", "hasFile": True, "tmdbId": 9,
+                 "titleSlug": "starfall-returns", "genres": ["Drama"], "sizeOnDisk": 1,
+                 "collection": {"title": "Starfall Collection", "tmdbId": 42}}]
+
+
+class _Client:
+    def __init__(self, *a, **k):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def get(self, *a, **k):
+        return _Resp()
+
+
+saved = (rr.httpx.AsyncClient, rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY,
+         rr.settings.SONARR_URL)
+rr.httpx.AsyncClient = _Client
+rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY, rr.settings.SONARR_URL = "http://radarr:7878", "k", ""
+rr._ARR_CACHE.pop("radarr", None)
+try:
+    got = run(rr._fetch_arr_candidates("movie"))
+finally:
+    rr.httpx.AsyncClient, rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY, rr.settings.SONARR_URL = saved
+    rr._ARR_CACHE.pop("radarr", None)
+movie = next((m for m in got if m.get("title") == "Starfall Returns"), {})
+check("Radarr candidates carry their collection, as the franchise match needs",
+      movie.get("collection_id") == 42 and movie.get("collection") == "Starfall Collection", got)
+
+check.done()

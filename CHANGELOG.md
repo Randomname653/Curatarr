@@ -160,6 +160,10 @@ Condensed release history, newest first.
   better than titles in general. Learned principles are ranked the same way, and standing
   proposals get the current breakdown under "Why?" with the next run. A rework of how
   memories are stored and matched follows (#407).
+- Behind the scenes: the reasons you give for keeping or deleting (keep notes, delete comments,
+  and what you said in deletion discussions) are now read at night into typed reasons: a
+  person, a franchise, a genre, a theme. For now they only go into the log next to each
+  deletion run, to be checked before they move any score (#409).
 
 ---
 
