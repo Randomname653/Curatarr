@@ -204,12 +204,18 @@ finally:
     cp._curator_json, ka.RUN_BUDGET_S = real_curator, saved_budget
 check("...until its time budget is spent; what is left waits for the next tick",
       done is False and len(ka.pending_sources(5)) == 3)
+check("the Activity card can say how many are left", ka.pending_count() == 3)
+cards = []
+import src.services.task_monitor as tmod  # noqa: E402
+saved_upd = tmod.task_monitor.update
+tmod.task_monitor.update = lambda task, **kw: cards.append(kw)
 cp._curator_json = fake_curator
 try:
-    run(ka.run_keep_reasons())
+    run(ka.run_keep_reasons(task=object()))
 finally:
-    cp._curator_json = real_curator
-
+    cp._curator_json, tmod.task_monitor.update = real_curator, saved_upd
+check("...and shows 'N of M' while it reads",
+      cards and cards[-1]["total"] == 3 and "of 3" in cards[-1]["message"], cards[-1:] )
 # ── shadow matching ─────────────────────────────────────────────────────────
 print("shadow matching")
 with conn.get_db_session() as db:

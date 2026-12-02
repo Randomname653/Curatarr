@@ -256,6 +256,30 @@ def pending_sources(limit: int = _BATCH) -> list[dict]:
     return out
 
 
+def pending_count() -> int:
+    """How many statements are still to read (memories and debates; a
+    debate the owner said nothing in counts too, it is marked in passing).
+    For the Activity card's "N of M". Blocking: run_read."""
+    from src.database.connection import get_db_session
+    from src.database.models import CuratorResolutionLog as L, EpisodicMemory as E, KeepAspect as K
+    from src.services.episodic_memory import (_CONSIDERATION_NEGATIVE_RE as NEG,
+                                              _CONSIDERATION_POSITIVE_RE as POS, _is_superseded)
+    with get_db_session() as db:
+        done_mem = {i for (i,) in db.query(K.source_id).filter(K.source_kind == "memory").distinct()}
+        done_deb = {i for (i,) in db.query(K.source_id).filter(K.source_kind == "debate").distinct()}
+        n = 0
+        for mid, mtype, content, md in db.query(E.id, E.memory_type, E.content, E.metadata_json):
+            if mid in done_mem or _is_superseded(md):
+                continue
+            text = content or ""
+            reason = _reason_of(text)
+            if ((POS.search(text) and not NEG.search(text))
+                    or (mtype == "feedback" and reason and not reason.lower().startswith(_PLAIN_DELETE))):
+                n += 1
+        n += sum(1 for (rid,) in db.query(L.id).filter(L.thread_id.isnot(None)) if rid not in done_deb)
+    return n
+
+
 def store(source: dict, aspects: list[dict]) -> int:
     """One row per aspect, or one "none" row when the statement gave none.
     Blocking: run_write."""
@@ -312,6 +336,7 @@ async def run_keep_reasons(task=None, deep: bool = False) -> bool:
     from src.services.task_monitor import task_monitor
     budget = RUN_BUDGET_DEEP_S if deep else RUN_BUDGET_S
     started = time.monotonic()
+    total = await run_read(pending_count)
     got = asked = marked = 0
     stopped = False
     while time.monotonic() - started < budget and not stopped:
@@ -320,8 +345,9 @@ async def run_keep_reasons(task=None, deep: bool = False) -> bool:
             break
         for src in sources:
             if task is not None:
-                task_monitor.update(task, processed=asked + marked,
-                                    message=f"Reading your keep and delete reasons… ({asked} read)")
+                task_monitor.update(task, processed=asked + marked, total=total,
+                                    message=f"Reading your keep and delete reasons: "
+                                            f"{asked + marked:,} of {total:,}")
             if not src["statement"]:
                 await run_write(store, src, [])
                 marked += 1
@@ -334,10 +360,10 @@ async def run_keep_reasons(task=None, deep: bool = False) -> bool:
             got += await run_write(store, src, aspects)
             if time.monotonic() - started >= budget:
                 break
+    left = await run_read(pending_count)
     if asked or marked:
-        logger.info("[aspects] read %d statement(s) (%d aspect(s)), marked %d without words",
-                    asked, got, marked)
-    left = await run_read(pending_sources, 1)
+        logger.info("[aspects] read %d statement(s) (%d aspect(s)), marked %d without words; "
+                    "%d left", asked, got, marked, left)
     return not left
 
 
