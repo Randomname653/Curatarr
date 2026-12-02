@@ -159,6 +159,50 @@ nobody = asyncio.run(ws.resolve(picks, adapter=SimpleNamespace(kind="plex", _cli
 check("a server that is away: an empty plan, the story plays silent",
       nobody == {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}}, nobody)
 
+# A server that refuses (a token that went stale, 2026-12): said in the log,
+# and not kept - once the token is renewed the story has its music again.
+import logging  # noqa: E402
+_warned: list = []
+
+
+class _Catch(logging.Handler):
+    def emit(self, record):
+        _warned.append(record.getMessage())
+
+
+logging.getLogger("src.services.wrapup_sound").addHandler(_Catch(level=logging.WARNING))
+fresh = {"hero": {"key": "115", "title": "Glass Harbour", "artist": "The Tidewater Band"}}
+refusing = PlexAdapter("http://plex.test:32400", "stale", transport=httpx.MockTransport(lambda r: httpx.Response(401)))
+silent = asyncio.run(ws.resolve(fresh, adapter=refusing))
+check("a refusing server: no music, and the log says why",
+      silent["hero"] is None and any("answered none of 1" in w and "401" in w for w in _warned), _warned)
+renewed = PlexAdapter("http://plex.test:32400", "tok", transport=httpx.MockTransport(
+    lambda r: plex(httpx.Request(r.method, str(r.url).replace("/metadata/115", "/metadata/111"), headers=r.headers))))
+back = asyncio.run(ws.resolve(fresh, adapter=renewed))
+check("...the refusal is not kept: the renewed token plays at once",
+      back["hero"] and back["hero"]["key"] == "115", back)
+
+# ── the ids for the outside pictures ────────────────────────────────────────
+# MediaIdentity has no AniList id for anime nor a TMDB id for series when
+# Plex's agents name only TVDB (the owner's data, 2026-12): the enrichment
+# profile has them.
+from src.cache.metadata_cache import MetadataCache  # noqa: E402
+from src.database.models import EnrichmentStatus  # noqa: E402
+with conn.get_db_session() as db:
+    db.add(EnrichmentStatus(plex_rating_key="sonarr:7", title="Starfall Archive", media_category="anime", enriched=True))
+    db.add(EnrichmentStatus(plex_rating_key="555", title="Harbour Lights", media_category="show", enriched=True))
+    db.add(EnrichmentStatus(plex_rating_key="556", title="The Lantern Room", media_category="movie", enriched=False))
+    db.commit()
+with MetadataCache() as cache:
+    cache.set_cache("enriched:anime:sonarr:7", {"title": "Starfall Archive", "anilist_id": 4242, "tmdb_id": None})
+    cache.set_cache("enriched:show:555", {"title": "Harbour Lights", "tmdb_id": "777"})
+    cache.set_cache("enriched:movie:556", {"title": "The Lantern Room", "tmdb_id": 888})
+ids = ws.pick(UID, "all", "month:2026-11", now=NOW)["ids"]
+check("an anime finds its AniList id and a series its TMDB id in the enrichment profile",
+      ids.get("Starfall Archive") == {"media_type": "anime", "anilist_id": 4242, "tmdb_id": None}
+      and ids.get("Harbour Lights") == {"media_type": "show", "anilist_id": None, "tmdb_id": 777}, ids)
+check("...a profile not enriched yet is not asked", "The Lantern Room" not in ids, ids)
+
 # ── Jellyfin: no loudness curve, theme songs where the files exist ─────────
 from src.services.media_server.jellyfin_adapter import JellyfinAdapter  # noqa: E402
 

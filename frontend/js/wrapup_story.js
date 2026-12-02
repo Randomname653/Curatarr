@@ -564,10 +564,9 @@ function build(d) {
 }
 
 // ── playing it ──────────────────────────────────────────────────────────────
-// Each slide is its own layer in its own colours; the next one opens as a
-// circle from where the member tapped (a keypress: the middle), the last one
-// leaves when it has (jellyfin-wrapped, Remotion's overlapping scenes).
-const REVEAL_MS = 560, MAX_LAYERS = 3;
+// A slide replaces the last one at once, in its own colours, and only its
+// content moves in: two slides seen at the same time read as a glitch
+// (owner, 2026-12-02 - the circle reveal and the fade showed both).
 // A speaker; .is-off on the button strikes it through (CSS).
 const SPEAKER = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
   + '<path d="M11 5 6 9H3v6h3l5 4z"/><path class="wus-sound-on" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>'
@@ -586,36 +585,15 @@ function _show(dir) {
   bars.innerHTML = st.slides.map((_, k) => `<i class="wus-seg${k < st.i ? ' is-done'
     : k === st.i ? ` is-on${sl.hold || REDUCED.matches ? ' is-hold' : ''}` : ''}"></i>`).join('');
   const host = el.querySelector('.wus-slides');
-  const old = [...host.children];
-  old.slice(0, Math.max(0, old.length - MAX_LAYERS + 1)).forEach(o => o.remove());
   const slide = document.createElement('section');
   slide.className = `wus-slide wus-pal-${st.i % 6}`;
   slide.innerHTML = `<div class="wus-deco" aria-hidden="true">${_deco(sl, periodLabel(st.data?.facts?.period))}</div>
     <div class="wus-stage wus-s-${sl.cls}${REDUCED.matches ? '' : ' is-in'}">${sl.html}</div>`;
-  host.appendChild(slide);
   slide.querySelectorAll('.wus-ring, .wus-dot').forEach((n, k) => _vars(n, {'--i': k}));
   if (!REDUCED.matches) slide.querySelectorAll('.wus-h, .wus-arch').forEach(splitWords);
   _paint(slide, sl.art);
-  const gone = () => old.forEach(o => o.remove());
-  if (!old.length || REDUCED.matches) gone();
-  else {
-    // The circle is a CSS animation (wusOpen) on the tap point's variables,
-    // so a hold pauses it like everything else on the slide.
-    const cls = dir === 'next' ? 'is-opening' : 'is-fading';
-    if (dir === 'next') {
-      const r = host.getBoundingClientRect();
-      const x = st.tap?.x ?? r.width / 2, y = st.tap?.y ?? r.height / 2;
-      _vars(slide, {'--cx': `${Math.round(x)}px`, '--cy': `${Math.round(y)}px`,
-                    '--cr': `${Math.ceil(Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y)))}px`});
-    }
-    slide.classList.add(cls);
-    const end = () => { clearTimeout(safety); slide.classList.remove(cls); gone(); };
-    // A browser that does not run the animation (a background tab) must
-    // never leave the new slide clipped away: it ends anyway.
-    const safety = setTimeout(end, REVEAL_MS + 150);
-    slide.addEventListener('animationend', e => { if (e.target === slide) end(); });
-  }
-  st.tap = null;
+  host.querySelectorAll('video').forEach(v => v.pause());   // a detached video can play on
+  host.replaceChildren(slide);
   el.querySelector('.wus-share-btn')?.toggleAttribute('hidden', !sl.share);
   slide.querySelectorAll('.wus-n[data-count]').forEach(n => { n.textContent = '0'; countTo(n, +n.dataset.count, 900); });
   if (st.answered != null && sl.cls === 'quiz') _quizResult();
@@ -893,12 +871,9 @@ export function playStory(data) {
     <button type="button" class="wus-zone wus-next" aria-label="${th('common.next')}" ${act('nextWrapupSlide', 'tap')}></button></div>`;
   const frame = el.querySelector('.wus-frame');
   // Holding anywhere but a real button pauses; a tap on the sides moves on,
-  // unless it was the end of a hold (reading, not skipping). Where the
-  // finger came down is where the next slide opens from.
+  // unless it was the end of a hold (reading, not skipping).
   el.addEventListener('pointerdown', ev => {
     if (ev.target.closest('button:not(.wus-zone)')) return;
-    const r = frame.getBoundingClientRect();
-    st.tap = {x: ev.clientX - r.left, y: ev.clientY - r.top};
     st.downAt = Date.now(); _hold(true);
     retrySound();                 // the browser said no to sound before: a tap lets it
   });
