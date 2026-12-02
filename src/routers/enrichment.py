@@ -2359,7 +2359,8 @@ async def _collect_arr_items(categories: list) -> list:
 def _library_categories_without_arr(categories: list) -> list:
     """The video categories no *arr lists: Radarr for films, Sonarr for
     series and anime. For those the media server's own library is the
-    inventory; music has its own index (music_service) and stays out."""
+    inventory. Music without Lidarr comes from its own index
+    (_collect_music_index_items)."""
     out = []
     if "movie" in categories and not (settings.RADARR_URL and settings.RADARR_API_KEY):
         out.append("movie")
@@ -2376,6 +2377,41 @@ def _library_sections(cats: list) -> list:
                 for c in db.query(LibraryConfig).filter(LibraryConfig.media_category.in_(cats)).all()]
 
 
+def _collect_music_index_items() -> list:
+    """The media server's music index as enrichment items, when Lidarr is
+    not set up. Without this only artists someone had played got a
+    profile: 5,018 of the owner's 6,037 library artists never had one
+    (2026-12), so the deletion judge knew next to nothing about exactly the
+    unplayed artists it judges. Keyed like the Knowledge Base keys them
+    ("lidarr:<artist key>": the index stands in Lidarr's shape), with the
+    media server's MusicBrainz id where it has one. Blocking."""
+    if settings.LIDARR_URL and settings.LIDARR_API_KEY:
+        return []
+    try:
+        from src.services.lyrics import plex_artists
+        arts = plex_artists()
+    except Exception as e:  # noqa: BLE001 - no index: the played artists still run
+        logger.warning("Music index collect failed: %s", e)
+        return []
+    items = []
+    for a in arts or []:
+        name = a.get("name") or ""
+        if not name or not a.get("artist_key"):
+            continue
+        items.append({
+            "plex_rating_key": f"lidarr:{a['artist_key']}",
+            "title": name,
+            "series_title": name,
+            "media_type": "music",
+            "tmdb_id": None,
+            "tvdb_id": None,
+            "imdb_id": None,
+            "mbid": a.get("mbid") or None,
+            "source": "library",
+        })
+    return items
+
+
 async def _collect_library_items(categories: list) -> list:
     """Films and series of the media server's libraries, for the categories
     no *arr covers. Without this an install on Plex or Jellyfin alone only
@@ -2384,11 +2420,12 @@ async def _collect_library_items(categories: list) -> list:
     from (fresh-install test 2026-11-14). One item per film / series; the
     run puts these behind the watched titles."""
     cats = _library_categories_without_arr(categories)
+    music = await asyncio.to_thread(_collect_music_index_items) if "music" in categories else []
     if not cats:
-        return []
+        return music
     sections = await run_read(_library_sections, cats)
     if not sections:
-        return []
+        return music
     from src.services.media_server import get_adapter
     from src.services.media_server.base import Library
     items: list = []
@@ -2413,8 +2450,9 @@ async def _collect_library_items(categories: list) -> list:
                 })
     except Exception as e:  # noqa: BLE001 - the watched titles still run
         logger.warning("Library collect failed: %s", e)
-    logger.info("Library collect (%s): %d items", ", ".join(cats), len(items))
-    return items
+    logger.info("Library collect (%s): %d items, %d music index artists",
+                ", ".join(cats), len(items), len(music))
+    return items + music
 
 
 def _enrichment_order(items: list, enriched_at: dict) -> list:
