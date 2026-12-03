@@ -606,10 +606,11 @@ async def _plex_scrobble(url: str, token: str, key: str, *, transport=None) -> N
     """Plex's "mark as played" for the account behind ``token``."""
     import httpx
     from src.services.http_client import tls_context
+    from src.services.media_server.plex_http import plex_headers
     async with httpx.AsyncClient(verify=tls_context(), timeout=15, transport=transport) as c:
         r = await c.get(f"{url.rstrip('/')}/:/scrobble",
                         params={"identifier": "com.plexapp.plugins.library", "key": key},
-                        headers={"X-Plex-Token": token, "Accept": "application/json"})
+                        headers=plex_headers(token))
     if r.status_code != 200:
         raise RuntimeError(f"Plex scrobble: HTTP {r.status_code}")
 

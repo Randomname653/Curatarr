@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import httpx
+from src.services.media_server.plex_http import plex_headers
 
 from src.services.http_client import tls_context
 
@@ -43,11 +44,7 @@ RESOURCES_URL = "https://clients.plex.tv/api/v2/resources"
 
 
 def headers(client_id: str, token: Optional[str] = None) -> dict:
-    h = {"Accept": "application/json", "X-Plex-Client-Identifier": client_id,
-         "X-Plex-Product": "Curatarr", "X-Plex-Version": "1.0"}
-    if token:
-        h["X-Plex-Token"] = token
-    return h
+    return plex_headers(token, client_id=client_id)
 
 
 def setup_client_id() -> str:

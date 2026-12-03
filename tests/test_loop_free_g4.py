@@ -88,6 +88,7 @@ with conn_mod.get_db_session() as db:
 class _Resp:
     def __init__(self, status, body):
         self.status_code, self._body = status, body
+        self.headers = {}
 
     def json(self):
         return self._body

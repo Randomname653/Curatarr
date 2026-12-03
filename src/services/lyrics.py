@@ -43,6 +43,7 @@ from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import ollama_client
 from src.database.loop_guard import sqlite_connect
 from src.services.http_client import tls_context
+from src.services.media_server.plex_http import plex_headers
 
 logger = logging.getLogger(__name__)
 
@@ -1117,8 +1118,7 @@ async def run_lyrics_sync(task=None) -> bool:
     if not base or not token:
         logger.info("[lyrics] no Plex configured — nothing to collect")
         return True
-    headers = {"Accept": "application/json", "X-Plex-Token": token,
-               "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID}
+    headers = plex_headers(token)
 
     from src.database.runner import run_read
 
