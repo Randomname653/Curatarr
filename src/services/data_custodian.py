@@ -314,6 +314,21 @@ async def _run_wikidata(deep: bool = False, task=None) -> bool:
     return left == 0
 
 
+async def _run_wikidata_artists(deep: bool = False, task=None) -> bool:
+    """Wikidata's genres and the Wikipedia intro for each member's 50 most
+    played artists of the last four weeks (services/wikidata_music). No
+    model; an artist done once is not asked again."""
+    from src.config import settings
+    if not settings.service_on("wikipedia"):
+        _report(task, "Wikipedia & Wikidata are switched off", noop=True)
+        return True
+    from src.services.wikidata_music import topup_top_artists
+    r = await topup_top_artists(task=task)
+    _report(task, f"{r['artists']} top artists: {r['added']} got genres or an intro",
+            noop=not r["added"])
+    return True
+
+
 async def _run_discogs_styles(deep: bool = False, task=None) -> bool:
     """Monthly CC0 masters-dump refresh (~590 MB stream, CPU-only). The
     module itself skips when the local DB is <30 days old, so the 24h task
@@ -998,6 +1013,8 @@ def _registry() -> list[Task]:
              takes_deep=True, takes_task=True),
         Task("discogs_styles",   "Discogs styles dump",  24.0,  _run_discogs_styles,
              takes_deep=True, takes_task=True),
+        Task("wikidata_artists", "Top artists from Wikidata", 24.0, _run_wikidata_artists,
+             takes_task=True),
         Task("custodian_taste",  "Taste vectors",        24.0,  _run_taste_if_due,
              needs_llm=True, takes_deep=True, reports_own=True, llm_role="summarizer"),
         # Curatarr-Recommended pipeline: taste feeds recs, recs feed the Plex

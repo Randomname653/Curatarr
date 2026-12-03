@@ -48,8 +48,9 @@ SERVICES: list = [
      "terms_url": 'https://www.omdbapi.com/legal.htm', "attribution": 'Content CC BY-NC 4.0 (credit OMDb, keep it non-commercial); not affiliated with IMDb.', "support_url": 'https://www.patreon.com/join/omdb'},
     {"id": "wikipedia", "name": "Wikipedia & Wikidata", "site": "https://www.wikipedia.org", "logo": "wikipedia",
      "group": "metadata", "area": "movies",
-     "purpose": "What a title is known for (the curator's significance evidence); ids and studios.",
-     "sends": "A title with its year as a search, or the IMDb id.",
+     "purpose": "What a title is known for (the curator's significance evidence); ids and studios; "
+                "an artist's genres and the Wikipedia intro.",
+     "sends": "A title with its year as a search, the IMDb id, or an artist's MusicBrainz id.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
      "guard": ["wikipedia.org", "wikidata.org"],
      "hosts": ["en.wikipedia.org", "www.wikidata.org", "query-next.wikidata.org"],

@@ -58,8 +58,8 @@ try:
     # ── the catalogue read ─────────────────────────────────────────────────
     print("the catalogue")
     n = run(ss.load_catalog())
-    check("the catalogue is read page by page, 200 a page, until the last", n == 3
-          and pages_asked == [(1, 200), (2, 200)])
+    check("the catalogue is read page by page, 100 a page, until the last", n == 3
+          and pages_asked == [(1, 100), (2, 100)])
     searches.clear()
     hit = run(ss.artist_info("harbour  LIGHTS"))
     check("a library artist is answered from the catalogue, no search",

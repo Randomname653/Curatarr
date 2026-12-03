@@ -352,7 +352,7 @@ ID_KEYS_BY_CATEGORY = {
 # The source whose hit decides a title-search resolution, per category.
 RESOLVING_SOURCE = {
     "movie": ("tmdb", "omdb"), "show": ("tmdb", "omdb"),
-    "anime": ("anilist", "jikan"), "music": ("mb", "lastfm"),
+    "anime": ("anilist", "jikan"), "music": ("mb", "soulsync", "lastfm"),
 }
 
 
