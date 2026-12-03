@@ -2675,10 +2675,12 @@ async def generate_deletion_proposals(
     # score - a keep reason down, a delete reason up - and "Why?" says which
     # and where it was said. Memories that became such reasons no longer go
     # through the sentence matching above (episodic_memory skips them).
-    from src.services.keep_aspects import aspect_points
+    from src.services.keep_aspects import aspect_points, topic_context
     try:
-        _ap = await run_read(aspect_points, user_id, category,
-                             [c["item"] for c in _consider_slice])
+        _items = [c["item"] for c in _consider_slice]
+        # themes and styles against each title's theme phrases (Phase C)
+        _tp = await topic_context(user_id, category, _items)
+        _ap = await run_read(aspect_points, user_id, category, _items, _tp)
     except Exception as e:  # noqa: BLE001 - no reasons this run: the scan goes on without them
         logger.warning("[deletions] %s: keep reasons not applied: %s", category, e)
         _ap = {}

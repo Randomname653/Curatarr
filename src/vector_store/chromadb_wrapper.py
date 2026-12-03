@@ -858,6 +858,25 @@ class ChromaDBWrapper:
                 f"({','.join('?' * len(chunk))}) ORDER BY parent, idx", chunk) if (r[0], r[1]) in want]
         return self._with_vectors(rows)
 
+    def facets_of_parents(self, parents) -> Dict:
+        """{parent: [(phrase, vector), ...]}: the theme phrases each title
+        carries, with their vectors (services/keep_aspects compares a stated
+        reason with them, phrase against phrase)."""
+        want = sorted({str(p) for p in parents if p})
+        rows = []
+        for i in range(0, len(want), 500):
+            chunk = want[i:i + 500]
+            rows += self._map_rows(
+                f"SELECT {self._MAP_COLS} FROM facet_map WHERE parent IN "  # nosec B608 - placeholders only
+                f"({','.join('?' * len(chunk))}) ORDER BY parent, idx", chunk)
+        if not rows:
+            return {}
+        got = self._with_vectors(rows)
+        out: dict = {}
+        for pid, doc, emb in zip(got["ids"], got["documents"], got["embeddings"]):
+            out.setdefault(pid.rsplit("::f", 1)[0], []).append((doc, emb))
+        return out
+
     def facets_phrase_vectors(self, phrases, emb_model: str = "") -> Dict:
         """{phrase: vector} for the phrases already stored (in ``emb_model``
         when given): a rewrite embeds only the phrases that are new."""

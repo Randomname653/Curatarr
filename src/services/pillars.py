@@ -887,9 +887,10 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
         # value, a franchise they keep or no longer want): the judge reads
         # what moved the score (services/keep_aspects).
         from src.database.runner import run_read as _rr
-        from src.services.keep_aspects import signals_for
+        from src.services.keep_aspects import signals_for, topic_context
         try:
-            reasons = await _rr(signals_for, user_id, category, item)
+            _tp = await topic_context(user_id, category, [item])
+            reasons = await _rr(signals_for, user_id, category, item, _tp)
         except Exception as e:  # noqa: BLE001 - the score already carries them; the judge goes on
             logger.warning("[pillars] keep reasons not read for %r: %s", title, e)
             reasons = []

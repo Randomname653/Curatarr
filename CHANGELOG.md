@@ -206,6 +206,12 @@ Condensed release history, newest first.
   same name, and a watched series' Sonarr entry sat at "queued" for good. A shared-id finding now
   lands only on the holder that is wrong (the one your pin or AniList's own names do not back), so
   pinning the right one no longer brings it back to Needs attention a week later (#417).
+- **New:** Deletions also weigh the themes and styles you named. A theme or style you gave as a reason
+  is matched against each title's own theme phrases. A plain one is a small nudge (8 points); a
+  strong statement ("I can't stand courtroom dramas") counts like a person you named (20). One
+  that most titles share counts for none of them. One you said once while discussing a single
+  title stays with that title, unless you said it strongly or said it again. "Why?" says which,
+  and the curator reads them when it judges (#418).
 
 ---
 

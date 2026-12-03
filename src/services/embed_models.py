@@ -35,12 +35,17 @@ THRESHOLD_USES = {
     "lift_min": "rec_lift: centred cosine below which a pick is no neighbour of the loved title",
     "hook_min": "swipe: centred cosine below which no anchor explains a card",
     "taste_dup": "taste_engine: centred cosine above which two taste clusters are one",
+    "aspect_phrase": "keep_aspects: a stated theme/style and one of a title's theme phrases, phrase "
+                     "against phrase, at or above this is a match",
 }
 
 NOMIC_THRESHOLDS = {
     "ev_floor": 0.72, "ev_ceil": 0.95, "t_low": 0.78, "t_neg": 0.85,
     "memory_dup": 0.80, "memory_neutral": 0.3, "consideration_floor": 0.34,
     "lift_min": 0.2, "hook_min": 0.15, "taste_dup": 0.9,
+    # 0.80: measured on the owner's 2026-12-02 backup, a stated theme against
+    # the phrase index found the right topic (and only it) from about here
+    "aspect_phrase": 0.80,
 }
 
 SPECS = {
@@ -67,6 +72,10 @@ SPECS = {
             # scale (median -0.01, p95 0.15 vs 0.17). taste_dup stays 0.9:
             # its mapped tail moved 0.865-0.908 between two samples.
             "lift_min": 0.23, "hook_min": 0.17, "taste_dup": 0.9,
+            # nomic's 0.80 placed linearly in gemma's evidence range (ev_floor
+            # to ev_ceil, the same phrase-vs-phrase kind of comparison):
+            # 0.72-0.95 -> 0.648-0.919. Not measured on gemma yet.
+            "aspect_phrase": 0.742,
         },
     },
 }
