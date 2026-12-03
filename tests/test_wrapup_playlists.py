@@ -10,8 +10,14 @@ Every title here is invented.
 from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
+
+# Inside both periods the test asks for, whenever it runs: a fixed date fell
+# out of the rolling 30 days a month later (2026-12-03).
+PLAYED = datetime.utcnow() - timedelta(days=3)
+WEEK = f"week:{PLAYED:%G-W%V}"
+WEEK_LABEL = f"Week {int(PLAYED.strftime('%V'))}, {PLAYED:%G}"
 
 conn = app_db()
 
@@ -81,7 +87,7 @@ with conn.get_db_session() as db:
     for i in range(6):
         db.add(WatchHistoryEntry(user_id=UID, plex_user_id="pl-1", plex_item_id=f"k{i}", title="The Lantern Room",
                                  media_type="movie", duration_ms=3_600_000, view_offset_ms=3_600_000,
-                                 completed=True, viewed_at=datetime(2026, 11, 3, 20, 0)))
+                                 completed=True, viewed_at=PLAYED))
     db.commit()
 
 pushed = []
@@ -109,14 +115,14 @@ ul.user_language = lambda uid: "de"
 server_links._miss["until"] = 0.0
 user = SimpleNamespace(id=UID, plex_username="Member", is_admin=False)
 try:
-    week = asyncio.run(wr.push_playlist({"scope": "all", "period": "week:2026-W45"}, user=user))
+    week = asyncio.run(wr.push_playlist({"scope": "all", "period": WEEK}, user=user))
     asyncio.run(wr.push_playlist({"scope": "all", "period": "30d"}, user=user))
 finally:
     (pp.push_wrapup_playlist, pp.get_machine_identifier, media_server.active_kind, wr.attach_posters,
      ul.user_language) = saved
 check("a week's playlist from a tap, before the page was opened: the rolling name in the member's "
       "language, the other names replaced with it",
-      pushed[0] == ("Week 45, 2026", "Curatarr · Deine Woche", ("Curatarr · Your Week",), ["The Lantern Room"]),
+      pushed[0] == (WEEK_LABEL, "Curatarr · Deine Woche", ("Curatarr · Your Week",), ["The Lantern Room"]),
       pushed)
 check("the answer plays it: a link to the playlist on the member's server, no key",
       week["pushed"] == [{"title": "Curatarr · Deine Woche", "items": 1,
@@ -131,7 +137,7 @@ pp.push_wrapup_playlist = _no_access
 media_server.active_kind = lambda settings=None: "plex"
 wr.attach_posters = _no_posters
 try:
-    asyncio.run(wr.push_playlist({"scope": "all", "period": "week:2026-W45"}, user=user))
+    asyncio.run(wr.push_playlist({"scope": "all", "period": WEEK}, user=user))
     check("no write access on the server is said, not 'not found'", False)
 except HTTPException as e:
     check("no write access on the server is said, not 'not found'", e.status_code == 409 and "write" in e.detail,

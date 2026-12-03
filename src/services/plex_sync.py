@@ -673,6 +673,18 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     if single_marks:
         logger.info("Plex sync: %d item(s) marked as played one at a time (no play event), "
                     "not viewings", single_marks)
+    # A film Plex counted after a jump to its end (a transcode check): the
+    # session watcher's reads show how long it really ran (services/seek_checks).
+    from src.services import seek_checks
+    _poll_s = int(getattr(settings, "PLEX_SESSION_POLL_S", 0) or 0)
+    _span = seek_checks.window(all_entries + owner_extra) if _poll_s > 0 else None
+    if _span:
+        _checks = seek_checks.mark_seek_checks(
+            all_entries + owner_extra, await run_read(seek_checks.load, *_span, get_db_session),
+            _poll_s)
+        if _checks:
+            logger.info("Plex sync: %d film play(s) ran too briefly to be viewings "
+                        "(checked, stored as seen)", _checks)
     if owner_extra or partial_rewatches:
         logger.info("Plex sync: %d play(s) of the owner from the history the listing "
                     "does not carry%s, %d rewatch(es) in progress",
@@ -838,6 +850,10 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
                 if not user:
                     continue
 
+                if entry.get("_seek_check") and near.get((user.id, rating_key)):
+                    # a check finishes nothing: an earlier play stands for the film
+                    skipped += 1
+                    continue
                 if entry.get("_marked") and near.get((user.id, rating_key)):
                     # Marked as played again: the viewing it stands for is stored.
                     # Started, then marked: that unfinished row is the viewing.
@@ -1109,7 +1125,16 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     except Exception as e:
         logger.warning("[ratings] sweep failed: %s", e)
 
-    _done_msg = f"Done: {synced} new entries, {skipped} skipped"
+    # Plays filed under a key Plex has since given to another show. Best
+    # effort, like the rating sweep (it logs and refiles nothing when Plex
+    # cannot answer): the plays above are committed.
+    from src.services.reused_keys import repair_reused_keys
+    _refiled = await repair_reused_keys(plex_url, headers, session=get_db_session,
+                                        client_cls=httpx.AsyncClient)
+    if _refiled["moved"] or _refiled["unfiled"]:
+        await run_write(set_datetime, "recs_invalidate_at", datetime.utcnow())
+
+    _done_msg =f"Done: {synced} new entries, {skipped} skipped"
     if failed_sections:
         # Their plays were never fetched: keep the old watermark so the next
         # sync (the hourly cooldown reads the same stamp) asks for them again.
@@ -1432,6 +1457,15 @@ def player_of(device_id, rating_key: str, ts: int, play_devices: dict, players: 
 _LISTING_ONLY_KEYS = ("_in_progress", "viewOffset", "lastViewedAt", "viewedAt", "_account_id", "_marked")
 
 
+def _same_item(event: dict, listed: dict) -> bool:
+    """False when a play event's own title names another item than the one
+    the listing has under its key; a missing or placeholder title is no
+    evidence either way."""
+    from src.services.reused_keys import real_title
+    mine, now = real_title(event.get("title")), real_title(listed.get("title"))
+    return not mine or not now or mine == now
+
+
 def _owner_history_entries(events: list, lib_configs: dict, listing: list,
                            backfill_before: Optional[int] = None) -> list:
     """The owner's play events (tuples in ``_HISTORY_EVENT_KEYS`` order) as
@@ -1461,11 +1495,17 @@ def _owner_history_entries(events: list, lib_configs: dict, listing: list,
                 abs(t - vts) <= _same_play_s(e)
                 for t, e in songs.get(_song_key(base.get("grandparentTitle"), base.get("title")), ())):
             continue        # the play of another copy of this song, already listed
-        if same:
+        # The listing describes what the key holds TODAY. Plex hands a deleted
+        # item's key to the next one added (services/reused_keys): an event
+        # whose own title is another episode's was not a play of this item.
+        if same and _same_item(base, same[0][1]):
             entry = {k: v for k, v in same[0][1].items() if k not in _LISTING_ONLY_KEYS}
             entry.update(lastViewedAt=vts, viewedAt=vts)
         else:
             entry = {k: v for k, v in base.items() if k != "_account_id"}
+            if same:
+                # its show name is the key's new owner's, never its own
+                entry["grandparentTitle"] = None
         entry["_history_extra"] = True
         if backfill_before is not None and vts < backfill_before:
             entry["_backfill"] = True

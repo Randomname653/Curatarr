@@ -1474,3 +1474,17 @@ class ServerPlayState(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "item_key", name="uq_server_play_state"),
     )
+
+
+class SessionPoll(Base):
+    """One read of Plex's /status/sessions by the session watcher
+    (services/plex_sessions): when, and what played at which position. A
+    history event says only that Plex counted a play; these reads say how
+    long it really ran, so a jump to the end to check a transcode is no
+    viewing (services/seek_checks). Kept for ``seek_checks.KEEP_DAYS``."""
+    __tablename__ = "session_polls"
+
+    id        = Column(Integer, primary_key=True, autoincrement=True)
+    polled_at = Column(DateTime, nullable=False, index=True)
+    # JSON list of [item key, position ms, paused] - [] when nothing played
+    items     = Column(Text, nullable=False, default="[]")
