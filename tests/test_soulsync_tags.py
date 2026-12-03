@@ -55,7 +55,7 @@ RAW_ALBUM = {
 }
 
 
-async def fake_get(path, params=None):
+async def fake_get(path, params=None, **kw):
     if path == "/library/artists":
         return {"artists": [{"id": "ar1", "name": "Farin Urlaub",
                              "genres": ['["Pop/Rock"]'], "lastfm_tags": None}]}

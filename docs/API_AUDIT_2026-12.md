@@ -30,9 +30,9 @@ The pattern behind most bugs: a client sorts an answer into the wrong bucket.
 
 | # | service | now | effect | |
 |---|---|---|---|---|
-| B1 | Shoko | `_get` returns None for 404, 401, 5xx and timeouts alike; a play then counts an "unmatched" attempt, and after the last attempt it is never sent again | watched-state never reaches Shoko for plays synced during an outage (Curatarr's own history is unaffected) | ✔ |
-| B2 | SoulSync | 401/403/429/5xx/timeout = "artist not in SoulSync"; the thinner profile is cached 30 days | weaker music profiles after a SoulSync hiccup | |
-| B3 | Plex, Jellyfin | 401/403 = "retry next sync" (only playlists know 401) | a revoked token fails silently | |
+| B1 ✅ #423 | Shoko | `_get` returns None for 404, 401, 5xx and timeouts alike; a play then counts an "unmatched" attempt, and after the last attempt it is never sent again | watched-state never reaches Shoko for plays synced during an outage (Curatarr's own history is unaffected) | ✔ |
+| B2 ✅ #423 | SoulSync | 401/403/429/5xx/timeout = "artist not in SoulSync"; the thinner profile is cached 30 days | weaker music profiles after a SoulSync hiccup | |
+| B3 ✅ #423 | Plex, Jellyfin | 401/403 = "retry next sync" (only playlists know 401) | a revoked token fails silently | |
 
 ## C. Data correctness
 

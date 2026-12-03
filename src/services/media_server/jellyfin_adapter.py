@@ -219,6 +219,8 @@ class JellyfinAdapter:
                                      headers=self._headers())
         except httpx.HTTPError as e:
             raise JellyfinError(f"Jellyfin {path}: {type(e).__name__}") from e
+        from src.services import key_health
+        await key_health.server_token("jellyfin", self._key, r.status_code)
         if r.status_code == 404 and path.startswith("/user_usage_stats/"):
             raise PluginMissing(f"Jellyfin {path}: the Playback Reporting plugin is not installed")
         if r.status_code not in ok:

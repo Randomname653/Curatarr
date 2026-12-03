@@ -450,6 +450,9 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
                 continue
             if resp.status_code != 200:
                 logger.warning("Library fetch failed for %r: HTTP %s", sec_title, resp.status_code)
+                if resp.status_code == 401:   # the token, not the library: the bell says so
+                    from src.services import key_health
+                    await key_health.server_token("plex", plex_token, 401)
                 failed_sections.append(sec_title)
                 continue
             try:   # it answered: any 404 streak ends (best-effort, never fails the sync)

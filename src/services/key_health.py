@@ -110,6 +110,26 @@ async def accepted(service: str) -> None:
     await run_write(accepted_sync, service)
 
 
+def _configured_server_token(service: str) -> str:
+    from src.config import settings
+    if service == "plex":
+        return settings.effective_plex_token or ""
+    v = getattr(settings, "JELLYFIN_API_KEY", None)
+    return (v.get_secret_value() if hasattr(v, "get_secret_value") else v) or ""
+
+
+async def server_token(service: str, token: str, status: int) -> None:
+    """A media server's answer to Curatarr's own token: 401 notes the
+    refusal, 200 clears it. A token being tried (the setup wizard, a
+    test) is not the configured one and says nothing."""
+    if status not in (200, 401) or not token or token != _configured_server_token(service):
+        return
+    if status == 401:
+        await refused(service, "HTTP 401: the token was refused")
+    else:
+        await accepted(service)
+
+
 def notice_items() -> list[dict]:
     """The bell's items (services/notifications), one per refused key."""
     items = []

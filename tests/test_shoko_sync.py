@@ -263,6 +263,45 @@ check("an old Shoko without the user-data route stops the run and says why",
       and ledger() == before, res)
 fake.put_status = 200
 
+# ── 7b. Shoko away while matching: no try counted, the batch stops ──────────
+def attempts():
+    with conn.get_db_session() as db:
+        return {r.watch_history_id: r.attempts for r in db.query(ShokoWatchSync).all()}
+
+
+class DownShoko(FakeShoko):
+    def __init__(self, base, status):
+        self.__dict__.update(base.__dict__)
+        self.down = status
+
+    def handler(self, request):
+        if not request.url.path.endswith("/Init/Version"):
+            return httpx.Response(self.down)
+        return super().handler(request)
+
+
+later2 = later + shoko_sync.UNMATCHED_RETRY + timedelta(hours=1)
+for status in (503, 401):
+    down = DownShoko(fake, status)
+    tries_before = attempts()
+
+    async def _down():
+        async with shoko_client.new_client(httpx.MockTransport(down.handler)) as c:
+            sess = shoko_client.ShokoSession(c, KEY_OWNER, settings.SHOKO_URL)
+            return await shoko_sync.sync_user(sess, FakeAdapter(ITEMS), 1, now=later2)
+    r = asyncio.run(_down())
+    after = attempts()
+    counted = sum(after[k] - tries_before.get(k, 0) for k in after)
+    check(f"Shoko {status} while matching: the batch stops and says why",
+          (r.get("stopped") or "").startswith("Shoko:") and r["plays"] >= 1, r)
+    check(f"... and only plays Shoko was never asked about count a try ({status})",
+          counted == r["unmatched"] and counted < r["plays"], (counted, r))
+from src.services import key_health  # noqa: E402
+check("a refused Shoko key reaches the bell",
+      "Shoko refuses Curatarr's key" in [i["title"] for i in key_health.notice_items()])
+key_health._mem.clear()
+key_health._store({})
+
 # ── 8. pure helpers ──────────────────────────────────────────────────────────
 check.table("match_user", [
     ("plex username, any case", {"PlexUsernames": "X, DONDROID"}, False, 1),

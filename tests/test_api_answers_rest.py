@@ -231,6 +231,58 @@ check("only machine translations on file -> '' (nothing a person wrote)",
       run(ss.fetch_opensubtitles("tt0000404")) == "")
 check("... and the answer cleared the notice", notices() == [])
 
+# ── SoulSync ────────────────────────────────────────────────────────────────
+print("\n-- SoulSync --")
+from src.services import soulsync_client as ssc  # noqa: E402
+from src.services.enrichment_state import TRANSIENT  # noqa: E402
+settings.SOULSYNC_URL, settings.SOULSYNC_API_KEY = "http://soulsync.test:8008", "sk_test"
+reset()
+sync = {"code": 503}
+handler["fn"] = lambda req: httpx.Response(sync["code"], json={"success": True, "data": {"artists": [
+    {"id": 7, "name": "Tin Orchard", "genres": ["folk"]}]}} if sync["code"] == 200 else {})
+check("SoulSync away -> TRANSIENT, not 'no such artist'", run(ssc.artist_info("Tin Orchard")) is TRANSIENT)
+sync["code"] = 401
+check("SoulSync 401 -> TRANSIENT", run(ssc.artist_info("Tin Orchard")) is TRANSIENT)
+check("... and the bell says SoulSync refuses the key", notices() == ["SoulSync refuses Curatarr's key"])
+sync["code"] = 200
+check("an answer is read", (run(ssc.artist_info("Tin Orchard")) or {}).get("name") == "Tin Orchard")
+check("... and clears the notice", notices() == [])
+check("an answer without the artist -> None (a real miss)", run(ssc.artist_info("Glass Heron")) is None)
+settings.SOULSYNC_URL = settings.SOULSYNC_API_KEY = None
+check("SoulSync not set up -> None, never TRANSIENT", run(ssc.artist_info("Tin Orchard")) is None)
+
 httpx.AsyncClient = _Real
+
+# ── Plex / Jellyfin ─────────────────────────────────────────────────────────
+print("\n-- media servers --")
+from src.services.media_server.jellyfin_adapter import JellyfinAdapter  # noqa: E402
+from src.services.media_server.plex_adapter import PlexAdapter  # noqa: E402
+reset()
+srv = {"code": 401}
+t = httpx.MockTransport(lambda req: httpx.Response(srv["code"], json={"MediaContainer": {"Directory": []}, "Items": []}))
+settings.PLEX_TOKEN = None
+settings.PLEX_AUTH_TOKEN = "plex-configured"
+
+
+def libs(adapter):
+    try:
+        return run(adapter.libraries())
+    except Exception as e:  # noqa: BLE001 - the adapter's own error is the point
+        return type(e).__name__
+
+libs(PlexAdapter("http://plex.test:32400", "plex-being-tried", transport=t))
+check("a token being tried (setup) that Plex refuses says nothing", notices() == [])
+libs(PlexAdapter("http://plex.test:32400", "plex-configured", transport=t))
+check("Plex refusing the configured token reaches the bell", notices() == ["Plex refuses Curatarr's key"])
+srv["code"] = 200
+libs(PlexAdapter("http://plex.test:32400", "plex-configured", transport=t))
+check("... and its next answer clears it", notices() == [])
+settings.JELLYFIN_API_KEY = "jf-configured"
+srv["code"] = 401
+libs(JellyfinAdapter("http://jf.test:8096", "jf-configured", transport=t))
+check("Jellyfin refusing the configured key reaches the bell", notices() == ["Jellyfin refuses Curatarr's key"])
+settings.PLEX_AUTH_TOKEN = None
+settings.JELLYFIN_API_KEY = None
+
 reset()
 check.done()

@@ -98,6 +98,11 @@ class ShokoSession:
         self._c = client
         self._key = key
         self._base = _base(url)
+        # Why the last reader came back empty when it was not Shoko's "no":
+        # no answer, a 5xx, a refused key. A 404 leaves it None. The sync
+        # clears it per play and stops the batch on it, so an outage is not
+        # counted as an unmatched try (API audit, 2026-12-03).
+        self.away: Optional[str] = None
 
     async def _get(self, path: str, params: Optional[dict] = None, *, auth: bool = True):
         headers = {"apikey": self._key} if auth else {}
@@ -105,17 +110,30 @@ class ShokoSession:
             r = await self._c.get(self._base + path, headers=headers, params=params)
         except httpx.HTTPError as e:
             logger.info("[shoko] %s: no answer (%s)", path, e)
+            self.away = f"no answer ({type(e).__name__})"
             return None
         if r.status_code == 404:
             return None
+        if r.status_code in (401, 403) and auth:
+            from src.services import key_health
+            await key_health.refused("shoko", f"HTTP {r.status_code}")
+            self.away = f"the key was refused (HTTP {r.status_code})"
+            return None
         if r.status_code != 200:
             logger.info("[shoko] %s -> HTTP %d", path, r.status_code)
+            if r.status_code >= 500 or r.status_code == 429:
+                self.away = f"HTTP {r.status_code}"
             return None
         try:
-            return r.json()
+            data = r.json()
         except ValueError:
             logger.info("[shoko] %s: unreadable answer", path)
+            self.away = "an unreadable answer"
             return None
+        if auth:
+            from src.services import key_health
+            await key_health.accepted("shoko")
+        return data
 
     async def version(self) -> Optional[dict]:
         return await self._get("/Init/Version", auth=False)

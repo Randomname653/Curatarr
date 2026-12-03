@@ -1063,8 +1063,9 @@ async def _get_music_neighbors(user_id: int, top_titles: list) -> list:
             *(soulsync_client.artist_info(a) for a in top_titles[:5]),
             return_exceptions=True)
         failed = 0
+        from src.services.enrichment_state import TRANSIENT
         for info in infos:
-            if isinstance(info, BaseException):
+            if isinstance(info, BaseException) or info is TRANSIENT:
                 failed += 1
                 continue
             for s in (info or {}).get("similar_artists") or []:

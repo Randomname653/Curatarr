@@ -64,6 +64,36 @@ seen.clear()
 r = asyncio.run(ss.wishlist_tracks(T, client=soulsync({"t0": 403})))
 check("a read-only API key ends the batch at the first track and says why",
       not r["ok"] and len(seen) == 1 and "admin key" in r["error"])
+seen.clear()
+r = asyncio.run(ss.wishlist_tracks(T, client=soulsync({"t1": 503})))
+check("a busy SoulSync (5xx) ends the batch: the track is not counted as rejected",
+      not r["ok"] and r["sent"] == 1 and r["rejected"] == 0 and len(seen) == 2 and "busy" in r["error"])
+_sleeps: list = []
+
+
+async def _no_wait(s):
+    _sleeps.append(s)
+
+_real_sleep, ss.asyncio.sleep = ss.asyncio.sleep, _no_wait
+try:
+    tries = {"n": 0}
+
+    def once_throttled(req: httpx.Request) -> httpx.Response:
+        tries["n"] += 1
+        seen.append(tries["n"])
+        code = 429 if tries["n"] == 1 else 201
+        return httpx.Response(code, json={}, headers={"Retry-After": "3"})
+    seen.clear()
+    r = asyncio.run(ss.wishlist_tracks(T[:2], client=httpx.AsyncClient(transport=httpx.MockTransport(once_throttled))))
+    check("a 429 waits its Retry-After once and sends the same track again",
+          r["ok"] and r["added"] == 2 and _sleeps == [3.0] and len(seen) == 3)
+    seen.clear()
+    r = asyncio.run(ss.wishlist_tracks(T, client=soulsync({"t0": 429})))
+    check("...still throttled: the batch ends, nothing counted as rejected",
+          not r["ok"] and r["sent"] == 0 and r["rejected"] == 0 and len(seen) == 2)
+finally:
+    ss.asyncio.sleep = _real_sleep
+
 check("no tracks: nothing is sent",
       asyncio.run(ss.wishlist_tracks([None]))["error"] == "no Spotify tracks to send")
 check("a test process never writes to the real SoulSync",

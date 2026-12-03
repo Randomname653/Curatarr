@@ -41,7 +41,7 @@ async def fake_page(page=1, limit=100):
     return PAGES.get(page)
 
 
-async def fake_get(path, params=None):
+async def fake_get(path, params=None, **kw):
     searches.append((path, params))
     return {"artists": [{"id": 9, "name": "Late Signal", "genres": ['["Ambient"]']}]}
 
