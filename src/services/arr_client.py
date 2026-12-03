@@ -1,5 +1,5 @@
 """
-Media Service API Clients - Abstractive layer for Plex, Radarr, Sonarr, Lidarr, Tautulli.
+Media Service API Clients - Abstractive layer for Plex, Radarr, Sonarr, Lidarr.
 
 Provides unified async interface with rate limiting, caching, and error handling.
 """
@@ -166,7 +166,6 @@ class RateLimiter:
 class ServiceType(str, Enum):
     """Supported media services."""
     PLEX = "plex"
-    TAUTULLI = "tautulli"
     RADARR = "radarr"
     SONARR = "sonarr"
     LIDARR = "lidarr"
@@ -232,7 +231,7 @@ class MediaService(ABC):
         mode than rate limiting.
 
         ``params`` is for query-string values that should NOT appear in log
-        messages or error strings (e.g. Tautulli's apikey query param).
+        messages or error strings (a key some API only takes in the query).
         aiohttp serialises them onto the URL at request time, but ``endpoint``
         — which is what we log — stays clean.
 
@@ -418,54 +417,6 @@ class PlexClient(MediaService):
             logger.warning("REST watchlist endpoint failed, trying GraphQL")
             # Fallback to GraphQL (not fully implemented)
             return []
-
-
-class TautulliClient(MediaService):
-    """Tautulli (Plex stats) API client."""
-
-    def __init__(self, base_url: str, api_key: str):
-        super().__init__(
-            base_url=base_url,
-            api_key=api_key,
-            service_type=ServiceType.TAUTULLI,
-            rate_limit_rpm=30
-        )
-
-    def _get_headers(self) -> Dict:
-        headers = super()._get_headers()
-        return headers
-
-    async def get_plays(
-        self,
-        user_id: Optional[int] = None,
-        days: int = 730,  # 24 months
-        limit: int = 10000
-    ) -> List[Dict]:
-        """Get watch history."""
-        q = {"action": "get_plays", "limit": str(limit), "apikey": self.api_key}
-        if user_id:
-            q["user_id"] = str(user_id)
-
-        result = await self.request(
-            "GET",
-            "/api/v2",
-            params=q,
-            use_cache=True,
-            cache_key=f"tautulli_plays_{user_id}_{days}"
-        )
-        return result.get("response", {}).get("data", [])
-
-    async def get_media_info(self, media_key: str) -> Dict:
-        """Get detailed info for a media item."""
-        q = {"action": "get_media_info", "rating_key": media_key, "apikey": self.api_key}
-        result = await self.request(
-            "GET",
-            "/api/v2",
-            params=q,
-            use_cache=True,
-            cache_key=f"tautulli_media_{media_key}"
-        )
-        return result.get("response", {}).get("data", {})
 
 
 class RadarrClient(MediaService):
@@ -957,12 +908,6 @@ async def create_clients(config: Dict) -> Dict[str, MediaService]:
         clients["plex"] = PlexClient(
             config["plex"]["url"],
             config["plex"]["token"]
-        )
-
-    if "tautulli" in config:
-        clients["tautulli"] = TautulliClient(
-            config["tautulli"]["url"],
-            config["tautulli"]["api_key"]
         )
 
     if "radarr" in config:

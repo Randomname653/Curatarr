@@ -50,7 +50,7 @@ The pattern behind most bugs: a client sorts an answer into the wrong bucket.
 - TMDB: ✅ #423 one details call with `append_to_response` instead of four; the raw call sites send the UA. Open: they still bypass the shared semaphore and 429 handling (posters, search, /find).
 - ✅ #423 Conditional downloads (ETag / If-Modified-Since) for anime-offline-database (60 MB) and anime-lists; a failed offline-db download rests 6 h. The update check honours GitHub's rate-limit headers instead (open: ETag there).
 - Open: Plex: page the big library and ratings listings; consistent `X-Plex-*` headers (touches the sync, its own PR).
-- ✅ #423 arr: a read retries 502/503/504 twice (2 s, 4 s); the API key in the X-Api-Key header everywhere but Tautulli (query-only API).
+- ✅ #423 arr: a read retries 502/503/504 twice (2 s, 4 s); the API key in the X-Api-Key header everywhere. The unused Tautulli client (wrong `action=` parameter, never called) is gone.
 - ✅ #423 Wikidata: SPARQL on the new query backend (`query-next.wikidata.org`); a side-by-side check gave the same rows in under a second where the old host answered 502 or took 3-9 s.
 
 ## E. Fields we pay for and drop (later)
