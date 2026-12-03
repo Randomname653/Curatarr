@@ -30,6 +30,7 @@ from src.config import settings
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import UA, tls_context
+from src.services import key_health
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -383,6 +384,7 @@ async def _fetch_tmdb(
                     f"https://api.themoviedb.org/3/{media_type}/{tmdb_id}",
                     params={"api_key": tmdb_key}, headers=UA,
                 )
+                await key_health.note_status("tmdb", r.status_code)
                 if r.status_code != 200:
                     return None, None
                 _entry = r.json()
@@ -400,6 +402,7 @@ async def _fetch_tmdb(
                     f"https://api.themoviedb.org/3/find/{tvdb_id}",
                     params={"api_key": tmdb_key, "external_source": "tvdb_id"}, headers=UA,
                 )
+                await key_health.note_status("tmdb", rf.status_code)
                 if rf.status_code == 200:
                     tv_results = rf.json().get("tv_results", [])
                     if tv_results:
@@ -417,6 +420,7 @@ async def _fetch_tmdb(
                 f"https://api.themoviedb.org/3/search/{media_type}",
                 params=params, headers=UA,
             )
+        await key_health.note_status("tmdb", r.status_code)
         if r.status_code != 200:
             return None, None
         results = r.json().get("results", [])

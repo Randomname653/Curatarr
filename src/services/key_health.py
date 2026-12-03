@@ -152,6 +152,17 @@ async def accepted(service: str) -> None:
     await run_write(accepted_sync, service)
 
 
+async def note_status(service: str, status: int) -> None:
+    """A raw call site's answer with the configured key: 401 notes the
+    refusal, 200 clears it, anything else says nothing about the key. The
+    TMDB poster, trending, /find and match-search calls went around the
+    enricher and never told the bell (API audit review, 2026-12-03)."""
+    if status == 401:
+        await refused(service, "HTTP 401: the key was refused")
+    elif status == 200:
+        await accepted(service)
+
+
 def _configured_server_token(service: str) -> str:
     from src.config import settings
     if service == "plex":

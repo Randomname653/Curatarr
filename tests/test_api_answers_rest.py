@@ -208,6 +208,20 @@ dz["body"] = {"data": []}
 run(recs._fetch_tmdb("Paper Moths", "music"))
 check("a search that answered with nothing is kept", len(recs._TMDB_CACHE) == 1)
 
+# A raw TMDB call (posters, /find, match search) tells the bell too.
+settings.TMDB_API_KEY = "tmdb-test-key"
+reset()
+recs._TMDB_CACHE.clear()
+handler["fn"] = lambda req: httpx.Response(401, json={"status_code": 7, "status_message": "Invalid API key"})
+check("a refused TMDB key on the poster path -> no picture",
+      run(recs._fetch_tmdb("Paper Moths", "movie", tmdb_id=4242)) == (None, None))
+check("... and the bell says TMDB refuses the key", notices() == ["TMDB refuses Curatarr's key"])
+handler["fn"] = lambda req: httpx.Response(200, json={"id": 4242, "title": "Paper Moths", "poster_path": None})
+run(recs._fetch_tmdb("Paper Moths", "movie", tmdb_id=4243))
+check("... and the next answer clears it", notices() == [])
+settings.TMDB_API_KEY = None
+recs._TMDB_CACHE.clear()
+
 # ── OpenSubtitles ───────────────────────────────────────────────────────────
 print("\n-- OpenSubtitles --")
 from src.services import subtitle_signals as ss  # noqa: E402

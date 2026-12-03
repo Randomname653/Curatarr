@@ -1131,6 +1131,8 @@ async def _get_trending(cat: str) -> list:
             for path, extra in paths:
                 r = await client.get(f"https://api.themoviedb.org/3{path}",
                                      params={"api_key": api_key, **extra}, headers=UA)
+                from src.services import key_health
+                await key_health.note_status("tmdb", r.status_code)
                 if r.status_code != 200:
                     continue
                 for it in (r.json().get("results") or []):

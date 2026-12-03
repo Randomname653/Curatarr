@@ -1699,6 +1699,8 @@ async def match_candidates(
             async with _hx.AsyncClient(verify=tls_context(), timeout=10) as c:
                 from src.services.http_client import UA
                 r = await c.get(f"https://api.themoviedb.org/3/search/{mt}", params=params, headers=UA)
+            from src.services import key_health
+            await key_health.note_status("tmdb", r.status_code)
             results = (r.json().get("results") or [])[:8] if r.status_code == 200 else []
         except Exception as e:
             logger.warning("[match] candidate search failed for %r: %s", title, e)

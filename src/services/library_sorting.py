@@ -107,6 +107,8 @@ async def _tmdb_meta(client: httpx.AsyncClient, tvdb_id: int) -> tuple[list, boo
             params={"external_source": "tvdb_id", "api_key": settings.tmdb_key},
             headers={"User-Agent": USER_AGENT},
         )
+        from src.services import key_health
+        await key_health.note_status("tmdb", r.status_code)
         if r.status_code != 200:
             logger.debug("[lib-sort] TMDB meta lookup for tvdb %s -> HTTP %s",
                          tvdb_id, r.status_code)

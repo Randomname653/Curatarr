@@ -167,6 +167,9 @@ async def _get(client, url, params):
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=15)
     try:
         r = await client.get(url, params=params, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        if url.startswith(TMDB_API):
+            from src.services import key_health
+            await key_health.note_status("tmdb", r.status_code)
         if r.status_code >= 400:
             # not raise_for_status(): its message carries the whole URL, and
             # this one holds the TMDB key as ?api_key=
