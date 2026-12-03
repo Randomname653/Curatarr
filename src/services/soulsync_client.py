@@ -45,6 +45,11 @@ from src.services.http_client import tls_context
 logger = logging.getLogger(__name__)
 
 _TIMEOUT = 10.0
+# A catalogue page is the whole artist record times the page size. Warm,
+# 200 came back in 3-5 s; the first page of a cold SoulSync took 16.6 s,
+# so with 10 s every daily read stopped at page 1 (NAS log, 2026-11-28 to
+# 12-03: 56 timeouts, the bulk run never saw the catalogue).
+_CATALOG_TIMEOUT = 60.0
 # A ban makes SoulSync look the artist up at Spotify, iTunes, Deezer and
 # MusicBrainz before it answers, so the ban holds on every source at once.
 _BAN_TIMEOUT = 60.0
@@ -175,7 +180,7 @@ async def list_artists_page(page: int = 1, limit: int = 100) -> Optional[dict]:
     if not _configured():
         return None
     try:
-        async with httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT) as c:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=_CATALOG_TIMEOUT) as c:
             r = await c.get(_base() + "/library/artists", headers=_headers(),
                             params={"page": page, "limit": limit})
         if r.status_code != 200:
@@ -201,7 +206,8 @@ def _artist_view(hit: dict) -> dict:
         "name": hit.get("name"),
         "genres": _norm_genres(hit.get("genres")),
         "lastfm_tags": tags,
-        "lastfm_bio": hit.get("lastfm_bio") or None,
+        # Last.fm's bio, else Discogs' profile text (SoulSync carries both)
+        "lastfm_bio": hit.get("lastfm_bio") or hit.get("discogs_bio") or None,
         "lastfm_listeners": hit.get("lastfm_listeners"),
         "similar_artists": similar,
         "mood": hit.get("mood") or None,
@@ -218,7 +224,7 @@ def _artist_view(hit: dict) -> dict:
 # catalogue is read page by page into the metadata cache, one entry per
 # artist name; artist_info answers from there first. While the catalogue
 # read is fresh, a name it does not hold is not in SoulSync - no call.
-CATALOG_PAGE = 200
+CATALOG_PAGE = 100
 CATALOG_DAYS = 8                        # outlives a missed daily run
 _CATALOG_MARK = "soulsync:catalog"
 

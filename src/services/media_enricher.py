@@ -420,6 +420,9 @@ def build_verified_data(
             # Music-artist fields (musicbrainz+lastfm) — they sat on the raw
             # doc for 15k artists while the evidence block never showed them.
             "discogs_styles":  _discogs_styles_for(raw),
+            # Wikidata's genres and the Wikipedia intro (services/wikidata_music)
+            "wd_genres":       raw.get("wd_genres") if raw.get("media_type") == "music" else None,
+            "wiki_intro":      raw.get("wiki_intro") if raw.get("media_type") == "music" else None,
             "bio":             raw.get("bio"),
             "listeners":       raw.get("listeners"),
             "playcount":       raw.get("playcount"),
@@ -594,6 +597,7 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
     # vs the doom-metal Solstice) — grounds which entity is being judged.
     add("Disambiguation", data.get("disambiguation"))
     add("Styles (Discogs)", data.get("discogs_styles"))
+    add("Genres (Wikidata)", data.get("wd_genres"))
     if data.get("listeners"):
         try:
             _community = f"{int(data['listeners']):,} Last.fm listeners"
@@ -623,6 +627,8 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
     sim = data.get("similar_artists")
     add("Similar artists", sim[:8] if isinstance(sim, list) else sim)
     add("Bio", data.get("bio"), cap=650)
+    if data.get("wiki_intro") and data.get("wiki_intro") != data.get("bio"):
+        add("Wikipedia", data.get("wiki_intro"), cap=650)
     add("Significance", data.get("significance"), cap=600)
     # Wikidata facts sit NEXT to the distilled prose, never inside it. They are
     # statements from a graph, so they need no summarising and carry no risk of
@@ -1884,7 +1890,10 @@ def _expected_sources_for(media_type: str, is_anime: bool, ids: dict) -> list[st
     expected sources back → mark non-provisional" gate; a source NOT listed
     will never block the upgrade.
 
-    Music is always {mb, lastfm} (the existing pair). Movies/shows are
+    Music is SoulSync (when set up), MusicBrainz, Last.fm (only with a
+    key: without one it answered "miss" for every artist and counted as a
+    source that knew nothing, 2026-12-03) and Wikidata (by the MusicBrainz
+    id, so it waits for MusicBrainz or SoulSync). Movies/shows are
     {tmdb} + {omdb} when imdb_id is present (the OMDb-primary case from
     Pass 99-fu11). Anime is {anilist, jikan}; ``tmdb`` joins the set only
     when AniList has no usable result + we'd be falling back to a TMDB
@@ -1894,7 +1903,13 @@ def _expected_sources_for(media_type: str, is_anime: bool, ids: dict) -> list[st
     # it would only ever come back "away" and hold the item open.
     on = settings.service_on
     if media_type == "music":
-        return [s for s, sid in (("mb", "musicbrainz"), ("lastfm", "lastfm")) if on(sid)]
+        from src.services import soulsync_client
+        out = ["soulsync"] if soulsync_client._configured() else []
+        out += ["mb"] if on("musicbrainz") else []
+        out += ["lastfm"] if settings.lastfm_key else []
+        if on("wikipedia") and (out or ids.get("mbid")):
+            out.append("wikidata")
+        return out
     if is_anime:
         # "jikan" is the MyAnimeList source key (stored in sources_state);
         # since 2026-12-02 it is the official API only, with a client id.
@@ -1960,6 +1975,21 @@ def _merge_source_into_raw(raw: dict, source: str, data: Optional[dict],
             # album tier for years while the artist tier dropped it here.
             "playcount":       data.get("playcount"),
         }
+    elif source == "soulsync" and media_type == "music":
+        # soulsync_client._artist_view: SoulSync's own aggregate of ten
+        # providers (its Last.fm tags and bio with its own key among them)
+        norm = {
+            "name":            data.get("name"),
+            "genres":          list(data.get("genres") or []),
+            "tags":            list(data.get("lastfm_tags") or []),
+            "bio":             data.get("lastfm_bio") or "",
+            "similar_artists": list(data.get("similar_artists") or []),
+            "listeners":       data.get("lastfm_listeners"),
+            "mbid":            data.get("musicbrainz_id"),
+            "mood":            data.get("mood"),
+            "deezer_id":       (data.get("external_ids") or {}).get("deezer_id"),
+        }
+        norm = {k: v for k, v in norm.items() if v not in (None, "", [])}
     elif source == "mb" and media_type == "music":
         norm = {
             "mbid":    data.get("mbid"),
@@ -2057,6 +2087,11 @@ async def _fetch_source(source: str, ctx: dict) -> Optional[dict]:
         if source == "lastfm":
             from src.services.music_metadata import fetch_lastfm_artist
             return await fetch_lastfm_artist(title)
+        if source == "soulsync":
+            from src.services.soulsync_client import artist_info
+            return await artist_info(title)
+        if source == "wikidata":
+            return await _wikidata_artist(ctx, _ok("mbid", ctx.get("mbid")))
         if source == "mb":
             from src.services.music_metadata import fetch_musicbrainz_artist
             return await fetch_musicbrainz_artist(title, mbid=_ok("mbid", ctx.get("mbid")),
@@ -2147,9 +2182,10 @@ async def _streaming_fetch_runner(
         "media_type":    media_type,
         "sources_state": _new_source_state(),
     }
-    tasks: dict[str, asyncio.Task] = {
-        s: asyncio.create_task(_fetch_source(s, ctx)) for s in expected_sources
-    }
+    tasks: dict[str, asyncio.Task] = {}
+    ctx = dict(ctx, _tasks=tasks)        # Wikidata waits for the id another source finds
+    for s in expected_sources:
+        tasks[s] = asyncio.create_task(_fetch_source(s, ctx))
     name_by_task = {t: s for s, t in tasks.items()}
     sufficient = False
 
@@ -2191,9 +2227,78 @@ async def _streaming_fetch_runner(
             initial_raw["_live_sources_state"] = raw["sources_state"]
             initial_raw["_live_raw_ref"]       = raw   # finalizer updates here
             return initial_raw, remaining, raw["sources_state"]
-    # All sources drained, never reached the polish threshold. The evidence
-    # (who missed, who was unavailable) goes back with the empty result.
+    # All sources drained, never reached the polish threshold.
+    if media_type == "music" and await _music_fallback(raw):
+        from copy import deepcopy
+        initial_raw = deepcopy(raw)
+        initial_raw["_remaining_tasks"] = {}
+        initial_raw["_live_sources_state"] = raw["sources_state"]
+        initial_raw["_live_raw_ref"] = raw
+        return initial_raw, {}, raw["sources_state"]
+    # The evidence (who missed, who was unavailable) goes back with the
+    # empty result.
     return None, {}, raw.get("sources_state", {})
+
+
+async def _wikidata_artist(ctx: dict, mbid: Optional[str]):
+    """The Wikidata source of a music item: by the id the item came with,
+    else the one MusicBrainz or SoulSync finds in this run."""
+    from src.services import wikidata_music
+    if not mbid:
+        for other in ("mb", "soulsync"):
+            t = (ctx.get("_tasks") or {}).get(other)
+            if t is None:
+                continue
+            try:
+                got = await asyncio.shield(t)
+            except Exception:   # noqa: BLE001 - the other source's own outcome says it
+                got = None
+            if isinstance(got, dict):
+                mbid = got.get("mbid") or got.get("musicbrainz_id")
+            if mbid:
+                break
+    if not mbid:
+        return None
+    facts = await wikidata_music.artist_facts(mbid)
+    if facts is None:
+        return TRANSIENT
+    return wikidata_music.as_source(facts)
+
+
+def _thin_retry(raw: dict) -> bool:
+    """A thin artist profile written while Wikidata did not answer: kept
+    provisional, so the hourly upgrade pass asks again."""
+    wd = ((raw or {}).get("sources_state") or {}).get("wikidata") or {}
+    return bool(raw.get("thin")) and wd.get("status") == "transient"
+
+
+async def _music_fallback(raw: dict) -> bool:
+    """An artist every source came back for without genres, tags or a
+    bio: the Discogs styles (offline dump) as its genres; and an artist a
+    source knows by its MusicBrainz id is found, if thin - it gets a
+    profile without the model (_summarize_with_small_llm), not "not
+    found" (Last.fm gave most artists their tags; without it 356 library
+    artists MusicBrainz knew by id were written off in one evening,
+    2026-12-03). Not while a source did not answer: the item stays due.
+    True when ``raw`` is now enough to write a profile from."""
+    state = raw.get("sources_state") or {}
+    # Wikidata adds to what the others know; its pause (up to 5 minutes)
+    # would otherwise hold every music item and trip the run's outage
+    # guard. A thin profile it missed comes back provisional (_thin_retry).
+    if any(isinstance(v, dict) and v.get("status") == "transient"
+           for k, v in state.items() if k != "wikidata"):
+        return False
+    styles = await asyncio.to_thread(_discogs_styles_for, raw) or []   # a sqlite read
+    if styles:
+        raw["genres"] = list(dict.fromkeys(list(raw.get("genres") or []) + styles))[:10]
+        _record_source(state, "discogs", "ok")
+        raw["sources_state"] = state
+        if _has_enough_data_for_polish(raw, "music"):
+            return True
+    if raw.get("mbid"):
+        raw["thin"] = True
+        return True
+    return False
 
 
 async def _finalize_streaming_merge(
@@ -3568,6 +3673,15 @@ async def _summarize_with_small_llm(raw_metadata: dict) -> Optional[dict]:
     """
     import json as _json
 
+    if raw_metadata.get("media_type") == "music" and not (
+            raw_metadata.get("genres") or raw_metadata.get("tags") or raw_metadata.get("bio")
+            or (raw_metadata.get("lyrics") or {}).get("lyrical_profile")):
+        # Known by id, nothing about the sound: the prompt asks for 2-5
+        # genres and the model would make them up. A finished profile, not
+        # a fallback waiting for the model (routers/enrichment._is_rule_based).
+        profile = _rule_based_profile(raw_metadata)
+        profile["source"] = f"{raw_metadata.get('source') or 'unknown'}+{ID_ONLY}"
+        return profile
     if raw_metadata.get("media_type") == "music":
         similar = raw_metadata.get("similar_artists", [])
         # Strip any Wikipedia-style footnote citations ([4], [12], etc.) that
@@ -3784,6 +3898,11 @@ async def _summarize_with_small_llm(raw_metadata: dict) -> Optional[dict]:
     return _rule_based_profile(raw_metadata)
 
 
+# The source label of a music profile written without the model because
+# nothing but the artist's identity is known (_music_fallback).
+ID_ONLY = "id_only"
+
+
 def _rule_based_profile(m: dict) -> dict:
     """Deterministic profile when LLM is unavailable."""
     genres = m.get("genres", [])
@@ -3792,8 +3911,13 @@ def _rule_based_profile(m: dict) -> dict:
     if m.get("media_type") == "music":
         similar = m.get("similar_artists", [])
         bio = (m.get("bio", "") or "")[:300]
+        # MusicBrainz's own words for an artist with no genres anywhere
+        # ("German rapper", "person from FR") - the only description a thin
+        # profile has
+        who = ", ".join(x for x in (m.get("disambiguation"), m.get("type"), m.get("country")) if x)
         embedding_text = (
-            f"{m.get('title', '')} — {', '.join(genres[:6])}. "
+            (f"{m.get('title', '')} ({who}). " if who and not genres else "")
+            + f"{m.get('title', '')} — {', '.join(genres[:6])}. "
             f"Tags: {', '.join(keywords[:8])}. "
             + (f"Similar to: {', '.join(similar[:5])}. " if similar else "")
             + bio
@@ -4166,7 +4290,7 @@ async def fetch_and_prepare_raw(
     skipped: list[str] = []
     if fast_only:
         slow = {
-            "music": {"mb"},
+            "music": {"mb", "wikidata"},
             "anime": {"jikan"},
             "movie": set(),
             "show":  set(),
@@ -4277,8 +4401,9 @@ async def fetch_and_prepare_raw(
     # all sources are back.
     initial_raw_cache_blob = dict(initial_raw)
     initial_raw_cache_blob["plex_rating_key"] = plex_rating_key
+    _retry = _thin_retry(initial_raw)
     initial_raw_cache_blob["cache_tier"] = (
-        "fast" if (fast_only or remaining_tasks) else "full"
+        "fast" if (fast_only or remaining_tasks or _retry) else "full"
     )
     await asyncio.to_thread(_write_raw_cache, media_type, id_key, initial_raw_cache_blob)
 
@@ -4296,7 +4421,7 @@ async def fetch_and_prepare_raw(
     #   fast_only=True           → "fast" forever (scheduler upgrades later)
     #   remaining_tasks present  → "fast" now, finalizer flips to "full"
     #   neither                  → "full" already (all sources back inline)
-    if fast_only or remaining_tasks:
+    if fast_only or remaining_tasks or _retry:
         initial_raw["_fetch_tier"]  = "fast"
         initial_raw["_provisional"] = True
     else:
@@ -4347,7 +4472,9 @@ async def process_and_save(raw: dict) -> Optional[dict]:
     if not profile:
         return None
 
-    if media_type == "music":
+    if media_type == "music" and "+llm" in str(profile.get("source") or ""):
+        # (a fallback without the model keeps its own label: it was called
+        # "+llm" here too, and so never came back for the model)
         profile["source"] = "musicbrainz+lastfm+llm"
     profile["tmdb_id"] = tmdb_id
     profile["anilist_id"] = anilist_id

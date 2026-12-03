@@ -290,6 +290,15 @@ Condensed release history, newest first.
   30 days and, in January, the year just ended, and no longer waits while a game uses the graphics
   card. An anime's opening is the one that ran where you watched, never a version marked as a
   spoiler (#430).
+- **Fixed:** Music artists no longer end up in Needs attention because Last.fm is off. Without a
+  Last.fm key every artist counted as "unknown to Last.fm", and an artist MusicBrainz knew but had
+  no genres for was written off as not found. Now SoulSync answers in every enrichment run (its
+  daily catalogue read no longer times out on the first page), Wikidata adds an artist's genres and
+  the Wikipedia intro by the MusicBrainz id, the Discogs styles fill in when nothing else has
+  genres, and an artist known only by its id gets a short profile without the model instead of
+  "not found". Library artists already written off are tried again over the next two days. Each
+  member's 50 most played artists of the last four weeks also get Wikidata's genres and the
+  Wikipedia intro in what the curator reads about them (#431).
 
 ---
 

@@ -219,7 +219,10 @@ def checkpoint_and_dispose() -> None:
 # 4 = music read whole from Plex once: copies of one song at one second are one
 #     play, and a play stored twice from the listing and the history is one
 #     (2026-11-15).
-SCHEMA_VERSION = 4
+# 5 = library artists written off as "not found" while Last.fm (no key) and
+#     MusicBrainz' missing tags were all there was are due again, for SoulSync,
+#     Wikidata and the Discogs styles (2026-12-03).
+SCHEMA_VERSION = 5
 
 
 def _migrate_columns() -> None:
@@ -565,6 +568,18 @@ def _migrate_columns() -> None:
                     "    FROM watch_history WHERE media_type = 'music' AND source IS NULL)"
                     "  SELECT b.id FROM v a JOIN v b ON b.user_id = a.user_id AND b.p = a.p"
                     "    AND b.s > a.s AND b.s - a.s < MAX(90, a.d))")
+            _es_cols = ({row[1] for row in conn.execute(text("PRAGMA table_info(enrichment_status)"))}
+                        if "enrichment_status" in tables else set())
+            if schema_was < 5 and {"media_category", "error", "attempt_count",
+                                   "next_retry_at", "plex_rating_key"} <= _es_cols:
+                # Not counted as tries (the sources were missing, not the
+                # artist), and spread over two days: ~640 rows due in one
+                # minute would read as an outage to the run's guard.
+                conn.exec_driver_sql(
+                    "UPDATE enrichment_status SET attempt_count = 1, "
+                    "  next_retry_at = datetime('now', '+' || (ABS(RANDOM()) % 2880) || ' minutes') "
+                    "WHERE media_category = 'music' AND error LIKE 'Not found%' "
+                    "AND plex_rating_key NOT LIKE 'spotify%'")
             # Record the schema generation this boot brought the file to. A
             # future one-shot backfill keys on it (``if user_version < N``)
             # rather than on whether its column happened to be added just now.

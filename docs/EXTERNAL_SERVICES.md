@@ -34,8 +34,8 @@ SoulSync) are not listed: they are yours.
 
 ### [Wikipedia & Wikidata](https://www.wikipedia.org)
 
-- **For:** What a title is known for (the curator's significance evidence); ids and studios.
-- **Sends:** A title with its year as a search, or the IMDb id.
+- **For:** What a title is known for (the curator's significance evidence); ids and studios; an artist's genres and the Wikipedia intro.
+- **Sends:** A title with its year as a search, the IMDb id, or an artist's MusicBrainz id.
 - **Key:** none
 - **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Attribution:** Wikipedia text is CC BY-SA 4.0 (credit with a link to the article); Wikidata is CC0.
