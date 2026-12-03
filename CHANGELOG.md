@@ -252,7 +252,12 @@ Condensed release history, newest first.
 - **Fixed:** Settings → Integrations is sorted by area: Core, Movies & TV, Anime, Music and
   System. Each outside service has its own block with its logo, its on/off switch, its key, what it
   is for and exactly what it sends, so a service can be switched off where its key is. Clearing a
-  key now points to the switch, which keeps the key.
+  key now points to the switch, which keeps the key (#426).
+- **New:** Settings → Health lists what needs a hand: a service that refuses its key or does not
+  answer, a model or the PC with an update, and plays from Plex libraries Curatarr has no category
+  for (this was a chat message every week). The Settings bubble counts these; the bell keeps only
+  the questions answered right there and one line pointing to Health. Messages from the curator
+  moved out of the bell into a card on the chat start page, with Respond and Not now.
 
 ---
 

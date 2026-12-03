@@ -116,7 +116,7 @@ try:
     check("a busy node does not hide the offer: dropping its pitcher needs no build",
           len(ps.bell_items()) == 1 and "waits until it is free" not in ps.bell_items()[0]["text"])
     check("the provider is registered for admins, answered in the bell",
-          (nf._pitcher_switch_items, True) in nf.PROVIDERS and "pitcher_switch" in nf._BELL_ONLY)
+          (nf._pitcher_switch_items, True) in nf.PROVIDERS and "pitcher_switch" not in nf.HEALTH_KINDS)
 
     print("keep")
     setup()

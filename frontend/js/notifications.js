@@ -1,14 +1,16 @@
-// ── NOTIFICATION CENTER (bell: proactive messages + system notifications) ────
+// ── NOTIFICATION CENTER (bell: questions; Settings > Health: what to fix) ────
+// Since 2026-12-03 the bell holds what is answered right there (a principle
+// to review, a game question, a switch offer, a Wrap-Up ready) and one line
+// pointing to Settings > Health for outages, refused keys and updates. The
+// curator's messages moved to the chat landing (chat.js loadCuratorCard),
+// where the conversation is: under outage notices they went unanswered.
 import { api } from './api.js';
 import { state } from './state.js';
-import { EL, _errHtml, _errMsg, act, btnBusy, btnDone, esc, escAttr, loc, setBadge, toast } from './ui.js';
+import { EL, _errHtml, _errMsg, act, btnBusy, btnDone, emptyHtml, esc, setBadge, toast } from './ui.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
+import { showView } from './nav.js';
 import { t, th } from './i18n.js';
 import { openWrapupPeriod } from './wrapup.js';
-// seen === true only when the panel is open and the message is on screen —
-// the 60 s badge poll must not count as an impression, or every message
-// retires unread after ~40 minutes of an open tab. Strict === because
-// setInterval may hand the callback a stray argument.
 // Consecutive failed polls. The whole poll sat in `catch {}`: the badge and
 // list froze at their last values for as long as the server failed.
 let _bellFails = 0;
@@ -16,9 +18,8 @@ let _bellFails = 0;
 // Settings count) instead of emptying the review queue from the bell.
 let _lastPrinciples = [];
 
-export async function loadUnreadMessages(seen) {
+export async function loadUnreadMessages() {
   try {
-    const r = await api(seen === true ? '/api/messages/unread?seen=1' : '/api/messages/unread');
     // System notifications: learned principles awaiting review (admin only —
     // the endpoint is admin-gated anyway, this just avoids a guaranteed 403).
     let principles = [];
@@ -39,31 +40,23 @@ export async function loadUnreadMessages(seen) {
     // The Settings bubble in the sidebar: what waits for an admin decision.
     // A failed read keeps the last count: zeroing it hid a pending
     // model-update decision whenever this one call failed.
-    if (sysOk) setBadge('settings-badge', sys.settings_action ?? sys.needs_action ?? 0);
+    const health = sys.items.filter(n => n.place === 'health');
+    if (sysOk) {
+      setBadge('settings-badge', sys.settings_action ?? health.length);
+      setBadge('health-tab-badge', health.length);
+      if (!document.querySelector('.settings-pane[data-pane="health"]')?.hidden) renderHealth(sys);
+    }
     const badge = document.getElementById('msg-badge');
-    const total = (r.total || 0) + principles.length + (sys.needs_action || 0);
+    const total = principles.length + (sys.needs_action || 0);
     badge.textContent = total;
     badge.classList.toggle('show', total > 0);
     const list = document.getElementById('msg-list');
 
     let html = '';
-    if (sys.items.length) {
+    const asks = sys.items.filter(n => n.place !== 'health');
+    if (asks.length) {
       html += `<div class="mp-section">${th('bell.system')}</div>`;
-      html += sys.items.map(n => {
-        const run = n.action && SYS_ACTIONS[n.action.key];
-        const run2 = n.secondary && SYS_ACTIONS[n.secondary.key];
-        // A third answer ("Keep current" next to two ways to switch) sits
-        // under the two, quieter: the question is where, not whether.
-        const run3 = n.tertiary && SYS_ACTIONS[n.tertiary.key];
-        const tone = n.severity === 'danger' ? 'danger' : n.severity === 'warn' ? 'amber' : 'muted';
-        return `<div class="cursor-default msg-item">
-          <div class="mi-text"><span class="fs-10 mr-4 badge ${tone}">${esc(n.kind.replace('_', ' '))}</span><b>${esc(n.title)}</b></div>
-          <div class="fs-12 t2 mt-4">${esc(n.text)}</div>
-          ${run ? `<div class="flex gap-8 mt-10"><button class="flex-1 btn btn-primary btn-sm" ${run(n.action)}>${esc(n.action.label)}</button>${
-            run2 ? `<button class="flex-1 btn btn-secondary btn-sm" ${run2(n.secondary)}>${esc(n.secondary.label)}</button>` : ''}</div>` : ''}
-          ${run && run3 ? `<div class="flex mt-6"><button class="flex-1 btn btn-ghost btn-sm" ${run3(n.tertiary)}>${esc(n.tertiary.label)}</button></div>` : ''}
-        </div>`;
-      }).join('');
+      html += asks.map(n => sysItemHtml(n)).join('');
     }
     if (principles.length) {
       html += `<div class="mp-section">${th('bell.principles')}</div>`;
@@ -78,21 +71,14 @@ export async function loadUnreadMessages(seen) {
         html += `<div class="mp-more">${th('bell.more_principles', {n: principles.length - 3})}</div>`;
       }
     }
-    if (r.message) {
-      const m = r.message;
-      html += `<div class="mp-section">${th('bell.from_curator')}</div>
-      <div class="cursor-default msg-item">
-        <div class="mi-text">${esc(m.message)}</div>
-        <div class="inline-flex gap-6 mt-8">
-          <span class="mi-badge">${esc(m.label || m.trigger_type.replaceAll('_', ' '))}</span>
-          <span class="mi-time">${new Date(m.created_at).toLocaleString(loc())}</span>
-        </div>
-        <div class="flex gap-8 mt-10">
-          <button class="flex-1 btn btn-primary btn-sm" ${act('respondToMessage', m.id, m.message, m.trigger_type)}>${th('bell.respond')}</button>
-          <button class="btn btn-secondary btn-sm" ${act('skipMessage', m.id, EL)} title="${th('bell.skip_title')}">${th('bell.skip')}</button>
-        </div>
+    // Outages, refused keys and updates: one line here, the list in Health
+    // (an admin's: the providers send members none).
+    if (health.length) {
+      const worst = health.some(n => n.severity === 'danger') ? 'danger' : 'amber';
+      html += `<div class="cursor-default msg-item">
+        <div class="mi-text"><span class="fs-10 mr-4 badge ${worst}">${th('settings.health')}</span>${th('bell.health_line', {n: health.length})}</div>
+        <div class="flex gap-8 mt-10"><button class="flex-1 btn btn-secondary btn-sm" ${act('openHealth')}>${th('bell.open_health')}</button></div>
       </div>`;
-      if (r.total > 1) html += `<div class="mp-more">${th('bell.more_waiting', {n: r.total - 1})}</div>`;
     }
     list.innerHTML = html || `<div id="msg-empty">${th('bell.empty')}</div>`;
     _bellFails = 0;
@@ -105,6 +91,49 @@ export async function loadUnreadMessages(seen) {
     const list = document.getElementById('msg-list');
     if (list) list.innerHTML = _errHtml(e, act('loadUnreadMessages'));
   }
+}
+
+// One system notification: in the bell's list, and in Settings > Health.
+export function sysItemHtml(n, cls = 'cursor-default msg-item') {
+  const run = n.action && SYS_ACTIONS[n.action.key];
+  const run2 = n.secondary && SYS_ACTIONS[n.secondary.key];
+  // A third answer ("Keep current" next to two ways to switch) sits
+  // under the two, quieter: the question is where, not whether.
+  const run3 = n.tertiary && SYS_ACTIONS[n.tertiary.key];
+  const tone = n.severity === 'danger' ? 'danger' : n.severity === 'warn' ? 'amber' : 'muted';
+  return `<div class="${cls}">
+    <div class="mi-text"><span class="fs-10 mr-4 badge ${tone}">${esc(n.kind.replaceAll('_', ' '))}</span><b>${esc(n.title)}</b></div>
+    <div class="fs-12 t2 mt-4">${esc(n.text)}</div>
+    ${run ? `<div class="flex gap-8 mt-10"><button class="flex-1 btn btn-primary btn-sm" ${run(n.action)}>${esc(n.action.label)}</button>${
+      run2 ? `<button class="flex-1 btn btn-secondary btn-sm" ${run2(n.secondary)}>${esc(n.secondary.label)}</button>` : ''}</div>` : ''}
+    ${run && run3 ? `<div class="flex mt-6"><button class="flex-1 btn btn-ghost btn-sm" ${run3(n.tertiary)}>${esc(n.tertiary.label)}</button></div>` : ''}
+  </div>`;
+}
+
+// Settings > Health: everything to fix or update, worst first. Drawn from
+// the same answer as the bell (loadUnreadMessages passes it in while the
+// pane is open), or read fresh when the pane opens.
+const _SEVERITY = {danger: 0, warn: 1, info: 2};
+export async function renderHealth(sys) {
+  const el = document.getElementById('health-list');
+  if (!el) return;
+  if (!sys) {
+    try { sys = await api('/api/system/notifications'); } catch (e) { el.innerHTML = _errHtml(e, act('renderHealth')); return; }
+  }
+  const items = (sys.items || []).filter(n => n.place === 'health')
+    .sort((a, b) => (_SEVERITY[a.severity] ?? 3) - (_SEVERITY[b.severity] ?? 3));
+  setBadge('health-tab-badge', items.length);
+  el.innerHTML = items.length
+    ? items.map(n => sysItemHtml(n, 'panel-item')).join('')
+    : emptyHtml(th('set.health.empty'), null, null, {good: true});
+}
+
+export function openHealth() {
+  closeMsgPanel();   // reached from the bell
+  showView('settings', null, {pane: 'health', focus: true});
+}
+export function openPlexLibraries() {
+  showView('settings', null, {pane: 'plex-libraries', focus: true});
 }
 
 // The only handlers a system notification may trigger, by the key the
@@ -128,6 +157,7 @@ const SYS_ACTIONS = {
   embedding_keep_old: () => act('answerEmbeddingSwitch', 'keep_old', EL),
   wrapup_play: a => act('playWrapupFromBell', a.arg),
   wrapup_later: a => act('laterWrapupFromBell', a.arg, EL),
+  open_plex_libraries: () => act('openPlexLibraries'),
 };
 
 // "Your November is ready" (services/wrapup_shelf): Play closes the bell and
@@ -215,42 +245,6 @@ export async function discussPrinciple(id, text) {
   sendMessage();
 }
 
-export async function respondToMessage(id, msgText, triggerType) {
-  if (_busyStreaming()) return;
-  // A verification question stays unread until it is ANSWERED: the backend
-  // claims it (read → true) when the user's reply in this thread is
-  // processed, and only matches unread questions. Marking it read here, before
-  // the user has typed a word, meant no answer was ever recorded.
-  if (triggerType !== 'verification') {
-    await api(`/api/messages/${encodeURIComponent(id)}/read`, 'POST')
-      .catch(e => console.warn('[bell] mark-read failed', id, e));
-  }
-  toggleMsgPanel();
-
-  // Switch to chat — same pattern as discussDeletion: this message's thread
-  // history, opened by the curator's proactive message as an assistant
-  // bubble (UI-only; the backend looks up the message by id and injects it
-  // as a RAG context block, it doesn't need us to forward msgText). Pass 27:
-  // sticky discuss-context — the banner shows the user they're in a thread.
-  if (!await enterThread({ kind: 'proactive_message', message_id: id },
-                         t('chat.banner.proactive'), msgText)) return;
-
-  // Leave input empty — user types their own response
-  const input = document.getElementById('chat-input');
-  if (input) { input.value = ''; input.focus(); }
-
-  loadUnreadMessages();
-}
-
-export async function skipMessage(id, btn) {
-  btn.disabled = true;
-  btn.textContent = '…';
-  await api(`/api/messages/${encodeURIComponent(id)}/read`, 'POST')
-    .catch(e => console.warn('[bell] skip (mark-read) failed', id, e));
-  await loadUnreadMessages(true);   // panel still open: the next one is shown
-  if (!btn.isConnected) _focusPanel();   // the list was redrawn: Skip is gone, focus would fall to <body>
-}
-
 // Keyboard users: the panel precedes the bell in the DOM, so opening it left
 // focus on the bell with the panel's buttons behind it. Land on the first
 // action, or on the close button when the list is empty.
@@ -268,7 +262,7 @@ export function toggleMsgPanel() {
   // Refresh on open so the list is never the boot-time snapshot — shadow
   // principles land in the background long after the page loaded.
   if (opening) {
-    loadUnreadMessages(true).then(_focusPanel);
+    loadUnreadMessages().then(_focusPanel);
     _armPanelClose();
   }
 }

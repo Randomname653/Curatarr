@@ -16,7 +16,7 @@ import { loadMediaServer } from './media_switch.js';
 import { fetchServices, hydratePics, logoImg } from './setup.js';
 import { loadHostAdvice } from './host_advice.js';
 import { loadShokoUnmatched } from './shoko.js';
-import { closeMsgPanel } from './notifications.js';
+import { closeMsgPanel, renderHealth } from './notifications.js';
 export async function reattributeHistory(btn) {
   const status = document.getElementById('admin-action-status');
   btnBusy(btn, t('set.maint.reattributing'));
@@ -107,7 +107,9 @@ export function openSettingsPane(name, btn) {
     history.replaceState(null, '', '#settings/' + name);
   }
   // Per-pane lazy loaders
-  if (name === 'account') {
+  if (name === 'health') {
+    renderHealth();
+  } else if (name === 'account') {
     populateSettingsAccount();
   } else if (name === 'notifications') {
     loadNotificationPreferences();

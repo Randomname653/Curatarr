@@ -429,7 +429,6 @@
  "bell.close": "Benachrichtigungen schließen",
  "bell.contradiction": "Widerspruch",
  "bell.empty": "Keine neuen Benachrichtigungen",
- "bell.from_curator": "Vom Kurator",
  "bell.more_principles": {
   "one": "{n} weiteres in der Liste der gelernten Prinzipien",
   "other": "{n} weitere in der Liste der gelernten Prinzipien"
@@ -443,7 +442,6 @@
  "bell.principles": "Prinzipien zur Prüfung",
  "bell.respond": "Antworten",
  "bell.review_together": "Gemeinsam prüfen",
- "bell.skip": "Überspringen",
  "bell.skip_title": "Überspringen – kommt vielleicht später wieder",
  "bell.system": "System",
  "bell.trigger.attention_deficit": "Angefangen, nicht beendet",
@@ -1507,7 +1505,7 @@
  "nav.reclassify": "Neu einordnen",
  "nav.recs": "Empfehlungen",
  "nav.settings": "Einstellungen",
- "nav.settings_badge": "Wartet auf eine Admin-Entscheidung: ein Modell-Update zum Testen oder ein Ergebnis zum Entscheiden",
+ "nav.settings_badge": "Einstellungen > Systemzustand: etwas zum Beheben oder Aktualisieren (ein Dienst, ein Update, nicht zugeordnete Wiedergaben)",
  "nav.shows": "Serien",
  "nav.sign_out": "Abmelden",
  "nav.swipe": "Swipe",
@@ -3063,5 +3061,13 @@
  "set.int.soulsync": "SoulSync",
  "set.int.notice": "Hinweis",
  "set.int.clear_body_switch": "Um {name} nicht mehr zu nutzen und den Key zu behalten, schalte es stattdessen oben in seinem Block aus.",
- "credits.opensubtitles": "Daten von OpenSubtitles.com — nicht mit OpenSubtitles verbunden und nicht von OpenSubtitles unterstützt."
+ "credits.opensubtitles": "Daten von OpenSubtitles.com — nicht mit OpenSubtitles verbunden und nicht von OpenSubtitles unterstützt.",
+ "settings.health": "Systemzustand",
+ "set.health.lead": "Was eine Hand braucht: ein Dienst, der seinen Key ablehnt oder nicht antwortet, ein Update, Wiedergaben, die Curatarr nicht zuordnen kann. Jeder Eintrag geht von selbst, sobald er gelöst ist.",
+ "set.health.empty": "Alles läuft. Nichts zu beheben oder zu aktualisieren.",
+ "bell.health_line": {
+  "one": "{n} Sache zum Beheben oder Aktualisieren unter Systemzustand",
+  "other": "{n} Sachen zum Beheben oder Aktualisieren unter Systemzustand"
+ },
+ "bell.open_health": "Systemzustand öffnen"
 }

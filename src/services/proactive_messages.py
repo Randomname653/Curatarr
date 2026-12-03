@@ -1961,7 +1961,13 @@ async def _generate_messages(user_id: int) -> int:
     return generated
 
 
-async def get_unread_messages(user_id: int, seen: bool = False) -> dict:
+# Old "orphaned Plex sections" lines from before Settings > Health: a library
+# setting, never a conversation. Left unread in the table, never shown.
+NOT_A_MESSAGE = ("orphan_sections",)
+
+
+async def get_unread_messages(user_id: int, seen: bool = False,
+                              skip_id: Optional[int] = None) -> dict:
     """
     Returns the next unread message and the total unread count.
     Only one message is surfaced at a time — the user reads or skips it,
@@ -1971,7 +1977,9 @@ async def get_unread_messages(user_id: int, seen: bool = False) -> dict:
     ``seen`` is True only when the user actually has the notification panel
     open. The bell badge polls this every minute in the background, and
     counting those polls as impressions retired every message after ~40
-    minutes of an open tab — unread, never shown to anyone.
+    minutes of an open tab — unread, never shown to anyone. Since
+    2026-12-03 the chat landing shows it (seen: the card is on screen);
+    ``skip_id`` is the message the landing's follow-up card already shows.
     """
     now = datetime.utcnow()
 
@@ -2002,12 +2010,12 @@ async def get_unread_messages(user_id: int, seen: bool = False) -> dict:
             if stale:
                 db.commit()
 
-            all_unread = (
-                db.query(ProactiveMessage)
-                .filter(ProactiveMessage.user_id == user_id, ProactiveMessage.read == False)
-                .order_by(ProactiveMessage.created_at.asc())
-                .all()
-            )
+            q = (db.query(ProactiveMessage)
+                 .filter(ProactiveMessage.user_id == user_id, ProactiveMessage.read == False,
+                         ProactiveMessage.trigger_type.notin_(NOT_A_MESSAGE)))
+            if skip_id is not None:
+                q = q.filter(ProactiveMessage.id != skip_id)
+            all_unread = q.order_by(ProactiveMessage.created_at.asc()).all()
             total = len(all_unread)
             if not all_unread:
                 return {"message": None, "total": 0}
@@ -2046,7 +2054,7 @@ FOLLOWUP_TYPES = ("recommendation_followup", "last_night")
 def followup_card(user_id: int, now: Optional[datetime] = None) -> Optional[dict]:
     """The newest unread, unexpired follow-up message a verdict can answer,
     with its one-tap answers, or None. Read only: showing the card is no
-    impression (the bell counts those). Blocking."""
+    impression (the curator card below it counts those). Blocking."""
     from src.services import post_watch
     from src.services.user_language import ui_language, user_language
     now = now or datetime.utcnow()

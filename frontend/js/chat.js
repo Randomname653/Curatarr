@@ -59,12 +59,14 @@ export async function newChat() {
         <div id="landing" class="landing" aria-live="off">
           <div id="glance-panel" aria-live="off"></div>
           <div id="followup-panel" aria-live="off"></div>
+          <div id="curator-panel" aria-live="off"></div>
           <div id="tonight-panel" aria-live="off"></div>
           <div id="moments-panel" aria-live="off"></div>
           <div id="last-played-panel" aria-live="off"></div>
           <div class="starters" id="suggested-prompts" aria-live="off">${_staticChipsHtml()}</div>
         </div>`;
       loadFollowupCard();
+      loadCuratorCard();
       loadMomentsCards();
       loadTonightCard();
       loadGlancePanel();
@@ -511,7 +513,60 @@ export async function loadFollowupCard() {
         `<button type="button" class="sp-chip" ${act('answerFollowup', card.id, a.verdict, card.message, EL)}>${esc(a.label)}</button>`).join('')}
         <button type="button" class="btn btn-ghost btn-sm" title="${th('followup.hide_title')}" ${act('hideFollowup')}>${th('common.not_now')}</button>
       </div></div>`;
-  } catch { el.innerHTML = ''; } // best-effort nicety: the bell still has the message
+  } catch { el.innerHTML = ''; } // best-effort nicety: the next landing shows it again
+}
+// ── CHAT LANDING: THE CURATOR'S MESSAGE ─────────────────────────────────────
+// The curator's own lines (services/proactive_messages) sat in the bell under
+// outage and update notices and went unanswered there; since 2026-12-03 the
+// next one is a card here, where the conversation is. Reply opens its own
+// thread, Not now retires it and shows the next. On screen = an impression
+// (seen=1, the 40-impression cap retires an ignored one); landing=1 leaves
+// out the message the follow-up card above already asks about.
+export async function loadCuratorCard() {
+  const el = document.getElementById('curator-panel');
+  if (!el) return;
+  try {
+    const { message: m, total } = await api('/api/messages/unread?seen=1&landing=1');
+    if (!m) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="card mt-14">
+      <div class="inline-flex gap-6 mb-4"><span class="mi-badge">${esc(m.label || m.trigger_type.replaceAll('_', ' '))}</span>${
+        total > 1 ? `<span class="fs-12 t3">${th('bell.more_waiting', {n: total - 1})}</span>` : ''}</div>
+      <p>${esc(m.message)}</p>
+      <div class="flex gap-8 flex-wrap mt-10">
+        <button type="button" class="btn btn-primary btn-sm" ${act('replyToCurator', m.id, m.message, m.trigger_type)}>${th('bell.respond')}</button>
+        <button type="button" class="btn btn-ghost btn-sm" title="${th('bell.skip_title')}" ${act('skipCurator', m.id, EL)}>${th('common.not_now')}</button>
+      </div></div>`;
+  } catch { el.innerHTML = ''; }
+}
+export async function replyToCurator(id, msgText, triggerType) {
+  if (_busyStreaming()) return;
+  // A verification question stays unread until it is ANSWERED: the backend
+  // claims it (read → true) when the user's reply in this thread is
+  // processed, and only matches unread questions. Marking it read here, before
+  // the user has typed a word, meant no answer was ever recorded.
+  if (triggerType !== 'verification') {
+    await api(`/api/messages/${encodeURIComponent(id)}/read`, 'POST')
+      .catch(e => console.warn('[curator card] mark-read failed', id, e));
+  }
+  // This message's thread, opened by the curator's line as an assistant
+  // bubble (the backend looks the message up by id for its context).
+  if (!await enterThread({ kind: 'proactive_message', message_id: id },
+                         t('chat.banner.proactive'), msgText)) return;
+  const input = document.getElementById('chat-input');
+  if (input) { input.value = ''; input.focus(); }
+}
+export async function skipCurator(id, btn) {
+  const el = document.getElementById('curator-panel');
+  const wasIn = _focusWasIn(el);
+  if (btn) btn.disabled = true;
+  await api(`/api/messages/${encodeURIComponent(id)}/read`, 'POST')
+    .catch(e => console.warn('[curator card] not now (mark-read) failed', id, e));
+  await loadCuratorCard();
+  // The card was redrawn: Not now is gone, focus would fall to <body>.
+  if (wasIn) {
+    const next = el?.querySelector('button');
+    if (next) next.focus(); else _focusLanding();
+  }
 }
 export async function answerFollowup(id, verdict, msgText, btn) {
   const el = document.getElementById('followup-panel');

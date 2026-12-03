@@ -153,7 +153,7 @@ globalThis.fetch = async (path) => ({
     check("bell: repeated failures are shown, not swallowed",
           "_bellFails" in bell and "catch {}\n}" not in bell)
     check("bell: a failed system read keeps the Settings count (no false 0)",
-          "if (sysOk) setBadge('settings-badge'" in bell)
+          "if (sysOk) {\n      setBadge('settings-badge'" in bell)
 
 
 # ── judge evidence ──────────────────────────────────────────────────────────
