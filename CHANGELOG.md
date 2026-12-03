@@ -241,7 +241,7 @@ Condensed release history, newest first.
   brings its own app key and each user signs in with their own OpenSubtitles account (Settings no
   longer asks for a key; an old one in .env is ignored and leaves with the next save). A wrong MyAnimeList client id, an AniList outage and a Shoko series hidden
   from one user are read for what they are, and a key notice leaves the bell once that key is gone.
-- **Fixed:** Music profiles fill again when Last.fm or MusicBrainz cannot answer (#TBD). A Last.fm key
+- **Fixed:** Music profiles fill again when Last.fm or MusicBrainz cannot answer (#424). A Last.fm key
   without a Pro subscription (error 33) or a refused key now pauses Last.fm for a day, with a notice
   in the bell, instead of keeping every artist waiting. When MusicBrainz is busy, a request is asked
   again after the short wait MusicBrainz names, so a few busy answers no longer stop the music part
