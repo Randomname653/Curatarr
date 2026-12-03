@@ -44,14 +44,28 @@ The pattern behind most bugs: a client sorts an answer into the wrong bucket.
 
 ## D. Knocking politely
 
-- ✅ #423 One User-Agent (`Curatarr/1.0 (+repo url)`, `http_client.USER_AGENT`) on TMDB, OMDb, AniList, MAL, Last.fm and Deezer; Plex and the LAN apps keep httpx's default (local, no etiquette asked).
+- ✅ #423 One User-Agent, defined once in `http_client` with the running version (`Curatarr/<version> (+repo url)`, and `Curatarr v<version>` for OpenSubtitles), on every outside call; Plex and the LAN apps keep httpx's default (local, no etiquette asked).
 - ✅ #423 AniList: the live limit is 30/min; we pace at 80/min and never read `X-RateLimit-*`; `reception.py` bypasses the limiter.
-- ✅ #423 MusicBrainz: honours Retry-After (2-60 s pause). Open: the app version in the UA (all UAs say 1.0).
-- TMDB: ✅ #423 one details call with `append_to_response` instead of four; the raw call sites send the UA. Open: they still bypass the shared semaphore and 429 handling (posters, search, /find).
+- ✅ #423 MusicBrainz: honours Retry-After (2-60 s pause); the UA carries the real version.
+- TMDB: ✅ #423 one details call with `append_to_response` instead of four; the raw call sites send the UA and tell the bell about a refused key. Open: they still bypass the shared semaphore and 429 handling (posters, search, /find).
 - ✅ #423 Conditional downloads (ETag / If-Modified-Since) for anime-offline-database (60 MB) and anime-lists; a failed offline-db download rests 6 h. The update check honours GitHub's rate-limit headers instead (open: ETag there).
 - Open: Plex: page the big library and ratings listings; consistent `X-Plex-*` headers (touches the sync, its own PR).
 - ✅ #423 arr: a read retries 502/503/504 twice (2 s, 4 s); the API key in the X-Api-Key header everywhere. The unused Tautulli client (wrong `action=` parameter, never called) is gone.
 - ✅ #423 Wikidata: SPARQL on the new query backend (`query-next.wikidata.org`); a side-by-side check gave the same rows in under a second where the old host answered 502 or took 3-9 s.
+
+## F. Second look (independent review, 2026-12-03)
+
+A fresh review against the providers' pages found what the first pass missed. All ✅ #423 unless noted.
+
+- MyAnimeList answers a wrong client id with 400 "Invalid client id", not 401: now a refused key, not "no such anime".
+- AniList: 403 means its API is switched off (an outage): every caller rests ten minutes; 400 is transient; only a 404 by id is a miss.
+- OpenSubtitles, per their terms for integrators and getting-started page: one key per application (Curatarr's own, `OPENSUBTITLES_APP_KEY` in `config.py`; apps that make users create a key get banned); each user signs in with their own account and downloads on its quota; the login's `base_url` is followed; a refused login blocks the day and tells the bell, other login failures rest ten minutes; search parameters sorted; UA `Curatarr v<version>`; their neutral credit line for a statistics use in Credits. Our use (words per minute, quiet stretches, one title's dialogue on request) is statistics and per-user reading, never training or redistribution.
+- Shoko: a 403 is one item hidden from that Shoko user, not a refused key.
+- The bell: a refused-key notice leaves when the key is removed, replaced or the service switched off (keyed fingerprint, never the value).
+- MusicBrainz 400/404 at the Deezer-link and alias lookups; the music matcher's Last.fm path reads through `lastfm_budget.read`; ListenBrainz 401 to the bell and 400 a kept miss.
+- GitHub's secondary limit without headers rests a minute; AnimeThemes errors beside a data block of nulls are no answer; the AniList terms link is current; the dead Tautulli client is gone.
+- Wikidata moved to the new query backend (v1 is retired in 2027).
+- Left as is: a Wikipedia 200-with-error is still transient (no title found that gets a permanent one); an embed batch whose 400 is about the request costs one call per input (no such request seen).
 
 ## E. Fields we pay for and drop (later)
 

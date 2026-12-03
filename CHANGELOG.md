@@ -236,8 +236,11 @@ Condensed release history, newest first.
   MusicBrainz, Deezer, Shoko, SoulSync) leaves the work due instead of recording a miss, and a chat
   reply that broke off is no longer saved as a whole one. A Sonarr anime maps to its first season,
   "Just arrived" reads the full 60 days, and adding a title the arr already has says so. Curatarr
-  names itself to the APIs, keeps the arr key out of URLs and fetches the weekly anime lists only
-  when they changed.
+  names itself to the APIs with its real version, keeps the arr key out of URLs and fetches the
+  weekly anime lists only when they changed. OpenSubtitles now works the way its terms ask: Curatarr
+  brings its own app key and each user signs in with their own OpenSubtitles account (Settings no
+  longer asks for a key). A wrong MyAnimeList client id, an AniList outage and a Shoko series hidden
+  from one user are read for what they are, and a key notice leaves the bell once that key is gone.
 
 ---
 
