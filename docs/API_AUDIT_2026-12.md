@@ -38,9 +38,9 @@ The pattern behind most bugs: a client sorts an answer into the wrong bucket.
 
 | # | where | now | effect | |
 |---|---|---|---|---|
-| C1 | anime-lists mapping | TVDB → AniDB is last-row-wins, `defaulttvdbseason` ignored (e.g. one TVDB series maps to AniDB 1, 4, 5, 6) | a Sonarr anime can resolve to a later season or the specials | ✔ |
-| C2 | arr recent imports | one page of 250 history records read as the whole 60 days | "Just arrived" drops older imports | |
-| C3 | arr add | every 4xx becomes "502 add failed"; "already added" reads as an outage | confusing error | |
+| C1 ✅ #423 | anime-lists mapping | TVDB → AniDB is last-row-wins, `defaulttvdbseason` ignored (e.g. one TVDB series maps to AniDB 1, 4, 5, 6) | a Sonarr anime can resolve to a later season or the specials | ✔ |
+| C2 ✅ #423 | arr recent imports | one page of 250 history records read as the whole 60 days | "Just arrived" drops older imports | |
+| C3 ✅ #423 | arr add | every 4xx becomes "502 add failed"; "already added" reads as an outage | confusing error | |
 
 ## D. Knocking politely
 

@@ -2624,6 +2624,23 @@ async def _load_activity_unavailable(category: Optional[str]) -> list:
     return sorted(svcs)
 
 
+_HISTORY_PAGE = 250
+_HISTORY_MAX_PAGES = 40        # 10,000 imports: past that, 60 days is a library rebuild
+
+
+def _history_oldest(records: list) -> datetime:
+    """The oldest date on a page of arr history (naive UTC); a page without
+    readable dates counts as reaching past any window."""
+    oldest = None
+    for rec in records:
+        try:
+            dt = datetime.fromisoformat(str(rec.get("date")).replace("Z", "+00:00")).replace(tzinfo=None)
+        except (TypeError, ValueError):
+            continue
+        oldest = dt if oldest is None or dt < oldest else oldest
+    return oldest or datetime.min
+
+
 async def _fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[int, str]]:
     """Return ``{arr_item_id: latest_imported_iso}`` from arr ``/history``.
 
@@ -2675,27 +2692,37 @@ async def _fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[i
 
     # Server-side eventType filter: the OpenAPI spec defines it as
     # ``array of integers``, so we pass the integer code that all three
-    # arrs use for "import succeeded" (= 3). pageSize 250 covers ~60d
-    # of typical-library imports without hitting per-call response caps.
-    params = {"pageSize": 250, "page": 1, "eventType": event_type_int}
+    # arrs use for "import succeeded" (= 3). Newest first, page by page
+    # until a page reaches past the window: one page of 250 was read as
+    # the whole 60 days, and a busy Lidarr imports a track per record, so
+    # older imports dropped out of "Just arrived" (API audit, 2026-12-03).
+    cutoff = datetime.utcnow() - timedelta(days=days)
+    records: list = []
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
-            r = await client.get(
-                f"{url_base.rstrip('/')}{path}",
-                params=params,
-                headers={"X-Api-Key": api_key},
-            )
-        if r.status_code != 200:
-            logger.warning("[deletions] %s history → HTTP %d — activity timestamps "
-                           "unknown this run", svc, r.status_code)
-            return None
-        records = (r.json() or {}).get("records") or []
+            for page in range(1, _HISTORY_MAX_PAGES + 1):
+                r = await client.get(
+                    f"{url_base.rstrip('/')}{path}",
+                    params={"pageSize": _HISTORY_PAGE, "page": page, "eventType": event_type_int,
+                            "sortKey": "date", "sortDirection": "descending"},
+                    headers={"X-Api-Key": api_key},
+                )
+                if r.status_code != 200:
+                    logger.warning("[deletions] %s history → HTTP %d — activity timestamps "
+                                   "unknown this run", svc, r.status_code)
+                    return None
+                body = r.json() or {}
+                got = body.get("records") or []
+                records.extend(got)
+                if len(got) < _HISTORY_PAGE or page * _HISTORY_PAGE >= int(body.get("totalRecords") or 0):
+                    break
+                if _history_oldest(got) < cutoff:
+                    break
     except Exception as e:
         logger.warning("[deletions] %s history unreadable — activity timestamps "
                        "unknown this run: %r", svc, e)
         return None
 
-    cutoff = datetime.utcnow() - timedelta(days=days)
     result: dict[int, str] = {}
     matched_events = 0
     for rec in records:

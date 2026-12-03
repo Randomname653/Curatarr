@@ -92,6 +92,33 @@ def retry_after_s(header: Optional[str], default: float = 60.0,
         return min(default, cap)
 
 
+class ArrHTTPError(Exception):
+    """An arr answered 4xx/5xx. The text stays "API error <status>: <body>"
+    (the connection test reads it); the add flow reads ``status`` and
+    ``body`` to tell "already added" and a refused key from an outage."""
+
+    def __init__(self, status: int, body: str):
+        super().__init__(f"API error {status}: {body}")
+        self.status = status
+        self.body = body or ""
+
+    def messages(self) -> list:
+        """The arr's own sentences from a validation answer
+        ([{"propertyName", "errorMessage"}, ...]) or {"message": ...}."""
+        try:
+            data = json.loads(self.body)
+        except ValueError:
+            return []
+        rows = data if isinstance(data, list) else [data]
+        out = []
+        for row in rows:
+            if isinstance(row, dict):
+                msg = row.get("errorMessage") or row.get("message")
+                if isinstance(msg, str) and msg.strip():
+                    out.append(msg.strip()[:200])
+        return out
+
+
 class RateLimiter:
     """Token bucket rate limiter."""
 
@@ -263,7 +290,7 @@ class MediaService(ABC):
                         )
                     elif resp.status >= 400:
                         error_text = await resp.text()
-                        raise Exception(f"API error {resp.status}: {error_text}")
+                        raise ArrHTTPError(resp.status, error_text)
                     else:
                         if parse_in_thread:
                             body = await resp.read()

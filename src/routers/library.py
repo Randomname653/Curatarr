@@ -85,6 +85,28 @@ def _public_test_error(exc: Exception) -> str:
     return "Could not connect - check the address and that the service is running"
 
 
+_ALREADY = ("already been added", "already exists", "already configured", "existsvalidator",
+            "already in your library")
+
+
+def _add_error(service: str, e) -> tuple:
+    """(status, sentence) for an arr's refusal of an add. A duplicate add is
+    a 400 with a validation list, and it read as "502 add failed: [{json}]",
+    an outage (API audit, 2026-12-03)."""
+    name = service.capitalize()
+    said = e.messages()
+    text = " ".join(said).lower() + " " + e.body[:2000].lower()
+    if e.status in (400, 409, 422) and any(m in text for m in _ALREADY):
+        return 409, f"{name} already has this one"
+    if e.status in (401, 403):
+        return 502, f"{name} rejected the API key (HTTP {e.status})"
+    if e.status == 404:
+        return 404, f"{name} does not know this title"
+    if 400 <= e.status < 500:
+        return 422, f"{name} refused the add" + (f": {said[0]}" if said else f" (HTTP {e.status})")
+    return 502, f"{name} add failed (HTTP {e.status})"
+
+
 class ArrDefaultsRequest(BaseModel):
     root_folder_path: Optional[str] = None
     quality_profile_id: Optional[int] = None
@@ -1616,7 +1638,7 @@ async def library_add(
             f"profile in Settings → Library first.",
         )
 
-    from src.services.arr_client import ensure_curatarr_tag
+    from src.services.arr_client import ArrHTTPError, ensure_curatarr_tag
     client = _make_client(req.service, url, api_key)
     try:
         async with client:
@@ -1674,6 +1696,10 @@ async def library_add(
                 )
     except HTTPException:
         raise
+    except ArrHTTPError as e:
+        status, detail = _add_error(req.service, e)
+        logger.info("[library] %s add of %r: HTTP %s %s", req.service, req.title, e.status, e.body[:300])
+        raise HTTPException(status, detail)
     except Exception as e:
         raise HTTPException(502, f"{req.service} add failed: {e}")
 
