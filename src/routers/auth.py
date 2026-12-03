@@ -18,6 +18,7 @@ from typing import Optional
 from urllib.parse import urlsplit
 
 import httpx
+from src.services.media_server.plex_http import plex_headers
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 import jwt
@@ -39,12 +40,7 @@ def _plex_headers(client_id: Optional[str] = None) -> dict:
     froze the client id at import time while the auth URL read it per
     request, so a settings reload could make the two disagree - and plex.tv
     only links a PIN for the client id that created it."""
-    return {
-        "Accept": "application/json",
-        "X-Plex-Client-Identifier": client_id or settings.PLEX_CLIENT_ID,
-        "X-Plex-Product": "Curatarr",
-        "X-Plex-Version": "1.0",
-    }
+    return plex_headers(client_id=client_id)
 
 
 # Simple in-memory rate limiting (in production, use Redis or similar)

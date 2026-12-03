@@ -26,6 +26,7 @@ from datetime import datetime
 from typing import Optional
 
 from src.database.connection import get_db_session
+from src.services.media_server.plex_http import plex_headers
 
 logger = logging.getLogger(__name__)
 
@@ -126,8 +127,7 @@ async def run_music_tags(task=None) -> bool:
     base, token = settings.effective_plex_url, settings.effective_plex_token
     if not base or not token:
         return True
-    headers = {"Accept": "application/json", "X-Plex-Token": token,
-               "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID}
+    headers = plex_headers(token)
     ok = True
     async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
         sections = await run_read(_music_sections) or await _discover_music_sections(

@@ -221,8 +221,8 @@ async def _refused_target(what: str, url: str) -> Optional[dict]:
 
 
 async def test_plex(url: str, token: str) -> dict:
-    headers = {"Accept": "application/json", "X-Plex-Token": token,
-               "X-Plex-Client-Identifier": "Curatarr-Setup"}
+    from src.services.media_server.plex_http import plex_headers
+    headers = plex_headers(token, client_id="Curatarr-Setup")
     if (refused := await _refused_target("Plex", url)):
         return refused
     try:

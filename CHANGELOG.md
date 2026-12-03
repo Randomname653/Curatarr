@@ -241,6 +241,9 @@ Condensed release history, newest first.
   brings its own app key and each user signs in with their own OpenSubtitles account (Settings no
   longer asks for a key; an old one in .env is ignored and leaves with the next save). A wrong MyAnimeList client id, an AniList outage and a Shoko series hidden
   from one user are read for what they are, and a key notice leaves the bell once that key is gone.
+- **Fixed:** Syncing a very large Plex library no longer asks the server for a whole section or
+  your whole play history in one request. Those lists are now read page by page, and every Plex
+  request identifies Curatarr the same way (name, version, device) (#425).
 
 ---
 

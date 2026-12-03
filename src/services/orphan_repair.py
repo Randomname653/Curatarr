@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Optional
 
 import httpx
+from src.services.media_server.plex_http import page_listing, plex_headers
 
 from src.config import settings
 from src.database.connection import get_db_session
@@ -45,11 +46,7 @@ async def detect_orphaned_sections() -> list:
     if not plex_url or not plex_token:
         return []
 
-    headers = {
-        "Accept": "application/json",
-        "X-Plex-Token": plex_token,
-        "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-    }
+    headers = plex_headers(plex_token)
 
     def _known_keys():
         with get_db_session() as db:
@@ -58,15 +55,12 @@ async def detect_orphaned_sections() -> list:
     known_keys = await run_read(_known_keys)
 
     async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
-        r = await client.get(
-            f"{plex_url}/status/sessions/history/all",
-            headers=headers,
-            params={"sort": "viewedAt:desc"},
-        )
+        r = await page_listing(client, f"{plex_url}/status/sessions/history/all",
+                               headers=headers, params={"sort": "viewedAt:desc"})
     if r.status_code != 200:
         return []
 
-    items = r.json().get("MediaContainer", {}).get("Metadata", []) or []
+    items = r.items
 
     # Group unknown sections
     unknown: dict = {}
@@ -117,11 +111,7 @@ async def apply_orphan_mapping(mappings: list) -> dict:
         return {"error": "Plex sections only: this install runs on Jellyfin"}
     plex_url = settings.effective_plex_url
     plex_token = settings.effective_plex_token
-    headers = {
-        "Accept": "application/json",
-        "X-Plex-Token": plex_token,
-        "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-    }
+    headers = plex_headers(plex_token)
 
     # Filter out "ignore" mappings
     active = [m for m in mappings if m.get("category") != "ignore"]
@@ -136,15 +126,12 @@ async def apply_orphan_mapping(mappings: list) -> dict:
     # Now fetch history for each section from session history
     # (session history has librarySectionID per entry)
     async with httpx.AsyncClient(verify=tls_context(), timeout=60) as client:
-        r = await client.get(
-            f"{plex_url}/status/sessions/history/all",
-            headers=headers,
-            params={"sort": "viewedAt:desc"},
-        )
+        r = await page_listing(client, f"{plex_url}/status/sessions/history/all",
+                               headers=headers, params={"sort": "viewedAt:desc"})
     if r.status_code != 200:
         return {"saved": len(active), "synced": 0, "error": "History fetch failed"}
 
-    all_items = r.json().get("MediaContainer", {}).get("Metadata", []) or []
+    all_items = r.items
     section_map = {m["section_id"]: m["category"] for m in active}
 
     # history/all is EVERY Plex account's plays, each tagged with accountID.

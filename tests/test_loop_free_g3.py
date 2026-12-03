@@ -193,6 +193,7 @@ _ts = int(datetime(2026, 1, 2).timestamp())
 
 class _Resp:
     status_code = 200
+    headers: dict = {}
 
     def json(self):
         return {"MediaContainer": {"Metadata": [

@@ -18,6 +18,8 @@ from datetime import datetime, timezone
 from typing import AsyncIterator, Optional, Sequence
 
 import httpx
+from src.services.media_server.plex_http import plex_headers, walk_pages
+from src.services.media_server.plex_http import total_of
 
 from src.services.http_client import tls_context
 from src.services.media_server.base import (
@@ -59,12 +61,9 @@ async def account_thumb(user_token: str, *, transport=None) -> Optional[str]:
     sign-in token (services/user_avatar fetches it), or None when plex.tv
     refuses the token. Not the server token: plex.tv answers that one 401
     while the server itself accepts it."""
-    from src.config import settings
     async with httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT, transport=transport) as c:
         try:
-            r = await c.get("https://plex.tv/api/v2/user", headers={
-                "Accept": "application/json", "X-Plex-Product": "Curatarr",
-                "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID, "X-Plex-Token": user_token})
+            r = await c.get("https://plex.tv/api/v2/user", headers=plex_headers(user_token))
         except httpx.HTTPError as e:
             raise PlexError(f"plex.tv /api/v2/user: {type(e).__name__}") from e
     if r.status_code != 200:
@@ -158,7 +157,7 @@ class PlexAdapter:
         return httpx.AsyncClient(verify=tls_context(), timeout=timeout, transport=self._transport)
 
     def _headers(self, extra: Optional[dict] = None) -> dict:
-        return {"Accept": "application/json", "X-Plex-Token": self._token, **(extra or {})}
+        return plex_headers(self._token, extra=extra)
 
     async def _get(self, client: httpx.AsyncClient, path: str, *, params: Optional[dict] = None,
                    headers: Optional[dict] = None, allow_404: bool = False) -> Optional[dict]:
@@ -221,23 +220,21 @@ class PlexAdapter:
             type_num = _TYPE_NUM.get(kind)
             if type_num is None:
                 continue
-            start = 0
+            async def fetch(start: int, size: int, _t=type_num):
+                mc = await self._get(
+                    c, f"/library/sections/{library.key}/all",
+                    params={"type": _t, "includeGuids": 1},
+                    headers={"X-Plex-Container-Start": str(start),
+                             "X-Plex-Container-Size": str(size)})
+                return mc.get("Metadata") or [], total_of(mc)
+
             async with self._client() as c:
-                while True:
-                    mc = await self._get(
-                        c, f"/library/sections/{library.key}/all",
-                        params={"type": type_num, "includeGuids": 1},
-                        headers={"X-Plex-Container-Start": str(start),
-                                 "X-Plex-Container-Size": str(_PAGE)})
-                    page = mc.get("Metadata") or []
+                async for page in walk_pages(fetch, page_size=_PAGE):
                     for raw in page:
                         it = to_media_item(raw, library.key)
                         if it is None or (since and it.added_at and it.added_at < since):
                             continue
                         yield it
-                    if len(page) < _PAGE:
-                        break
-                    start += len(page)
 
     async def item(self, key: str) -> Optional[MediaItem]:
         if not is_plex_key(key):
