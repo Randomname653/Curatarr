@@ -258,6 +258,12 @@ Condensed release history, newest first.
   for (this was a chat message every week). The Settings bubble counts these; the bell keeps only
   the questions answered right there and one line pointing to Health. Messages from the curator
   moved out of the bell into a card on the chat start page, with Respond and Not now.
+- **Fixed:** Plays no longer land on a show nobody watched. Plex gives a deleted item's internal
+  id to the next one added, and its history then names the new show for the old plays. A sync now
+  spots an id holding plays of different episodes, moves each play to its own show when another
+  play of that episode names it, and otherwise keeps the play without the wrong show. The chat
+  start page also uses big screens again (up to 1560 px), and the curator's card no longer pushes
+  Tonight under the Wrap-Up cards.
 
 ---
 
