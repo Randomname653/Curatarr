@@ -121,9 +121,20 @@ async def _load_or_download() -> AnimeMapping:
 
     # Download fresh
     logger.info("Downloading anime-lists mapping from GitHub...")
+    from src.services.http_client import conditional_headers, save_validators
+    tag_file = MAPPING_DB_PATH.with_suffix(".etag")
     try:
+        ask = conditional_headers(tag_file) if MAPPING_DB_PATH.exists() else {}
         async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
-            r = await client.get(ANIME_LIST_URL)
+            r = await client.get(ANIME_LIST_URL, headers=ask)
+        if r.status_code == 304:
+            cached = await asyncio.to_thread(_load_from_db)
+            if cached.total_entries > 0:
+                await asyncio.to_thread(MAPPING_DB_PATH.touch)    # current for another week
+                logger.info("Anime mapping unchanged upstream: %d entries", cached.total_entries)
+                return cached
+            async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
+                r = await client.get(ANIME_LIST_URL)          # the cache is gone: the whole file
         if r.status_code != 200:
             logger.warning("Failed to download anime-lists: HTTP %s", r.status_code)
             return await asyncio.to_thread(_load_from_db)  # fall back to cached
@@ -141,6 +152,7 @@ async def _load_or_download() -> AnimeMapping:
             # survives because the swap is transactional.
             logger.warning("Anime mapping cache write failed: %s", e)
             return mapping
+        await asyncio.to_thread(save_validators, tag_file, r)
         logger.info("Anime mapping downloaded and cached: %d entries", mapping.total_entries)
         return mapping
 
@@ -149,9 +161,34 @@ async def _load_or_download() -> AnimeMapping:
         return await asyncio.to_thread(_load_from_db)
 
 
+def _entry_rank(anime) -> int:
+    """How well one AniDB entry stands for its whole TVDB series; lower is
+    better. anime-lists maps one TVDB series to an entry per season, cour
+    and special; the last row used to win, so a Sonarr anime resolved to a
+    later season or the specials (API audit, 2026-12-03). The first
+    season from its first episode comes first, then an entry that covers
+    the whole series in absolute numbering, then later seasons in order,
+    specials last."""
+    season = (anime.get("defaulttvdbseason") or "").strip().lower()
+    try:
+        offset = int(anime.get("episodeoffset") or 0)
+    except ValueError:
+        offset = 0
+    if season == "1":
+        return 0 if offset == 0 else 3
+    if season == "a":
+        return 1
+    if season.isdigit() and int(season) > 1:
+        return 3 + int(season)
+    if season == "0":
+        return 1000
+    return 500
+
+
 def _parse_xml(xml_text: str) -> AnimeMapping:
     """Parse anime-list-master.xml into mapping dicts."""
     mapping = AnimeMapping()
+    best: dict[int, int] = {}          # tvdb id -> rank of the entry it resolves to
     try:
         root = ET.fromstring(xml_text)  # nosec B314 - weekly community mapping file; modern expat blocks amplification
         for anime in root.findall("anime"):
@@ -172,7 +209,10 @@ def _parse_xml(xml_text: str) -> AnimeMapping:
             except ValueError:
                 continue
 
-            mapping.tvdb_to_anidb[tvdb_id] = anidb_id
+            rank = _entry_rank(anime)
+            if rank < best.get(tvdb_id, 10 ** 6):      # a tie keeps the earlier entry
+                best[tvdb_id] = rank
+                mapping.tvdb_to_anidb[tvdb_id] = anidb_id
             mapping.anidb_to_tvdb[anidb_id] = tvdb_id
             mapping.total_entries += 1
 

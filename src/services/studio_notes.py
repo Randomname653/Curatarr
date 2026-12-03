@@ -27,6 +27,7 @@ from typing import Optional
 import httpx
 
 from src.config import settings
+from src.services.http_client import USER_AGENT
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import (clean_llm_text, ollama_options,
@@ -36,8 +37,7 @@ from src.services.enrichment_state import log_topup_failure
 logger = logging.getLogger(__name__)
 
 WIKI_API = "https://en.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr; "
-                              "personal media curator) python-httpx"}
+WIKI_HEADERS = {"User-Agent": USER_AGENT}
 # Reputation moves slowly, but a decade turned any transient bad fetch (a
 # vandalised article, a mis-resolved page) into a ten-year payload reused
 # across every title of that studio or director. A year keeps the cache
@@ -103,16 +103,17 @@ async def _wiki_studio_lead(studio: str) -> str:
     must contain the studio name (proto: 'A-1 Pictures' -> 'Sony Pictures
     Animation' and 'Felix Film' -> 'Felix the Cat' were exactly this trap)."""
     want = _norm(studio)
-    answered = False
+    from src.services.media_enricher import _wiki_get
+    answered = broken = False
     async with httpx.AsyncClient(verify=tls_context(), timeout=20, headers=WIKI_HEADERS) as client:
         for query in (studio, f"{studio} animation studio"):
             try:
-                sr = await client.get(WIKI_API, params={
+                sr = await _wiki_get(client, {
                     "action": "query", "list": "search", "format": "json",
                     "srsearch": query, "srlimit": 5})
-                hits = (sr.json().get("query", {}).get("search", [])
-                        if sr.status_code == 200 else [])
-                answered = answered or sr.status_code == 200
+                ok = sr is not None and sr.status_code == 200
+                hits = sr.json().get("query", {}).get("search", []) if ok else []
+                answered = answered or ok
             except Exception as e:
                 log_topup_failure(logger, "[studio-notes] wiki search", studio, e)
                 hits = []
@@ -121,9 +122,12 @@ async def _wiki_studio_lead(studio: str) -> str:
                 if want not in _norm(t):
                     continue
                 try:
-                    ex = await client.get(WIKI_API, params={
+                    ex = await _wiki_get(client, {
                         "action": "query", "prop": "extracts", "format": "json",
                         "titles": t, "exintro": 1, "explaintext": 1, "redirects": 1})
+                    if ex is None or ex.status_code != 200:
+                        broken = True      # the article is there; its text did not come
+                        continue
                     pages = (ex.json().get("query") or {}).get("pages") or {}
                     extract = next(iter(pages.values()), {}).get("extract") or ""
                 except Exception as e:
@@ -132,7 +136,7 @@ async def _wiki_studio_lead(studio: str) -> str:
                 low = extract.lower()
                 if ("studio" in low or "animation" in low) and len(extract) > 200:
                     return extract
-    return "" if answered else None    # silence is not "no article"
+    return "" if answered and not broken else None    # silence is not "no article"
 
 
 async def _condense(studio: str, extract: str,
@@ -182,16 +186,17 @@ async def _wiki_person_lead(name: str) -> str:
     """Lead extract of a film person's article, homonym-guarded (title must
     contain the name, lead must read like a film person)."""
     want = _norm(name)
-    answered = False
+    from src.services.media_enricher import _wiki_get
+    answered = broken = False
     async with httpx.AsyncClient(verify=tls_context(), timeout=20, headers=WIKI_HEADERS) as client:
         for query in (name, f"{name} film director"):
             try:
-                sr = await client.get(WIKI_API, params={
+                sr = await _wiki_get(client, {
                     "action": "query", "list": "search", "format": "json",
                     "srsearch": query, "srlimit": 5})
-                hits = (sr.json().get("query", {}).get("search", [])
-                        if sr.status_code == 200 else [])
-                answered = answered or sr.status_code == 200
+                ok = sr is not None and sr.status_code == 200
+                hits = sr.json().get("query", {}).get("search", []) if ok else []
+                answered = answered or ok
             except Exception as e:
                 log_topup_failure(logger, "[studio-notes] wiki search", name, e)
                 hits = []
@@ -204,9 +209,12 @@ async def _wiki_person_lead(name: str) -> str:
                 if tn != want and not tn.startswith(want + " "):
                     continue
                 try:
-                    ex = await client.get(WIKI_API, params={
+                    ex = await _wiki_get(client, {
                         "action": "query", "prop": "extracts", "format": "json",
                         "titles": t, "exintro": 1, "explaintext": 1, "redirects": 1})
+                    if ex is None or ex.status_code != 200:
+                        broken = True      # the article is there; its text did not come
+                        continue
                     pages = (ex.json().get("query") or {}).get("pages") or {}
                     extract = next(iter(pages.values()), {}).get("extract") or ""
                 except Exception as e:
@@ -214,7 +222,7 @@ async def _wiki_person_lead(name: str) -> str:
                     continue
                 if _PERSON_HINT.search(extract) and len(extract) > 200:
                     return extract
-    return "" if answered else None    # silence is not "no article"
+    return "" if answered and not broken else None    # silence is not "no article"
 
 
 def _on_cache(cache, fn):

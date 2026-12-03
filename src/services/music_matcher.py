@@ -579,22 +579,16 @@ class _LastfmTransient(Exception):
 def _lastfm_json(resp) -> dict:
     """The answer as a dict, or _LastfmTransient when there is none.
 
-    Last.fm reports most failures as JSON with an ``error`` code, often under
-    HTTP 200: 6 is "not found" (a real answer: no tags), everything else -
-    29 rate limit, 10/26 key, 11/16 service down, 8 operation failed - says
-    nothing about the track."""
+    Read by lastfm_budget.read, the one Last.fm reader: 6 is "not found" (a
+    real answer: no tags, here {}), a refused key (10/26 and the like)
+    reaches the bell, every other error says nothing about the track. This
+    path kept its own reader and never told the bell (API audit review,
+    2026-12-03)."""
     try:
-        data = resp.json()
-    except ValueError:
-        raise _LastfmTransient(f"HTTP {resp.status_code}, not JSON")
-    if not isinstance(data, dict):
-        raise _LastfmTransient("unexpected answer shape")
-    err = data.get("error")
-    if err is not None and err != 6:
-        raise _LastfmTransient(f"Last.fm error {err}: {data.get('message', '')}")
-    if err is None and resp.status_code >= 400:
-        raise _LastfmTransient(f"HTTP {resp.status_code}")
-    return data
+        data = lastfm_budget.read(resp)
+    except (lastfm_budget.LastfmTransient, lastfm_budget.LastfmConfigError) as e:
+        raise _LastfmTransient(str(e)) from None
+    return data if data is not None else {}
 _STOP_CHECK   = 20     # check stop flag every N Last.fm calls
 
 # Generic tags that add no meaningful genre signal

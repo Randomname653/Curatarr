@@ -477,6 +477,8 @@ def test_plex_writes_raise_on_transient_errors():
 
 def test_library_sorting_cache_and_partial():
     import src.services.library_sorting as ls
+    from src.config import settings
+    settings.TMDB_API_KEY = settings.TMDB_API_KEY or "tmdb-test-key"   # no key: TMDB is never asked
     state = {}
 
     async def meta(handler):

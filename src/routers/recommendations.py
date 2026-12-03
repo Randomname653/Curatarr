@@ -29,7 +29,7 @@ from src.routers.auth import get_current_user, require_admin
 from src.config import settings
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
-from src.services.http_client import tls_context
+from src.services.http_client import UA, tls_context
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -312,7 +312,10 @@ async def _fetch_tmdb(
         return hit[0], hit[1]
 
     if category == "music":
-        poster = await _fetch_deezer_artist(title, mbid=mbid)
+        try:
+            poster = await _fetch_deezer_artist(title, mbid=mbid)
+        except _DeezerAway:
+            return None, None      # no answer: not kept, the next view asks again
         _TMDB_CACHE[cache_key] = (poster, None, time.monotonic())
         return poster, None
 
@@ -372,17 +375,16 @@ async def _fetch_tmdb(
                        title, year)
         return True
 
+    # Through the enricher's _tmdb_get: its 16-call cap, 429/5xx read as
+    # transient, a refused key told to the bell (API audit review, 2026-12-03).
+    from src.services.media_enricher import TMDBTransientError, _tmdb_get
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
             if tmdb_id:
                 # Deterministic path — query the exact entry by ID.
-                r = await client.get(
-                    f"https://api.themoviedb.org/3/{media_type}/{tmdb_id}",
-                    params={"api_key": tmdb_key},
-                )
-                if r.status_code != 200:
+                _entry = await _tmdb_get(client, f"/{media_type}/{tmdb_id}")
+                if not _entry:
                     return None, None
-                _entry = r.json()
                 if _wrong_work(_entry):
                     return None, None
                 poster, synopsis = _from_entry(_entry)
@@ -393,12 +395,9 @@ async def _fetch_tmdb(
             # TMDB's /find before falling back to the fuzzy title search.
             # /find returns the TMDB entry directly — still deterministic.
             if tvdb_id and media_type == "tv":
-                rf = await client.get(
-                    f"https://api.themoviedb.org/3/find/{tvdb_id}",
-                    params={"api_key": tmdb_key, "external_source": "tvdb_id"},
-                )
-                if rf.status_code == 200:
-                    tv_results = rf.json().get("tv_results", [])
+                found = await _tmdb_get(client, f"/find/{tvdb_id}", {"external_source": "tvdb_id"})
+                if found:
+                    tv_results = found.get("tv_results", [])
                     if tv_results:
                         poster, synopsis = _from_entry(tv_results[0])
                         _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
@@ -407,21 +406,18 @@ async def _fetch_tmdb(
 
             # Fallback path — title search. Year-aware when available so
             # franchise entries don't collapse onto results[0].
-            params = {"api_key": tmdb_key, "query": title, "page": 1}
+            params = {"query": title, "page": 1}
             if year:
                 params["year" if media_type == "movie" else "first_air_date_year"] = year
-            r = await client.get(
-                f"https://api.themoviedb.org/3/search/{media_type}",
-                params=params,
-            )
-        if r.status_code != 200:
-            return None, None
-        results = r.json().get("results", [])
+            hits = await _tmdb_get(client, f"/search/{media_type}", params)
+        results = (hits or {}).get("results", [])
         if not results:
             return None, None
         poster, synopsis = _from_entry(results[0])
         _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
         return poster, synopsis
+    except TMDBTransientError:
+        return None, None              # throttled, down or key refused: not kept, asked again
     except Exception as e:
         log_topup_failure(logger, "[recs] tmdb poster", title, e)
         return None, None
@@ -435,6 +431,27 @@ _DEEZER_BLANK = ("default_artist", "/images/artist//", "d41d8cd98f00b204e9800998
 
 def _deezer_pic(pic: Optional[str]) -> Optional[str]:
     return pic if pic and not any(b in pic for b in _DEEZER_BLANK) else None
+
+
+class _DeezerAway(Exception):
+    """Deezer gave no answer: an outage, or an ``error`` in a 200 (its quota
+    of 50 calls in 5 s answers that way). Kept as "no picture", it hid the
+    artist's picture for the whole cache life (API audit, 2026-12-03)."""
+
+
+def _deezer_body(r) -> dict:
+    if r.status_code != 200:
+        raise _DeezerAway(f"HTTP {r.status_code}")
+    d = r.json()
+    if not isinstance(d, dict):
+        raise _DeezerAway("unexpected answer")
+    err = d.get("error")
+    if err:
+        # code 800 "no data" is Deezer's own not-found; everything else is no answer
+        if isinstance(err, dict) and err.get("code") == 800:
+            return {}
+        raise _DeezerAway(str(err)[:120])
+    return d
 
 
 async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Optional[str]:
@@ -454,13 +471,14 @@ async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Opt
             deezer_id = await fetch_deezer_id_via_mbid(mbid)
             if deezer_id:
                 async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
-                    r = await client.get(f"https://api.deezer.com/artist/{deezer_id}")
-                if r.status_code == 200:
-                    d = r.json()
-                    pic = _deezer_pic(d.get("picture_medium") or d.get("picture"))
-                    if pic:
-                        return pic
+                    r = await client.get(f"https://api.deezer.com/artist/{deezer_id}", headers=UA)
+                d = _deezer_body(r)
+                pic = _deezer_pic(d.get("picture_medium") or d.get("picture"))
+                if pic:
+                    return pic
             # No Deezer link / lookup whiffed — fall through to name search.
+        except _DeezerAway as e:
+            log_topup_failure(logger, "[recs] deezer mbid", artist_name, e)
         except Exception as e:
             log_topup_failure(logger, "[recs] deezer mbid", artist_name, e)
 
@@ -468,20 +486,21 @@ async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Opt
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
             r = await client.get(
-                "https://api.deezer.com/search/artist",
+                "https://api.deezer.com/search/artist", headers=UA,
                 params={"q": artist_name, "limit": 1},
             )
-        if r.status_code != 200:
-            return None
-        data = r.json().get("data", [])
+        data = _deezer_body(r).get("data", [])
         if not data:
             return None
         # Deezer returns a generic silhouette or a blank for unknown artists — skip it
         pic = _deezer_pic(data[0].get("picture_medium") or data[0].get("picture"))
         if pic:
             return pic
+    except _DeezerAway:
+        raise
     except Exception as e:
         log_topup_failure(logger, "[recs] deezer search", artist_name, e)
+        raise _DeezerAway(type(e).__name__) from e
     return None
 
 
@@ -2598,6 +2617,23 @@ async def _load_activity_unavailable(category: Optional[str]) -> list:
     return sorted(svcs)
 
 
+_HISTORY_PAGE = 250
+_HISTORY_MAX_PAGES = 40        # 10,000 imports: past that, 60 days is a library rebuild
+
+
+def _history_oldest(records: list) -> datetime:
+    """The oldest date on a page of arr history (naive UTC); a page without
+    readable dates counts as reaching past any window."""
+    oldest = None
+    for rec in records:
+        try:
+            dt = datetime.fromisoformat(str(rec.get("date")).replace("Z", "+00:00")).replace(tzinfo=None)
+        except (TypeError, ValueError):
+            continue
+        oldest = dt if oldest is None or dt < oldest else oldest
+    return oldest or datetime.min
+
+
 async def _fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[int, str]]:
     """Return ``{arr_item_id: latest_imported_iso}`` from arr ``/history``.
 
@@ -2649,27 +2685,37 @@ async def _fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[i
 
     # Server-side eventType filter: the OpenAPI spec defines it as
     # ``array of integers``, so we pass the integer code that all three
-    # arrs use for "import succeeded" (= 3). pageSize 250 covers ~60d
-    # of typical-library imports without hitting per-call response caps.
-    params = {"pageSize": 250, "page": 1, "eventType": event_type_int}
+    # arrs use for "import succeeded" (= 3). Newest first, page by page
+    # until a page reaches past the window: one page of 250 was read as
+    # the whole 60 days, and a busy Lidarr imports a track per record, so
+    # older imports dropped out of "Just arrived" (API audit, 2026-12-03).
+    cutoff = datetime.utcnow() - timedelta(days=days)
+    records: list = []
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
-            r = await client.get(
-                f"{url_base.rstrip('/')}{path}",
-                params=params,
-                headers={"X-Api-Key": api_key},
-            )
-        if r.status_code != 200:
-            logger.warning("[deletions] %s history → HTTP %d — activity timestamps "
-                           "unknown this run", svc, r.status_code)
-            return None
-        records = (r.json() or {}).get("records") or []
+            for page in range(1, _HISTORY_MAX_PAGES + 1):
+                r = await client.get(
+                    f"{url_base.rstrip('/')}{path}",
+                    params={"pageSize": _HISTORY_PAGE, "page": page, "eventType": event_type_int,
+                            "sortKey": "date", "sortDirection": "descending"},
+                    headers={"X-Api-Key": api_key},
+                )
+                if r.status_code != 200:
+                    logger.warning("[deletions] %s history → HTTP %d — activity timestamps "
+                                   "unknown this run", svc, r.status_code)
+                    return None
+                body = r.json() or {}
+                got = body.get("records") or []
+                records.extend(got)
+                if len(got) < _HISTORY_PAGE or page * _HISTORY_PAGE >= int(body.get("totalRecords") or 0):
+                    break
+                if _history_oldest(got) < cutoff:
+                    break
     except Exception as e:
         logger.warning("[deletions] %s history unreadable — activity timestamps "
                        "unknown this run: %r", svc, e)
         return None
 
-    cutoff = datetime.utcnow() - timedelta(days=days)
     result: dict[int, str] = {}
     matched_events = 0
     for rec in records:

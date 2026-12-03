@@ -61,14 +61,31 @@ async def get(client: httpx.AsyncClient, path: str, params: dict) -> object:
     if not cid:
         return UNAVAILABLE
     try:
-        r = await client.get(f"{API}{path}", params=params, headers={"X-MAL-CLIENT-ID": cid})
+        from src.services.http_client import USER_AGENT
+        r = await client.get(f"{API}{path}", params=params,
+                             headers={"X-MAL-CLIENT-ID": cid, "User-Agent": USER_AGENT})
     except Exception as e:  # noqa: BLE001 — the network: ask again later
         logger.debug("[mal] %s: %s", path, type(e).__name__)
         return UNAVAILABLE
     if r.status_code == 200:
+        from src.services import key_health
+        await key_health.accepted("mal")
         return r.json()
+    if r.status_code == 400 and "client id" in r.text.lower():
+        # A wrong or revoked MAL_CLIENT_ID answers 400 "Invalid client id",
+        # not 401: it was recorded as "no such anime" for every title
+        # (API audit review, 2026-12-03).
+        from src.services import key_health
+        await key_health.refused("mal", "HTTP 400: Invalid client id")
+        if 400 not in _warned:
+            _warned.add(400)
+            logger.warning("[mal] the MyAnimeList API refused the client id, check MAL_CLIENT_ID")
+        return UNAVAILABLE
     if r.status_code in (400, 404):
         return None
+    if r.status_code == 401:            # 403 is MAL's "too many requests", not the id
+        from src.services import key_health
+        await key_health.refused("mal", "HTTP 401: the client id was refused")
     if r.status_code in (401, 403) and r.status_code not in _warned:
         _warned.add(r.status_code)
         logger.warning("[mal] HTTP %d from the MyAnimeList API: %s", r.status_code,

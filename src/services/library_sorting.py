@@ -101,19 +101,19 @@ async def _tmdb_meta(client: httpx.AsyncClient, tvdb_id: int) -> tuple[list, boo
     # Only a 200 is an answer worth caching. An exception or a 429/5xx used
     # to be cached as "#0" (no origin, not animated) with no expiry, so one
     # TMDB hiccup classified a series as non-anime for good.
+    from src.services.media_enricher import TMDBTransientError, _tmdb_get
     try:
-        r = await client.get(
-            f"https://api.themoviedb.org/3/find/{tvdb_id}",
-            params={"external_source": "tvdb_id", "api_key": settings.tmdb_key},
-        )
-        if r.status_code != 200:
-            logger.debug("[lib-sort] TMDB meta lookup for tvdb %s -> HTTP %s",
-                         tvdb_id, r.status_code)
+        found = await _tmdb_get(client, f"/find/{tvdb_id}", {"external_source": "tvdb_id"})
+        if not found:
+            logger.debug("[lib-sort] TMDB meta lookup for tvdb %s -> no answer", tvdb_id)
             return origin, animated
-        res = r.json().get("tv_results") or []
+        res = found.get("tv_results") or []
         if res:
             origin = res[0].get("origin_country") or []
             animated = 16 in (res[0].get("genre_ids") or [])
+    except TMDBTransientError as e:
+        logger.debug("[lib-sort] TMDB meta lookup for tvdb %s: %s", tvdb_id, e)
+        return origin, animated
     except Exception as e:
         logger.log(logging.DEBUG if is_transient_error(e) else logging.WARNING,
                    "[lib-sort] TMDB meta lookup failed for tvdb %s: %r", tvdb_id, e)

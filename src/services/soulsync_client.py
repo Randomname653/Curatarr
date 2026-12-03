@@ -29,6 +29,7 @@ The instance is young; lastfm_* fields fill in as the workers progress.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -136,9 +137,10 @@ def _note_failure(msg: str, *args) -> None:
     _healthy = False
 
 
-async def _get(path: str, params: dict = None) -> Optional[dict]:
+async def _get(path: str, params: dict = None, *, away=None) -> Optional[dict]:
     """GET one API path; the ``data`` payload, or None on any failure.
-    A 404 is an answer ("not there"); anything else is logged as a failure."""
+    A 404 is an answer ("not there"); anything else is logged as a failure
+    and returns ``away`` (None unless the caller must tell the two apart)."""
     global _healthy
     if not _configured():
         return None
@@ -148,14 +150,19 @@ async def _get(path: str, params: dict = None) -> Optional[dict]:
         if r.status_code == 404:
             logger.debug("[soulsync] %s -> HTTP 404", path)
             return None
+        if r.status_code in (401, 403):
+            from src.services import key_health
+            await key_health.refused("soulsync", f"HTTP {r.status_code}")
         if r.status_code != 200:
             _note_failure("[soulsync] %s -> HTTP %d", path, r.status_code)
-            return None
+            return away
         body = r.json()
     except Exception as e:
         _note_failure("[soulsync] %s failed: %r", path, e)
-        return None
+        return away
     _healthy = True
+    from src.services import key_health
+    await key_health.accepted("soulsync")
     return body.get("data") if isinstance(body, dict) and "data" in body else body
 
 
@@ -276,7 +283,9 @@ async def load_catalog(task=None, max_pages: int = 200) -> Optional[int]:
 
 async def artist_info(name: str) -> Optional[dict]:
     """SoulSync's aggregated view of one artist (exact name match after
-    normalisation), or None. Normalised fields:
+    normalisation), None, or TRANSIENT when SoulSync did not answer - an
+    outage read as "not in SoulSync" cached the thinner profile for 30
+    days (API audit, 2026-12-03). Normalised fields:
     {name, genres[], lastfm_tags[], lastfm_bio, lastfm_listeners,
      similar_artists[], mood, musicbrainz_id, external_ids{}, album_count}
 
@@ -295,7 +304,10 @@ async def artist_info(name: str) -> Optional[dict]:
             return hit
         if fresh:
             return None                     # the catalogue was read: SoulSync has no such artist
-    data = await _get("/library/artists", {"search": name, "limit": 5})
+    from src.services.enrichment_state import TRANSIENT
+    data = await _get("/library/artists", {"search": name, "limit": 5}, away=TRANSIENT)
+    if data is TRANSIENT:
+        return TRANSIENT
     want = _norm(name)
     hit = next((a for a in (data or {}).get("artists") or []
                 if _norm(a.get("name")) == want), None)
@@ -495,9 +507,22 @@ async def wishlist_tracks(tracks: list, *, client: Optional[httpx.AsyncClient] =
     c = client or httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT)
     try:
         for t in tracks:
-            r = await c.post(_base() + "/wishlist", headers=_headers(), json={
-                "track_data": t, "source_type": "curatarr",
-                "failure_reason": "Wished in Curatarr (Spotify backlog)"})
+            body = {"track_data": t, "source_type": "curatarr",
+                    "failure_reason": "Wished in Curatarr (Spotify backlog)"}
+            for attempt in range(2):         # a 429 waits once, then the batch ends
+                r = await c.post(_base() + "/wishlist", headers=_headers(), json=body)
+                if r.status_code != 429 or attempt:
+                    break
+                try:
+                    wait = min(30.0, max(1.0, float(r.headers.get("Retry-After") or 5)))
+                except ValueError:
+                    wait = 5.0
+                await asyncio.sleep(wait)
+            if r.status_code == 429 or r.status_code >= 500:
+                # SoulSync is busy or broken: not a rejected track (it was
+                # counted as one and never sent again - API audit, 2026-12-03)
+                out["error"] = f"SoulSync is busy (HTTP {r.status_code}); the rest waits for the next run"
+                break
             if r.status_code in (401, 403):
                 out["error"] = (f"SoulSync refused the API key (HTTP {r.status_code}): "
                                 "adding to the wishlist needs an admin key")

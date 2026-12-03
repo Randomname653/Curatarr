@@ -241,8 +241,7 @@ const INTEGRATION_CARDS = [
     {id: 'shoko_url', label: 'set.int.shoko_url', placeholder: 'http://192.168.1.100:8111'},
     {id: 'shoko_api_key', label: 'set.int.shoko_keys', secret: true},
   ]},
-  {key: 'subtitles', title: 'set.int.subtitles', fields: [
-    {id: 'opensubtitles_api_key', label: 'set.int.os_key', secret: true},
+  {key: 'subtitles', title: 'set.int.subtitles', hint: 'set.int.subtitles_hint', fields: [
     {id: 'opensubtitles_username', label: 'set.int.os_user'},
     {id: 'opensubtitles_password', label: 'set.int.os_password', secret: true},
     {id: 'opensubtitles_daily_budget', label: 'set.int.os_budget', number: true},

@@ -202,7 +202,7 @@ def test_the_watchlist_reader():
     _fake_soulsync()
     real = ss._get
 
-    async def fake_get(path, params=None):
+    async def fake_get(path, params=None, **kw):
         assert path == "/watchlist"
         return {"artists": [{"artist_name": "Daft Punk"}, {"artist_name": ""}, {"id": 3}]}
     ss._get = fake_get

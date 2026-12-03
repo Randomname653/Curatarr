@@ -228,6 +228,19 @@ Condensed release history, newest first.
 - **Fixed:** A title no source knows is no longer retried every hour. The hourly upgrade pass now
   waits out its not-found backoff, as a normal run does, instead of rebuilding your taste each
   time. The slow-request log line shows how full the default thread pool is on Linux too (#422).
+- **Fixed:** Curatarr reads every outside service's answer for what it says (#423). Music profiles
+  move again: Last.fm's "not found" was read as an outage, and a throttled answer was kept for a
+  week as "not found". A refused key or token (TMDB, OMDb, Last.fm, MyAnimeList, fanart.tv,
+  OpenSubtitles, SoulSync, Shoko, Plex, Jellyfin) now shows in the bell instead of marking titles
+  "not found" or failing silently. A throttle or an outage (AniList, Wikipedia, Wikidata,
+  MusicBrainz, Deezer, Shoko, SoulSync) leaves the work due instead of recording a miss, and a chat
+  reply that broke off is no longer saved as a whole one. A Sonarr anime maps to its first season,
+  "Just arrived" reads the full 60 days, and adding a title the arr already has says so. Curatarr
+  names itself to the APIs with its real version, keeps the arr key out of URLs and fetches the
+  weekly anime lists only when they changed. OpenSubtitles now works the way its terms ask: Curatarr
+  brings its own app key and each user signs in with their own OpenSubtitles account (Settings no
+  longer asks for a key; an old one in .env is ignored and leaves with the next save). A wrong MyAnimeList client id, an AniList outage and a Shoko series hidden
+  from one user are read for what they are, and a key notice leaves the bell once that key is gone.
 
 ---
 

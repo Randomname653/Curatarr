@@ -1063,8 +1063,9 @@ async def _get_music_neighbors(user_id: int, top_titles: list) -> list:
             *(soulsync_client.artist_info(a) for a in top_titles[:5]),
             return_exceptions=True)
         failed = 0
+        from src.services.enrichment_state import TRANSIENT
         for info in infos:
-            if isinstance(info, BaseException):
+            if isinstance(info, BaseException) or info is TRANSIENT:
                 failed += 1
                 continue
             for s in (info or {}).get("similar_artists") or []:
@@ -1126,13 +1127,14 @@ async def _get_trending(cat: str) -> list:
         paths = [("/trending/tv/week", {}), ("/tv/on_the_air", {})]
     titles: list = []
     try:
+        from src.services.media_enricher import TMDBTransientError, _tmdb_get
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             for path, extra in paths:
-                r = await client.get(f"https://api.themoviedb.org/3{path}",
-                                     params={"api_key": api_key, **extra})
-                if r.status_code != 200:
+                try:
+                    page = await _tmdb_get(client, path, extra)
+                except TMDBTransientError:
                     continue
-                for it in (r.json().get("results") or []):
+                for it in ((page or {}).get("results") or []):
                     name = it.get("title") or it.get("name")
                     year = (it.get("release_date") or it.get("first_air_date") or "")[:4]
                     if not name:

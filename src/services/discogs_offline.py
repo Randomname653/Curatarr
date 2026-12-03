@@ -31,11 +31,12 @@ from typing import Optional
 
 import httpx
 
+from src.services.http_client import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 DATA_INDEX = "https://data.discogs.com/"
-UA = {"User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr; "
-                    "personal media curator) python-httpx"}
+UA = {"User-Agent": USER_AGENT}
 # repo-root-anchored — background/standalone runners don't share the app CWD
 from src.paths import ROOT as _REPO_ROOT
 from src.database.loop_guard import sqlite_connect
@@ -133,7 +134,7 @@ def _library_artists() -> dict[str, tuple[set[str], set[str]]]:
             if artists is None:
                 from src.services.arr_client import listing_timeout
                 r = httpx.get(f"{base}/api/v1/artist",
-                              params={"apikey": settings.LIDARR_API_KEY},
+                              headers={"X-Api-Key": settings.LIDARR_API_KEY},
                               timeout=httpx.Timeout(listing_timeout(), connect=10.0))
                 artists = r.json() if r.status_code == 200 else []
             for a in artists:

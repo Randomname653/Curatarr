@@ -214,10 +214,15 @@ def test_subtitle_quota_is_transient():
     state = real_state()          # the real app_state table, not a dict
     saved = (ss._os_conf, app_state.get_state, app_state.set_state, httpx.AsyncClient)
     real_client = httpx.AsyncClient
-    ss._os_conf = lambda: ("key", "", "", 0)
+    ss._os_conf = lambda: ("key", "user", "pass", 0)
+    ss._os_token.update(jwt=None, at=None, base=None, failed_at=0.0, refused=None)
     status = {"code": 406}
-    httpx.AsyncClient = lambda **kw: real_client(transport=httpx.MockTransport(
-        lambda req: httpx.Response(status["code"], json={"message": "x"})))
+
+    def answer(req):
+        if req.url.path.endswith("/login"):
+            return httpx.Response(200, json={"token": "jwt-test", "base_url": "api.opensubtitles.com"})
+        return httpx.Response(status["code"], json={"message": "x"})
+    httpx.AsyncClient = lambda **kw: real_client(transport=httpx.MockTransport(answer))
     try:
         r406 = asyncio.run(ss.fetch_opensubtitles("tt0111161"))
         blocked = ss._os_blocked_today()

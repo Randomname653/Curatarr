@@ -58,7 +58,7 @@ SoulSync) are not listed: they are yours.
 - **Key:** none
 - **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
 - **Attribution:** No notice required; non-commercial use.
-- **Terms:** https://anilist.gitbook.io/anilist-apiv2-docs/docs/guide/terms-of-use
+- **Terms:** https://docs.anilist.co/guide/terms-of-use
 
 ### [MyAnimeList](https://myanimelist.net)
 
@@ -132,10 +132,13 @@ SoulSync) are not listed: they are yours.
 ### [OpenSubtitles](https://www.opensubtitles.com)
 
 - **For:** Dialogue lines for the curator when a title has no subtitle file.
-- **Sends:** The IMDb id with season and episode, the languages; the API key and, if set, your login.
-- **Key:** `OPENSUBTITLES_API_KEY` ([get one](https://www.opensubtitles.com/en/consumers))
+- **Sends:** The IMDb id with season and episode, the languages; Curatarr's app key and your own OpenSubtitles login.
+- **Key:** `OPENSUBTITLES_USERNAME` ([get one](https://www.opensubtitles.com))
 - **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
-- **Attribution:** Free API: 5 subtitle downloads a day without an account, 20 with a free one; VIP raises it. Curatarr counts its downloads against OPENSUBTITLES_DAILY_BUDGET and stops first.
+- **Kept:** The figures (words per minute, quiet stretches), not the subtitle file.
+- **Attribution:** Data sourced from OpenSubtitles.com — not affiliated with or endorsed by OpenSubtitles. One app key for Curatarr (their rule); each user signs in with their own account and downloads on its quota (20 a day free, more with VIP). Curatarr counts against OPENSUBTITLES_DAILY_BUDGET and stops first. No training on subtitles.
+- **Terms:** https://opensubtitles.stoplight.io/docs/opensubtitles-api/f43c0749230b3-terms-of-use-for-integrators
+- **Support the project:** https://www.opensubtitles.com/en/vip
 
 ## Wrapup
 

@@ -101,7 +101,7 @@ async def _fetch_episodes(series_title: str) -> Optional[list]:
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=10) as client:
             r = await client.get(f"{base}/api/v3/episode",
-                                 params={"seriesId": sid, "apikey": key})
+                                 params={"seriesId": sid}, headers={"X-Api-Key": key})
         return r.json() if r.status_code == 200 else None
     except Exception as e:
         from src.services.enrichment_state import log_topup_failure

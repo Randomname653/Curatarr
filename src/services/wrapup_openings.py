@@ -26,6 +26,8 @@ from typing import Optional
 
 import httpx
 
+from src.services.http_client import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 ANIMETHEMES_API = "https://rs.animethemes.moe/graphql"
@@ -34,7 +36,6 @@ TMDB_API = "https://api.themoviedb.org/3"
 # The only addresses a stream or an image may come from.
 OPENING_URL = re.compile(r"https://v[.]animethemes[.]moe/[A-Za-z0-9_.-]+[.]webm")
 CHARACTER_IMG = re.compile(r"https://s4[.]anilist[.]co/file/anilistcdn/character/[a-z]+/[A-Za-z0-9_.-]+")
-_UA = "Curatarr/1.0 (self-hosted media curation)"
 _TTL_S, _MISS_TTL_S = 24 * 3600, 3600
 _cache: dict = {}
 
@@ -93,10 +94,10 @@ async def characters(anilist_id: int, n: int = 5, client: Optional[httpx.AsyncCl
     query = ("query ($id: Int) { Media(id: $id) { characters(role: MAIN, sort: FAVOURITES_DESC, perPage: 8) "
              "{ nodes { name { full } image { large } } } } }")
     try:
-        from src.services.media_enricher import _anilist_set_backoff, _anilist_wait
+        from src.services.media_enricher import _anilist_note, _anilist_set_backoff, _anilist_wait
         await _anilist_wait()
         r = await _post(client, ANILIST_API, {"query": query, "variables": {"id": int(anilist_id)}},
-                        on_429=_anilist_set_backoff)
+                        on_429=_anilist_set_backoff, on_headers=_anilist_note)
         nodes = ((((r or {}).get("data") or {}).get("Media") or {}).get("characters") or {}).get("nodes") or []
         out = [{"name": (nd.get("name") or {}).get("full") or "", "image": (nd.get("image") or {}).get("large")}
                for nd in nodes if CHARACTER_IMG.fullmatch((nd.get("image") or {}).get("large") or "")
@@ -130,16 +131,31 @@ async def stills(tmdb_id: int, kind: str, n: int = 5, client: Optional[httpx.Asy
         return []
 
 
-async def _post(client, url, body, on_429=None):
+async def _post(client, url, body, on_429=None, on_headers=None):
+    """A GraphQL call. {} for a 404 (the id is dead: kept as nothing); raises
+    for a throttle, an outage, or an answer that is only ``errors`` -
+    AnimeThemes and AniList put those in a 200, and reading one as "no
+    opening" kept the miss for an hour (API audit, 2026-12-03)."""
     from src.services.http_client import tls_context
     own = client is None
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=15)
     try:
-        r = await client.post(url, json=body, headers={"User-Agent": _UA, "Accept": "application/json"})
+        r = await client.post(url, json=body, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        if on_headers:
+            on_headers(r.headers)
         if r.status_code == 429 and on_429:
             on_429(r.headers)
+        if r.status_code == 404:
+            return {}
         r.raise_for_status()
-        return r.json()
+        data = r.json()
+        # Errors with nothing beside them - no data, or every field null
+        # ({"data": {"filterAnimeByExternalSite": null}}) - are no answer.
+        got = data.get("data") if isinstance(data, dict) else None
+        if isinstance(data, dict) and data.get("errors") and not (
+                isinstance(got, dict) and any(v is not None for v in got.values())):
+            raise httpx.HTTPError(f"GraphQL errors from {r.url.host}: {str(data['errors'])[:120]}")
+        return data
     finally:
         if own:
             await client.aclose()
@@ -150,7 +166,10 @@ async def _get(client, url, params):
     own = client is None
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=15)
     try:
-        r = await client.get(url, params=params, headers={"User-Agent": _UA, "Accept": "application/json"})
+        r = await client.get(url, params=params, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        if url.startswith(TMDB_API):
+            from src.services import key_health
+            await key_health.note_status("tmdb", r.status_code)
         if r.status_code >= 400:
             # not raise_for_status(): its message carries the whole URL, and
             # this one holds the TMDB key as ?api_key=
@@ -169,7 +188,7 @@ async def open_opening(anilist_id: int, range_header: Optional[str], client: Opt
         return None
     from src.services.http_client import tls_context
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=30)
-    headers = {"User-Agent": _UA}
+    headers = {"User-Agent": USER_AGENT}
     if range_header and re.fullmatch(r"bytes=[0-9]*-[0-9]*", range_header.strip()):
         headers["Range"] = range_header.strip()
     try:

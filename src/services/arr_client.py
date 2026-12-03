@@ -1,5 +1,5 @@
 """
-Media Service API Clients - Abstractive layer for Plex, Radarr, Sonarr, Lidarr, Tautulli.
+Media Service API Clients - Abstractive layer for Plex, Radarr, Sonarr, Lidarr.
 
 Provides unified async interface with rate limiting, caching, and error handling.
 """
@@ -92,6 +92,36 @@ def retry_after_s(header: Optional[str], default: float = 60.0,
         return min(default, cap)
 
 
+_GATEWAY_RETRIES = 2       # a read answered 502/503/504 (API audit, 2026-12-03)
+
+
+class ArrHTTPError(Exception):
+    """An arr answered 4xx/5xx. The text stays "API error <status>: <body>"
+    (the connection test reads it); the add flow reads ``status`` and
+    ``body`` to tell "already added" and a refused key from an outage."""
+
+    def __init__(self, status: int, body: str):
+        super().__init__(f"API error {status}: {body}")
+        self.status = status
+        self.body = body or ""
+
+    def messages(self) -> list:
+        """The arr's own sentences from a validation answer
+        ([{"propertyName", "errorMessage"}, ...]) or {"message": ...}."""
+        try:
+            data = json.loads(self.body)
+        except ValueError:
+            return []
+        rows = data if isinstance(data, list) else [data]
+        out = []
+        for row in rows:
+            if isinstance(row, dict):
+                msg = row.get("errorMessage") or row.get("message")
+                if isinstance(msg, str) and msg.strip():
+                    out.append(msg.strip()[:200])
+        return out
+
+
 class RateLimiter:
     """Token bucket rate limiter."""
 
@@ -136,7 +166,6 @@ class RateLimiter:
 class ServiceType(str, Enum):
     """Supported media services."""
     PLEX = "plex"
-    TAUTULLI = "tautulli"
     RADARR = "radarr"
     SONARR = "sonarr"
     LIDARR = "lidarr"
@@ -202,7 +231,7 @@ class MediaService(ABC):
         mode than rate limiting.
 
         ``params`` is for query-string values that should NOT appear in log
-        messages or error strings (e.g. Tautulli's apikey query param).
+        messages or error strings (a key some API only takes in the query).
         aiohttp serialises them onto the URL at request time, but ``endpoint``
         — which is what we log — stays clean.
 
@@ -228,6 +257,7 @@ class MediaService(ABC):
         # (max_retries=0) silently fell through without retrying.
         rate_limit_attempts = 0
         timeout_attempts    = 0
+        gateway_attempts    = 0
 
         # ``timeout`` bounds the wait for the arr to START and KEEP answering
         # (sock_read), not the whole body: a 124 s Lidarr listing that streams
@@ -261,9 +291,15 @@ class MediaService(ABC):
                             f"Rate limited (attempt {rate_limit_attempts}/{max_retries + 1}), "
                             f"retrying after {retry_after:.0f}s"
                         )
+                    elif (resp.status in (502, 503, 504) and method.upper() == "GET"
+                          and gateway_attempts < _GATEWAY_RETRIES):
+                        gateway_attempts += 1
+                        retry_after = 2.0 * gateway_attempts
+                        logger.warning(f"HTTP {resp.status} on {endpoint} (attempt {gateway_attempts}/"
+                                       f"{_GATEWAY_RETRIES + 1}) - retrying in {retry_after:.0f}s")
                     elif resp.status >= 400:
                         error_text = await resp.text()
-                        raise Exception(f"API error {resp.status}: {error_text}")
+                        raise ArrHTTPError(resp.status, error_text)
                     else:
                         if parse_in_thread:
                             body = await resp.read()
@@ -381,54 +417,6 @@ class PlexClient(MediaService):
             logger.warning("REST watchlist endpoint failed, trying GraphQL")
             # Fallback to GraphQL (not fully implemented)
             return []
-
-
-class TautulliClient(MediaService):
-    """Tautulli (Plex stats) API client."""
-
-    def __init__(self, base_url: str, api_key: str):
-        super().__init__(
-            base_url=base_url,
-            api_key=api_key,
-            service_type=ServiceType.TAUTULLI,
-            rate_limit_rpm=30
-        )
-
-    def _get_headers(self) -> Dict:
-        headers = super()._get_headers()
-        return headers
-
-    async def get_plays(
-        self,
-        user_id: Optional[int] = None,
-        days: int = 730,  # 24 months
-        limit: int = 10000
-    ) -> List[Dict]:
-        """Get watch history."""
-        q = {"action": "get_plays", "limit": str(limit), "apikey": self.api_key}
-        if user_id:
-            q["user_id"] = str(user_id)
-
-        result = await self.request(
-            "GET",
-            "/api/v2",
-            params=q,
-            use_cache=True,
-            cache_key=f"tautulli_plays_{user_id}_{days}"
-        )
-        return result.get("response", {}).get("data", [])
-
-    async def get_media_info(self, media_key: str) -> Dict:
-        """Get detailed info for a media item."""
-        q = {"action": "get_media_info", "rating_key": media_key, "apikey": self.api_key}
-        result = await self.request(
-            "GET",
-            "/api/v2",
-            params=q,
-            use_cache=True,
-            cache_key=f"tautulli_media_{media_key}"
-        )
-        return result.get("response", {}).get("data", {})
 
 
 class RadarrClient(MediaService):
@@ -920,12 +908,6 @@ async def create_clients(config: Dict) -> Dict[str, MediaService]:
         clients["plex"] = PlexClient(
             config["plex"]["url"],
             config["plex"]["token"]
-        )
-
-    if "tautulli" in config:
-        clients["tautulli"] = TautulliClient(
-            config["tautulli"]["url"],
-            config["tautulli"]["api_key"]
         )
 
     if "radarr" in config:

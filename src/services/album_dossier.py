@@ -63,8 +63,8 @@ async def _lidarr_artist_albums(artist_name: str) -> tuple[Optional[dict], list]
             if not artist:
                 return None, []
             albums = (await c.get(f"{base}/api/v1/album",
-                                  params={"apikey": key,
-                                          "artistId": artist["id"]})).json()
+                                  params={"artistId": artist["id"]},
+                                  headers={"X-Api-Key": key})).json()
             return artist, albums or []
     except Exception as e:
         log_topup_failure(logger, "[album] lidarr fetch", artist_name, e)
@@ -137,8 +137,8 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
             base = settings.LIDARR_URL.rstrip("/")
             async with httpx.AsyncClient(verify=tls_context(), timeout=15) as c:
                 tracks = (await c.get(f"{base}/api/v1/track",
-                                      params={"apikey": settings.LIDARR_API_KEY,
-                                              "albumId": alb["id"]})).json()
+                                      params={"albumId": alb["id"]},
+                                      headers={"X-Api-Key": settings.LIDARR_API_KEY})).json()
             tnames = [t.get("title") for t in tracks if t.get("title")]
         except Exception as e:
             log_topup_failure(logger, "[album] tracklist", album_title, e)
@@ -184,18 +184,18 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
     if settings.lastfm_key:
         try:
             async with httpx.AsyncClient(verify=tls_context(), timeout=15) as c:
-                lf = (await lastfm_budget.get(c, {
+                lf = lastfm_budget.read(await lastfm_budget.get(c, {
                     "method": "album.getinfo",
                     "api_key": settings.lastfm_key,
                     "artist": artist.get("artistName"),
-                    "album": alb.get("title"), "format": "json"})).json()
-            a = lf.get("album") or {}
+                    "album": alb.get("title"), "format": "json"})) or {}
+            a = lf.get("album") if isinstance(lf.get("album"), dict) else {}
             bits = []
             if a.get("listeners"):
                 bits.append(f"{int(a['listeners']):,} listeners")
             if a.get("playcount"):
                 bits.append(f"{int(a['playcount']):,} plays")
-            tags = [t.get("name") for t in (a.get("tags") or {}).get("tag", [])][:6]
+            tags = lastfm_budget.names(a.get("tags"), "tag")[:6]
             if bits or tags:
                 line = "Community (Last.fm): " + ", ".join(bits)
                 if tags:

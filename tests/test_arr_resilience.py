@@ -173,8 +173,8 @@ class R:
 
 
 class Client:
-    async def get(self, url, params=None, **kw):
-        calls.append(dict(params or {}))
+    async def get(self, url, params=None, headers=None, **kw):
+        calls.append({**(params or {}), **({"key": headers.get("X-Api-Key")} if headers else {})})
         if "mbId" in (params or {}):
             return R([a for a in FULL if a["foreignArtistId"] == params["mbId"]])
         return R(FULL)
@@ -191,12 +191,12 @@ a = find([FULL[0]], name="motörhead")
 check("cached hit by name", a and a["id"] == 1 and calls == [])
 a = find([FULL[0]], mbid="mb-2")
 check("artist added since the cache: one mbId query, never the full list",
-      a and a["id"] == 2 and calls == [{"apikey": "k", "mbId": "mb-2"}])
+      a and a["id"] == 2 and calls == [{"mbId": "mb-2", "key": "k"}])
 a = find([FULL[0]], name="Nobody")
 check("not in the cached library and no mbid: no full download", a is None and calls == [])
 a = find(None, name="New Act")
 check("no cached library at all: the full list, as before", a and a["id"] == 2
-      and calls == [{"apikey": "k"}])
+      and calls == [{"key": "k"}])
 
 src = lambda p: (ROOT / p).read_text(encoding="utf-8")
 check("album dossier resolves through find_lidarr_artist",

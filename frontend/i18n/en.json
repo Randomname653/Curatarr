@@ -1820,7 +1820,6 @@
  "set.int.ollama_endpoint": "Ollama endpoint",
  "set.int.omdb_key": "OMDb API key",
  "set.int.os_budget": "Daily request budget",
- "set.int.os_key": "OpenSubtitles API key",
  "set.int.os_password": "OpenSubtitles password",
  "set.int.os_user": "OpenSubtitles username",
  "set.int.plex": "Plex",
@@ -3023,7 +3022,7 @@
  "ext.discogs.purpose": "Music styles (sub-genres), looked up offline.",
  "ext.discogs.sends": "Nothing: the dump is downloaded whole.",
  "ext.opensubtitles.purpose": "Dialogue lines for the curator when a title has no subtitle file.",
- "ext.opensubtitles.sends": "The IMDb id with season and episode, the languages; the API key and, if set, your login.",
+ "ext.opensubtitles.sends": "The IMDb id with season and episode, the languages; Curatarr's app key and your own OpenSubtitles login.",
  "ext.artwork.purpose": "Posters and pictures your Sonarr and Radarr point to, through Curatarr's image proxy.",
  "ext.artwork.sends": "Nothing but the image's address, which Sonarr or Radarr gave.",
  "ext.plex.purpose": "Plex sign-in for every member, finding your server, adding to a member's watchlist; trailers in the Wrap-Up (from Plex's trailer service).",
@@ -3051,5 +3050,7 @@
  "credits.lic.by_nc": "CC BY-NC 4.0",
  "setup.v2.fanart_why": "With a key, the Wrap-Up's music slides show the artist's wide background and logo; series and films take theirs from Sonarr and Radarr without one. Your personal key (free, on fanart.tv under Personal API Keys) or a project key.",
  "setup.v2.fanart_sends": "Sends: the artist's MusicBrainz id and the key.",
- "set.int.fanart_key": "fanart.tv key (artist backgrounds in the Wrap-Up)"
+ "set.int.fanart_key": "fanart.tv key (artist backgrounds in the Wrap-Up)",
+ "set.int.subtitles_hint": "Sign in with your own OpenSubtitles account (free at opensubtitles.com): Curatarr brings its own app key, and the downloads count against your account. Curatarr keeps only the dialogue figures, not the files.",
+ "credits.opensubtitles": "Data sourced from OpenSubtitles.com — not affiliated with or endorsed by OpenSubtitles."
 }

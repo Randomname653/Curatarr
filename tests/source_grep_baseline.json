@@ -143,7 +143,7 @@
   "test_semantic_search.py": 13,
   "test_series_taste_aggregation.py": 6,
   "test_server_id_map.py": 1,
-  "test_setup_coverage.py": 6,
+  "test_setup_coverage.py": 5,
   "test_setup_hardening.py": 17,
   "test_setup_minibench.py": 6,
   "test_significance_tristate.py": 4,

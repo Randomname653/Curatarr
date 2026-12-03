@@ -20,6 +20,8 @@ from typing import Optional
 
 import httpx
 
+from src.services.http_client import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 API = "https://webservice.fanart.tv/v3.2/music/{mbid}"
@@ -30,7 +32,6 @@ IMAGE = re.compile(r"https://assets[.]fanart[.]tv/fanart/(?:music/[0-9a-f-]{36}|
                    r"(?:artistbackground|hdmusiclogo|hdtvlogo|clearlogo|hdmovielogo|characterart|"
                    r"showbackground|moviebackground)/[A-Za-z0-9_.()%-]+[.](?:jpg|jpeg|png)")
 _LANGS = ("en", "00", "")          # a logo in English or without words first
-_UA = "Curatarr/1.0 (self-hosted media curation)"
 _TTL_S, _MISS_TTL_S = 7 * 24 * 3600, 6 * 3600
 _cache: dict = {}
 _param: dict = {"name": None}      # "client-key" or "api-key", once one worked
@@ -141,7 +142,7 @@ async def _fetch(cache_key: str, url: str, parse, client: Optional[httpx.AsyncCl
     try:
         order = [_param["name"]] if _param["name"] else ["client-key", "api-key"]
         for name in order:
-            r = await client.get(url, headers={name: key_, "User-Agent": _UA, "Accept": "application/json"})
+            r = await client.get(url, headers={name: key_, "User-Agent": USER_AGENT, "Accept": "application/json"})
             if r.status_code == 429:
                 try:
                     wait = min(3600.0, max(1.0, float(r.headers.get("retry-after") or 60)))
@@ -154,8 +155,17 @@ async def _fetch(cache_key: str, url: str, parse, client: Optional[httpx.AsyncCl
             if r.status_code == 404:   # fanart.tv has nothing for it
                 _cache[cache_key] = (time.monotonic(), {})
                 return {}
+            if r.status_code == 401:   # refused as both kinds of key
+                from src.services import key_health
+                await key_health.refused("fanart", "HTTP 401")
+                _backoff["until"] = time.monotonic() + 600     # not one refusal per slide
+                return {}
+            if r.status_code >= 500:   # away: every slide would ask in vain
+                _backoff["until"] = time.monotonic() + 60
             r.raise_for_status()
             _param["name"] = name
+            from src.services import key_health
+            await key_health.accepted("fanart")
             got = parse(r.json())
             _cache[cache_key] = (time.monotonic(), got)
             return dict(got)

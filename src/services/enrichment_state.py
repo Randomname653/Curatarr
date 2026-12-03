@@ -701,6 +701,7 @@ def finding_to_dict(row) -> dict:
 # per title after that, not a wall).
 
 _TRANSIENT_NAMES = frozenset({"TransientSourceError", "TMDBTransientError",
+                              "LastfmTransient", "LastfmBudgetSpent",
                               "TransientFetchError", "TimeoutError",
                               "CancelledError"})
 _CRASH_TRACEBACKS: dict[str, int] = {}

@@ -146,6 +146,9 @@ def _l2(vec: list) -> Optional[list]:
     return [x / norm for x in vec]
 
 
+_said_missing: set = set()      # models already reported as not pulled
+
+
 async def _post_embed(model: str, inputs: list, num_ctx: int, gpu: bool = False) -> list:
     """One /api/embed call. Returns a vector list per input, or [] on error.
     ``gpu``: every layer on the card, let go after 30 s, so a curator load
@@ -163,10 +166,27 @@ async def _post_embed(model: str, inputs: list, num_ctx: int, gpu: bool = False)
                       "keep_alive": "30s" if gpu else "2m",
                       "options": opts},
             )
+        if r.status_code == 400 and len(inputs) > 1:
+            # One input Ollama refuses (too long for the window, an odd
+            # character) blanked all 32 of the batch: ask for each alone,
+            # [] for the one it refuses (API audit, 2026-12-03).
+            out = []
+            for one in inputs:
+                v = await _post_embed(model, [one], num_ctx, gpu=gpu)
+                out.append(v[0] if v else [])
+            return out
         if r.status_code != 200:
-            logger.warning("[embed] HTTP %s from /api/embed — is %r pulled?",
-                           r.status_code, model)
+            from src.services.llm_errors import LLMFailure, classify_status
+            kind = classify_status(r.status_code, r.text[:300])
+            if kind is LLMFailure.MODEL_MISSING:
+                if model not in _said_missing:
+                    _said_missing.add(model)
+                    logger.warning("[embed] %r is not pulled on %s - search and memory "
+                                   "recall wait for it", model, ollama_for("embed"))
+            else:
+                logger.warning("[embed] HTTP %s from /api/embed (%s)", r.status_code, kind.value)
             return []
+        _said_missing.discard(model)
         return r.json().get("embeddings") or []
     except Exception as e:
         logger.warning("[embed] request failed: %s", e)

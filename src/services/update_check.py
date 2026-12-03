@@ -31,6 +31,8 @@ import re
 import time
 from typing import Optional
 
+from src.services.http_client import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 REPO = "Randomname653/Curatarr"
@@ -172,9 +174,34 @@ def releases_between(releases, running: str) -> list:
     return [p for _, p in picked[:MAX_RELEASES]]
 
 
+_gh_rest_until = 0.0     # epoch seconds: GitHub said the hour's 60 calls are spent
+
+
 async def _get(client, path: str) -> dict:
+    global _gh_rest_until
+    if time.time() < _gh_rest_until:
+        raise RuntimeError("GitHub's rate limit: the check waits for its reset")
     r = await client.get(f"{API}{path}", headers={"Accept": "application/vnd.github+json",
-                                                  "User-Agent": "Curatarr-update-check"})
+                                                  "X-GitHub-Api-Version": "2022-11-28",
+                                                  "User-Agent": USER_AGENT})
+    if r.status_code == 429 or (r.status_code == 403 and (
+            r.headers.get("x-ratelimit-remaining") == "0" or r.headers.get("retry-after")
+            or "rate limit" in r.text.lower())):
+        # A secondary limit can come without either header: GitHub asks for
+        # at least a minute then (API audit review, 2026-12-03).
+        # Asking again before the reset only counts against the next hour
+        # (API audit, 2026-12-03).
+        try:
+            reset = float(r.headers.get("x-ratelimit-reset") or 0)
+        except ValueError:
+            reset = 0.0
+        try:
+            after = float(r.headers.get("retry-after") or 0)
+        except ValueError:
+            after = 0.0
+        _gh_rest_until = max(reset, time.time() + after, time.time() + 60)
+        logger.info("[update] GitHub's rate limit is spent; next check after %s",
+                    time.strftime("%H:%M", time.localtime(_gh_rest_until)))
     if r.status_code == 404:
         return {}
     r.raise_for_status()

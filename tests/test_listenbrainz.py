@@ -8,7 +8,9 @@ upgrade pass fills the mbid.
 
     python tests/test_listenbrainz.py
 """
-from _harness import check  # noqa: I001 - first: temp stores
+from _harness import app_db, check  # noqa: I001 - first: temp stores
+
+conn = app_db()             # key_health notes a refused token in app_state
 
 import asyncio
 
@@ -126,6 +128,30 @@ check("DEFINITIVE empty ([]): returns {}, cached 7 d",
 out, cache = _fetch(FakeResp(404))
 check("DEFINITIVE unknown MBID (404): returns {}, cached 7 d",
       out == {} and len(cache.writes) == 1 and cache.writes[0][2] == 7)
+
+out, cache = _fetch(FakeResp(400))
+check("DEFINITIVE malformed MBID (400): returns {}, cached 7 d",
+      out == {} and len(cache.writes) == 1 and cache.writes[0][2] == 7)
+
+from src.services import key_health  # noqa: E402
+key_health._mem.clear()
+key_health._store({})
+lb.settings.LISTENBRAINZ_TOKEN = "test-token"           # the configured token is the refused one
+real_lb = lb._lb_request
+
+
+async def _refused(client, url, headers):
+    return FakeResp(401)
+lb._lb_request = _refused
+try:
+    out = asyncio.run(lb.fetch_artist_popularity("mbid-y", cache=FakeCache(None)))
+finally:
+    lb._lb_request = real_lb
+check("a refused token (401) is no verdict", out is None)
+check("... and reaches the bell", [i["title"] for i in key_health.notice_items()] == ["ListenBrainz refuses Curatarr's key"])
+lb.settings.LISTENBRAINZ_TOKEN = None
+key_health._mem.clear()
+key_health._store({})
 
 out, cache = _fetch(FakeResp(200, entries))
 check("real data: digest returned, cached 30 d",

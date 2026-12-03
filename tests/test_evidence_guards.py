@@ -227,7 +227,7 @@ check("a failed extracts fetch is transient, not definitive nothing",
 check("Wikipedia is given a chance to say slow down",
       "async def _wiki_get" in _me2
       and "Retry-After" in _me2
-      and _me2.count("await _wiki_get(client") == 4)
+      and _me2.count("await _wiki_get(client") == 6)   # the short summary goes through it too
 
 # The walker re-offers a stale stamp; the just-in-time path used to gate on the
 # bare flag, so a verdict there kept an answer from rules since found wrong.
@@ -339,7 +339,7 @@ check("franchise: checked-but-empty docs from the stamped era are re-offered",
 _sn = (Path(__file__).resolve().parents[1]
        / "src/services/studio_notes.py").read_text(encoding="utf-8")
 check("studio/director notes: Wikipedia silence is not \"no article\"",
-      _sn.count('return "" if answered else None') == 2)
+      _sn.count('return "" if answered and not broken else None') == 2)
 check("studio/director notes: a busy condenser is not \"NONE\"",
       _sn.count("return None    # transient") >= 2
       and 'return ""      # definitive' in _sn)

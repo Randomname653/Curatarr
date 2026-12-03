@@ -390,7 +390,14 @@ async def sync_user(sess, adapter, user_id: int, *, limit: int = BATCH,
     copies = CurrentCopies(adapter)
     failures = 0
     for p in plays:
+        if hasattr(sess, "away"):
+            sess.away = None
         eps, how = await _match(sess, adapter, copies, p, items, matches, pins)
+        if not eps and how != "skip" and getattr(sess, "away", None):
+            # Shoko did not answer: no verdict on this play, and the rest
+            # would get the same. Nothing recorded, no try counted.
+            counts["stopped"] = f"Shoko: {sess.away}"
+            break
         if how == "skip":
             status, how = "skipped", "pin"
         elif not eps:

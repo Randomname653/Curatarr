@@ -40,7 +40,8 @@ from src.services.llm_utils import (clean_llm_text, strip_think_tags, ollama_opt
 
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
-from src.services.http_client import tls_context
+from src.services import key_health
+from src.services.http_client import UA, tls_context, USER_AGENT
 from src.services.rating_value import prompt_rating, rating_number
 
 
@@ -801,6 +802,20 @@ _DISAMBIG = re.compile(
 _WIKI_API = "https://en.wikipedia.org/w/api.php"
 
 
+def _wiki_error(r) -> str:
+    """The MediaWiki error code a 200 carries, or "" for a real answer."""
+    try:
+        body = r.json()
+    except ValueError:
+        return ""          # not JSON: the caller's own reading decides
+    err = body.get("error") if isinstance(body, dict) else None
+    if not err:
+        return ""
+    code = str((err or {}).get("code") or "error") if isinstance(err, dict) else "error"
+    logger.debug("[wikipedia] error %s in a 200", code)
+    return code
+
+
 async def _wiki_get(client, params: dict, *, tries: int = 3):
     """One Wikipedia API call that respects being told to slow down.
 
@@ -813,6 +828,9 @@ async def _wiki_get(client, params: dict, *, tries: int = 3):
 
     Returns the last response, so callers keep their own status handling; a
     network-level failure returns None, which they already treat as transient.
+    So does a 200 whose body is an ``error`` (maxlag, ratelimited, an
+    internal error): MediaWiki answers those with a 200, and read as "no
+    hits" they stamped a title "no article" for good (API audit, 2026-12-03).
     """
     delay = 1.0
     for attempt in range(tries):
@@ -824,7 +842,10 @@ async def _wiki_get(client, params: dict, *, tries: int = 3):
             await asyncio.sleep(delay)
             delay *= 2
             continue
-        if r.status_code not in (429, 503) or attempt == tries - 1:
+        if r.status_code == 200 and _wiki_error(r):
+            if attempt == tries - 1:
+                return None
+        elif r.status_code not in (429, 503) or attempt == tries - 1:
             return r
         try:
             wait = float(r.headers.get("Retry-After", "") or delay)
@@ -886,8 +907,7 @@ async def fetch_significance(
         # Wikipedia's API rejects generic / browser-spoofing User-Agents with a
         # 403 — it requires a descriptive UA that includes a contact/URL.
         async with httpx.AsyncClient(verify=tls_context(), timeout=20, headers={
-            "User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr; "
-                          "personal media curator) python-httpx"
+            "User-Agent": USER_AGENT
         }) as client:
             extract = ""
             # The strongest identity first: the IMDb id names the Wikidata
@@ -1099,28 +1119,29 @@ async def fetch_wikipedia_summary(
             from src.services.wikidata import resolve_enwiki_article
             page_by_id = await resolve_enwiki_article(imdb_id) or None   # "" / None: fall back to the search
         async with httpx.AsyncClient(verify=tls_context(), timeout=20, headers={
-            "User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr; "
-                          "personal media curator) python-httpx"
+            "User-Agent": USER_AGENT
         }) as client:
             if page_by_id:
                 pages_to_try = [(page_by_id, True)]
             else:
-                sr = await client.get("https://en.wikipedia.org/w/api.php", params={
+                sr = await _wiki_get(client, {
                     "action": "query", "list": "search", "srsearch": query,
                     "format": "json", "srlimit": 5,
                 })
-                hits = sr.json().get("query", {}).get("search", []) if sr.status_code == 200 else []
+                hits = (sr.json().get("query", {}).get("search", [])
+                        if sr is not None and sr.status_code == 200 else [])
                 named = [h["title"] for h in hits if _wiki_hit_matches(title, h["title"], media_type)]
                 named = [p for p in named if _year_fits(p, year) is not False]
                 # the right year in the disambiguator first, then the rest in search order
                 named.sort(key=lambda p: _year_fits(p, year) is not True)
                 pages_to_try = [(p, _year_fits(p, year) is True) for p in named[:2]]
             for page, year_settled in pages_to_try:
-                ex = await client.get("https://en.wikipedia.org/w/api.php", params={
+                ex = await _wiki_get(client, {
                     "action": "query", "prop": "extracts",
                     "explaintext": 1, "redirects": 1, "titles": page, "format": "json",
                 })
-                pages = ex.json().get("query", {}).get("pages", {}) if ex.status_code == 200 else {}
+                pages = (ex.json().get("query", {}).get("pages", {})
+                         if ex is not None and ex.status_code == 200 else {})
                 for _pid, pdata in pages.items():
                     extract = (pdata.get("extract") or "").strip()
                     if len(extract) < 120:
@@ -2297,6 +2318,52 @@ async def _anilist_wait() -> None:
         _anilist_last_req = time.monotonic()
 
 
+def _anilist_note(headers) -> None:
+    """Pace by what AniList says on every answer: X-RateLimit-Limit is the
+    current per-minute limit (90 on paper, 30 when AniList runs degraded -
+    it said 30 on 2026-12-03 while we paced at 80), X-RateLimit-Remaining
+    near zero waits for X-RateLimit-Reset (epoch seconds)."""
+    global _ANILIST_MIN_INTERVAL, _anilist_backoff_until
+    try:
+        limit = int(headers.get("x-ratelimit-limit") or 0)
+    except (TypeError, ValueError):
+        limit = 0
+    if limit > 0:
+        _ANILIST_MIN_INTERVAL = max(0.75, 60.0 / limit + 0.05)
+    try:
+        remaining = int(headers.get("x-ratelimit-remaining"))
+    except (TypeError, ValueError):
+        return
+    if remaining <= 1:
+        try:
+            wait = float(headers.get("x-ratelimit-reset")) - time.time()
+        except (TypeError, ValueError):
+            wait = 60.0
+        if 0 < wait <= 120:
+            _anilist_backoff_until = max(_anilist_backoff_until, time.monotonic() + wait + 1.0)
+
+
+_anilist_off_until = 0.0     # monotonic: AniList said its API is switched off
+_ANILIST_OFF_REST_S = 600
+
+
+def _anilist_status(r) -> None:
+    """AniList answers 403 when it has switched its API off (an outage, per
+    its own considerations page). Every title would get the same answer:
+    rest ten minutes instead of recording them "not on AniList" (API audit
+    review, 2026-12-03)."""
+    global _anilist_off_until
+    if r.status_code == 403:
+        if not _anilist_resting():
+            logger.warning("AniList answered 403 (API switched off) - resting %d min",
+                           _ANILIST_OFF_REST_S // 60)
+        _anilist_off_until = time.monotonic() + _ANILIST_OFF_REST_S
+
+
+def _anilist_resting() -> bool:
+    return time.monotonic() < _anilist_off_until
+
+
 def _anilist_set_backoff(headers) -> float:
     """Parse Retry-After from a 429 response and set the module-level backoff.
 
@@ -2397,7 +2464,7 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
     p = {"api_key": settings.tmdb_key, "language": "en-US", **(params or {})}
     async with _SEM_TMDB:   # Pass 99-fu3: cap parallel TMDB calls (16 concurrent)
         try:
-            r = await client.get(f"https://api.themoviedb.org/3{path}", params=p)
+            r = await client.get(f"https://api.themoviedb.org/3{path}", params=p, headers=UA)
         except Exception as e:
             # Network-level failure (DNS, connection reset, timeout). Always
             # treat as transient — the next run may well succeed.
@@ -2405,7 +2472,17 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
                                      body_snippet=f"network: {type(e).__name__}: {e}")
 
     if r.status_code == 200:
+        await key_health.accepted("tmdb")
         return r.json()
+
+    if r.status_code in (401, 403):
+        # TMDB codes 3/7/10/14: an invalid or suspended key (or the long
+        # Read Access Token pasted as the key). That says nothing about the
+        # title: an empty answer here stamped the whole library "not found"
+        # (API audit, 2026-12-03). No verdict; the bell says why.
+        await key_health.refused("tmdb", f"HTTP {r.status_code}: {r.text[:120]}")
+        raise TMDBTransientError(r.status_code, retry_after_s=60.0, path=path,
+                                 body_snippet="key refused: " + r.text[:120])
 
     if r.status_code == 429 or 500 <= r.status_code < 600:
         # Honour Retry-After if present; else back off conservatively.
@@ -2420,8 +2497,8 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
         raise TMDBTransientError(r.status_code, retry_after_s=ra, path=path,
                                  body_snippet=r.text[:120])
 
-    # 4xx other than 429 — real "not found" / "bad request". Caller can
-    # interpret an empty result as "TMDB really doesn't have this".
+    # 404 (code 34) or another 4xx - a real "not found" / "bad request".
+    # Caller can interpret an empty result as "TMDB really doesn't have this".
     return {}
 
 
@@ -2584,16 +2661,19 @@ async def fetch_tmdb_full(tmdb_id: int, media_type: str = "movie") -> dict:
     """
     endpoint = "movie" if media_type in ("movie", "radarr") else "tv"
 
+    # One call instead of four: TMDB appends up to 20 sub-requests to a
+    # details call, and the answer is whole - four parallel calls could
+    # leave a profile without its credits for 90 days when one of them
+    # failed (API audit, 2026-12-03).
     async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
-        details, credits, keywords, ext_ids = await asyncio.gather(
-            _tmdb_get(client, f"/{endpoint}/{tmdb_id}", {"append_to_response": ""}),
-            _tmdb_get(client, f"/{endpoint}/{tmdb_id}/credits"),
-            _tmdb_get(client, f"/{endpoint}/{tmdb_id}/keywords"),
-            _tmdb_get(client, f"/{endpoint}/{tmdb_id}/external_ids"),
-        )
+        details = await _tmdb_get(client, f"/{endpoint}/{tmdb_id}",
+                                  {"append_to_response": "credits,keywords,external_ids"})
 
     if not details:
         return {}
+    credits = details.pop("credits", None) or {}
+    keywords = details.pop("keywords", None) or {}
+    ext_ids = details.pop("external_ids", None) or {}
 
     # Extract cast (top 8) and director
     cast = []
@@ -2725,6 +2805,8 @@ def _omdb_day() -> str:
 
 
 _omdb_count_warned_at = None    # monotonic() is seconds since boot: 0.0 hid the first warning on a fresh host
+_omdb_refused: tuple = ("", 0.0)  # (key, monotonic until): a refused key rests ten minutes, not one call per title
+_OMDB_REFUSED_REST_S = 600.0
 
 
 def omdb_calls_today() -> int:
@@ -2782,24 +2864,34 @@ async def fetch_omdb_data(imdb_id: str) -> Optional[dict]:
     Requires OMDB_API_KEY in .env — silently returns None if unavailable,
     and None (transient, never stamped) once the day's budget is spent.
     """
+    global _omdb_refused
     omdb_key = settings.omdb_key
     if not omdb_key or not imdb_id:
         return None
+    if _omdb_refused[0] == omdb_key and time.monotonic() < _omdb_refused[1]:
+        return None    # the key was refused a moment ago; a new key is tried at once
     if await run_read(omdb_quota_left) <= 0:
         logger.debug("[omdb] daily budget spent — %s waits for tomorrow", imdb_id)
         return None
     _ensure_concurrency_primitives()
     try:
         async with _SEM_OMDB, httpx.AsyncClient(verify=tls_context(), timeout=8) as client:   # Pass 99-fu3: cap 4 concurrent
-            r = await client.get("https://www.omdbapi.com/", params={
+            r = await client.get("https://www.omdbapi.com/", headers=UA, params={
                 "apikey": omdb_key,
                 "i": imdb_id,
                 "plot": "full",
             })
         await run_write(_omdb_note_call)
-        if r.status_code != 200:
+        # OMDb sends "Request limit reached!" and "Invalid API key!" with a
+        # 401 and the usual JSON body: reading the status first made the
+        # limit branch below dead code, so a spent day kept calling, and a
+        # bad key was a silent blip for ever (API audit, 2026-12-03).
+        try:
+            d = r.json()
+        except ValueError:
+            return None            # not JSON (an outage page): transient
+        if not isinstance(d, dict) or (r.status_code != 200 and d.get("Response") != "False"):
             return None
-        d = r.json()
         if d.get("Response") == "False":
             # OMDb answers "False" for two OPPOSITE reasons, and they must not
             # share a value. "Movie not found!" is a definitive statement about
@@ -2810,12 +2902,17 @@ async def fetch_omdb_data(imdb_id: str) -> Optional[dict]:
             # hiccup into a permanent "nothing there".
             err = (d.get("Error") or "").lower()
             if "not found" in err or "incorrect imdb" in err:
+                await key_health.accepted("omdb")
                 return {}          # definitive — this id has no OMDb record
             if "limit" in err:
                 await run_write(_omdb_note_call, spent=True)   # the rest of today waits at once
                 logger.info("[omdb] OMDb reports the daily limit — lookups resume tomorrow")
+            elif "api key" in err:  # "Invalid API key!", "No API key provided."
+                _omdb_refused = (omdb_key, time.monotonic() + _OMDB_REFUSED_REST_S)
+                await key_health.refused("omdb", d.get("Error") or "")
             return None            # transient — quota, bad key, anything else
 
+        await key_health.accepted("omdb")
         # Extract Rotten Tomatoes and Metacritic scores
         ratings = {}
         for rating in d.get("Ratings", []):
@@ -3146,20 +3243,24 @@ query ($id: Int) {
 
 async def fetch_anilist_full(anilist_id: int) -> dict:
     """Fetch rich AniList data including tags, demographics, staff."""
+    if _anilist_resting():
+        return TRANSIENT
     try:
         await _anilist_wait()
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             r = await client.post(
-                "https://graphql.anilist.co",
+                "https://graphql.anilist.co", headers=UA,
                 json={"query": ANILIST_QUERY, "variables": {"id": anilist_id}},
             )
+            _anilist_note(r.headers)
+            _anilist_status(r)
             if r.status_code == 429:
                 _anilist_set_backoff(r.headers)
                 return TRANSIENT          # throttled — not "no such id"
-            if r.status_code >= 500:
-                return TRANSIENT          # AniList down
+            if r.status_code == 404:
+                return {}                 # AniList's "Not Found.": the id is dead
             if r.status_code != 200:
-                return {}
+                return TRANSIENT          # down, switched off (403), a query error (400)
             media = r.json().get("data", {}).get("Media")
             if not media:
                 return {}
@@ -4999,21 +5100,23 @@ async def search_anilist_by_title(title: str, year: Optional[int] = None,
     match (or, when a ``year`` hint is given, the closest-year close match) or
     None. ``rejected``: AniList ids the owner excluded ("Not this one")."""
     rejected = set(rejected or ())
+    if _anilist_resting():
+        return TRANSIENT
     try:
         await _anilist_wait()
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             r = await client.post(
-                "https://graphql.anilist.co",
+                "https://graphql.anilist.co", headers=UA,
                 json={"query": ANILIST_SEARCH_QUERY, "variables": {"search": title}},
             )
+            _anilist_note(r.headers)
+            _anilist_status(r)
             if r.status_code == 429:
                 wait_s = _anilist_set_backoff(r.headers)
                 logger.info("AniList 429 for '%s' — skipping (backed off %.0fs)", title, wait_s)
                 return TRANSIENT          # throttled — not "no such title"
-            if r.status_code >= 500:
-                return TRANSIENT          # AniList down
             if r.status_code != 200:
-                return None
+                return TRANSIENT          # down, switched off (403), a query error (400)
             media_list = [m for m in (r.json().get("data", {}).get("Page", {}).get("media") or [])
                           if m.get("id") not in rejected]
             if not media_list:
@@ -5117,13 +5220,19 @@ async def search_anilist_by_title(title: str, year: Optional[int] = None,
 async def anilist_candidates(title: str, limit: int = 6) -> list[dict]:
     """Owner-facing candidate list for the match picker — no scoring, the
     owner is the matcher. Same search the resolver uses."""
+    if _anilist_resting():
+        return []
     try:
         await _anilist_wait()
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             r = await client.post(
-                "https://graphql.anilist.co",
+                "https://graphql.anilist.co", headers=UA,
                 json={"query": ANILIST_SEARCH_QUERY, "variables": {"search": title}},
             )
+        _anilist_note(r.headers)
+        _anilist_status(r)
+        if r.status_code == 429:
+            _anilist_set_backoff(r.headers)
         if r.status_code != 200:
             return []
         media = r.json().get("data", {}).get("Page", {}).get("media") or []

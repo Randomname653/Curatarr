@@ -324,7 +324,7 @@ def test_no_api_key_is_transient_not_a_verdict():
 def test_exhausted_budget_never_touches_the_network():
     calls = []
     orig_conf, orig_spent = _ss._os_conf, _ss.os_spent_today
-    _ss._os_conf = lambda: ("key", "", "", 10)
+    _ss._os_conf = lambda: ("key", "user", "pass", 10)
     _ss.os_spent_today = lambda: 10          # budget already used up
     import httpx
     orig_client = httpx.AsyncClient
@@ -345,7 +345,7 @@ def test_exhausted_budget_never_touches_the_network():
 
 def test_non_numeric_imdb_id_is_definitive_not_transient():
     orig = _ss._os_conf
-    _ss._os_conf = lambda: ("key", "", "", 400)
+    _ss._os_conf = lambda: ("key", "user", "pass", 400)
     try:
         # No usable id to ask with — asking again tomorrow cannot help.
         assert _run(_ss.fetch_opensubtitles("")) == ""

@@ -23,13 +23,14 @@ sys.stdout.reconfigure(encoding="utf-8")
 
 import httpx
 
+from src.services.http_client import USER_AGENT
+
 from src.config import settings
 from src.services.llm_utils import (clean_llm_text, ollama_options,
                                     strip_think_tags, SUMMARIZER_KEEP_ALIVE)
 
 WIKI_API = "https://en.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr; "
-                              "personal media curator) python-httpx"}
+WIKI_HEADERS = {"User-Agent": USER_AGENT}
 
 PERSON_HINT = re.compile(r"director|filmmaker|screenwriter|animator|producer", re.I)
 

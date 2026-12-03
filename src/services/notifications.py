@@ -122,7 +122,7 @@ def forget_game_questions() -> None:
 
 
 _pc_update_hidden = {"until": 0.0}
-_BELL_ONLY = frozenset({"game_question", "pc_update", "sync_down", "pitcher_switch",
+_BELL_ONLY = frozenset({"game_question", "pc_update", "sync_down", "key_refused", "pitcher_switch",
                         "embedding_switch", "wrapup"})
 
 
@@ -213,11 +213,18 @@ def _wrapup_items(user) -> list[dict]:
     return bell_items(user)
 
 
+def _key_refused_items() -> list[dict]:
+    """An outside service refusing our key (key_health); goes by itself with
+    the first answer it accepts."""
+    from src.services.key_health import notice_items
+    return notice_items()
+
+
 # (provider, admin_only) — append new kinds here.
 PROVIDERS = [(_model_update_items, True), (_game_question_items, True),
              (_pc_update_items, True), (_ollama_down_items, True),
              (_sync_down_items, True), (_pitcher_switch_items, True),
-             (_embedding_switch_items, True)]
+             (_embedding_switch_items, True), (_key_refused_items, True)]
 # Providers about the member themself: called with the user, for everyone.
 USER_PROVIDERS = [_wrapup_items]
 

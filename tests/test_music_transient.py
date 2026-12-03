@@ -106,7 +106,10 @@ class FakeResp:
         self.status_code = code
 
     def json(self):
-        return {}
+        # As Last.fm answers: the verdict is the body's error code
+        # (6 = not found, 29 = rate limit), not the HTTP status.
+        return {404: {"error": 6, "message": "Track not found"},
+                429: {"error": 29, "message": "Rate Limit Exceeded"}}.get(self.status_code, {})
 
 
 class FakeClient:

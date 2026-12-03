@@ -166,6 +166,8 @@ class PlexAdapter:
             r = await client.get(f"{self._base}{path}", params=params, headers=self._headers(headers))
         except httpx.HTTPError as e:
             raise PlexError(f"Plex {path}: {type(e).__name__}") from e
+        from src.services import key_health
+        await key_health.server_token("plex", self._token, r.status_code)
         if allow_404 and r.status_code == 404:
             return None
         if r.status_code != 200:
