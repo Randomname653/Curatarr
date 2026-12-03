@@ -1703,13 +1703,18 @@ html.vt .view.active { animation: none; }
 .moment-card + .moment-card { margin-top: 14px; }
 .starters { display: flex; gap: 8px; flex-wrap: wrap; }
 @container (min-width: 1000px) {
-  /* negative margins into the column's padding, up to 1120 px wide: a
-     wider box (width + centring) made the log scroll sideways */
-  .landing { margin-inline: calc(-1 * max(0px, min((1120px - var(--chat-col)) / 2, (100cqw - var(--chat-col)) / 2 - 24px)));
+  /* negative margins into the column's padding, up to --landing-max wide: a
+     wider box (width + centring) made the log scroll sideways. 1120 px left
+     a big screen mostly empty (2026-12-03), so the landing grows to 1560. */
+  .landing { --landing-max: 1560px;
+    margin-inline: calc(-1 * max(0px, min((var(--landing-max) - var(--chat-col)) / 2, (100cqw - var(--chat-col)) / 2 - 24px)));
     grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-    grid-template-areas: "glance glance" "followup followup" "tonight moments" "last last" "starters starters"; }
+    grid-template-areas: "glance glance" "followup followup" "curator curator" "tonight moments" "last last" "starters starters"; }
   #glance-panel { grid-area: glance; }
   #followup-panel { grid-area: followup; }
+  /* the curator's message has its own row: unplaced, it took the left
+     column's first free cell and pushed Tonight under the Wrap-Up cards */
+  #curator-panel { grid-area: curator; }
   #tonight-panel { grid-area: tonight; }
   #moments-panel { grid-area: moments; }
   #last-played-panel { grid-area: last; }

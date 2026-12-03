@@ -112,3 +112,22 @@ async def page_listing(client: Any, url: str, *, headers: dict, params: Optional
     async for page in walk_pages(fetch, page_size=page_size, max_items=max_items):
         out.items.extend(page)
     return out
+
+
+async def items_by_key(client: Any, plex_url: str, headers: dict, keys: list,
+                       batch: int = 50) -> dict:
+    """{ratingKey: metadata} of what Plex holds under each key today, asked
+    ``batch`` keys per request (``/library/metadata/1,2,3``). A key Plex no
+    longer has is absent; an answer other than 200 or 404 raises."""
+    out: dict = {}
+    for i in range(0, len(keys), batch):
+        r = await client.get(f"{plex_url}/library/metadata/{','.join(keys[i:i + batch])}",
+                             headers={**headers, "Accept": "application/json"})
+        if r.status_code == 404:
+            continue
+        if r.status_code != 200:
+            raise RuntimeError(f"Plex answered {r.status_code}")
+        for m in (r.json().get("MediaContainer") or {}).get("Metadata") or []:
+            if m.get("ratingKey"):
+                out[str(m["ratingKey"])] = m
+    return out
