@@ -61,12 +61,15 @@ def _configured(service: str) -> str:
         return f"{s.opensubtitles_key}|{user}" if s.opensubtitles_key and user else ""
     if service == "plex":
         return s.effective_plex_token or ""
-    if service == "lastfm":              # a paused key is still the configured one
-        return s._key("lastfm", s.LASTFM_API_KEY, even_paused=True)
     if service in ("tmdb", "omdb", "mal", "listenbrainz", "fanart"):
         return getattr(s, f"{service}_key") or ""
-    attr = {"soulsync": "SOULSYNC_API_KEY", "shoko": "SHOKO_API_KEY", "jellyfin": "JELLYFIN_API_KEY"}.get(service)
-    return plain(getattr(s, attr, None)) if attr else ""
+    # Last.fm by its raw field: settings.lastfm_key reads "" while it is
+    # paused, and a paused key is still the configured one.
+    attr = {"soulsync": "SOULSYNC_API_KEY", "shoko": "SHOKO_API_KEY", "jellyfin": "JELLYFIN_API_KEY",
+            "lastfm": "LASTFM_API_KEY"}.get(service)
+    if not attr or not s.service_on(service):
+        return ""
+    return plain(getattr(s, attr, None))
 
 
 def _fingerprint(service: str):
