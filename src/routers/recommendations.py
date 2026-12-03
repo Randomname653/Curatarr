@@ -30,7 +30,6 @@ from src.config import settings
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import UA, tls_context
-from src.services import key_health
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -376,18 +375,16 @@ async def _fetch_tmdb(
                        title, year)
         return True
 
+    # Through the enricher's _tmdb_get: its 16-call cap, 429/5xx read as
+    # transient, a refused key told to the bell (API audit review, 2026-12-03).
+    from src.services.media_enricher import TMDBTransientError, _tmdb_get
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
             if tmdb_id:
                 # Deterministic path — query the exact entry by ID.
-                r = await client.get(
-                    f"https://api.themoviedb.org/3/{media_type}/{tmdb_id}",
-                    params={"api_key": tmdb_key}, headers=UA,
-                )
-                await key_health.note_status("tmdb", r.status_code)
-                if r.status_code != 200:
+                _entry = await _tmdb_get(client, f"/{media_type}/{tmdb_id}")
+                if not _entry:
                     return None, None
-                _entry = r.json()
                 if _wrong_work(_entry):
                     return None, None
                 poster, synopsis = _from_entry(_entry)
@@ -398,13 +395,9 @@ async def _fetch_tmdb(
             # TMDB's /find before falling back to the fuzzy title search.
             # /find returns the TMDB entry directly — still deterministic.
             if tvdb_id and media_type == "tv":
-                rf = await client.get(
-                    f"https://api.themoviedb.org/3/find/{tvdb_id}",
-                    params={"api_key": tmdb_key, "external_source": "tvdb_id"}, headers=UA,
-                )
-                await key_health.note_status("tmdb", rf.status_code)
-                if rf.status_code == 200:
-                    tv_results = rf.json().get("tv_results", [])
+                found = await _tmdb_get(client, f"/find/{tvdb_id}", {"external_source": "tvdb_id"})
+                if found:
+                    tv_results = found.get("tv_results", [])
                     if tv_results:
                         poster, synopsis = _from_entry(tv_results[0])
                         _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
@@ -413,22 +406,18 @@ async def _fetch_tmdb(
 
             # Fallback path — title search. Year-aware when available so
             # franchise entries don't collapse onto results[0].
-            params = {"api_key": tmdb_key, "query": title, "page": 1}
+            params = {"query": title, "page": 1}
             if year:
                 params["year" if media_type == "movie" else "first_air_date_year"] = year
-            r = await client.get(
-                f"https://api.themoviedb.org/3/search/{media_type}",
-                params=params, headers=UA,
-            )
-        await key_health.note_status("tmdb", r.status_code)
-        if r.status_code != 200:
-            return None, None
-        results = r.json().get("results", [])
+            hits = await _tmdb_get(client, f"/search/{media_type}", params)
+        results = (hits or {}).get("results", [])
         if not results:
             return None, None
         poster, synopsis = _from_entry(results[0])
         _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
         return poster, synopsis
+    except TMDBTransientError:
+        return None, None              # throttled, down or key refused: not kept, asked again
     except Exception as e:
         log_topup_failure(logger, "[recs] tmdb poster", title, e)
         return None, None

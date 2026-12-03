@@ -47,7 +47,7 @@ The pattern behind most bugs: a client sorts an answer into the wrong bucket.
 - ✅ #423 One User-Agent, defined once in `http_client` with the running version (`Curatarr/<version> (+repo url)`, and `Curatarr v<version>` for OpenSubtitles), on every outside call; Plex and the LAN apps keep httpx's default (local, no etiquette asked).
 - ✅ #423 AniList: the live limit is 30/min; we pace at 80/min and never read `X-RateLimit-*`; `reception.py` bypasses the limiter.
 - ✅ #423 MusicBrainz: honours Retry-After (2-60 s pause); the UA carries the real version.
-- TMDB: ✅ #423 one details call with `append_to_response` instead of four; the raw call sites send the UA and tell the bell about a refused key. Open: they still bypass the shared semaphore and 429 handling (posters, search, /find).
+- TMDB: ✅ #423 one details call with `append_to_response` instead of four; the poster, /find, trending, match-search and library-sorting calls go through the shared `_tmdb_get` (16-call cap, 429/5xx transient, a refused key to the bell). The Wrap-Up stills keep their own call (the images endpoint must not get `language=en-US`, which would add backdrops with text) and tell the bell themselves.
 - ✅ #423 Conditional downloads (ETag / If-Modified-Since) for anime-offline-database (60 MB) and anime-lists; a failed offline-db download rests 6 h. The update check honours GitHub's rate-limit headers instead (open: ETag there).
 - Open: Plex: page the big library and ratings listings; consistent `X-Plex-*` headers (touches the sync, its own PR).
 - ✅ #423 arr: a read retries 502/503/504 twice (2 s, 4 s); the API key in the X-Api-Key header everywhere. The unused Tautulli client (wrong `action=` parameter, never called) is gone.

@@ -1692,16 +1692,14 @@ async def match_candidates(
     # 2. TMDB for movies and shows (anime too — many are on TMDB as tv).
     mt = "movie" if category == "movie" else "tv"
     if settings.tmdb_key and category != "music":
-        params = {"api_key": settings.tmdb_key, "query": title, "page": 1}
+        params = {"query": title, "page": 1}
         if year:
             params["year" if mt == "movie" else "first_air_date_year"] = year
         try:
+            from src.services.media_enricher import _tmdb_get
             async with _hx.AsyncClient(verify=tls_context(), timeout=10) as c:
-                from src.services.http_client import UA
-                r = await c.get(f"https://api.themoviedb.org/3/search/{mt}", params=params, headers=UA)
-            from src.services import key_health
-            await key_health.note_status("tmdb", r.status_code)
-            results = (r.json().get("results") or [])[:8] if r.status_code == 200 else []
+                hits = await _tmdb_get(c, f"/search/{mt}", params)
+            results = ((hits or {}).get("results") or [])[:8]
         except Exception as e:
             logger.warning("[match] candidate search failed for %r: %s", title, e)
             results = []

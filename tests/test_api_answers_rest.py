@@ -219,6 +219,15 @@ check("... and the bell says TMDB refuses the key", notices() == ["TMDB refuses 
 handler["fn"] = lambda req: httpx.Response(200, json={"id": 4242, "title": "Paper Moths", "poster_path": None})
 run(recs._fetch_tmdb("Paper Moths", "movie", tmdb_id=4243))
 check("... and the next answer clears it", notices() == [])
+recs._TMDB_CACHE.clear()
+handler["fn"] = lambda req: httpx.Response(429, json={"status_code": 25}, headers={"Retry-After": "3"})
+check("a throttled poster lookup -> no picture now, nothing kept",
+      run(recs._fetch_tmdb("Paper Moths", "movie")) == (None, None) and not recs._TMDB_CACHE)
+reset()
+handler["fn"] = lambda req: httpx.Response(200, json={"results": []})
+run(recs._fetch_tmdb("Paper Moths", "movie"))
+check("the poster search goes through the shared TMDB path (its language, the key once)",
+      calls and calls[-1][2].get("language") == "en-US" and calls[-1][2].get("api_key") == "tmdb-test-key")
 settings.TMDB_API_KEY = None
 recs._TMDB_CACHE.clear()
 

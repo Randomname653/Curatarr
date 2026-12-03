@@ -32,7 +32,7 @@ from src.database.models import (
     TasteVectorEntry, User,
     EncryptedTasteVector, ProtectedMedia, EpisodicMemory
 )
-from src.services.http_client import UA, tls_context
+from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -1127,15 +1127,14 @@ async def _get_trending(cat: str) -> list:
         paths = [("/trending/tv/week", {}), ("/tv/on_the_air", {})]
     titles: list = []
     try:
+        from src.services.media_enricher import TMDBTransientError, _tmdb_get
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             for path, extra in paths:
-                r = await client.get(f"https://api.themoviedb.org/3{path}",
-                                     params={"api_key": api_key, **extra}, headers=UA)
-                from src.services import key_health
-                await key_health.note_status("tmdb", r.status_code)
-                if r.status_code != 200:
+                try:
+                    page = await _tmdb_get(client, path, extra)
+                except TMDBTransientError:
                     continue
-                for it in (r.json().get("results") or []):
+                for it in ((page or {}).get("results") or []):
                     name = it.get("title") or it.get("name")
                     year = (it.get("release_date") or it.get("first_air_date") or "")[:4]
                     if not name:
