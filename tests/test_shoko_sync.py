@@ -302,6 +302,19 @@ check("a refused Shoko key reaches the bell",
 key_health._mem.clear()
 key_health._store({})
 
+# A 403 is one series this Shoko user may not see (tag restrictions), not a
+# refused key: the sync goes on and the bell stays quiet.
+restricted = DownShoko(fake, 403)
+
+
+async def _restricted():
+    async with shoko_client.new_client(httpx.MockTransport(restricted.handler)) as c:
+        sess = shoko_client.ShokoSession(c, KEY_OWNER, settings.SHOKO_URL)
+        return await shoko_sync.sync_user(sess, FakeAdapter(ITEMS), 1, now=later2 + shoko_sync.UNMATCHED_RETRY * 2)
+r403 = asyncio.run(_restricted())
+check("Shoko 403 on an item: the batch goes on, no stop", not r403.get("stopped"), r403)
+check("... and no key notice", key_health.notice_items() == [])
+
 # ── 8. pure helpers ──────────────────────────────────────────────────────────
 check.table("match_user", [
     ("plex username, any case", {"PlexUsernames": "X, DONDROID"}, False, 1),

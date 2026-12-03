@@ -114,10 +114,17 @@ class ShokoSession:
             return None
         if r.status_code == 404:
             return None
-        if r.status_code in (401, 403) and auth:
+        if r.status_code == 403:
+            # "Accessing Series/Episode is not allowed": one item this Shoko
+            # user may not see (tag restrictions), not a refused key - it
+            # stopped the sync at that play on every run (API audit review,
+            # 2026-12-03). Counts like a 404.
+            logger.info("[shoko] %s: not visible to this Shoko user", path)
+            return None
+        if r.status_code == 401 and auth:
             from src.services import key_health
-            await key_health.refused("shoko", f"HTTP {r.status_code}")
-            self.away = f"the key was refused (HTTP {r.status_code})"
+            await key_health.refused("shoko", "HTTP 401")
+            self.away = "the key was refused (HTTP 401)"
             return None
         if r.status_code != 200:
             logger.info("[shoko] %s -> HTTP %d", path, r.status_code)
