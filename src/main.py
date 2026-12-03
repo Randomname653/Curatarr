@@ -27,6 +27,9 @@ logger = logging.getLogger("curatarr")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # A default thread pool the slow-request log can measure (runner.py).
+    from src.database.runner import install_default_executor
+    install_default_executor(asyncio.get_running_loop())
     # A PC set up as the NAS's card lender (PC_AGENT_ONLY) must not run a
     # second Curatarr: two schedulers against one Plex and the same arrs
     # write playlists, watchlists and deletions twice. Refused before

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -72,17 +73,35 @@ def _get_reader() -> ThreadPoolExecutor:
         return _reader
 
 
+# The default pool, installed by us so it can be measured: uvloop (what
+# uvicorn runs on Linux) keeps its own out of reach, and every slow-log
+# line on the NAS said "default pool idle" while it was full (2026-12-03).
+_default: ThreadPoolExecutor | None = None
+
+
+def install_default_executor(loop: asyncio.AbstractEventLoop) -> ThreadPoolExecutor:
+    """Give the loop a default pool this module can see. Same size as
+    asyncio's own (min(32, cpu + 4)). Called once at startup."""
+    global _default
+    _default = ThreadPoolExecutor(max_workers=min(32, (os.cpu_count() or 1) + 4),
+                                  thread_name_prefix="asyncio-default")
+    loop.set_default_executor(_default)
+    return _default
+
+
 def pool_stats() -> str:
     """Queue depth of both read pools, for the slow-request log line."""
     def one(ex) -> str:
         if ex is None:
-            return "idle"
+            return "not started"
         q = getattr(getattr(ex, "_work_queue", None), "qsize", lambda: -1)()
         return f"{len(getattr(ex, '_threads', ()))} threads, {q} queued"
-    try:
-        default = getattr(asyncio.get_running_loop(), "_default_executor", None)
-    except RuntimeError:
-        default = None
+    default = _default
+    if default is None:
+        try:
+            default = getattr(asyncio.get_running_loop(), "_default_executor", None)
+        except RuntimeError:
+            default = None
     return f"default pool {one(default)}; request pool {one(_reader)}"
 
 

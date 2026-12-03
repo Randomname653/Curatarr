@@ -225,6 +225,7 @@ Condensed release history, newest first.
   have their own threads. Before, they waited behind an enrichment run or a music import, and
   Wrap-Up could take minutes to load (#419).
 - **Fixed:** "Something else" and "Not now" on the home page's Tonight and moment cards keep keyboard focus instead of dropping it to the top of the page (#420).
+- The slow-request log line shows how full the default thread pool is on Linux too; with uvloop it always said "idle" (#422).
 
 ---
 
