@@ -106,6 +106,14 @@ function _switch(entry) {
   const start = Math.max(0, +entry.start || 0);
   deck.a.addEventListener('loadedmetadata', () => { try { deck.a.currentTime = start; } catch { /* not seekable yet */ } },
     {once: true});
+  // A song that runs out starts again from its start point: the clip often
+  // begins at the last chorus, and the slides after it had no music at all
+  // (they keep "what plays", and nothing did).
+  deck.a.onended = () => {
+    if (snd.cur !== deck || snd.quiet || !soundOn()) return;
+    try { deck.a.currentTime = start; } catch { /* not seekable */ }
+    deck.a.play().catch(() => { /* the next tap tries again */ });
+  };
   deck.a.src = `${entry.url}#t=${start}`;
   deck.g.gain.value = 0;
   deck.a.play().then(() => _ramp(deck.g, VOL, FADE_IN_S)).catch(() => { /* blocked: retrySound() on the next tap */ });

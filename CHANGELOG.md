@@ -277,6 +277,14 @@ Condensed release history, newest first.
   one episode stopped early. "Gone silent" no longer fires for a genre whose artists still play.
   A new genre for someone who plays everything is replaced by a genre coming back after a long
   pause. In a blind comparison with the old messages the new ones won 12 of 12.
+- **Fixed:** Wrap-Up, after an audit of its timing, matching and display. The rolling month and
+  the year in December are rewritten once a week again, not every night, and no longer say "your
+  numbers moved" when nothing was played. The story's opening song is your most played one also
+  when most of its plays came from a Spotify import, and the music no longer falls silent when a
+  song ends. A media tab shows every chapter of its medium (rituals, night series, moods were
+  missing), switching tabs quickly cannot show one medium's numbers under another's name, and the
+  curator's text is no longer sent back for a library title that is also an everyday word, for
+  the year of the period, or for a German date.
 
 ---
 

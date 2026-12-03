@@ -24,7 +24,7 @@ export function dwellMs(html) {
   return Math.min(DWELL_MAX_MS, Math.max(DWELL_MIN_MS, DWELL_BASE_MS + words * DWELL_PER_WORD_MS));
 }
 const REDUCED = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : {matches: false};
-const HOLD_MS = 400;
+const HOLD_MS = 400, QUIZ_NEXT_MS = 1800;
 const st = {slides: [], i: 0, timer: null, paused: false, el: null, data: null, answered: null, downAt: 0,
             left: null, startedAt: 0, tap: null, hiddenPause: false, plan: null, playing: null, npTimer: null,
             spotK: -1, spotTimer: null};
@@ -610,7 +610,9 @@ function build(d) {
   }
   const rt = s?.roast_and_toast;
   if (rt?.roast && rt?.toast) {
-    out.push({cls: 'pair', pal: 'amber', share: rt.toast,
+    // no share line: the toast is the story's body text, which may quote the
+    // member's own words or name what the household named (the rule above)
+    out.push({cls: 'pair', pal: 'amber', share: '',
       html: `<div class="wus-roast"><div class="wus-eyebrow">${th('story.roast')}</div><p class="wus-text">${_s(rt.roast)}</p></div>
         <div class="wus-toast"><div class="wus-eyebrow">${th('story.toast')}</div><p class="wus-text">${_s(rt.toast)}</p></div>`});
   }
@@ -683,6 +685,7 @@ function _show(dir) {
   clearTimeout(st.timer);
   st.left = null;
   const sl = st.slides[st.i];
+  if (sl.cls !== 'quiz') st.quizDone = true;      // back on the quiz later: it waits for a tap
   const dwell = sl.dwell || dwellMs(sl.html);
   const bars = el.querySelector('.wus-bars');
   _vars(bars, {'--dwell': `${dwell}ms`});
@@ -932,6 +935,9 @@ function _hold(on) {
   } else if (!st.slides[st.i]?.hold && !REDUCED.matches && st.left != null) {
     st.startedAt = Date.now();
     st.timer = setTimeout(nextWrapupSlide, st.left);
+  } else if (sl?.cls === 'quiz' && st.answered != null && !st.quizDone) {
+    // a touch right after the answer took the advance with it
+    st.timer = setTimeout(nextWrapupSlide, QUIZ_NEXT_MS);
   }
 }
 
@@ -985,6 +991,13 @@ export function shareLayout(share, measure, {maxWidth = SHARE_W - 192, maxHeight
       rest = rest.slice(n);
     }
     out.push(rest);
+  }
+  // more than the picture holds even at the smallest size: it ends with an
+  // ellipsis rather than run over the wordmark and off the edge
+  const max = Math.max(1, Math.floor(maxHeight / (px * lead)));
+  if (out.length > max) {
+    out.length = max;
+    out[max - 1] = `${out[max - 1].replace(/[\s.,;:–-]+$/, '')}…`;
   }
   return {size: px, lines: out};
 }
@@ -1103,6 +1116,9 @@ export function playStory(data) {
     retrySound();                 // the browser said no to sound before: a tap lets it
   });
   el.addEventListener('pointerup', () => _hold(false));
+  // a touch the system took over (a scroll, a gesture) ends the hold too:
+  // without it the story stayed paused until the next tap, which then skipped
+  el.addEventListener('pointercancel', () => _hold(false));
   // The watermark: a screenshot of a slide says where it came from.
   frame.appendChild(brandMark('wus-mark'));
   document.body.appendChild(el);
@@ -1156,5 +1172,6 @@ export function answerWrapupStory(i) {
   haptic(st.answered === 0 ? 'medium' : 'light');
   _quizResult();
   clearTimeout(st.timer);
-  st.timer = setTimeout(nextWrapupSlide, 1800);
+  st.quizDone = false;
+  st.timer = setTimeout(nextWrapupSlide, QUIZ_NEXT_MS);
 }

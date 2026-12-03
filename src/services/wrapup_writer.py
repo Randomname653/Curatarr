@@ -270,13 +270,57 @@ def _word_value(phrase: str) -> float:
     return total + cur + (0.5 if half else 0)
 
 
+# The same in German, from thirteen up (0-12 are free anyway, and "ein" is an
+# article): "neunzig Stunden", "dreihundertzwanzig", "zweitausend". A German
+# story's spelled-out number went unread, so an invented one passed.
+_DE_ONES = {w: i for i, w in enumerate("ein zwei drei vier fünf sechs sieben acht neun".split(), start=1)}
+_DE_ONES["eins"] = 1
+_DE_TEENS = {"zehn": 10, "elf": 11, "zwölf": 12, "dreizehn": 13, "vierzehn": 14, "fünfzehn": 15,
+             "sechzehn": 16, "siebzehn": 17, "achtzehn": 18, "neunzehn": 19}
+_DE_TENS = {"zwanzig": 20, "dreißig": 30, "dreissig": 30, "vierzig": 40, "fünfzig": 50, "sechzig": 60,
+            "siebzig": 70, "achtzig": 80, "neunzig": 90}
+_O = "|".join(sorted(_DE_ONES, key=len, reverse=True))
+_T = "|".join(_DE_TENS)
+_DE_SM = rf"(?:(?:(?:{_O})und)?(?:{_T})|{'|'.join(_DE_TEENS)}|{_O})"
+_DE_H = rf"(?:(?:{_O})?hundert(?:und)?(?:{_DE_SM})?)"
+_DE_WORDNUM = re.compile(
+    rf"\b(?:(?:{_DE_H}|{_DE_SM})?tausend(?:{_DE_H}|{_DE_SM})?|{_DE_H}|(?:(?:{_O})und)?(?:{_T})"
+    rf"|{'|'.join(w for w, i in _DE_TEENS.items() if i >= 13)})\b", re.I)
+
+
+def _de_small(s: str) -> int:
+    if not s:
+        return 0
+    if s in _DE_TEENS or s in _DE_ONES:
+        return _DE_TEENS.get(s) or _DE_ONES[s]
+    m = re.fullmatch(rf"(?:({_O})und)?({_T})", s)
+    return (_DE_ONES.get(m.group(1), 0) + _DE_TENS[m.group(2)]) if m else 0
+
+
+def _de_hundreds(s: str) -> int:
+    if "hundert" not in s:
+        return _de_small(s)
+    head, rest = s.split("hundert", 1)
+    return _DE_ONES.get(head, 1) * 100 + _de_small(rest[3:] if rest.startswith("und") else rest)
+
+
+def _de_value(word: str) -> int:
+    w, total = word.lower(), 0
+    if "tausend" in w:
+        head, w = w.split("tausend", 1)
+        total = (_de_hundreds(head) or 1) * 1000
+    return total + _de_hundreds(w)
+
+
 def spell_out_to_digits(text: str) -> str:
     """"ninety-five hours" → "95 hours", "a hundred" → "100", "a dozen" →
-    "12", "two and a half days" → "2.5 days", "twice" → "2"."""
+    "12", "two and a half days" → "2.5 days", "twice" → "2"; German from
+    thirteen up: "neunzig Stunden" → "90 Stunden"."""
     def rep(m):
         v = _word_value(m.group(0))
         return str(int(v)) if v == int(v) else str(v)
-    return _WORDNUM.sub(rep, text or "")
+    out = _WORDNUM.sub(rep, text or "")
+    return _DE_WORDNUM.sub(lambda m: str(_de_value(m.group(0))), out)
 
 
 def numerals(text: str) -> set:
@@ -287,10 +331,12 @@ def numerals(text: str) -> set:
 # needs a cited value above 100, "dozens of" one of at least 24. The bound is
 # checked against the card's own values, never against a number that merely
 # appears on it (a share of 100% does not make "over a hundred hours" true).
-_OVER = re.compile(r"\b(?:just\s+)?(?:over|more\s+than|above|upwards\s+of|in\s+excess\s+of|north\s+of)"
-                   r"\s+(\d+(?:[.,]\d+)*)", re.I)
-_PLURAL = re.compile(r"\b(dozens|hundreds|thousands|millions)\s+(?:and\s+\w+\s+)?of\b", re.I)
-_PLURAL_MIN = {"dozens": 24, "hundreds": 200, "thousands": 2000, "millions": 2_000_000}
+_OVER = re.compile(r"\b(?:just\s+)?(?:over|more\s+than|above|upwards\s+of|in\s+excess\s+of|north\s+of"
+                   r"|über|mehr\s+als|oberhalb\s+von)\s+(\d+(?:[.,]\d+)*)", re.I)
+_PLURAL = re.compile(r"\b(?:(dozens|hundreds|thousands|millions)\s+(?:and\s+\w+\s+)?of"
+                     r"|(dutzende|hunderte|tausende)n?)\b", re.I)
+_PLURAL_MIN = {"dozens": 24, "hundreds": 200, "thousands": 2000, "millions": 2_000_000,
+               "dutzende": 24, "hunderte": 200, "tausende": 2000}
 
 
 def _claims(text: str) -> tuple:
@@ -305,10 +351,32 @@ def _claims(text: str) -> tuple:
     t = _OVER.sub(over, t)
 
     def plural(m):
-        bounds.append((_PLURAL_MIN[m.group(1).lower()], False, m.group(0)))
+        bounds.append((_PLURAL_MIN[(m.group(1) or m.group(2)).lower()], False, m.group(0)))
         return " "
     t = _PLURAL.sub(plural, t)
     return numerals(t), bounds
+
+
+def _holds(bound: float, strict: bool, values: list, allowed: set) -> bool:
+    """Whether a bound stands on the card: a value past it - or the bound's
+    own number is the card's ("90 hours over 26 weeks" says 26, it claims
+    nothing above it)."""
+    n = str(int(bound)) if bound == int(bound) else str(bound)
+    return n in allowed or any(v > bound if strict else v >= bound for v in values)
+
+
+_ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+
+
+def _date_parts(slots: dict) -> set:
+    """The day, month and year of every date a card carries, as numbers of
+    their own: "am 14. Oktober" is the card's "2026-10-14", which a German
+    claim writes "14.10.2026" - one token, so the 14 was "not on the card"."""
+    out = set()
+    for v in (slots or {}).values():
+        for y, m, d in _ISO_DATE.findall(str(v)):
+            out |= {y, str(int(m)), str(int(d))}
+    return out
 
 
 def _values(numbers: set) -> list:
@@ -339,7 +407,10 @@ def evidence(cards: list, picks: dict) -> dict:
     for c in cards:
         blob = " ".join([_strip_titles(c["claim"], c["refs"]), *[str(v) for v in c["values"].values()],
                          *[r for v in c["say"].values() for r in v]])
-        out[c["id"]] = {"numbers": numerals(blob), "titles": {r.lower() for r in c["refs"]},
+        out[c["id"]] = {"numbers": numerals(blob) | _date_parts(c.get("slots")),
+                        # a date's year is no amount: "over 100 episodes" stood on the 2026 of a day
+                        "years": {y for v in (c.get("slots") or {}).values() for y, _m, _d in _ISO_DATE.findall(str(v))},
+                        "titles": {r.lower() for r in c["refs"]},
                         "names": set(c["refs"])}
     for uid, p in picks.items():
         title = p.get("title") or ""
@@ -387,7 +458,7 @@ STORY_FMT = 2
 
 
 def check_section(text: str, headline: str, own: list, ev: dict, known_titles: list,
-                  placeholders=()) -> list:
+                  placeholders=(), free=()) -> list:
     """The faults of one written section. Strict on truth: each sentence's
     numerals must be its cited cards' (or the section's own card's), and a
     library title it names must be on one of them; no machine name of a
@@ -403,14 +474,15 @@ def check_section(text: str, headline: str, own: list, ev: dict, known_titles: l
     if len(text) > _TEXT_MAX:
         faults.append(f"too long ({len(text)} characters, at most {_TEXT_MAX})")
     own_ev = [ev[i] for i in own if i in ev]
-    allowed_own = set().union(*(e["numbers"] for e in own_ev)) | _small()
+    # ``free``: numbers any sentence may say - the period's own year
+    allowed_own = set().union(*(e["numbers"] for e in own_ev)) | _small() | set(free)
     own_names = set().union(*(e.get("names", ()) for e in own_ev))
-    own_values = _values(set().union(*(e["numbers"] for e in own_ev)))
+    own_values = _values(set().union(*(e["numbers"] - e.get("years", set()) for e in own_ev)))
     exact, bounds = _claims(_strip_titles(headline, own_names))
     for n in exact - allowed_own:
         faults.append(f"the headline's number {n} is not on the card")
     for b, strict, phrase in bounds:
-        if not any(v > b if strict else v >= b for v in own_values):
+        if not _holds(b, strict, own_values, allowed_own):
             faults.append(f"the headline's \"{phrase}\" is more than the card has")
     for sent, cites in _sentences(text):
         cites = cites or [i for i in own if i in ev]
@@ -422,22 +494,23 @@ def check_section(text: str, headline: str, own: list, ev: dict, known_titles: l
             faults.append(f"cites {', '.join(unknown)}, which is not a card")
             continue
         bare = _CITE.sub("", sent)
-        allowed = set().union(*(ev[c]["numbers"] for c in cites)) | _small()
+        allowed = set().union(*(ev[c]["numbers"] for c in cites)) | _small() | set(free)
         names = set().union(*(ev[c].get("names", ()) for c in cites)) | own_names
         exact, bounds = _claims(_strip_titles(bare, names))
         for n in exact - allowed:
             faults.append(f"the number {n} is not on {', '.join(cites)}: \"{bare.strip()[:80]}\"")
         for b, strict, phrase in bounds:
-            if not any(v > b if strict else v >= b
-                       for v in _values(set().union(*(ev[c]["numbers"] for c in cites)))):
+            if not _holds(b, strict, _values(set().union(
+                    *(ev[c]["numbers"] - ev[c].get("years", set()) for c in cites))), allowed - set(free)):
                 faults.append(f"\"{phrase.strip()}\" is more than {', '.join(cites)} has: "
                               f"\"{bare.strip()[:80]}\"")
         titles = set().union(*(ev[c]["titles"] for c in cites)) | set().union(
             *(ev[i]["titles"] for i in own if i in ev))
-        low = bare.lower()
+        # As the title is written: "the community gives it 6.4" does not name
+        # the series Community, nor "lost count" the series Lost - read without
+        # case, a library with such a title failed every sentence with the word.
         for t in known_titles:
-            tl = t.lower()
-            if len(tl) >= 4 and tl not in titles and re.search(rf"(?<!\w){re.escape(tl)}(?!\w)", low):
+            if len(t) >= 4 and t.lower() not in titles and re.search(rf"(?<!\w){re.escape(t)}(?!\w)", bare):
                 faults.append(f"names {t} without citing the card that has it")
     return faults
 
@@ -769,6 +842,10 @@ async def write(facts: dict, sheet: str, idx: dict, cards: list, *, quotes: list
     own.update({"ROAST": [edit["roast"]], "TOAST": [edit["toast"]],
                 "NEXT": [edit["next_pick"]] if edit.get("next_pick") else []})
     ev = evidence(cards, picks)
+    # "Your 2026": the year of the period is no claim of a card
+    per = facts.get("period") or {}
+    free = {y for y in re.findall(r"(?<!\d)(?:19|20)\d{2}(?!\d)",
+                                  " ".join(str(per.get(k) or "") for k in ("key", "start", "end")))}
     # The background sheet is English (facts as the code names them); a story
     # in another language gets only its cards, already in that language - an
     # English line in the brief was copied into the German text.
@@ -782,7 +859,7 @@ async def write(facts: dict, sheet: str, idx: dict, cards: list, *, quotes: list
             head, text = parsed.get(s, ("", ""))
             text = fix_style(tuck_cites(text), names, lang)
             head = fix_style(head, names, lang)
-            faults = check_section(text, head, own[s], ev, known_titles, slots) if text else ["missing"]
+            faults = check_section(text, head, own[s], ev, known_titles, slots, free) if text else ["missing"]
             out[s] = (head, text, faults)
         return out
 
@@ -835,10 +912,23 @@ async def write(facts: dict, sheet: str, idx: dict, cards: list, *, quotes: list
 def assemble(edit: dict, written: dict, sources: dict, cards_by_id: dict, idx: dict) -> dict:
     """The v2 story — slides — plus the v1 shape the current page reads
     (chapters, roast and toast, the hook), so both render from one answer."""
-    by_title = {v["title"].lower(): k for k, v in (idx.get("items") or {}).items()}
+    items = idx.setdefault("items", {})
+    by_title = {v["title"].lower(): k for k, v in items.items()}
 
     def trefs(card):
-        return [by_title[r.lower()] for r in (card or {}).get("refs", []) if r.lower() in by_title]
+        # Every title a card names is a title of the story: the fact sheet
+        # numbers only its own lines' titles, so a ritual's, a night series'
+        # or a month's title had no ref - no cover, no music, no medium.
+        out, kind = [], (card or {}).get("media_type")
+        for r in (card or {}).get("refs", []):
+            ref = by_title.get(r.lower())
+            if ref is None:
+                ref = by_title[r.lower()] = f"T{len(items) + 1}"
+                items[ref] = {"title": r, "media_type": kind, "poster": None}
+            elif kind and len(card["refs"]) == 1 and not items[ref].get("media_type"):
+                items[ref]["media_type"] = kind
+            out.append(ref)
+        return out
 
     slides = []
     for cid in edit["arc"]:
@@ -846,6 +936,7 @@ def assemble(edit: dict, written: dict, sources: dict, cards_by_id: dict, idx: d
         card = cards_by_id[cid]
         slides.append({"id": cid, "beat": card["slide"], "kind": card["kind"], "headline": head,
                        "text": strip_cites(text), "item_refs": trefs(card), "source": sources[cid],
+                       "media_type": card.get("media_type"),
                        "score": card["score"], **({"private": True} if card.get("private") else {})})
     roast, toast = strip_cites(written["ROAST"][1]), strip_cites(written["TOAST"][1])
     nxt = strip_cites(written.get("NEXT", ("", ""))[1]) if "NEXT" in written else ""

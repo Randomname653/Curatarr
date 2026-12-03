@@ -97,7 +97,10 @@ class Period:
             return self.prev
         if self.key.startswith("year:"):
             y = self.start.year - 1
-            return datetime(y, 1, 1), self.end.replace(year=y)
+            try:
+                return datetime(y, 1, 1), self.end.replace(year=y)
+            except ValueError:              # 29 February: the year before has none
+                return datetime(y, 1, 1), self.end.replace(year=y, day=28)
         return self.start - (self.end - self.start), self.start
 
 
@@ -509,6 +512,12 @@ def facts_hash(facts: dict) -> str:
     time of computation and anything decorative attached afterwards."""
     core = {k: v for k, v in facts.items()
             if k not in ("generated_at", "facts_hash", "drift", "river", "posters", "extras")}
+    # The window's own clock readings are no number of the story: an open
+    # period ends "now", so they made every recompute a new hash - the page
+    # said "your numbers moved" for good and the nightly pass rewrote the
+    # story every night (audit 2026-12-03).
+    if isinstance(core.get("period"), dict):
+        core["period"] = {k: v for k, v in core["period"].items() if k not in ("start", "end")}
     return hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode(),
                         usedforsecurity=False).hexdigest()
 

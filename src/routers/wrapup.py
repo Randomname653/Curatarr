@@ -62,6 +62,9 @@ def poster_wants(facts: dict) -> dict:
     for key in ("in_48h", "deepest_sitting"):
         x = (facts.get("binge") or {}).get(key) or {}
         add(x.get("series"), x.get("media_type"))
+    # the narrative cards' titles (services/wrapup_narrative): their slides
+    for x in (facts.get("ritual"), facts.get("night_shift"), *(facts.get("of_the_month") or [])):
+        add((x or {}).get("title"), (x or {}).get("media_type"))
     cu = facts.get("curatarr") or {}
     d = cu.get("dust_collector") or {}
     add(d.get("title"), d.get("media_type"), d.get("tmdb_id"))

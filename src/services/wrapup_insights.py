@@ -152,12 +152,14 @@ def say_days(d) -> list:
     de = _de()
     out = say_count(d, "days" if d != 1 else "day")
     words = _WORDS_DE if de else _WORDS
-    if d >= 330:
-        years = d / 365
+    if d > 365:
+        # "over" what it really is over: 330 days were "over a year" and 600
+        # days "over one years" (audit 2026-12-03)
+        years = d // 365
         if de:
-            out.append("über ein Jahr" if years < 1.5 else f"über {words.get(int(years), int(years))} Jahre")
+            out.append("über ein Jahr" if years < 2 else f"über {words.get(years, years)} Jahre")
         else:
-            out.append("over a year" if years < 1.5 else f"over {words.get(int(years), int(years))} years")
+            out.append("over a year" if years < 2 else f"over {words.get(years, years)} years")
     elif d >= 50:
         out.append(f"{words.get(round(d / 30), round(d / 30))} {'Monate' if de else 'months'}")
     elif d >= 14:

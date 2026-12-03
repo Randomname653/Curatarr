@@ -38,6 +38,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 CLIP_S = 20                         # the window searched for the loudest part
+MIN_TAIL_S = 45                     # what is left of the song from where it starts, at least
 LINK_TTL_S = 2 * 3600
 _RESOLVED_TTL_S = 6 * 3600
 _MAX_TRACKS = 40
@@ -71,7 +72,7 @@ def loudest_start(levels: list, duration_s: float, clip_s: float = CLIP_S) -> fl
         run += levels[i + w - 1] - levels[i - 1]
         if run > best:
             best, at = run, i
-    return round(at * step, 1)
+    return round(min(at * step, max(0.0, duration_s - MIN_TAIL_S)), 1)
 
 
 def quarter_start(duration_s: float) -> float:
@@ -84,6 +85,19 @@ def quarter_start(duration_s: float) -> float:
 def _server_key(value) -> Optional[str]:
     v = str(value or "")
     return v if (_PLEX_KEY.fullmatch(v) or _JF_KEY.fullmatch(v)) else None
+
+
+def _key_sql(W):
+    """A play's item id when it can be the media server's. An import keeps
+    its own ("spotify:track:..."), and that sorts above every number: max()
+    over a song played from both picked the import's id, which the server
+    cannot play - the most played song had no sound and was not the hero
+    (audit 2026-12-03)."""
+    from sqlalchemy import case
+    return case((W.plex_item_id.notlike("%:%"), W.plex_item_id))
+
+
+HERO_TRIES = 5                 # the next most played, when the server lost the first
 
 
 def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
@@ -99,10 +113,11 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
     period = resolve_period(period_key, now, user_zone_by_id(user_id))
     types = scope_types(scope)
     base = (W.user_id == user_id, W.viewed_at >= period.start, W.viewed_at < period.end, a_play(W))
-    out: dict = {"hero": None, "artists": {}, "shows": {}, "films": {}, "ids": {}, "mbids": {}, "fanart": {}}
+    out: dict = {"hero": None, "hero_alts": [], "artists": {}, "shows": {}, "films": {}, "ids": {},
+                 "mbids": {}, "fanart": {}}
     with get_db_session() as db:
         if "music" in types:
-            rows = (db.query(W.title, W.series_title, func.max(W.plex_item_id), func.count())
+            rows = (db.query(W.title, W.series_title, func.max(_key_sql(W)), func.count())
                     .filter(*base, W.media_type == "music")
                     .group_by(W.title, W.series_title).order_by(func.count().desc())
                     .limit(_MAX_TRACKS * 3).all())
@@ -111,7 +126,10 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
                 if not key:
                     continue
                 track = {"key": key, "title": title, "artist": artist}
-                out["hero"] = out["hero"] or track
+                if out["hero"] is None:
+                    out["hero"] = track
+                elif len(out["hero_alts"]) < HERO_TRIES - 1:
+                    out["hero_alts"].append(track)
                 if artist and artist not in out["artists"] and len(out["artists"]) < _MAX_TRACKS:
                     out["artists"][artist] = track
             # the artist's MusicBrainz id, the one most of their plays carry
@@ -126,10 +144,12 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
                                    .group_by(W.series_title, W.artist_mbid)):
                     if MBID.fullmatch(str(mbid or "").lower()) and n > best.get(a, ("", 0))[1]:
                         best[a] = (str(mbid).lower(), n)
-                out["mbids"] = {a: m for a, (m, _n) in best.items()}
+                # in the order of the plays: fanart.tv is asked for the first few,
+                # and those were the first of the alphabet, not the most heard
+                out["mbids"] = {a: best[a][0] for a in names if a in best}
         video = [t for t in types if t in ("show", "anime")]
         if video:
-            rows = (db.query(W.series_title, func.max(W.plex_item_id), func.count())
+            rows = (db.query(W.series_title, func.max(_key_sql(W)), func.count())
                     .filter(*base, W.media_type.in_(video), W.series_title.isnot(None))
                     .group_by(W.series_title).order_by(func.count().desc()).limit(_MAX_SHOWS).all())
             for title, key, _n in rows:
@@ -137,7 +157,7 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
                     out["shows"][title] = key
         if "movie" in types:
             total = func.sum(func.coalesce(W.view_offset_ms, W.duration_ms, 0))
-            rows = (db.query(W.title, func.max(W.plex_item_id), total)
+            rows = (db.query(W.title, func.max(_key_sql(W)), total)
                     .filter(*base, W.media_type == "movie")
                     .group_by(W.title).order_by(total.desc()).limit(_MAX_FILMS).all())
             for title, key, _n in rows:
@@ -413,6 +433,10 @@ async def resolve(picks: dict, adapter=None) -> dict:
     try:
         async with adapter._client() as client:
             await asyncio.gather(*(one(client, j) for j in jobs))
+            for t in picks.get("hero_alts") or []:
+                if out["hero"]:
+                    break               # the server has the most played one
+                await one(client, ("hero", None, "track", t))
     except Exception as e:   # noqa: BLE001 - the server is away: what was found, or silence
         logger.debug("[wrapup-sound] soundtrack not resolved: %s", e)
         failed.append(f"{type(e).__name__}: {e}"[:200])

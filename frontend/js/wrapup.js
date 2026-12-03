@@ -71,13 +71,20 @@ const _poster = (f, title) => (f.posters || {})[title] || null;
 // Audiobookshelf open on the last finished period too. Once played or put
 // off, the member's own selection is back (services/wrapup_shelf).
 let _freshChecked = false;
+let _loadSeq = 0;
 
 export async function loadWrapup() {
   const el = document.getElementById('wrapup-content');
   if (!el) return;
   if (!wu.data) el.innerHTML = skeletonHtml(t('wrapup.loading'), {kind: 'tiles'});
+  // The newest request wins: a medium's first open can take long, and its
+  // answer arriving after the next tab's put Anime's numbers under the Music
+  // chip - with Write, Ask and the playlist then acting on Music.
+  const seq = ++_loadSeq;
   try {
-    wu.data = await api(`/api/wrapup?scope=${encodeURIComponent(wu.scope)}&period=${encodeURIComponent(_periodKey())}`);
+    const data = await api(`/api/wrapup?scope=${encodeURIComponent(wu.scope)}&period=${encodeURIComponent(_periodKey())}`);
+    if (seq !== _loadSeq) return;
+    wu.data = data;
     if (!_freshChecked) {
       _freshChecked = true;
       const fresh = wu.data.fresh;
@@ -718,7 +725,10 @@ function _follow(taskId) {
       clearInterval(wu.poll);
       if (st.status === 'error') toast(st.error || t('wrapup.could_not_finish'), 'danger');
       else if (st.status === 'skipped') toast(st.message || t('wrapup.not_enough'), 'info');
-      wu.data = await api(`/api/wrapup?scope=${encodeURIComponent(scope)}&period=${encodeURIComponent(key)}`);
+      const seq = ++_loadSeq;
+      const data = await api(`/api/wrapup?scope=${encodeURIComponent(scope)}&period=${encodeURIComponent(key)}`);
+      if (seq !== _loadSeq || key !== _periodKey() || scope !== wu.scope) return;   // moved on meanwhile
+      wu.data = data;
       wu.quizOpen = _quizDue();
       _render(!wu.quizOpen);
       if (st.status === 'done') haptic('medium');

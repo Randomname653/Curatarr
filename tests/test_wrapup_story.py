@@ -197,8 +197,9 @@ check("nothing stored → the month is due", st.due_wrapups(lambda s, p: None, d
       == [("all", "30d")])
 check("a fresh month is left alone outside the season",
       st.due_wrapups(lambda s, p: dict(fresh, story_at="2026-10-10T00:00:00"), datetime(2026, 10, 13)) == [])
-check("a story for older numbers is due", ("all", "30d") in st.due_wrapups(
-    lambda s, p: dict(fresh, story_at="2026-10-10T00:00:00", facts_hash="b"), datetime(2026, 10, 13)))
+check("a story for older numbers waits for its week too (a rolling window's numbers move daily)",
+      st.due_wrapups(lambda s, p: dict(fresh, story_at="2026-10-10T00:00:00", facts_hash="b"),
+                     datetime(2026, 10, 13)) == [])
 # The month just ended: written in its first days, on the member's clock, once.
 early = st.due_wrapups(lambda s, p: None, datetime(2026, 10, 31, 23, 30), local=datetime(2026, 11, 1, 0, 30))
 check("on the 1st of the member's month the month just ended is due (UTC still says October 31)",
