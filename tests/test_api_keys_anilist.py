@@ -197,6 +197,39 @@ me._ANILIST_MIN_INTERVAL = 0.75
 anilist["status"] = 200
 check("an answer is read", (run(media(77)) or {}).get("id") == 77)
 
+anilist["status"] = 403                   # AniList switched its API off
+check("'API disabled' (403) is no verdict (None)", run(media(77)) is None)
+check("... and AniList rests", me._anilist_resting())
+n = anilist["calls"]
+check("... while it rests nobody asks", run(media(77)) is None and anilist["calls"] == n)
+me._anilist_off_until = 0.0
+
+# The enricher's own calls: only a 404 by id is "not on AniList".
+_RealClient = httpx.AsyncClient
+
+
+class _AniMocked(_RealClient):
+    def __init__(self, *a, **k):
+        k.pop("verify", None)
+        super().__init__(*a, transport=httpx.MockTransport(anilist_fake), **k)
+
+httpx.AsyncClient = _AniMocked
+try:
+    got = {}
+    for code in (404, 403, 400, 500):
+        anilist["status"] = code
+        me._anilist_off_until = 0.0
+        me._anilist_backoff_until = 0.0
+        got[code] = (run(me.fetch_anilist_full(77)), run(me.search_anilist_by_title("Paper Lanterns")))
+finally:
+    httpx.AsyncClient = _RealClient
+    me._anilist_off_until = 0.0
+check("enricher: a dead id is {} ", got[404][0] == {})
+check("enricher: 403 / 400 / 500 by id are TRANSIENT, never a miss",
+      all(got[c][0] is me.TRANSIENT for c in (403, 400, 500)))
+check("enricher: a search answered 403 / 400 / 500 is TRANSIENT",
+      all(got[c][1] is me.TRANSIENT for c in (403, 400, 500)))
+
 # ── GraphQL errors in a 200 ─────────────────────────────────────────────────
 print("\n-- wrapup_openings._post --")
 gql = {"body": None, "status": 200}

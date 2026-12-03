@@ -2343,6 +2343,27 @@ def _anilist_note(headers) -> None:
             _anilist_backoff_until = max(_anilist_backoff_until, time.monotonic() + wait + 1.0)
 
 
+_anilist_off_until = 0.0     # monotonic: AniList said its API is switched off
+_ANILIST_OFF_REST_S = 600
+
+
+def _anilist_status(r) -> None:
+    """AniList answers 403 when it has switched its API off (an outage, per
+    its own considerations page). Every title would get the same answer:
+    rest ten minutes instead of recording them "not on AniList" (API audit
+    review, 2026-12-03)."""
+    global _anilist_off_until
+    if r.status_code == 403:
+        if not _anilist_resting():
+            logger.warning("AniList answered 403 (API switched off) - resting %d min",
+                           _ANILIST_OFF_REST_S // 60)
+        _anilist_off_until = time.monotonic() + _ANILIST_OFF_REST_S
+
+
+def _anilist_resting() -> bool:
+    return time.monotonic() < _anilist_off_until
+
+
 def _anilist_set_backoff(headers) -> float:
     """Parse Retry-After from a 429 response and set the module-level backoff.
 
@@ -3222,6 +3243,8 @@ query ($id: Int) {
 
 async def fetch_anilist_full(anilist_id: int) -> dict:
     """Fetch rich AniList data including tags, demographics, staff."""
+    if _anilist_resting():
+        return TRANSIENT
     try:
         await _anilist_wait()
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
@@ -3230,13 +3253,14 @@ async def fetch_anilist_full(anilist_id: int) -> dict:
                 json={"query": ANILIST_QUERY, "variables": {"id": anilist_id}},
             )
             _anilist_note(r.headers)
+            _anilist_status(r)
             if r.status_code == 429:
                 _anilist_set_backoff(r.headers)
                 return TRANSIENT          # throttled — not "no such id"
-            if r.status_code >= 500:
-                return TRANSIENT          # AniList down
+            if r.status_code == 404:
+                return {}                 # AniList's "Not Found.": the id is dead
             if r.status_code != 200:
-                return {}
+                return TRANSIENT          # down, switched off (403), a query error (400)
             media = r.json().get("data", {}).get("Media")
             if not media:
                 return {}
@@ -5076,6 +5100,8 @@ async def search_anilist_by_title(title: str, year: Optional[int] = None,
     match (or, when a ``year`` hint is given, the closest-year close match) or
     None. ``rejected``: AniList ids the owner excluded ("Not this one")."""
     rejected = set(rejected or ())
+    if _anilist_resting():
+        return TRANSIENT
     try:
         await _anilist_wait()
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
@@ -5084,14 +5110,13 @@ async def search_anilist_by_title(title: str, year: Optional[int] = None,
                 json={"query": ANILIST_SEARCH_QUERY, "variables": {"search": title}},
             )
             _anilist_note(r.headers)
+            _anilist_status(r)
             if r.status_code == 429:
                 wait_s = _anilist_set_backoff(r.headers)
                 logger.info("AniList 429 for '%s' — skipping (backed off %.0fs)", title, wait_s)
                 return TRANSIENT          # throttled — not "no such title"
-            if r.status_code >= 500:
-                return TRANSIENT          # AniList down
             if r.status_code != 200:
-                return None
+                return TRANSIENT          # down, switched off (403), a query error (400)
             media_list = [m for m in (r.json().get("data", {}).get("Page", {}).get("media") or [])
                           if m.get("id") not in rejected]
             if not media_list:
@@ -5195,6 +5220,8 @@ async def search_anilist_by_title(title: str, year: Optional[int] = None,
 async def anilist_candidates(title: str, limit: int = 6) -> list[dict]:
     """Owner-facing candidate list for the match picker — no scoring, the
     owner is the matcher. Same search the resolver uses."""
+    if _anilist_resting():
+        return []
     try:
         await _anilist_wait()
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
@@ -5203,6 +5230,7 @@ async def anilist_candidates(title: str, limit: int = 6) -> list[dict]:
                 json={"query": ANILIST_SEARCH_QUERY, "variables": {"search": title}},
             )
         _anilist_note(r.headers)
+        _anilist_status(r)
         if r.status_code == 429:
             _anilist_set_backoff(r.headers)
         if r.status_code != 200:
