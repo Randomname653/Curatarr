@@ -388,7 +388,7 @@ SECRET_KEYS = frozenset({
     "plex_token", "jellyfin_api_key", "jwt_secret", "radarr_api_key", "sonarr_api_key",
     "lidarr_api_key", "tmdb_api_key", "omdb_api_key", "lastfm_api_key",
     "soulsync_api_key", "shoko_api_key", "listenbrainz_token",
-    "opensubtitles_api_key", "opensubtitles_password", "mal_client_id", "fanart_api_key",
+    "opensubtitles_password", "mal_client_id", "fanart_api_key",
 })
 
 
@@ -441,7 +441,6 @@ def current_env_config() -> dict:
         "mal_client_id":         s.MAL_CLIENT_ID or "",
         "lastfm_api_key":        s.LASTFM_API_KEY or "",
         "listenbrainz_token":    s.LISTENBRAINZ_TOKEN or "",
-        "opensubtitles_api_key":      s.OPENSUBTITLES_API_KEY or "",
         "opensubtitles_username":     s.OPENSUBTITLES_USERNAME or "",
         "opensubtitles_password":     s.OPENSUBTITLES_PASSWORD or "",
         "opensubtitles_daily_budget": s.OPENSUBTITLES_DAILY_BUDGET,
@@ -546,6 +545,12 @@ def _disabled_line(value) -> str:
     return ",".join(sid for sid in switchable() if sid in want)
 
 
+# Lines a save drops instead of carrying over: OPENSUBTITLES_API_KEY was the
+# user's own key, which OpenSubtitles bans (one key per application; Curatarr
+# ships its own since 2026-12).
+RETIRED_ENV_KEYS = frozenset({"OPENSUBTITLES_API_KEY"})
+
+
 def write_env(config: dict) -> None:
     """Write a validated config dict to .env file."""
     # Carry the live secret forward: the wizard's request never includes it,
@@ -625,7 +630,6 @@ def write_env(config: dict) -> None:
         f"LISTENBRAINZ_TOKEN={_plain(config.get('listenbrainz_token', _live_settings().LISTENBRAINZ_TOKEN or ''))}",
         "",
         "# Subtitles (optional - dialogue evidence for the judge)",
-        f"OPENSUBTITLES_API_KEY={_plain(config.get('opensubtitles_api_key', _live_settings().OPENSUBTITLES_API_KEY or ''))}",
         f"OPENSUBTITLES_USERNAME={config.get('opensubtitles_username', _live_settings().OPENSUBTITLES_USERNAME or '')}",
         f"OPENSUBTITLES_PASSWORD={_plain(config.get('opensubtitles_password', _live_settings().OPENSUBTITLES_PASSWORD or ''))}",
         f"OPENSUBTITLES_DAILY_BUDGET={config.get('opensubtitles_daily_budget', _live_settings().OPENSUBTITLES_DAILY_BUDGET)}",
@@ -678,7 +682,8 @@ def write_env(config: dict) -> None:
             stripped = line.strip()
             if not stripped or stripped.startswith("#") or "=" not in stripped:
                 continue
-            if stripped.split("=", 1)[0].strip() not in template_keys:
+            name = stripped.split("=", 1)[0].strip()
+            if name not in template_keys and name not in RETIRED_ENV_KEYS:
                 preserved.append(line)
     if preserved:
         lines += ["", "# Preserved from the previous .env (not managed by the wizard)"]

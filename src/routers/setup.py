@@ -402,7 +402,6 @@ class ReconfigureRequest(BaseModel):
     shoko_url: Optional[str] = None
     shoko_api_key: Optional[str] = None
     listenbrainz_token: Optional[str] = None
-    opensubtitles_api_key: Optional[str] = None
     opensubtitles_username: Optional[str] = None
     opensubtitles_password: Optional[str] = None
     opensubtitles_daily_budget: Optional[int] = None

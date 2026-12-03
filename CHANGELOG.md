@@ -239,7 +239,7 @@ Condensed release history, newest first.
   names itself to the APIs with its real version, keeps the arr key out of URLs and fetches the
   weekly anime lists only when they changed. OpenSubtitles now works the way its terms ask: Curatarr
   brings its own app key and each user signs in with their own OpenSubtitles account (Settings no
-  longer asks for a key). A wrong MyAnimeList client id, an AniList outage and a Shoko series hidden
+  longer asks for a key; an old one in .env is ignored and leaves with the next save). A wrong MyAnimeList client id, an AniList outage and a Shoko series hidden
   from one user are read for what they are, and a key notice leaves the bell once that key is gone.
 
 ---

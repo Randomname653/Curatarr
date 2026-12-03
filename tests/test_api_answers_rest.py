@@ -229,7 +229,12 @@ check("an AI or machine translation is not read",
       not ss._os_human({"attributes": {"ai_translated": True}})
       and not ss._os_human({"attributes": {"machine_translated": True}})
       and ss._os_human({"attributes": {"ai_translated": False, "machine_translated": False}}))
-settings.OPENSUBTITLES_API_KEY = "os-test-key"
+import src.config as _cfg  # noqa: E402
+_cfg.OPENSUBTITLES_APP_KEY = "os-test-key"      # the app's key, whatever the checkout ships
+settings.OPENSUBTITLES_API_KEY = "a-users-own-key"
+check("a user's own OpenSubtitles key is never used: the app's key is",
+      settings.opensubtitles_key == "os-test-key")
+settings.OPENSUBTITLES_API_KEY = None
 settings.OPENSUBTITLES_USERNAME = "someone"
 settings.OPENSUBTITLES_PASSWORD = "not-a-real-password"
 settings.OPENSUBTITLES_DAILY_BUDGET = 0

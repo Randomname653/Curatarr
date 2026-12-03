@@ -26,7 +26,7 @@ def test_current_config_is_plain_and_complete():
     cfg = sw.current_env_config()
     for key in ("plex_url", "plex_token", "ollama_endpoint", "base_curator_model",
                 "embedding_model", "pitcher_model", "base_pitcher_model",
-                "listenbrainz_token", "opensubtitles_api_key", "mal_client_id", "jwt_secret"):
+                "listenbrainz_token", "opensubtitles_username", "mal_client_id", "jwt_secret"):
         assert key in cfg, key
     assert all(type(v).__name__ != "SecretStr" for v in cfg.values()), \
         "secrets must be unwrapped here, or write_env stores a mask"
@@ -78,12 +78,11 @@ def test_write_env_manages_listenbrainz_and_opensubtitles():
     sw.ENV_PATH, sw._live_settings, sw._restrict_env_acl = tmp, (lambda: _Live()), (lambda p: None)
     try:
         sw.write_env({"plex_url": "http://p", "plex_token": "t",
-                      "opensubtitles_api_key": "os-key", "opensubtitles_daily_budget": 250})
+                      "opensubtitles_daily_budget": 250})
         text = tmp.read_text(encoding="utf-8")
     finally:
         sw.ENV_PATH, sw._live_settings, sw._restrict_env_acl = real
     assert "LISTENBRAINZ_TOKEN=lb-live" in text, "token not in the request -> carried from live"
-    assert "OPENSUBTITLES_API_KEY=os-key" in text
     assert "OPENSUBTITLES_DAILY_BUDGET=250" in text
     assert "OPENSUBTITLES_USERNAME=" in text
     assert "MAL_CLIENT_ID=mal-live" in text, "an id added by hand survives a settings save"
@@ -193,10 +192,27 @@ def test_rebuild_bakes_the_window_the_settings_hold_now():
         s.LLM_PROFILE, s.CURATOR_NUM_CTX, s.OLLAMA_PC_ENDPOINT = saved
 
 
+def test_a_users_own_opensubtitles_key_is_dropped_on_save():
+    """OpenSubtitles bans apps that make users create a key: the old
+    per-install key line leaves the .env with the next save."""
+    tmp = pathlib.Path(tempfile.mkdtemp()) / ".env"
+    tmp.write_text("OPENSUBTITLES_API_KEY=a-users-old-key\nHAND_ADDED_FLAG=1\n", encoding="utf-8")
+    real = (sw.ENV_PATH, sw._live_settings, sw._restrict_env_acl)
+    sw.ENV_PATH, sw._live_settings, sw._restrict_env_acl = tmp, (lambda: _Live()), (lambda p: None)
+    try:
+        sw.write_env({"plex_url": "http://p", "plex_token": "t"})
+        from dotenv import dotenv_values
+        written = dotenv_values(tmp)            # the file as the app will load it
+    finally:
+        sw.ENV_PATH, sw._live_settings, sw._restrict_env_acl = real
+    assert "OPENSUBTITLES_API_KEY" not in written
+    assert written.get("HAND_ADDED_FLAG") == "1", "other hand-added lines still survive"
+
+
 def test_reconfigure_model_exists_with_every_wizard_key_optional():
     fields = st.ReconfigureRequest.model_fields
     for key in ("plex_url", "plex_token", "ollama_endpoint", "base_curator_model",
-                "enable_pitcher", "listenbrainz_token", "opensubtitles_api_key",
+                "enable_pitcher", "listenbrainz_token", "opensubtitles_username",
                 "radarr_url", "soulsync_api_key", "mal_client_id"):
         assert key in fields, key
     assert st.ReconfigureRequest().model_dump(exclude_none=True) == {}

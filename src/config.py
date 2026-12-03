@@ -16,8 +16,9 @@ from src.paths import ROOT, ENV_FILE
 # its users create their own key gets banned (their getting-started page).
 # This is Curatarr's consumer key, shipped like any client app's; each user
 # signs in with their own OpenSubtitles account, and downloads count against
-# that account. OPENSUBTITLES_API_KEY in .env overrides it (development only).
-OPENSUBTITLES_APP_KEY = ""
+# that account. A user's own OPENSUBTITLES_API_KEY in .env is ignored and
+# dropped on the next Settings save.
+OPENSUBTITLES_APP_KEY = "nj9z0I8feXIvuGCcUtZS3rIyPYP37IlZ"
 
 
 class Settings(BaseSettings):
@@ -245,7 +246,7 @@ class Settings(BaseSettings):
     # titles simply carry no dialogue line.
     SUBTITLE_PROVIDER_URL: Optional[str] = None
     SUBTITLE_PROVIDER_API_KEY: Optional[str] = None
-    OPENSUBTITLES_API_KEY: Optional[str] = None
+    OPENSUBTITLES_API_KEY: Optional[str] = None   # retired: read by nothing (one key per app)
     OPENSUBTITLES_USERNAME: Optional[str] = None
     OPENSUBTITLES_PASSWORD: Optional[str] = None
     OPENSUBTITLES_DAILY_BUDGET: int = 400
@@ -493,7 +494,7 @@ class Settings(BaseSettings):
 
     @property
     def opensubtitles_key(self) -> str:
-        return self._key("opensubtitles", self.OPENSUBTITLES_API_KEY or OPENSUBTITLES_APP_KEY)
+        return self._key("opensubtitles", OPENSUBTITLES_APP_KEY)
 
     @property
     def fanart_key(self) -> str:
