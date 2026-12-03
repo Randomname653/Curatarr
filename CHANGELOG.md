@@ -212,6 +212,9 @@ Condensed release history, newest first.
   that most titles share counts for none of them. One you said once while discussing a single
   title stays with that title, unless you said it strongly or said it again. "Why?" says which,
   and the curator reads them when it judges (#418).
+- **Fixed:** Pages stay responsive while background work runs. A page's database reads now
+  have their own threads. Before, they waited behind an enrichment run or a music import, and
+  Wrap-Up could take minutes to load (#419).
 
 ---
 
