@@ -600,8 +600,8 @@ def detect_genre_absence(entries: list[dict], now: datetime,
             continue
         if not f["kinds"] & recent_kinds:
             continue
-        # Its artists still playing under other tags is no gap: "german"
-        # with 46,000 plays was "gone" while its top artists played on
+        # Its artists still playing under other tags is no gap: a language
+        # tag with tens of thousands of plays was "gone" while its top artists played on
         # (an older source tagged them so, 2026-12-03).
         if any(s in recent_subjects for s, _c in f["top"]):
             continue
@@ -686,8 +686,8 @@ def detect_history_deep_dive(entries: list[dict], now: datetime,
     Skips subjects already reflected on (series gated by progress, movies/music
     one-and-done) so the curator rotates to fresh memories instead of dredging
     up the same title. With the play digest (services/play_digest) the
-    stretches come from the whole history: "1,240 plays from 2023-02 to
-    2024-11, most in 2024-05", not just what the 120 days loaded hold."""
+    stretches come from the whole history: "N plays from 2021-02 to
+    2022-11, most in 2022-05", not just what the 120 days loaded hold."""
     cutoff = now - timedelta(days=60)
     played_since: set = set()
     then: dict = {}                   # (subject, kind) -> rows before the cutoff
@@ -776,8 +776,8 @@ def detect_new_genre(entries: list[dict], now: datetime,
     into the last 30 days, with no play of it in the 90 days before.
 
     By leaf tag and by plays, four plays of one album were a "new genre"
-    nearly every day ("techno (peak time / driving)" in a library full of
-    techno), and the model got no titles: it invented one or wrote
+    nearly every day ("rock (indie / alternative)" in a library full of
+    rock), and the model got no titles: it invented one or wrote
     "[INSERT TITLE]" (2026-11). Now by family (services/genre_families),
     by distinct subjects, and the facts name them."""
     cutoff_recent = now - timedelta(days=30)

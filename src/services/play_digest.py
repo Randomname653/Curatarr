@@ -27,8 +27,8 @@ PHASES = 150                 # the biggest stretches kept for the history questi
 FAMILIES = 40
 MUSIC_PHASE_PLAYS = 20       # an artist needs this many plays to be a "stretch"
 # A genre tag that was big and went quiet: a return of it is news, a new one
-# for a listener of everything rarely is (2026-12-03 bench: trip-hop back
-# after 1,067 plays read well, a techno sub-tag of one album read odd).
+# for a listener of everything rarely is (2026-12-03 bench: a long-quiet
+# genre coming back read well, a sub-tag of one album read odd).
 DORMANT_MIN_PLAYS = 100
 DORMANT_SHARE = 20          # the last year holds at most 1/20 of its plays
 DORMANT_TAGS = 200

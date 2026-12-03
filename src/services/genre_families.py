@@ -1,6 +1,6 @@
 """Genre families: the broad kind a fine-grained tag belongs to.
 
-Music tags come as Last.fm-style leaves ("techno (peak time / driving)",
+Music tags come as Last.fm-style leaves ("rock (indie / alternative)",
 "jazz rap", "j-rock"). Compared by name, every new artist brought a "new
 genre" and a loved one went "silent" while its neighbours played on (the
 curator's messages, 2026-12-03: techno all month, "Electronic silent for
