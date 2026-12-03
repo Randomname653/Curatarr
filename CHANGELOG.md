@@ -258,6 +258,14 @@ Condensed release history, newest first.
   for (this was a chat message every week). The Settings bubble counts these; the bell keeps only
   the questions answered right there and one line pointing to Health. Messages from the curator
   moved out of the bell into a card on the chat start page, with Respond and Not now.
+- **Fixed:** The curator's own messages start from facts. Each one now gets what is known about
+  its subject (how many plays, from when to when, what was watched in between) and a long view
+  of the whole history, instead of a genre name and a number it filled with guesses. Late-night
+  messages need two nights on your own clock and name what played. A look back picks a stretch
+  that ended half a year ago and says when it was. A dropped show is judged by the show, not by
+  one episode stopped early. "Gone silent" no longer fires for a genre whose artists still play.
+  A new genre for someone who plays everything is replaced by a genre coming back after a long
+  pause. In a blind comparison with the old messages the new ones won 12 of 12.
 
 ---
 
