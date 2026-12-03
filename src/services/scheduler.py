@@ -1147,6 +1147,29 @@ async def job_arr_pre_enrich():
         return False
 
 
+UPGRADE_BATCH = 30
+
+
+def upgrade_candidates(db, now: datetime) -> list:
+    """The oldest provisional fast-tier rows the hourly upgrade pass takes
+    (enriched_at ASC = longest waiting first). A row whose last try found
+    nothing waits out its not-found backoff (next_retry_at) like it does in
+    a normal run: the pass forces its keys past the run's pre-filter, and
+    two anime that were never found came back every hour, each time with a
+    fresh taste vector (NAS, 2026-12-03)."""
+    from sqlalchemy import or_
+
+    from src.database.models import EnrichmentStatus as ES
+    rows = (db.query(ES.plex_rating_key)
+            .filter(ES.fetch_tier == "fast", ES.provisional == True,  # noqa: E712
+                    ES.enriched == True,  # noqa: E712
+                    or_(ES.next_retry_at.is_(None), ES.next_retry_at <= now))
+            .order_by(ES.enriched_at.asc())
+            .limit(UPGRADE_BATCH)
+            .all())
+    return [r.plex_rating_key for r in rows]
+
+
 async def job_source_upgrade():
     """
     Phase 2 #41: hourly source-upgrade pass. Picks the oldest N
@@ -1183,7 +1206,7 @@ async def job_source_upgrade():
             return
 
         from src.database.connection import get_db_session
-        from src.database.models import User, EnrichmentStatus
+        from src.database.models import User
         from src.database.runner import run_read, run_write
 
         def _pick():
@@ -1191,24 +1214,7 @@ async def job_source_upgrade():
                 admin = db.query(User).filter(User.is_active == True).first()
                 if not admin:
                     return None
-                user_id = admin.id
-
-                # Pick the oldest N provisional+fast items. enriched_at is
-                # what got stamped when the fast pass landed, so ASC =
-                # longest-waiting items go first.
-                BATCH = 30
-                rows = (
-                    db.query(EnrichmentStatus.plex_rating_key)
-                    .filter(
-                        EnrichmentStatus.fetch_tier == "fast",
-                        EnrichmentStatus.provisional == True,
-                        EnrichmentStatus.enriched == True,
-                    )
-                    .order_by(EnrichmentStatus.enriched_at.asc())
-                    .limit(BATCH)
-                    .all()
-                )
-                return user_id, [r.plex_rating_key for r in rows]
+                return admin.id, upgrade_candidates(db, datetime.utcnow())
 
         picked = await run_read(_pick)
         if picked is None:
