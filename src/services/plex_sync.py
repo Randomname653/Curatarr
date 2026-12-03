@@ -673,6 +673,18 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     if single_marks:
         logger.info("Plex sync: %d item(s) marked as played one at a time (no play event), "
                     "not viewings", single_marks)
+    # A film Plex counted after a jump to its end (a transcode check): the
+    # session watcher's reads show how long it really ran (services/seek_checks).
+    from src.services import seek_checks
+    _poll_s = int(getattr(settings, "PLEX_SESSION_POLL_S", 0) or 0)
+    _span = seek_checks.window(all_entries + owner_extra) if _poll_s > 0 else None
+    if _span:
+        _checks = seek_checks.mark_seek_checks(
+            all_entries + owner_extra, await run_read(seek_checks.load, *_span, get_db_session),
+            _poll_s)
+        if _checks:
+            logger.info("Plex sync: %d film play(s) ran too briefly to be viewings "
+                        "(checked, stored as seen)", _checks)
     if owner_extra or partial_rewatches:
         logger.info("Plex sync: %d play(s) of the owner from the history the listing "
                     "does not carry%s, %d rewatch(es) in progress",
@@ -838,6 +850,10 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
                 if not user:
                     continue
 
+                if entry.get("_seek_check") and near.get((user.id, rating_key)):
+                    # a check finishes nothing: an earlier play stands for the film
+                    skipped += 1
+                    continue
                 if entry.get("_marked") and near.get((user.id, rating_key)):
                     # Marked as played again: the viewing it stands for is stored.
                     # Started, then marked: that unfinished row is the viewing.

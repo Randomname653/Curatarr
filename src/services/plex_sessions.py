@@ -65,10 +65,16 @@ class SessionWatch:
 
 
 async def read_sessions(adapter=None) -> set:
-    """{(session key, item key)} of what plays on the Plex server now."""
+    """{(session key, item key)} of what plays on the Plex server now. The
+    read itself is kept (services/seek_checks): how long a film really ran
+    tells a viewing from a jump to the end."""
+    from src.database.runner import run_write
     from src.services.media_server import get_adapter
+    from src.services.seek_checks import record
     adapter = adapter or get_adapter()
-    return {(s.session_key, s.item_key) for s in await adapter.live_sessions()}
+    sessions = await adapter.live_sessions()
+    await run_write(record, datetime.utcnow(), sessions)
+    return {(s.session_key, s.item_key) for s in sessions}
 
 
 async def _sync() -> None:

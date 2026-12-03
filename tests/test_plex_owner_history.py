@@ -283,4 +283,37 @@ check("without the history a resume point is not read as a partial play",
 check("...and the backfill is not recorded, so it runs again",
       state.get(ps.OWNER_BACKFILL_KEY) is None)
 
+
+# ── 6. a jump to a film's end (a transcode check) is no viewing ─────────────
+import json  # noqa: E402
+from src.database.models import SessionPoll  # noqa: E402
+
+ps.settings.PLEX_SESSION_POLL_S = 300
+history_fails["on"] = False
+state["last_sync_at"] = clock["now"]
+clock["now"] = T0 + timedelta(days=3)
+CHK = T0 + timedelta(days=2, hours=20)
+with fake_db_session() as db:
+    at = CHK - timedelta(hours=4)
+    while at <= CHK + timedelta(minutes=40):
+        items = [["520", 1, False]] if CHK - timedelta(minutes=95) <= at <= CHK else []
+        if CHK - timedelta(minutes=3) <= at <= CHK + timedelta(minutes=2):
+            items += [["500", 5_900_000, False], ["510", 5_900_000, False]]
+        db.add(SessionPoll(polled_at=at, items=json.dumps(items)))
+        at += timedelta(seconds=300)
+before = len([r for r in owner_rows() if r[0] == "500"])
+listing[:] = [("500", _ts(CHK), None), ("510", _ts(CHK) + 60, None), ("520", _ts(CHK) + 120, None)]
+history.extend([film_event("500", _ts(CHK) + 3), film_event("510", _ts(CHK) + 63),
+                film_event("520", _ts(CHK) + 123)])
+sync()
+with fake_db_session() as db:
+    src_of = {r.plex_item_id: r.source for r in db.query(WatchHistoryEntry).filter(
+        WatchHistoryEntry.plex_item_id.in_(["510", "520"]))}
+check("a check of a film already seen adds no viewing",
+      len([r for r in owner_rows() if r[0] == "500"]) == before)
+check("a check of a film never seen before is stored as seen, not as a viewing",
+      src_of.get("510") == "marked")
+check("a film the watcher saw playing through is a viewing", "520" in src_of and src_of["520"] is None)
+ps.settings.PLEX_SESSION_POLL_S = 0
+
 check.done()
