@@ -215,7 +215,7 @@ def test_subtitle_quota_is_transient():
     saved = (ss._os_conf, app_state.get_state, app_state.set_state, httpx.AsyncClient)
     real_client = httpx.AsyncClient
     ss._os_conf = lambda: ("key", "user", "pass", 0)
-    ss._os_token.update(jwt=None, at=None, base=None, failed_at=0.0)
+    ss._os_token.update(jwt=None, at=None, base=None, failed_at=0.0, refused=None)
     status = {"code": 406}
 
     def answer(req):

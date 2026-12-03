@@ -49,7 +49,8 @@ _mem: dict = {}            # service -> "refused:<fingerprint>" | "ok", as last 
 
 def _configured(service: str) -> str:
     """What this install has configured for ``service`` right now: "" when
-    it is off or has no key. OpenSubtitles' refusal may be the login."""
+    it is off or has no key. For OpenSubtitles the app key and the account
+    name: never the password, which no fingerprint may be made of."""
     from src.config import settings as s
 
     def plain(v) -> str:
@@ -57,8 +58,7 @@ def _configured(service: str) -> str:
 
     if service == "opensubtitles":
         user = plain(getattr(s, "OPENSUBTITLES_USERNAME", None))
-        return f"{s.opensubtitles_key}|{user}|{plain(getattr(s, 'OPENSUBTITLES_PASSWORD', None))}" \
-            if s.opensubtitles_key and user else ""
+        return f"{s.opensubtitles_key}|{user}" if s.opensubtitles_key and user else ""
     if service == "plex":
         return s.effective_plex_token or ""
     if service in ("tmdb", "omdb", "lastfm", "mal", "listenbrainz", "fanart"):
@@ -68,9 +68,8 @@ def _configured(service: str) -> str:
 
 
 def _fingerprint(service: str):
-    """A short keyed hash of the configured value (None: nothing is
-    configured). Keyed with the install's secret, so the stored value
-    says nothing about a short password."""
+    """A short keyed hash of the configured key (None: nothing is
+    configured). Keyed with the install's secret."""
     import hashlib
     import hmac
     v = _configured(service)

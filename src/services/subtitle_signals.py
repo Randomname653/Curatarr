@@ -657,7 +657,7 @@ def subtitle_facts(item: dict, media_type: str) -> str:
 # reported as TRANSIENT, never stamped, because it resolves itself tomorrow.
 
 _OS_BASE = "https://api.opensubtitles.com/api/v1"
-_os_token: dict = {"jwt": None, "at": None, "base": None, "failed_at": 0.0}
+_os_token: dict = {"jwt": None, "at": None, "base": None, "failed_at": 0.0, "refused": None}
 _OS_LOGIN_REST_S = 600    # a login that failed for another reason: not again per title
 # Budget day on which a download could not be charged: this process stops
 # asking until that day ends, since the stored counter now undercounts.
@@ -750,14 +750,17 @@ async def _os_login(client, api_key: str, user: str, pw: str):
     user downloads on their own account's quota (OpenSubtitles' terms for
     integrators), so there is no anonymous fallback. Cached for 12 h.
 
-    Their login is limited to 1/s, 10/min, 30/h: a refused password blocks
-    the day and tells the bell, anything else rests ten minutes - it was
-    asked again for every title before (API audit review, 2026-12-03)."""
+    Their login is limited to 1/s, 10/min, 30/h: refused credentials are
+    not tried again until they change and tell the bell, anything else
+    rests ten minutes - it was asked again for every title before (API
+    audit review, 2026-12-03)."""
     import time
     if _os_token["jwt"] and _os_token["at"] and time.time() - _os_token["at"] < 43200:
         return _os_token["jwt"]
     if not (user and pw):
         return None
+    if _os_token["refused"] == (user, pw):
+        return None                  # these credentials were refused: not again until they change
     if _os_token["failed_at"] and time.monotonic() - _os_token["failed_at"] < _OS_LOGIN_REST_S:
         return None
     try:
@@ -769,8 +772,11 @@ async def _os_login(client, api_key: str, user: str, pw: str):
             _os_paused(r)
             return None
         if r.status_code in (400, 401, 403):
-            _os_token["failed_at"] = time.monotonic()
-            await run_write(_os_block_today, f"login HTTP {r.status_code}")
+            # Held in memory for exactly these credentials: a corrected
+            # password in Settings is tried at once, not after midnight.
+            _os_token["refused"] = (user, pw)
+            logger.warning("[subtitles] OpenSubtitles refused the login (HTTP %s) - "
+                           "not tried again until it changes", r.status_code)
             from src.services import key_health
             await key_health.refused("opensubtitles", f"login refused (HTTP {r.status_code})")
             return None

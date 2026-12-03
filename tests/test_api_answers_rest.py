@@ -241,7 +241,7 @@ settings.OPENSUBTITLES_DAILY_BUDGET = 0
 
 
 def os_session():
-    ss._os_token.update(jwt=None, at=None, base=None, failed_at=0.0)
+    ss._os_token.update(jwt=None, at=None, base=None, failed_at=0.0, refused=None)
     ss._os_pause["until"] = 0.0
     from src.services.app_state import set_state
     set_state(ss._os_blocked_key(), "")
@@ -267,11 +267,16 @@ reset()
 os_session()
 handler["fn"] = lambda req: httpx.Response(401, json={"message": "invalid credentials"})
 check("a refused login -> None", run(ss.fetch_opensubtitles("tt0000410")) is None)
-check("... the day is blocked and the bell says so",
-      ss._os_blocked_today() and notices() == ["OpenSubtitles refuses Curatarr's key"])
+check("... the bell says so", notices() == ["OpenSubtitles refuses Curatarr's key"])
 calls.clear()
 run(ss.fetch_opensubtitles("tt0000411"))
 check("... and the next title does not log in again", calls == [])
+settings.OPENSUBTITLES_PASSWORD = "a-corrected-password"
+handler["fn"] = os_logged_in(lambda req: httpx.Response(200, json={"data": []}))
+check("a corrected password is tried at once, not after midnight",
+      run(ss.fetch_opensubtitles("tt0000414")) == "" and calls[0][1].endswith("/login"))
+check("... and its answer clears the notice", notices() == [])
+settings.OPENSUBTITLES_PASSWORD = "not-a-real-password"
 
 # A login that fails otherwise rests ten minutes instead of one try per title.
 reset()
