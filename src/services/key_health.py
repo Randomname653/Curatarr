@@ -61,7 +61,9 @@ def _configured(service: str) -> str:
         return f"{s.opensubtitles_key}|{user}" if s.opensubtitles_key and user else ""
     if service == "plex":
         return s.effective_plex_token or ""
-    if service in ("tmdb", "omdb", "lastfm", "mal", "listenbrainz", "fanart"):
+    if service == "lastfm":              # a paused key is still the configured one
+        return s._key("lastfm", s.LASTFM_API_KEY, even_paused=True)
+    if service in ("tmdb", "omdb", "mal", "listenbrainz", "fanart"):
         return getattr(s, f"{service}_key") or ""
     attr = {"soulsync": "SOULSYNC_API_KEY", "shoko": "SHOKO_API_KEY", "jellyfin": "JELLYFIN_API_KEY"}.get(service)
     return plain(getattr(s, attr, None)) if attr else ""
@@ -94,13 +96,13 @@ def _store(rec: dict) -> None:
     set_state(STATE_KEY, json.dumps(rec) if rec else "")
 
 
-def _write_refused(service: str, detail: str, fp=None) -> None:
+def _write_refused(service: str, detail: str, fp=None, why: str = "") -> None:
     from src.services.sync_health import scrub
     rec = _load()
     prev = rec.get(service) or {}
     same = prev.get("since") and prev.get("fp") == fp
     rec[service] = {"since": prev["since"] if same else datetime.utcnow().isoformat(timespec="seconds"),
-                    "detail": scrub(detail), "fp": fp}
+                    "detail": scrub(detail), "fp": fp, "why": why}
     _store(rec)
 
 
@@ -112,15 +114,16 @@ def _write_accepted(service: str) -> None:
         logger.info("[keys] %s accepts the key again", service)
 
 
-def refused_sync(service: str, detail: str = "") -> None:
-    """The service refused the key (on a worker thread)."""
+def refused_sync(service: str, detail: str = "", why: str = "") -> None:
+    """The service refused the key (on a worker thread). ``why`` "plan":
+    the key works but its account lacks the paid plan the call needs."""
     fp = _fingerprint(service)
     if _mem.get(service) == f"refused:{fp}":
         return
     _mem[service] = f"refused:{fp}"
     logger.warning("[keys] %s refuses the key: %s", service, detail)
     try:
-        _write_refused(service, detail, fp)
+        _write_refused(service, detail, fp, why)
     except Exception as e:  # noqa: BLE001 - the notice is a courtesy; the caller's verdict stands
         _mem.pop(service, None)          # the next refusal tries the note again
         logger.warning("[keys] could not note %s: %s", service, e)
@@ -137,11 +140,11 @@ def accepted_sync(service: str) -> None:
         logger.warning("[keys] could not clear %s: %s", service, e)
 
 
-async def refused(service: str, detail: str = "") -> None:
+async def refused(service: str, detail: str = "", why: str = "") -> None:
     if _mem.get(service) == f"refused:{_fingerprint(service)}":
         return
     from src.database.runner import run_write
-    await run_write(refused_sync, service, detail)
+    await run_write(refused_sync, service, detail, why)
 
 
 async def accepted(service: str) -> None:
@@ -193,13 +196,20 @@ def notice_items() -> list[dict]:
         if fp is None or (rec.get("fp") and rec["fp"] != fp):
             continue                     # switched off, key removed or replaced
         label, lost = SERVICES[service]
-        text = (f"{label} refuses the key or token Curatarr sends. {lost} "
-                f"Check it under Settings > Integrations; the notice goes by itself "
-                f"with the first answer {label} accepts.")
+        if rec.get("why") == "plan":
+            title = f"{label} needs a paid plan for this key"
+            text = (f"{label} answers this key only with a paid subscription. Curatarr "
+                    f"pauses {label} and asks again once a day; the other sources go on "
+                    f"meanwhile. {lost} Remove the key under Settings > Integrations, or "
+                    f"switch {label} off under Where your data goes, to end the check.")
+        else:
+            title = f"{label} refuses Curatarr's key"
+            text = (f"{label} refuses the key or token Curatarr sends. {lost} "
+                    f"Check it under Settings > Integrations; the notice goes by itself "
+                    f"with the first answer {label} accepts.")
         if rec.get("detail"):
             text += f" {label} said: {rec['detail']}"
         items.append({"id": f"key-refused:{service}:{rec.get('since', '')}",
                       "kind": "key_refused", "severity": "danger",
-                      "title": f"{label} refuses Curatarr's key",
-                      "text": text, "action": None})
+                      "title": title, "text": text, "action": None})
     return items

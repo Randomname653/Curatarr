@@ -125,9 +125,35 @@ class FakeMB:
 
 
 mm._MB_LAST_REQUEST = 0.0
-asyncio.run(mm._mb_request(FakeMB(503, {"Retry-After": "5"}), "https://mb.test/x", {}))
+busy = FakeMB(503, {"Retry-After": "30"})
+asyncio.run(mm._mb_request(busy, "https://mb.test/x", {}))
 left = mm._MB_PAUSE_UNTIL - time.monotonic()
-check("a 503 makes the next MusicBrainz call wait its Retry-After", 4 < left <= 5, left)
+check("a 503 makes the next MusicBrainz call wait its Retry-After", 29 < left <= 30, left)
+check("... and a long one is not waited out here: one try", busy.n == 1, busy.n)
+mm._MB_PAUSE_UNTIL = 0.0
+
+
+class SheddingMB:
+    """MusicBrainz shedding load: 503 + Retry-After 1, then the answers given."""
+    def __init__(self, statuses):
+        self.statuses, self.n = list(statuses), 0
+
+    async def get(self, url, params=None, headers=None):
+        self.n += 1
+        st = self.statuses.pop(0)
+        hdr = {"Retry-After": "1", "X-RateLimit-Who": "search-shed"} if st == 503 else {}
+        return httpx.Response(st, headers=hdr, json={})
+
+
+mm._MB_PAUSE_UNTIL = 0.0
+shed = SheddingMB([503, 200])
+r = asyncio.run(mm._mb_request(shed, "https://mb.test/x", {}))
+check("a short shed is waited out and asked again", r.status_code == 200 and shed.n == 2, shed.n)
+mm._MB_PAUSE_UNTIL = 0.0
+shed = SheddingMB([503] * 5)
+r = asyncio.run(mm._mb_request(shed, "https://mb.test/x", {}))
+check(f"... at most {mm.MB_TRIES} tries, then the 503 goes back (the title stays due)",
+      r.status_code == 503 and shed.n == mm.MB_TRIES, shed.n)
 mm._MB_PAUSE_UNTIL = 0.0
 
 

@@ -44,6 +44,12 @@ class LastfmBudgetSpent(Exception):
 # "not found" (API audit, 2026-12-03).
 MISS_CODES = frozenset({6})                      # no such artist / track / album
 CONFIG_CODES = frozenset({4, 9, 10, 13, 26})     # auth, session, key, signature, suspended key
+# 33 "Pro Required": the key works, but its owner has no Last.fm Pro. Not in
+# Last.fm's published list; seen live on 2026-12-03 on every call, where it
+# was read as an outage and kept every music profile due for good.
+PLAN_CODES = frozenset({33})
+# A refused or plan-less key sits out this long, then one call asks again.
+PAUSE_S = 24 * 3600
 
 
 class LastfmTransient(Exception):
@@ -85,13 +91,25 @@ def read(resp: httpx.Response) -> Optional[dict]:
     if code not in _said:            # the first of each code per process, so the log shows what Last.fm says
         _said.add(code)
         (logger.warning if code in CONFIG_CODES else logger.info)("[lastfm] %s (HTTP %s)", msg, resp.status_code)
-    if code in CONFIG_CODES:
-        _note_refused(msg)
+    if code in PLAN_CODES or code in CONFIG_CODES:
+        _pause()
+        _note_refused(msg, "plan" if code in PLAN_CODES else "")
         raise LastfmConfigError(msg)
     raise LastfmTransient(msg)
 
 
-def _note_refused(msg: str) -> None:
+def _pause() -> None:
+    """Hold Last.fm back (settings.lastfm_key reads "") until PAUSE_S is up
+    or the key changes: the rest of the run goes on without it instead of
+    every artist waiting on a call that cannot succeed."""
+    from src.config import pause_service, settings
+    key = settings._key("lastfm", settings.LASTFM_API_KEY, even_paused=True)
+    if key:
+        pause_service("lastfm", key, PAUSE_S)
+        logger.warning("[lastfm] paused for %d h: Last.fm will not serve this key", PAUSE_S // 3600)
+
+
+def _note_refused(msg: str, why: str = "") -> None:
     """The bell's "Last.fm refuses Curatarr's key" (key_health). ``read`` is
     sync and runs on the event loop: the note is written in the background."""
     from src.services import key_health
@@ -100,10 +118,10 @@ def _note_refused(msg: str) -> None:
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        key_health.refused_sync("lastfm", msg)
+        key_health.refused_sync("lastfm", msg, why)
         return
     from src.services.bg_tasks import track_task     # kept until done: a bare task can be collected
-    track_task(key_health.refused("lastfm", msg), name="lastfm_key_refused")
+    track_task(key_health.refused("lastfm", msg, why), name="lastfm_key_refused")
 
 
 def note_accepted() -> None:

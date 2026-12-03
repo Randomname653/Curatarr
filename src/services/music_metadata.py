@@ -37,6 +37,14 @@ _MB_LAST_REQUEST = 0.0
 
 _MB_PAUSE_UNTIL = 0.0
 MB_PAUSE_MAX_S = 60.0
+# A busy MusicBrainz sheds load with a 503 and "Retry-After: 1" (headers
+# X-RateLimit-Who: search-shed / global). Measured 2026-12-03 from the LAN:
+# every second request shed, with any user agent and at one request per
+# 3-4 s, so not our rate. One try per title then lost half of them, and five
+# lost in a row ended the music lane for the run. A short shed is waited out
+# and asked again; a long one is left to the next run.
+MB_TRIES = 3
+MB_RETRY_MAX_WAIT_S = 5.0
 
 
 def _retry_after_s(resp: httpx.Response, default: float) -> float:
@@ -51,21 +59,31 @@ async def _mb_request(client: httpx.AsyncClient, url: str, params: dict) -> http
 
     A 503 or 429 is MusicBrainz asking us to slow down: every request after
     it waits out its Retry-After (at least 2 s, at most a minute). Before,
-    a throttled run went on knocking every 1.1 s (API audit, 2026-12-03)."""
+    a throttled run went on knocking every 1.1 s (API audit, 2026-12-03).
+    A short one (MB_RETRY_MAX_WAIT_S) is waited out and the same request
+    asked again, up to MB_TRIES in all."""
     global _MB_LAST_REQUEST, _MB_PAUSE_UNTIL
     import time
     async with _MB_SEM:
-        # Ensure at least 1.1s between requests, and the pause MB asked for
-        now = time.monotonic()
-        wait = max(1.1 - (now - _MB_LAST_REQUEST), _MB_PAUSE_UNTIL - now)
-        if wait > 0:
-            await asyncio.sleep(wait)
-        _MB_LAST_REQUEST = time.monotonic()
-        r = await client.get(url, params=params, headers=MB_HEADERS)
-        if r.status_code in (429, 503):
-            pause = min(MB_PAUSE_MAX_S, max(2.0, _retry_after_s(r, 2.0)))
+        for attempt in range(1, MB_TRIES + 1):
+            # At least 1.1 s between requests, and the pause MB asked for
+            now = time.monotonic()
+            wait = max(1.1 - (now - _MB_LAST_REQUEST), _MB_PAUSE_UNTIL - now)
+            if wait > 0:
+                await asyncio.sleep(wait)
+            _MB_LAST_REQUEST = time.monotonic()
+            r = await client.get(url, params=params, headers=MB_HEADERS)
+            if r.status_code not in (429, 503):
+                return r
+            asked = _retry_after_s(r, 2.0)
+            pause = min(MB_PAUSE_MAX_S, max(2.0, asked))
             _MB_PAUSE_UNTIL = time.monotonic() + pause
-            logger.info("[musicbrainz] HTTP %d - pausing %.0f s", r.status_code, pause)
+            again = attempt < MB_TRIES and asked <= MB_RETRY_MAX_WAIT_S
+            logger.info("[musicbrainz] HTTP %d (%s) - pausing %.0f s%s", r.status_code,
+                        r.headers.get("X-RateLimit-Who") or "no reason given", pause,
+                        f", try {attempt + 1} of {MB_TRIES} next" if again else "")
+            if not again:
+                return r
         return r
 
 

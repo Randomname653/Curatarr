@@ -3,6 +3,7 @@ Curatarr - Configuration
 Loaded from .env (written by Setup Wizard on first run).
 """
 
+import time
 from pathlib import Path
 from pydantic_settings import BaseSettings
 from pydantic import field_validator, HttpUrl
@@ -19,6 +20,23 @@ from src.paths import ROOT, ENV_FILE
 # that account. A user's own OPENSUBTITLES_API_KEY in .env is ignored and
 # dropped on the next Settings save.
 OPENSUBTITLES_APP_KEY = "nj9z0I8feXIvuGCcUtZS3rIyPYP37IlZ"
+
+
+# service -> (monotonic time the pause ends, the key it was paused for).
+# A service whose answer says this key cannot be served (Last.fm's "Pro
+# required", a refused key) is held back for a while: every "no key, skip"
+# path then covers it, instead of each title waiting on a call that cannot
+# succeed. A new key lifts the pause at once (2026-12-03).
+_PAUSED: dict = {}
+
+
+def pause_service(service_id: str, value: str, seconds: float) -> None:
+    _PAUSED[service_id] = (time.monotonic() + seconds, value)
+
+
+def _paused(service_id: str, value: str) -> bool:
+    p = _PAUSED.get(service_id)
+    return bool(p) and p[1] == value and time.monotonic() < p[0]
 
 
 class Settings(BaseSettings):
@@ -464,11 +482,14 @@ class Settings(BaseSettings):
         off = {x.strip().lower() for x in str(self.DISABLED_SERVICES or "").split(",") if x.strip()}
         return service_id.lower() not in off
 
-    def _key(self, service_id: str, value) -> str:
+    def _key(self, service_id: str, value, *, even_paused: bool = False) -> str:
         if not self.service_on(service_id):
             return ""
         v = value.get_secret_value() if hasattr(value, "get_secret_value") else value
-        return (v or "").strip()
+        v = (v or "").strip()
+        if not even_paused and _paused(service_id, v):
+            return ""
+        return v
 
     # The keys the code reads: "" while the service is off, so every "no key,
     # skip" path also covers "switched off". The raw fields stay for Settings.
