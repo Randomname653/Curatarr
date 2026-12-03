@@ -304,26 +304,26 @@ Condensed release history, newest first.
   your browser, nothing uploaded. The Wrap-Up playlist holds your hundred most played songs of
   the period instead of five, and a song you only skipped is not one of them. Each medium's slide
   now walks only the titles the story has not shown yet and says the number one's share of that
-  medium and its place among everything, so the same titles no longer pass by several times.
+  medium and its place among everything, so the same titles no longer pass by several times (#432).
 - **New:** A year's Wrap-Up reads the year against the ones before it: your years side by side,
   each with its hours and its number one; the title that stayed in your top five year after year
   next to the one that was new; the title that was there nearly every month next to the one
-  whose year fell inside three weeks. The curator can pick these up in the story.
+  whose year fell inside three weeks. The curator can pick these up in the story (#432).
 - **New:** Wrap-Up: your sound. Where the media server has analysed your music (Plex), a slide
   shows how loud and how dynamic it was by the time of day, with the loudest and the most dynamic
   of your most played songs, and another the year your music is from next to the year of what you
   watched. The values are read from your own server at night and kept; each slide says how much of
-  your music time it was measured on.
+  your music time it was measured on (#432).
 - **Fixed:** Wrap-Up music and playlist after a library rebuild: a song is looked up by the id of
   its newest play. Old plays keep an id the media server no longer has, and those songs had no
-  sound in the story.
+  sound in the story (#432).
 - **Fixed:** Wrap-Up, the rest of the audit: your top songs count listens, not skips, and the story
   opens with the page's number one; the top album is one artist's album; "on repeat" names your
   own day; a night of music no longer hides the series of the night; a slide without a cover no
   longer keeps the last one's colours; music returns when an opening does not start; a story left
   open for hours gets fresh links; Ask on a media tab knows the chapters shown there. Every stored
   Wrap-Up is computed once more for this; a finished month or year may then say its numbers moved
-  and offer a rewrite.
+  and offer a rewrite (#432).
 
 ---
 
