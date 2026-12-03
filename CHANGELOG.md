@@ -198,6 +198,9 @@ Condensed release history, newest first.
 - Behind the scenes: the check that keeps the page from serving files outside its own folder is
   written the way code scanning recognises (it was correct, the scanner kept flagging it), with
   tests that try the ways around it (#415).
+- **Fixed:** the Music card in Knowledge Base counts artists profiled from a play. Their profile is
+  filed under the play, so the card showed most artists as never enriched; it now matches them by
+  name (#416).
 - **Fixed:** films and series that share their name with another title get a profile. Enrichment
   kept one title per name, so a remake stayed behind the original, a series behind a film of the
   same name, and a watched series' Sonarr entry sat at "queued" for good. A shared-id finding now

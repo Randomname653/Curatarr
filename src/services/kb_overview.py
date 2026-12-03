@@ -215,9 +215,15 @@ async def classified_items() -> list[dict]:
             music_vec = {(t or "").casefold() for (t,) in db.query(EnrichmentStatus.title).filter(
                 EnrichmentStatus.media_category == "music",
                 EnrichmentStatus.vector_ready == True)}  # noqa: E712
-        return arr_flags, es_rows, music_vec
+            # The same for the profile itself: the card said 17 % enriched
+            # while 5,175 of 6,037 index artists had a vector (2026-12-03).
+            music_done = {(t or "").casefold() for (t,) in db.query(EnrichmentStatus.title).filter(
+                EnrichmentStatus.media_category == "music",
+                EnrichmentStatus.enriched == True,  # noqa: E712
+                EnrichmentStatus.error.is_(None))}
+        return arr_flags, es_rows, music_vec, music_done
 
-    arr_flags, es_rows, music_vec = await run_read(_status_rows)
+    arr_flags, es_rows, music_vec, music_done = await run_read(_status_rows)
     now_dt = datetime.utcnow()
 
     items: list[dict] = []
@@ -261,6 +267,8 @@ async def classified_items() -> list[dict]:
                 item["vector"] = title.casefold() in music_vec
             has_live = any(f"enriched:{m}:{k}" in live_enriched
                            for m in mts for k in cands)
+            if cat == "music" and not has_live:
+                has_live = title.casefold() in music_done   # profiled from a play, by name
             item["has_live"] = has_live
 
             row = es_rows.get(item["plex_rating_key"])
