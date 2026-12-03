@@ -244,6 +244,41 @@ def _history_dedupe_key(cat: str, series_title, title) -> Optional[str]:
     return f"movie:{title.lower().strip()}"
 
 
+_ARR_PREFIXES = ("radarr:", "sonarr:", "lidarr:")
+
+
+def _twin_of_watched(item: dict, watch_keys: set) -> bool:
+    """Whether an arr item is left out of a run because a watched title
+    stands in for it. Only music: there the played artist IS the profile.
+    A film or series from Radarr or Sonarr always runs under its own key.
+    The plain name check left out 115 of the owner's films and 10 series
+    for good (2026-12-03): a remake behind the original of the same name,
+    a series behind a film of its name (the check knew no category), a
+    watched series' Sonarr entry, whose row then sat at "queued" forever.
+    A twin that has its profile already is a cache hit, no second polish."""
+    if item.get("media_type") != "music":
+        return False
+    key = (item.get("series_title") or item.get("title") or "").lower().strip()
+    return not key or key in watch_keys
+
+
+def _run_dedupe_key(item: dict) -> Optional[str]:
+    """One run, one item per work. An arr item is its own work (its arr id);
+    a watched or library film goes by its TMDB id, else its name; series
+    and artists by their name, per category. None drops the item."""
+    cat = item["media_type"]
+    prk = str(item.get("plex_rating_key") or "")
+    if cat != "music" and prk.startswith(_ARR_PREFIXES):
+        return prk
+    if cat in ("show", "anime", "music"):
+        st = item.get("series_title")
+        return f"{cat}:{st.lower().strip()}" if st else None
+    if item.get("tmdb_id"):
+        return f"movie:tmdb:{item['tmdb_id']}"
+    title = item.get("title")
+    return f"movie:{title.lower().strip()}" if title else None
+
+
 # A music "artist" from Plex's track tags that is really a credit line
 # ("A & B", "A feat. B", "A x B", "A vs. B", "A, B", "A presents B") or a
 # stray tag with no letters ("00", ".dev"). Only consulted AFTER the full
@@ -1033,6 +1068,27 @@ def _entity_divergence_reason(profile: dict, category: str, arr: dict) -> Option
     return None
 
 
+def _rightful_holders(category: str, src: str, value: str, rows: list, pins: dict) -> set:
+    """Cache keys of an id cluster's rows the id rightly belongs to: an
+    item the owner pinned to this id, or (AniList) a row whose title is one
+    of the entry's own names. Empty when nothing can say."""
+    right = set()
+    for cache_key, prk, _title in rows:
+        pin = pins.get(prk) if prk else None
+        if pin and str(pin.get(src) or "") == str(value):
+            right.add(cache_key)
+    if src == "anilist_id":
+        try:
+            from src.services.anime_offline import _norm, names_for
+            got = names_for(int(value))
+        except Exception:  # noqa: BLE001 - no snapshot: the pins alone decide
+            got = None
+        if got:
+            names = got[0]
+            right |= {ck for ck, _prk, title in rows if title and _norm(title) in names}
+    return right
+
+
 class _SkipZombieWalk(Exception):
     """Control flow only: zombie walk skipped (no ARR ground truth)."""
 
@@ -1183,6 +1239,12 @@ async def _audit_enrichments(dry_run: bool, task=None) -> dict:
                 return _re.sub(r"[^a-z0-9]+", " ", t).strip()
 
             for (_cat, _src, _v), _rows in _id_rows.items():
+                if _cat == "anime" and _src == "tmdb_id":
+                    # An anime's TMDB id is the arr's (or the media server's),
+                    # handed in, not resolved: two titles on it are the same
+                    # series in two languages. Its AniList id is what gets
+                    # resolved, and wrongly - that cluster is checked.
+                    continue
                 titles = [_norm_ct(t) for _, _, t in _rows if t]
                 distinct = list(dict.fromkeys(t for t in titles if t))
                 if len(distinct) < 2:
@@ -1191,6 +1253,14 @@ async def _audit_enrichments(dry_run: bool, task=None) -> dict:
                        for t in distinct[1:]):
                     continue   # same-ish name — alternate forms, not a leak
                 reason = f"id_conflict:{_src}"
+                # The holder the id belongs to is no finding: the owner's pin
+                # says so, or AniList's own names for the id. Flagging every
+                # holder put the right one on Needs attention; its pin closed
+                # it, the wrong holder kept the id, and the next audit opened
+                # it again (2026-12-03).
+                right = _rightful_holders(_cat, _src, _v, _rows, pins)
+                if right and len(right) < len(_rows):
+                    _rows = [r for r in _rows if r[0] not in right]
                 for cache_key, prk, title in _rows:
                     by_reason[reason] = by_reason.get(reason, 0) + 1
                     hits.append((cache_key, prk, title, _cat, reason,
@@ -3123,10 +3193,10 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                 task_monitor.update(setup_task, message="Fetching ARR libraries...")
                 arr_items = await _collect_arr_items(categories)
                 for ai in arr_items:
-                    key = (ai.get("series_title") or ai["title"]).lower().strip()
-                    if key and key not in watch_keys:
+                    if not _twin_of_watched(ai, watch_keys):
                         items.append(ai)
-                        watch_keys.add(key)
+                        if ai["media_type"] == "music":
+                            watch_keys.add((ai.get("series_title") or ai["title"]).lower().strip())
                 logger.info("After ARR merge: %d total items", len(items))
                 # The library itself where no *arr lists it (Plex or
                 # Jellyfin alone), behind the watched titles.
@@ -3140,30 +3210,18 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
             deduped: list = []
             seen: set = set()
             for item in items:
-                cat = item["media_type"]
-                if cat in ("show", "anime"):
-                    st = item.get("series_title")
-                    if not st:
-                        continue
-                    key = f"{cat}:{st.lower().strip()}"
-                    item = dict(item)
-                    # Note: previously we nullified ``tmdb_id > 200000`` here
-                    # as a defence against episode-level TMDB IDs leaking out
-                    # of older sync paths. Current plex_sync writes series-level
-                    # IDs (via grandparent_key) — and TMDB series IDs legitimately
-                    # exceed 1 M, so the magnitude heuristic now corrupts good
-                    # data. Removed; MediaIdentity remains the canonical override.
-                elif cat == "music":
-                    st = item.get("series_title")
-                    if not st:
-                        continue
-                    key = f"music:{st.lower().strip()}"
-                else:
-                    key = f"movie:{item['title'].lower().strip()}"
-
+                key = _run_dedupe_key(item)
+                if key is None:
+                    continue
+                # Note: previously we nullified ``tmdb_id > 200000`` here
+                # as a defence against episode-level TMDB IDs leaking out
+                # of older sync paths. Current plex_sync writes series-level
+                # IDs (via grandparent_key) — and TMDB series IDs legitimately
+                # exceed 1 M, so the magnitude heuristic now corrupts good
+                # data. Removed; MediaIdentity remains the canonical override.
                 if key not in seen:
                     seen.add(key)
-                    deduped.append(item)
+                    deduped.append(dict(item))
 
             logger.info("Deduped %d -> %d unique items across %s", len(items), len(deduped), categories)
             items = deduped

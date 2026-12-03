@@ -201,6 +201,11 @@ Condensed release history, newest first.
 - **Fixed:** the Music card in Knowledge Base counts artists profiled from a play. Their profile is
   filed under the play, so the card showed most artists as never enriched; it now matches them by
   name (#416).
+- **Fixed:** films and series that share their name with another title get a profile. Enrichment
+  kept one title per name, so a remake stayed behind the original, a series behind a film of the
+  same name, and a watched series' Sonarr entry sat at "queued" for good. A shared-id finding now
+  lands only on the holder that is wrong (the one your pin or AniList's own names do not back), so
+  pinning the right one no longer brings it back to Needs attention a week later (#417).
 
 ---
 
