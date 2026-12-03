@@ -256,7 +256,20 @@ list. Aspects show only where they act:
   - a title-only drop moves nothing, because that title was judged by a Keep or a Delete;
   - "Why?" names the reason and where and when it was said;
   - the judge gets the same lines as OWNER SIGNALS.
-- **C: Topic aspects go to the judge with confirmation.** This includes the prompt bench.
+- **C: Topic aspects go to the judge with confirmation.** This includes the prompt bench. Built in #418:
+  - matching: a stated theme or style against each title's theme phrases, phrase against phrase
+    (`facets_of_parents`), threshold `aspect_phrase` (0.80 on nomic; gemma mapped linearly, not
+    measured yet);
+  - points: 8, times 0.5 / 1 / 2.5 for mild / clear / strong, so a strong statement counts like a
+    person; the breadth guard applies;
+  - "Why?" and the judge's OWNER SIGNALS carry them.
+  - a theme said once, in the discussion of one title, stays with that title unless strong or
+    repeated. Dry run on the 2026-12-03 backup: such rebuttals ("this argument does not hold
+    here") had come out as general drops and pushed unrelated titles; after the rule, themes and
+    styles move 10 of 150 pending films, series and anime, all by chat statements, none across
+    the bar.
+  - Still open: the judge confirming each one before it shows under "Why?". That changes the
+    judge's answer format and needs the before/after bench.
 - **D: Lifecycle.** Reinforcement from keeps, ratings and deletions, the bell question, and the
   correction by chat. Then the sentence-matching path for keep-memories goes away; principles
   keep their own retrieval.

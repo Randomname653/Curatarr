@@ -390,6 +390,86 @@ check("a memory that became a person reason no longer goes through the sentence 
       M1 in pos and pos[M1] not in loaded["keep"])
 check("...one that did not still does", M2 in pos and pos[M2] in loaded["keep"])
 
+# ── Phase C: themes and styles against the title's theme phrases ──────────
+print("phase C: themes")
+import numpy as np  # noqa: E402
+
+with conn.get_db_session() as db:
+    for i, (kind, value, pol, inten) in enumerate([
+            ("theme", "courtroom drama", "drop", "strong"),
+            ("style", "slow burn", "keep", "clear"),
+            ("theme", "space travel", "keep", "mild")]):
+        db.add(KeepAspect(user_id=1, source_kind="memory", source_id=3000 + i, kind=kind, value=value,
+                          scope="general", polarity=pol, intensity=inten, category="show"))
+    db.commit()
+
+
+def unit(*xs):
+    a = np.asarray(xs, dtype=np.float64)
+    return a / np.linalg.norm(a)
+
+
+topics = {"vec": {"courtroom drama": unit(1, 0, 0), "slow burn": unit(0, 1, 0), "space travel": unit(0, 0, 1)},
+          "phr": {0: np.vstack([unit(0.95, 0.05, 0.0), unit(0, 0, 1)]),     # a courtroom title
+                  1: np.vstack([unit(0.2, 1, 0)]),                         # a slow-burn title
+                  2: np.vstack([unit(0.5, 0.5, 0.7)])},                    # near nothing
+          "thr": 0.80}
+items4 = [{"title": "Docket Nine"}, {"title": "Long Winter"}, {"title": "Middle Ground"}]
+pts = ka.aspect_points(1, "show", items4, topics)
+f0 = {f["label"].split(" (")[0]: f["points"] for f in pts.get(0, {}).get("factors", [])}
+check("a strongly stated theme counts like a person: +20 for the title whose phrases carry it",
+      f0.get("You don't want courtroom drama") == 20.0, pts.get(0))
+check("...and a mildly stated one beside it is half a nudge: -4 (the title carries both)",
+      f0.get("You value space travel") == -4.0 and pts[0]["points"] == 16.0)
+check("a clear style is a small nudge: -8", pts.get(1, {}).get("points") == -8.0
+      and pts[1]["factors"][0]["label"].startswith("You like slow burn"), pts.get(1))
+check("phrases below the threshold match nothing", 2 not in pts)
+check("without the phrase context themes are left out (titles, franchises, people still count)",
+      0 not in ka.aspect_points(1, "show", items4) and 1 not in ka.aspect_points(1, "show", items4))
+wide = [{"title": f"T{i}"} for i in range(30)]
+wide_topics = dict(topics, phr={i: np.vstack([unit(1, 0, 0)]) for i in range(30)})
+check("a theme every title carries says nothing about one title (breadth guard)",
+      not any(f["label"].startswith("You don't want courtroom") for v in ka.aspect_points(1, "show", wide, wide_topics).values()
+              for f in v["factors"]))
+check("the judge reads a matched theme too", any("courtroom drama" in x for x in ka.signals_for(1, "show", items4[0], topics)))
+
+
+def topic(value, pol, inten, sources, subjects=()):
+    return {"kind": "theme", "value": value, "polarity": pol, "scope": "general", "intensity": inten,
+            "support": len(sources), "subjects": set(subjects), "qualifiers": set(), "sources": set(sources)}
+
+
+got = {a["value"]: a["scope"] for a in ka.usable([
+    topic("team spirit", "drop", "clear", [("debate", 1)], ["Shuttle Days"]),
+    topic("loud mascots", "drop", "strong", [("debate", 2)], ["Mascot Cup"]),
+    topic("slow cooking", "keep", "clear", [("debate", 3), ("debate", 4)], ["Pan A", "Pan B"]),
+    topic("tidal myths", "keep", "clear", [("memory", 5)])], "anime")}
+check("a theme said once in the discussion of one title stays with that title",
+      got["team spirit"] == "this_title", got)
+check("...said strongly it counts everywhere", got["loud mascots"] == "general", got)
+check("...and so does one said in two discussions", got["slow cooking"] == "general", got)
+check("a theme from a chat statement counts everywhere as before", got["tidal myths"] == "general", got)
+check("no topic reasons: no phrase context to build",
+      run(ka.topic_context(1, "music", [{"title": "x", "plex_rating_key": "lidarr:1"}])) is None)
+
+import src.services.embed_models as emm  # noqa: E402
+check("the phrase threshold travels with the embedding model",
+      emm.thresholds({"model": "nomic-embed-text-v2-moe"})["aspect_phrase"] == 0.80
+      and emm.thresholds({"model": "embeddinggemma"})["aspect_phrase"] < 0.80)
+
+from src.vector_store.chromadb_wrapper import get_chroma_db  # noqa: E402
+db_ = get_chroma_db()
+dim = 768
+e1 = list(unit(*([1.0] + [0.0] * (dim - 1))))
+e2 = list(unit(*([0.0, 1.0] + [0.0] * (dim - 2))))
+ok = db_.facets_replace("sonarr:77", ["courtroom drama", "legal thriller"], [e1, e2],
+                        [{"title": "Docket Nine", "domain": "show", "genres": "", "facet": "theme", "emb_model": "x"}] * 2,
+                        ["sonarr:77::f0", "sonarr:77::f1"]) if hasattr(db_, "facets_replace") else False
+got = db_.facets_of_parents(["sonarr:77", "sonarr:78"])
+check("a title's theme phrases come back with their vectors, by its doc id",
+      sorted(p for p, _ in got.get("sonarr:77", [])) == ["courtroom drama", "legal thriller"]
+      and len(got["sonarr:77"][0][1]) == dim and "sonarr:78" not in got, (ok, list(got)))
+
 # ── wiring ──────────────────────────────────────────────────────────────────
 print("wiring")
 import src.services.data_custodian as dc  # noqa: E402

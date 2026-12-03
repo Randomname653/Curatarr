@@ -39,6 +39,9 @@ POLARITIES = ("keep", "drop")
 INTENSITIES = ("mild", "clear", "strong")
 # Kinds the shadow matcher checks against item data in Phase A.
 MATCHED_KINDS = ("title", "franchise", "person", "genre")
+# Matched against the title's theme phrases when the scan hands them over
+# (Phase C: topic_context).
+TOPIC_KINDS = ("theme", "style")
 
 _BATCH = 25                 # sources per run; the custodian comes back while more is left
 # A long debate gave so many aspects that 450 tokens cut the JSON off, and
@@ -465,15 +468,28 @@ def usable(aspects: list, category: Optional[str]) -> list:
                 continue
             if a["support"] < 2 and a["intensity"] != "strong":
                 continue
+        if (a["kind"] in TOPIC_KINDS and a["scope"] != "this_title" and a["intensity"] != "strong"
+                and len(a.get("sources") or ()) < 2
+                and all(s[0] == "debate" for s in a.get("sources") or ())):
+            # Said once, in the discussion of one title: "X is no reason
+            # to keep THIS" came out as "no X, anywhere" and pushed three
+            # unrelated anime (dry run, 2026-12-03). It stays with that
+            # title unless said strongly or said again.
+            a = dict(a, scope="this_title")
         out.append(a)
     return out
 
 
-def shadow_matches(user_id: int, category: Optional[str], items: list) -> dict:
-    """{item index: [aspect, ...]} for the identity-grade kinds and genre.
+def shadow_matches(user_id: int, category: Optional[str], items: list,
+                   topics: Optional[dict] = None) -> dict:
+    """{item index: [aspect, ...]} for the identity-grade kinds and genre,
+    and with ``topics`` (topic_context) for themes and styles too: a stated
+    theme against the title's own theme phrases, phrase against phrase.
     Blocking (credits lookups): run_read."""
+    import numpy as np
     from src.database.connection import get_db_session
-    aspects = usable([a for a in consolidated(user_id, category) if a["kind"] in MATCHED_KINDS], category)
+    kinds = MATCHED_KINDS + (TOPIC_KINDS if topics else ())
+    aspects = usable([a for a in consolidated(user_id, category) if a["kind"] in kinds], category)
     if not aspects or not items:
         return {}
     titles = [key(it.get("title") or "") for it in items]
@@ -503,6 +519,10 @@ def shadow_matches(user_id: int, category: Optional[str], items: list) -> dict:
                 hit = v in people.get(i, ())
             elif a["kind"] == "genre":
                 hit = v in {key(g) for g in str(it.get("genres") or "").split(",")}
+            elif a["kind"] in TOPIC_KINDS:
+                vec, phr = topics["vec"].get(v), topics["phr"].get(i)
+                hit = bool(vec is not None and phr is not None and len(phr)
+                           and float(np.max(phr @ vec)) >= topics["thr"])
             if hit:
                 reached.append(i)
         # a title reason reaches its own title, however few items there are
@@ -519,8 +539,13 @@ def shadow_matches(user_id: int, category: Optional[str], items: list) -> dict:
 # did (45, the old keep-value cap); a franchise or a person carries further
 # but weaker; a genre only nudges. Dry run on the 2026-12-02 backup: 2 of 50
 # pending movies moved, both by a person the owner named, none below the bar.
-WEIGHTS = {"title": 45.0, "franchise": 30.0, "person": 20.0, "genre": 8.0}
+WEIGHTS = {"title": 45.0, "franchise": 30.0, "person": 20.0, "genre": 8.0,
+           # Phase C (owner's decision 2026-12-02): a theme or style is a
+           # small nudge, but a strong statement ("hates sports anime") counts
+           # like a person: 8, x2.5 when strong.
+           "theme": 8.0, "style": 8.0}
 INTENSITY_FACTOR = {"mild": 0.5, "clear": 1.0, "strong": 1.5}
+TOPIC_INTENSITY = {"mild": 0.5, "clear": 1.0, "strong": 2.5}
 POINTS_CAP = 45.0
 SCORED_KINDS = tuple(WEIGHTS)
 
@@ -551,8 +576,10 @@ def label(a: dict, when=None, how: str = "") -> str:
         text = f"You value {v}'s work" if keep else f"You'd rather not keep {v}'s work"
     elif kind == "franchise":
         text = f"You keep the {v} franchise" if keep else f"You don't want more of the {v} franchise"
-    elif kind == "genre":
+    elif kind in ("genre", "theme"):
         text = f"You value {v}" if keep else f"You don't want {v}"
+    elif kind == "style":
+        text = f"You like {v}" if keep else f"You don't want {v}"
     else:
         text = f"Your reason to keep it: {v}"
     if how:
@@ -560,14 +587,15 @@ def label(a: dict, when=None, how: str = "") -> str:
     return text
 
 
-def aspect_points(user_id: int, category: Optional[str], items: list) -> dict:
+def aspect_points(user_id: int, category: Optional[str], items: list,
+                  topics: Optional[dict] = None) -> dict:
     """{item index: {"points": signed points (drop +, keep -), "factors":
     [{"key", "points", "label"}]}} for the items the reasons reach.
     A title-only drop moves nothing: a title the owner judged is decided
     by that judgement (a Keep, a Delete), not by its score. Each direction
     is capped at POINTS_CAP. Blocking: run_read."""
     from src.database.connection import get_db_session
-    hits = shadow_matches(user_id, category, items)
+    hits = shadow_matches(user_id, category, items, topics)
     if not hits:
         return {}
     srcs = set()
@@ -582,7 +610,8 @@ def aspect_points(user_id: int, category: Optional[str], items: list) -> dict:
         for a in aa:
             if a["kind"] not in SCORED_KINDS or (a["kind"] == "title" and a["polarity"] == "drop"):
                 continue
-            pts = WEIGHTS[a["kind"]] * INTENSITY_FACTOR.get(a["intensity"], 1.0)
+            factor = TOPIC_INTENSITY if a["kind"] in TOPIC_KINDS else INTENSITY_FACTOR
+            pts = WEIGHTS[a["kind"]] * factor.get(a["intensity"], 1.0)
             latest = max((notes[s] for s in a.get("sources") or () if s in notes),
                          key=lambda n: n[0] or datetime.min, default=(None, ""))
             rows[a["polarity"]].append((pts, label(a, *latest)))
@@ -601,8 +630,62 @@ def aspect_points(user_id: int, category: Optional[str], items: list) -> dict:
     return out
 
 
-def signals_for(user_id: int, category: Optional[str], item: dict) -> list[str]:
+def signals_for(user_id: int, category: Optional[str], item: dict,
+                topics: Optional[dict] = None) -> list[str]:
     """The reasons that reach this title, as lines for the judge's OWNER
     SIGNALS. Blocking: run_read."""
-    got = aspect_points(user_id, category, [item]).get(0) or {}
+    got = aspect_points(user_id, category, [item], topics).get(0) or {}
     return [f["label"] for f in got.get("factors") or []]
+
+
+# ── Phase C: themes and styles against the title's theme phrases ────────────
+# A stated theme ("political satire") and a title's own theme phrases are
+# the same kind of text, so they are compared phrase against phrase (the
+# phrase index of services/facet_index), not sentence against synopsis.
+# Measured on the owner's backup: at 0.80 (nomic) a theme found its topic;
+# the breadth guard keeps one that reaches a tenth of the titles at hand out.
+_topic_vec_cache: dict = {}
+
+
+async def topic_context(user_id: int, category: Optional[str], items: list) -> Optional[dict]:
+    """What shadow_matches needs for themes and styles: the stated phrases'
+    vectors, each title's theme phrase vectors (by its doc id), the
+    threshold. None when there is nothing to compare (no topic reasons, no
+    phrase index, the embedder away) - the identity-grade reasons still
+    count."""
+    import asyncio
+    import numpy as np
+    from src.database.runner import run_read
+    values = {key(a["value"]): a["value"] for a in await run_read(consolidated, user_id, category)
+              if a["kind"] in TOPIC_KINDS}
+    parents = {i: str(it.get("plex_rating_key") or "") for i, it in enumerate(items)}
+    if not values or not any(parents.values()):
+        return None
+    try:
+        from src.services import embed_models
+        from src.services.embed_service import embed_documents, get_profile
+        model = (await asyncio.to_thread(get_profile)).get("model")
+        missing = [v for k, v in values.items() if (model, k) not in _topic_vec_cache]
+        if missing:
+            vecs = await embed_documents(missing)
+            for v, e in zip(missing, vecs or []):
+                if e:
+                    a = np.asarray(e, dtype=np.float64)
+                    _topic_vec_cache[(model, key(v))] = a / max(np.linalg.norm(a), 1e-12)
+        vec = {k: _topic_vec_cache[(model, k)] for k in values if (model, k) in _topic_vec_cache}
+        from src.vector_store.chromadb_wrapper import get_chroma_db, run_chroma
+        by_parent = await run_chroma(lambda: get_chroma_db().facets_of_parents(
+            [p for p in parents.values() if p]))
+        phr = {}
+        for i, p in parents.items():
+            rows = by_parent.get(p) or []
+            if rows:
+                m = np.asarray([e for _, e in rows], dtype=np.float64)
+                phr[i] = m / np.maximum(np.linalg.norm(m, axis=1), 1e-12)[:, None]
+        thr = await embed_models.athreshold("aspect_phrase")
+    except Exception as e:  # noqa: BLE001 - no topics this run; titles, franchises, people still count
+        logger.warning("[aspects] themes not matched this run: %s", e)
+        return None
+    if not vec or not phr:
+        return None
+    return {"vec": vec, "phr": phr, "thr": thr}
