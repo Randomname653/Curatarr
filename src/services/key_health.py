@@ -8,6 +8,12 @@ MAL client id was retried forever, and nothing said why (API audit,
 2026-12-03). A refused key is no blip that waits six hours like sync_health:
 the first refusal shows, and the first accepted answer clears it.
 
+A notice also stays out of the bell once the key it was about is gone:
+the service switched off or left without a key, or the key replaced (a
+keyed fingerprint of the configured value is kept with the refusal,
+never the value). Before, the notice stayed for good when no call came
+any more to clear it (API audit review, 2026-12-03).
+
 ``refused(service, detail)`` / ``accepted(service)`` are cheap to call on
 every request: the state is kept in memory and written to app_state (one
 JSON value) only when it changes. They are coroutines (the write goes
@@ -38,7 +44,41 @@ SERVICES = {
     "jellyfin": ("Jellyfin", "New plays, ratings and watch status don't arrive."),
 }
 
-_mem: dict = {}            # service -> "refused" | "ok", as last written or read
+_mem: dict = {}            # service -> "refused:<fingerprint>" | "ok", as last written or read
+
+
+def _configured(service: str) -> str:
+    """What this install has configured for ``service`` right now: "" when
+    it is off or has no key. OpenSubtitles' refusal may be the login."""
+    from src.config import settings as s
+
+    def plain(v) -> str:
+        return ((v.get_secret_value() if hasattr(v, "get_secret_value") else v) or "").strip()
+
+    if service == "opensubtitles":
+        user = plain(getattr(s, "OPENSUBTITLES_USERNAME", None))
+        return f"{s.opensubtitles_key}|{user}|{plain(getattr(s, 'OPENSUBTITLES_PASSWORD', None))}" \
+            if s.opensubtitles_key and user else ""
+    if service == "plex":
+        return s.effective_plex_token or ""
+    if service in ("tmdb", "omdb", "lastfm", "mal", "listenbrainz", "fanart"):
+        return getattr(s, f"{service}_key") or ""
+    attr = {"soulsync": "SOULSYNC_API_KEY", "shoko": "SHOKO_API_KEY", "jellyfin": "JELLYFIN_API_KEY"}.get(service)
+    return plain(getattr(s, attr, None)) if attr else ""
+
+
+def _fingerprint(service: str):
+    """A short keyed hash of the configured value (None: nothing is
+    configured). Keyed with the install's secret, so the stored value
+    says nothing about a short password."""
+    import hashlib
+    import hmac
+    v = _configured(service)
+    if not v:
+        return None
+    from src.config import settings
+    secret = (settings.effective_jwt_secret or "curatarr-key-health").encode()
+    return hmac.new(secret, v.encode(), hashlib.sha256).hexdigest()[:12]
 
 
 def _load() -> dict:
@@ -55,12 +95,13 @@ def _store(rec: dict) -> None:
     set_state(STATE_KEY, json.dumps(rec) if rec else "")
 
 
-def _write_refused(service: str, detail: str) -> None:
+def _write_refused(service: str, detail: str, fp=None) -> None:
     from src.services.sync_health import scrub
     rec = _load()
     prev = rec.get(service) or {}
-    rec[service] = {"since": prev.get("since") or datetime.utcnow().isoformat(timespec="seconds"),
-                    "detail": scrub(detail)}
+    same = prev.get("since") and prev.get("fp") == fp
+    rec[service] = {"since": prev["since"] if same else datetime.utcnow().isoformat(timespec="seconds"),
+                    "detail": scrub(detail), "fp": fp}
     _store(rec)
 
 
@@ -74,12 +115,13 @@ def _write_accepted(service: str) -> None:
 
 def refused_sync(service: str, detail: str = "") -> None:
     """The service refused the key (on a worker thread)."""
-    if _mem.get(service) == "refused":
+    fp = _fingerprint(service)
+    if _mem.get(service) == f"refused:{fp}":
         return
-    _mem[service] = "refused"
+    _mem[service] = f"refused:{fp}"
     logger.warning("[keys] %s refuses the key: %s", service, detail)
     try:
-        _write_refused(service, detail)
+        _write_refused(service, detail, fp)
     except Exception as e:  # noqa: BLE001 - the notice is a courtesy; the caller's verdict stands
         _mem.pop(service, None)          # the next refusal tries the note again
         logger.warning("[keys] could not note %s: %s", service, e)
@@ -97,7 +139,7 @@ def accepted_sync(service: str) -> None:
 
 
 async def refused(service: str, detail: str = "") -> None:
-    if _mem.get(service) == "refused":
+    if _mem.get(service) == f"refused:{_fingerprint(service)}":
         return
     from src.database.runner import run_write
     await run_write(refused_sync, service, detail)
@@ -131,11 +173,15 @@ async def server_token(service: str, token: str, status: int) -> None:
 
 
 def notice_items() -> list[dict]:
-    """The bell's items (services/notifications), one per refused key."""
+    """The bell's items (services/notifications), one per refused key that
+    is still the configured one."""
     items = []
     for service, rec in sorted(_load().items()):
         if service not in SERVICES or not isinstance(rec, dict):
             continue
+        fp = _fingerprint(service)
+        if fp is None or (rec.get("fp") and rec["fp"] != fp):
+            continue                     # switched off, key removed or replaced
         label, lost = SERVICES[service]
         text = (f"{label} refuses the key or token Curatarr sends. {lost} "
                 f"Check it under Settings > Integrations; the notice goes by itself "

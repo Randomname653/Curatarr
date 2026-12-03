@@ -45,6 +45,7 @@ def reset_keys():
 # ── key_health ──────────────────────────────────────────────────────────────
 print("\n-- key_health --")
 reset_keys()
+settings.OMDB_API_KEY = "omdb-test-key-1"
 key_health.refused_sync("omdb", "Invalid API key! apikey=abcdef123456")
 items = key_health.notice_items()
 check("a refused key gives one bell item", len(items) == 1 and items[0]["kind"] == "key_refused")
@@ -58,6 +59,25 @@ key_health.accepted_sync("omdb")
 check("the first accepted answer clears it", key_health.notice_items() == [] and not get_state(key_health.STATE_KEY))
 key_health.refused_sync("nosuchservice", "x")
 check("an unknown service shows nothing", key_health.notice_items() == [])
+reset_keys()
+
+# The notice leaves with the key it was about.
+key_health.refused_sync("omdb", "Invalid API key!")
+check("the stored record keeps a fingerprint, not the key",
+      "omdb-test-key-1" not in (get_state(key_health.STATE_KEY) or "")
+      and len(key_health._load()["omdb"]["fp"]) == 12)
+settings.OMDB_API_KEY = "omdb-test-key-2"
+check("a replaced key hides the old notice", key_health.notice_items() == [])
+key_health.refused_sync("omdb", "Invalid API key!")
+check("... and a refusal of the new key shows again", len(key_health.notice_items()) == 1)
+settings.OMDB_API_KEY = None
+check("a removed key hides it", key_health.notice_items() == [])
+settings.OMDB_API_KEY = "omdb-test-key-2"
+_off = settings.DISABLED_SERVICES
+settings.DISABLED_SERVICES = "omdb"
+check("a switched-off service hides it", key_health.notice_items() == [])
+settings.DISABLED_SERVICES = _off
+settings.OMDB_API_KEY = None
 reset_keys()
 
 from src.services.notifications import PROVIDERS  # noqa: E402
