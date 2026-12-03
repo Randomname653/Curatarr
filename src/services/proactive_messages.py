@@ -1789,6 +1789,7 @@ async def _generate_messages(user_id: int) -> int:
             unread_count = db.query(_func.count(ProactiveMessage.id)).filter(
                 ProactiveMessage.user_id == user_id,
                 ProactiveMessage.read == False,
+                ProactiveMessage.trigger_type.notin_(NOT_A_MESSAGE),
             ).scalar()
 
             if unread_count >= _CACHE_TARGET:
@@ -1962,7 +1963,9 @@ async def _generate_messages(user_id: int) -> int:
 
 
 # Old "orphaned Plex sections" lines from before Settings > Health: a library
-# setting, never a conversation. Left unread in the table, never shown.
+# setting, never a conversation. Never shown, retired on the next read, and
+# never counted against the unread cache (36 of them would have held it full
+# and stopped every new message for the admin).
 NOT_A_MESSAGE = ("orphan_sections",)
 
 
@@ -2002,7 +2005,8 @@ async def get_unread_messages(user_id: int, seen: bool = False,
                         ProactiveMessage.read == False)
                 .filter((ProactiveMessage.expires_at != None)
                         & (ProactiveMessage.expires_at < now)
-                        | (ProactiveMessage.impressions >= 40))
+                        | (ProactiveMessage.impressions >= 40)
+                        | ProactiveMessage.trigger_type.in_(NOT_A_MESSAGE))
                 .all()
             )
             for m in stale:

@@ -127,5 +127,27 @@ check("the landing leaves out the message the follow-up card already shows",
       r["message"]["message"] == "second" and r["total"] == 1, r)
 check("...and another member's read sees none of them",
       asyncio.run(pm.get_unread_messages(2))["message"] is None)
+with connection.get_db_session() as db:
+    retired = db.query(ProactiveMessage).filter_by(trigger_type="orphan_sections").one().read
+check("the old orphan line is retired on the read, not left in the queue", retired is True)
+
+with connection.get_db_session() as db:
+    db.add_all([ProactiveMessage(user_id=2, trigger_type="orphan_sections", message="old",
+                                 read=False, created_at=datetime(2026, 1, 1)) for _ in range(12)])
+    db.commit()
+seen = {}
+real_rr = pm.run_read
+
+
+async def stop_after_load(fn, *a, **kw):
+    seen["load"] = await asyncio.to_thread(fn)
+    return None
+pm.run_read = stop_after_load
+try:
+    asyncio.run(pm._generate_messages(2))
+finally:
+    pm.run_read = real_rr
+check("old orphan lines do not fill the unread cache (generation still runs)",
+      seen.get("load") is not None and seen["load"][0] == 0, seen)
 
 check.done()
