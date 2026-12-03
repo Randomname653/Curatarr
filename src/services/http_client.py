@@ -25,6 +25,8 @@ from src.config import settings  # noqa: E402 - light: no service imports
 # and OpenSubtitles all ask for the real one (API audit review, 2026-12-03).
 APP_VERSION = settings.VERSION
 USER_AGENT = f"Curatarr/{APP_VERSION} (+https://github.com/Randomname653/curatarr)"
+# OpenSubtitles wants "AppName vX.Y" and answers 403 to other shapes.
+USER_AGENT_SHORT = f"Curatarr v{APP_VERSION}"
 UA = {"User-Agent": USER_AGENT}
 
 _ctx: ssl.SSLContext | None = None

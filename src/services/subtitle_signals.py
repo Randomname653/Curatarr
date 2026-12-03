@@ -49,7 +49,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.database.runner import run_read, run_write  # noqa: E402
-from src.services.http_client import APP_VERSION, tls_context
+from src.services.http_client import USER_AGENT_SHORT, tls_context
 
 # Bump when a formula below changes, so stamped rows re-offer themselves.
 METRICS_VERSION = "1"
@@ -657,7 +657,6 @@ def subtitle_facts(item: dict, media_type: str) -> str:
 # reported as TRANSIENT, never stamped, because it resolves itself tomorrow.
 
 _OS_BASE = "https://api.opensubtitles.com/api/v1"
-_OS_UA = f"Curatarr v{APP_VERSION}"     # their format: "AppName vX.Y" (best practices)
 _os_token: dict = {"jwt": None, "at": None, "base": None, "failed_at": 0.0}
 _OS_LOGIN_REST_S = 600    # a login that failed for another reason: not again per title
 # Budget day on which a download could not be charged: this process stops
@@ -763,7 +762,7 @@ async def _os_login(client, api_key: str, user: str, pw: str):
         return None
     try:
         r = await client.post(_OS_BASE + "/login",
-                              headers={"Api-Key": api_key, "User-Agent": _OS_UA,
+                              headers={"Api-Key": api_key, "User-Agent": USER_AGENT_SHORT,
                                        "Content-Type": "application/json", "Accept": "application/json"},
                               json={"username": user, "password": pw})
         if r.status_code == 429:
@@ -831,7 +830,7 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
     imdb = str(imdb_id or "").lower().replace("tt", "").lstrip("0")
     if not imdb.isdigit():
         return ""
-    head = {"Api-Key": api_key, "User-Agent": _OS_UA}
+    head = {"Api-Key": api_key, "User-Agent": USER_AGENT_SHORT}
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=25.0, follow_redirects=True) as c:
             jwt = await _os_login(c, api_key, user, pw)
@@ -887,7 +886,7 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
             if not link:
                 return None
             await run_write(_os_charge)
-            txt = await _bounded_text(c, link, {"User-Agent": _OS_UA})
+            txt = await _bounded_text(c, link, {"User-Agent": USER_AGENT_SHORT})
             if txt is None:
                 return None
             return (txt, lang)

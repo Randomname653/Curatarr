@@ -26,7 +26,7 @@ from urllib.parse import urljoin
 
 import httpx
 
-from src.services.http_client import tls_context
+from src.services.http_client import tls_context, USER_AGENT
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,6 @@ FALLBACK = {
 LAN_PATHS = ("/Content/Images/logo.svg", "/Content/Images/Icons/apple-touch-icon.png")
 MAX_BYTES = 300_000
 _TIMEOUT = 12.0     # netflix.com takes about 6 s for its front page
-_UA = "Curatarr setup (logo fetch)"
 _LINK = re.compile(r"<link\b[^>]*>", re.I)
 _ATTR = re.compile(r'(\w[\w-]*)\s*=\s*["\']([^"\']*)["\']')
 
@@ -298,7 +297,7 @@ async def _fetch_logo(key: str, lan_url: Optional[str], base: str, transport
     ok = _lan_ok(base) if lan_url else _public_ok
     got = None
     async with httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT, follow_redirects=False,
-                                 headers={"User-Agent": _UA}, transport=transport) as c:
+                                 headers={"User-Agent": USER_AGENT}, transport=transport) as c:
         for path in LAN_PATHS if lan_url else ():
             got = await _image(c, base + path, ok)
             if got:

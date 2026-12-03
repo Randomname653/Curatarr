@@ -36,7 +36,6 @@ TMDB_API = "https://api.themoviedb.org/3"
 # The only addresses a stream or an image may come from.
 OPENING_URL = re.compile(r"https://v[.]animethemes[.]moe/[A-Za-z0-9_.-]+[.]webm")
 CHARACTER_IMG = re.compile(r"https://s4[.]anilist[.]co/file/anilistcdn/character/[a-z]+/[A-Za-z0-9_.-]+")
-_UA = USER_AGENT
 _TTL_S, _MISS_TTL_S = 24 * 3600, 3600
 _cache: dict = {}
 
@@ -141,7 +140,7 @@ async def _post(client, url, body, on_429=None, on_headers=None):
     own = client is None
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=15)
     try:
-        r = await client.post(url, json=body, headers={"User-Agent": _UA, "Accept": "application/json"})
+        r = await client.post(url, json=body, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         if on_headers:
             on_headers(r.headers)
         if r.status_code == 429 and on_429:
@@ -163,7 +162,7 @@ async def _get(client, url, params):
     own = client is None
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=15)
     try:
-        r = await client.get(url, params=params, headers={"User-Agent": _UA, "Accept": "application/json"})
+        r = await client.get(url, params=params, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         if r.status_code >= 400:
             # not raise_for_status(): its message carries the whole URL, and
             # this one holds the TMDB key as ?api_key=
@@ -182,7 +181,7 @@ async def open_opening(anilist_id: int, range_header: Optional[str], client: Opt
         return None
     from src.services.http_client import tls_context
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=30)
-    headers = {"User-Agent": _UA}
+    headers = {"User-Agent": USER_AGENT}
     if range_header and re.fullmatch(r"bytes=[0-9]*-[0-9]*", range_header.strip()):
         headers["Range"] = range_header.strip()
     try:

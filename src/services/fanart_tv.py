@@ -32,7 +32,6 @@ IMAGE = re.compile(r"https://assets[.]fanart[.]tv/fanart/(?:music/[0-9a-f-]{36}|
                    r"(?:artistbackground|hdmusiclogo|hdtvlogo|clearlogo|hdmovielogo|characterart|"
                    r"showbackground|moviebackground)/[A-Za-z0-9_.()%-]+[.](?:jpg|jpeg|png)")
 _LANGS = ("en", "00", "")          # a logo in English or without words first
-_UA = USER_AGENT
 _TTL_S, _MISS_TTL_S = 7 * 24 * 3600, 6 * 3600
 _cache: dict = {}
 _param: dict = {"name": None}      # "client-key" or "api-key", once one worked
@@ -143,7 +142,7 @@ async def _fetch(cache_key: str, url: str, parse, client: Optional[httpx.AsyncCl
     try:
         order = [_param["name"]] if _param["name"] else ["client-key", "api-key"]
         for name in order:
-            r = await client.get(url, headers={name: key_, "User-Agent": _UA, "Accept": "application/json"})
+            r = await client.get(url, headers={name: key_, "User-Agent": USER_AGENT, "Accept": "application/json"})
             if r.status_code == 429:
                 try:
                     wait = min(3600.0, max(1.0, float(r.headers.get("retry-after") or 60)))
