@@ -97,7 +97,88 @@ def _key_sql(W):
     return case((W.plex_item_id.notlike("%:%"), W.plex_item_id))
 
 
+def _newest_key_sql(W):
+    """max() of this is "<time of the play>|<id>" for the newest play that
+    carries a server id (_key_sql): ``_newest(value)`` is that id. The media
+    server gives an item a new id when a library is rebuilt, and the old
+    plays keep the old one, so the most played songs of all time can all
+    point to an id the server no longer has. max() of the id alone took an arbitrary one."""
+    from sqlalchemy import func
+    return func.strftime("%Y%m%d%H%M%S", W.viewed_at) + "|" + _key_sql(W)
+
+
+def _newest(value):
+    return str(value).split("|", 1)[1] if value and "|" in str(value) else None
+
+
+_LIBRARY_TTL_S = 600
+_library: dict = {"at": 0.0, "songs": {}}
+
+
+def library_songs() -> dict:
+    """{(artist, title) as the index writes them: {"key", "year"}} - every
+    song the music library holds today, from the index the lyrics walk keeps
+    (services/lyrics ``track_lyrics``). A play's own id is the one the song
+    had when it was played; after a library was rebuilt many of a year's
+    most played songs point to ids the server no longer has, even by
+    their newest play. The index
+    names the id of today. {} without an index. Kept ten minutes. Blocking."""
+    if _library["songs"] and time.monotonic() - _library["at"] < _LIBRARY_TTL_S:
+        return _library["songs"]
+    songs: dict = {}
+    try:
+        from src.services import lyrics
+        from src.services.music_tags import _norm
+        con = lyrics._connect()
+        try:
+            for key, artist, title, year in con.execute(
+                    "SELECT plex_rating_key, artist, title, album_year FROM track_lyrics WHERE gone = 0"):
+                if key and title:
+                    songs.setdefault((_norm(artist), _norm(title)), {"key": str(key), "year": year})
+        finally:
+            con.close()
+    except Exception as e:  # noqa: BLE001 - no index: the plays' own ids are used
+        logger.info("[wrapup-sound] no song index: %s", e)
+    _library.update(at=time.monotonic(), songs=songs)
+    return songs
+
+
+def song_key(title, artist, played_key=None) -> Optional[str]:
+    """The id to ask the server for a song by: the library's of today,
+    else the one its newest play carries."""
+    from src.services.music_tags import _norm
+    hit = library_songs().get((_norm(artist), _norm(title)))
+    return (hit and _server_key(hit["key"])) or _server_key(played_key)
+
+
 HERO_TRIES = 5                 # the next most played, when the server lost the first
+PLAYLIST_TRACKS = 100          # "Your top songs": the period's most played, as a playlist
+
+
+def playlist_tracks(user_id: int, scope: str, period_key: str, n: int = PLAYLIST_TRACKS, now=None) -> list:
+    """[{"track", "artist", "key"|None, "plays"}] - the member's most played
+    songs of the period, most played first, at most ``n``: what the Wrap-Up
+    playlist holds (Spotify's "Your Top Songs"). A play is one that was
+    listened to (finished, or not skipped: ``completed``), so a song skipped
+    fifty times is no top song. ``key``: the song's id on the media server
+    where a play carries one - a song only ever imported has none and is
+    looked up by name. [] outside music. Blocking."""
+    from sqlalchemy import case, func
+    from src.database.connection import get_db_session
+    from src.database.models import WatchHistoryEntry as W
+    from src.services.user_time import user_zone_by_id
+    from src.services.wrapup_facts import a_play, resolve_period, scope_types
+    if "music" not in scope_types(scope):
+        return []
+    period = resolve_period(period_key, now, user_zone_by_id(user_id))
+    heard = func.sum(case((W.completed == True, 1), else_=0))      # noqa: E712
+    with get_db_session() as db:
+        rows = (db.query(W.title, W.series_title, func.max(_newest_key_sql(W)), heard)
+                .filter(W.user_id == user_id, W.viewed_at >= period.start, W.viewed_at < period.end,
+                        a_play(W), W.media_type == "music")
+                .group_by(W.title, W.series_title).having(heard > 0)
+                .order_by(heard.desc(), func.max(W.viewed_at).desc()).limit(int(n)).all())
+    return [{"track": t, "artist": a, "key": song_key(t, a, _newest(k)), "plays": int(c)} for t, a, k, c in rows if t]
 
 
 def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
@@ -117,12 +198,17 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
                  "mbids": {}, "fanart": {}}
     with get_db_session() as db:
         if "music" in types:
-            rows = (db.query(W.title, W.series_title, func.max(_key_sql(W)), func.count())
+            # by listens, as the page's top songs are counted (wrapup_facts._music):
+            # the song that opens the story is the page's number one
+            from sqlalchemy import case
+            heard = func.sum(case((W.completed == True, 1), else_=0))      # noqa: E712
+            rows = (db.query(W.title, W.series_title, func.max(_newest_key_sql(W)), heard)
                     .filter(*base, W.media_type == "music")
-                    .group_by(W.title, W.series_title).order_by(func.count().desc())
+                    .group_by(W.title, W.series_title).having(heard > 0)
+                    .order_by(heard.desc(), func.max(W.viewed_at).desc())
                     .limit(_MAX_TRACKS * 3).all())
             for title, artist, key, _n in rows:
-                key = _server_key(key)
+                key = song_key(title, artist, _newest(key))
                 if not key:
                     continue
                 track = {"key": key, "title": title, "artist": artist}
@@ -149,20 +235,20 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
                 out["mbids"] = {a: best[a][0] for a in names if a in best}
         video = [t for t in types if t in ("show", "anime")]
         if video:
-            rows = (db.query(W.series_title, func.max(_key_sql(W)), func.count())
+            rows = (db.query(W.series_title, func.max(_newest_key_sql(W)), func.count())
                     .filter(*base, W.media_type.in_(video), W.series_title.isnot(None))
                     .group_by(W.series_title).order_by(func.count().desc()).limit(_MAX_SHOWS).all())
             for title, key, _n in rows:
-                if _server_key(key):
-                    out["shows"][title] = key
+                if _server_key(_newest(key)):
+                    out["shows"][title] = _newest(key)
         if "movie" in types:
             total = func.sum(func.coalesce(W.view_offset_ms, W.duration_ms, 0))
-            rows = (db.query(W.title, func.max(_key_sql(W)), total)
+            rows = (db.query(W.title, func.max(_newest_key_sql(W)), total)
                     .filter(*base, W.media_type == "movie")
                     .group_by(W.title).order_by(total.desc()).limit(_MAX_FILMS).all())
             for title, key, _n in rows:
-                if _server_key(key):
-                    out["films"][title] = key
+                if _server_key(_newest(key)):
+                    out["films"][title] = _newest(key)
         # the ids the outside sources are asked by (services/wrapup_openings)
         from src.services.wrapup_facts import _identities
         vt = [t for t in types if t in ("show", "anime", "movie")]

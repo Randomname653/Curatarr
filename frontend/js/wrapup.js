@@ -8,7 +8,7 @@ import { serverLabel, state } from './state.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { _repBar as _bar, renderLedger } from './report.js';
 import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, escAttr, haptic, loc, toast } from './ui.js';
-import { asOf, periodLabel, playStory, seasonLabel } from './wrapup_story.js';
+import { asOf, periodLabel, playStory, seasonLabel, shareWrapupSummary } from './wrapup_story.js';
 import { t, th } from './i18n.js';
 import { brandMarkHtml } from './brand.js';
 
@@ -349,9 +349,16 @@ function _posterTile(f, x, extra) {
 
 function _calendar(dates, f) {
   if (!dates?.length) return '';
-  const start = new Date(f.period.start), end = new Date(f.period.end);
+  // the period's own calendar days where the facts name them (services/
+  // wrapup_facts.period_days): read from the window's instants as local
+  // time, a month's first cell stood a day early
+  const utc = s => new Date(`${s}T00:00:00Z`);
+  const start = f.period.first_day ? utc(f.period.first_day) : new Date(f.period.start);
+  const end = f.period.last_day ? utc(f.period.last_day) : new Date(f.period.end);
   const span = Math.round((end - start) / 86400000);
-  if (span > 200 || span < 7) return '';
+  // a week is six days from its first to its last (the old span ran to the
+  // window's exclusive end and was seven)
+  if (span > 200 || span < (f.period.first_day ? 6 : 7)) return '';
   const set = new Set(dates);
   const cells = [];
   for (let i = 0; i <= span; i++) {
@@ -691,8 +698,11 @@ async function _shareText(text) {
     if (e?.name !== 'AbortError') toast(t('wrapup.share_failed'), 'danger');
   }
 }
-export function shareWrapup() {
+export async function shareWrapup() {
   const d = wu.data, s = d?.story, f = d?.facts || {};
+  // the period as one picture (wrapup_story.shareWrapupSummary); its text
+  // where a picture cannot be made
+  if (await shareWrapupSummary(d)) return;
   const head = `${_archetype(f, s)} — ${periodLabel(f.period)}`;
   const line = s?.share_line && s.share_line !== s.archetype_title ? `\n${s.share_line}` : '';
   _shareText(`${head}${line}\n` + (f.top || []).slice(0, 5).map((x, i) => `${i + 1}. ${x.title}`).join('\n'));

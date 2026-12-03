@@ -28,7 +28,9 @@ CSS = (ROOT / "frontend/css/app.css").read_text(encoding="utf-8")
 
 DATA = {
     "facts": {
-        "period": {"label": "2026 in review", "start": "2026-01-01T00:00:00", "end": "2026-12-31T00:00:00"},
+        # a closed year's real window: it ends where the next year begins, in UTC
+        "period": {"label": "2026 in review", "start": "2026-01-01T00:00:00", "end": "2027-01-01T00:00:00",
+                   "first_day": "2026-01-01", "last_day": "2026-12-31"},
         "tempo": {"hours": 58.3, "plays": 90, "active_days": 40, "longest_streak_days": 9,
                   "biggest_day": {"date": "2026-03-14", "hours": 8.0},
                   "by_day_h": {"2026-03-14": 8.0, "2026-03-15": 1.0, "2026-03-16": 2.0,
@@ -78,7 +80,10 @@ const quiet = build({facts: {period: {label: 'x', start: '2026-10-01', end: '202
 console.log(JSON.stringify({
   cls: slides.map(s => s.cls), html: slides.map(s => s.html),
   quiet: quiet.map(s => s.cls), quietHtml: quiet.map(s => s.html),
-  heat: heatmap(data.facts.tempo.by_day_h, data.facts.period.start, data.facts.period.end),
+  heat: heatmap(data.facts.tempo.by_day_h, data.facts.period.start, data.facts.period.end,
+                {first: data.facts.period.first_day, last: data.facts.period.last_day}),
+  heatMonth: heatmap({'2026-11-01': 1, '2026-11-30': 2}, '2026-10-31T23:00:00', '2026-11-30T23:00:00',
+                     {first: '2026-11-01', last: '2026-11-30'}),
   heatAll: heatmap({'2020-01-01': 1, '2026-12-01': 2}, '2015-01-01T00:00:00', '2026-12-31T00:00:00'),
   axes: radarAxes(data.facts), axesThin: radarAxes({tempo: {}}), radarThin: radar({tempo: {}}),
   dwellShort: dwellMs('<b>10h</b>'), dwellLong: dwellMs('<p>' + 'word '.repeat(30) + '</p>'),
@@ -90,10 +95,24 @@ console.log(JSON.stringify({
   arts: slides.map(s => !!s.art),
 }));
 """ % json.dumps(DATA)
-    r = subprocess.run([node, "-"], input=harness, capture_output=True, text=True, encoding="utf-8")
-    if r.returncode:
-        print(r.stderr[:1500])
-    res = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {}
+    # under two clocks: the calendar of a period must not depend on where the browser stands
+    import os
+    by_zone = {}
+    for tz in ("UTC", "Europe/Berlin"):
+        r = subprocess.run([node, "-"], input=harness, capture_output=True, text=True, encoding="utf-8",
+                           env={**os.environ, "TZ": tz})
+        if r.returncode:
+            print(r.stderr[:1500])
+        by_zone[tz] = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else {}
+    res = by_zone["Europe/Berlin"]
+    days = {tz: re.findall(r"<title>(\d{4}-\d\d-\d\d)", v.get("heat", "")) for tz, v in by_zone.items()}
+    check("a closed year's heatmap runs from 1 January to 31 December, wherever the browser stands",
+          all(d and d[0] == "2026-01-01" and d[-1] == "2026-12-31" and len(d) == 365 for d in days.values()),
+          {tz: (d[:1], d[-1:], len(d)) for tz, d in days.items()})
+    months = {tz: re.findall(r"<title>(\d{4}-\d\d-\d\d)", v.get("heatMonth", "")) for tz, v in by_zone.items()}
+    check("...a member's month its own thirty days, though its window begins the evening before in UTC",
+          all(d and d[0] == "2026-11-01" and d[-1] == "2026-11-30" and len(d) == 30 for d in months.values()),
+          {tz: (d[:1], d[-1:], len(d)) for tz, d in months.items()})
     cls = res.get("cls") or []
     check("the period is told in order: number, prediction, reveal, the top five, rhythm, the curator's slides, "
           "roast and toast, who you were, the send-off",

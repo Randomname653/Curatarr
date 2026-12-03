@@ -125,9 +125,19 @@ function _artColors(url) {
   }
   return _art.get(url);
 }
+// back to the slide's own palette (its class): the value the stylesheet gives
+const _unpaint = slide => _vars(slide, {'--wus-bg': 'revert-layer', '--wus-accent': 'revert-layer', '--wus-ink': 'revert-layer'});
 function _paint(slide, url) {
+  // The slide remembers whose colours it asked for last: a cover that
+  // arrives late (the walk has moved on) must not paint over the next
+  // title's, and a title without a cover gives the slide its palette back
+  // instead of keeping the last one's colours.
+  slide.dataset.paint = url || '';
+  if (!url) { if (slide.dataset.painted) _unpaint(slide); return; }
   _artColors(url).then(c => {
-    if (!c || !slide.isConnected) return;
+    if (!slide.isConnected || slide.dataset.paint !== url) return;
+    if (!c) { if (slide.dataset.painted) _unpaint(slide); return; }
+    slide.dataset.painted = '1';
     _vars(slide, {'--wus-bg': c.bg, '--wus-accent': c.accent, '--wus-ink': c.ink});
   });
 }
@@ -199,6 +209,12 @@ function _deco(sl, label) {
 const _wasHold = () => Date.now() - st.downAt > HOLD_MS && st.downAt > 0;
 
 const _s = v => esc(String(v ?? ''));
+/** The facts' times are UTC without a zone mark ("2026-12-03T10:00:00"):
+ *  the instant they name. ``new Date`` alone reads such a text as local. */
+const _utc = iso => new Date(/(Z|[+-]\d\d:?\d\d)$/.test(String(iso || '')) ? iso : `${iso}Z`);
+/** A title's cover: its own medium's where the facts keep one (a film and an
+ *  artist of one name are two pictures - ``posters_mt``), else by its name. */
+const _pos = (f, title, mt) => (mt && (f?.posters_mt || {})[`${mt}:${title}`]) || (f?.posters || {})[title] || null;
 const _pct = v => Math.round(100 * (v || 0));
 const _fmt = n => (Math.round((n || 0) * 10) / 10).toLocaleString(loc());
 // "12.5 hours": the plural by the number, the number as the locale writes it
@@ -228,10 +244,20 @@ export function seasonLabel(key, long = false) {
 // ── charts ──────────────────────────────────────────────────────────────────
 /** GitHub-style grid of the period (the last 365 days of a longer one): a
  *  column per week, a row per weekday, four levels by the period's quartiles. */
-export function heatmap(byDay, startIso, endIso) {
+export function heatmap(byDay, startIso, endIso, cal = null) {
   const days = Object.keys(byDay || {});
   if (!days.length) return '';
-  const end = new Date(endIso), start0 = new Date(startIso);
+  // The window's ends are UTC instants, the days are the member's own
+  // (by_day_h): each end is read as the calendar day it is on the member's
+  // clock - the browser's. Read as local time they slid a day near midnight.
+  // ``cal``: the period's own first and last calendar day, as the server
+  // names them (wrapup_facts.period_days) - no date arithmetic in the
+  // browser's zone. Without them (facts stored before) the ends are read on
+  // the browser's clock.
+  const day = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+  const first = _utc(startIso), last = new Date(_utc(endIso).getTime() - 1);
+  const end = cal?.last ? day(cal.last) : new Date(Date.UTC(last.getFullYear(), last.getMonth(), last.getDate()));
+  const start0 = cal?.first ? day(cal.first) : new Date(Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()));
   const start = new Date(Math.max(start0.getTime(), end.getTime() - 364 * 86400000));
   const vals = days.map(d => byDay[d]).filter(v => v > 0).sort((a, b) => a - b);
   const q = p => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))] || 0;
@@ -426,7 +452,7 @@ function _posters(f, refs, story) {
  *  their cutoff. A closed period is complete and says nothing. */
 export function asOf(p) {
   if (!p || p.closed !== false || !p.end) return '';
-  const d = new Date(p.end);
+  const d = _utc(p.end);
   if (Number.isNaN(d.getTime())) return '';
   return t('story.as_of', {date: d.toLocaleDateString(loc(), {day: 'numeric', month: 'long'})});
 }
@@ -453,7 +479,7 @@ function _rankLine(x, ex, period) {
   const parts = [];
   if (n > 1) parts.push(t('story.rank_of', {n: n.toLocaleString(loc())}));
   const y = ex.since?.title === x.title ? ex.since.year : null;
-  const start = new Date(period?.start || '').getFullYear();
+  const start = _utc(period?.start || '').getFullYear();
   if (y && start && y < start) parts.push(t('story.since', {y}));
   return parts.length ? `<p class="wus-text wus-quiet">${_s(parts.join(' · '))}</p>` : '';
 }
@@ -480,6 +506,108 @@ function _months(f) {
         i.phase ? `<span class="wus-months-p">${th('story.phase', {name: i.phase})}</span>` : ''}</li>`).join('')}</ul>`};
 }
 
+// The year against the years before it (services/wrapup_years, in the facts'
+// extras): each year's hours and number one; who stayed and what was new; who
+// was always there and what burned out in three weeks. A pair is two cards
+// side by side - a contrast is the point - and one alone where only one
+// stands. Only a year's wrap-up has them.
+function _vsCard(f, x, eyebrow, line) {
+  const cover = _pos(f, x.title, x.media_type);
+  return `<div class="wus-roast"><div class="wus-eyebrow">${eyebrow}</div>
+    <div class="wus-vs">${cover ? _posterImg(cover, 66, x.media_type === 'music' ? 66 : 99, x.media_type === 'music') : ''}
+      <div><div class="wus-vs-t">${_s(x.title)}</div><p class="wus-text wus-quiet">${_s(line)}</p></div></div></div>`;
+}
+/** A year's number ones in one line: of what was watched (the most hours of
+ *  anime, series and film) and of what was heard - by hours alone an artist
+ *  leads every year where music is most of the time. One medium: its number one. */
+function _yearTops(r) {
+  const tops = r.tops || {};
+  const video = ['anime', 'show', 'movie'].map(mt => tops[mt]).filter(Boolean).sort((a, b) => b.hours - a.hours)[0];
+  const names = [video?.title, tops.music?.title].filter(Boolean);
+  return names.length ? names.join(' · ') : (r.top?.title || '');
+}
+function _yearSlides(f) {
+  const y = f.extras?.years || {}, out = [];
+  const rows = (y.by_year || []).slice(-6);
+  if (rows.length >= 2) {
+    const max = Math.max(...rows.map(r => r.hours)) || 1, now = rows[rows.length - 1];
+    out.push({cls: 'years', title: now.top?.title, art: _pos(f, now.top?.title, now.top?.media_type),
+      share: rows.map(r => `${r.year}: ${_yearTops(r)}`).join(' · '),
+      html: `<div class="wus-eyebrow">${th('story.years')}</div>
+        <ol class="wus-years" aria-label="${th('story.years_aria')}">${rows.map(r => `<li class="${r === now ? 'is-now' : ''}">
+          <span class="wus-years-y">${_s(r.year)}</span>
+          <span class="wus-split-b"><i data-w="${Math.max(2, Math.round(100 * r.hours / max))}"></i></span>
+          <span class="wus-years-h">${_s(_hours(r.hours))}</span>
+          <span class="wus-years-t">${_s(_yearTops(r))}</span></li>`).join('')}</ol>`});
+  }
+  const pair = (a, b, cls) => {
+    const cards = [a, b].filter(Boolean);
+    if (!cards.length) return;
+    out.push({cls: `pair ${cls}`, title: cards[0].x.title, art: _pos(f, cards[0].x.title, cards[0].x.media_type),
+      share: cards.map(c => `${c.head}: ${c.x.title}`).join(' · '),
+      html: cards.map(c => _vsCard(f, c.x, _s(c.head), c.line)).join('')});
+  };
+  pair(y.staying && {x: y.staying, head: t('story.stayed'), line: t('story.stayed_line', {y: y.staying.since})},
+    y.newcomer && {x: y.newcomer, head: t('story.new_year'),
+      line: t(`story.new_line.${y.newcomer.media_type}`, {n: y.newcomer.rank})}, 'stayed');
+  pair(y.loyal && {x: y.loyal, head: t(y.loyal.months / Math.max(1, y.loyal.of_months) >= 0.8 ? 'story.loyal' : 'story.returning'), line: t('story.loyal_line', {n: y.loyal.months, of: y.loyal.of_months})},
+    y.obsession && {x: y.obsession, head: t('story.obsession'),
+      line: t('story.obsession_line', {p: _pct(y.obsession.share), hours: _hours(y.obsession.hours)})}, 'loyal');
+  return out;
+}
+
+/** The parts of the day as points in a field: up is louder, right is more
+ *  dynamic (services/wrapup_sonic "by_daypart"). The field spans the points'
+ *  own range, so a difference of two decibels is seen; '' under two points. */
+export function soundField(parts) {
+  const pts = ['morning', 'afternoon', 'evening', 'night'].filter(p => parts?.[p]?.loudness != null && parts[p].lra != null)
+    .map(p => ({p, x: parts[p].lra, y: parts[p].loudness}));
+  if (pts.length < 2) return '';
+  const W = 240, H = 170, L = 26, R = 214, T = 22, B = 148;
+  const span = k => { const v = pts.map(o => o[k]), lo = Math.min(...v), hi = Math.max(...v); return [lo, Math.max(hi - lo, 0.5)]; };
+  const [x0, xs] = span('x'), [y0, ys] = span('y');
+  const dots = pts.map(o => {
+    const cx = (L + 22 + (o.x - x0) / xs * (R - L - 44)).toFixed(1), cy = (B - 22 - (o.y - y0) / ys * (B - T - 44)).toFixed(1);
+    return `<circle class="wus-snd-dot" cx="${cx}" cy="${cy}" r="6"><title>${_s(t(`story.daypart.${o.p}`))} · ${_fmt(o.y)} LUFS · ${_fmt(o.x)} LU</title></circle>
+      <text class="wus-snd-name" x="${cx}" y="${(+cy - 10).toFixed(1)}" text-anchor="middle">${th(`story.daypart.${o.p}`)}</text>`;
+  }).join('');
+  return `<svg class="wus-chart wus-snd" width="420" viewBox="0 0 ${W} ${H}" role="img" aria-label="${th('story.sound_aria')}">
+    <line class="wus-snd-axis" x1="${L}" y1="${B}" x2="${R}" y2="${B}"/><line class="wus-snd-axis" x1="${L}" y1="${T}" x2="${L}" y2="${B}"/>
+    <text class="wus-snd-end" x="${L}" y="${T - 8}">${th('story.sound_loud')}</text><text class="wus-snd-end" x="${L}" y="${B + 14}">${th('story.sound_quiet')} · ${th('story.sound_tight')}</text>
+    <text class="wus-snd-end" x="${R}" y="${B + 14}" text-anchor="end">${th('story.sound_wide')}</text>${dots}</svg>`;
+}
+// What the music sounded like (facts extras "sound"): the field of the day,
+// the loudest and the most dynamic of the most played songs, and the music's
+// year next to the year of what was watched. Each says how much of the music
+// time it was measured on - the values are collected night by night.
+function _soundSlides(f) {
+  const s = f.extras?.sound || {}, out = [];
+  // the field only where the day moves: four points on one spot say nothing
+  const moves = (s.spread?.db ?? 9) >= 1 || (s.spread?.lu ?? 9) >= 1;
+  const field = moves ? soundField(s.by_daypart) : '';
+  if (s.character) {
+    const lines = [s.loudest && t('story.sound_loudest', {track: s.loudest.track, artist: s.loudest.artist || ''}),
+      s.widest && t('story.sound_widest', {track: s.widest.track, artist: s.widest.artist || ''})].filter(Boolean);
+    out.push({cls: 'sound', title: s.loudest?.artist, art: _pos(f, s.loudest?.artist, 'music'),
+      share: lines[0] || t('story.sound'),
+      html: `<div class="wus-eyebrow">${th('story.sound')}</div>
+        <h2 class="wus-h">${th(`story.sound_char.${s.character}`)}</h2>${field}
+        ${!field && s.by_daypart ? `<p class="wus-text">${th('story.sound_same')}</p>` : ''}
+        ${lines.map(l => `<p class="wus-text">${_s(l)}</p>`).join('')}
+        <p class="wus-text wus-quiet">${th('story.sound_cover', {p: _pct(s.coverage)})}</p>`});
+  }
+  if (s.year) {
+    const video = f.eras?.viewing_age_year;
+    out.push({cls: 'music-age', share: `${t('story.music_age')}: ${s.year}`,
+      html: `<div class="wus-eyebrow">${th('story.music_age')}</div>
+        <div class="wus-big"><span class="wus-n">${_s(s.year)}</span></div>
+        <p class="wus-text">${th('story.music_age_line', {y: s.year})}</p>
+        ${video ? `<p class="wus-text">${th('story.music_age_video', {y: video})}</p>` : ''}
+        <p class="wus-text wus-quiet">${th('story.sound_cover', {p: _pct(s.year_coverage)})}</p>`});
+  }
+  return out;
+}
+
 function build(d) {
   const f = d.facts || {}, s = d.story || null, tp = f.tempo || {}, out = [], ex = f.extras || {};
   const label = periodLabel(f.period), period = _s(label), cutoff = asOf(f.period);
@@ -502,37 +630,51 @@ function build(d) {
   }
   if (top.length) {
     const x = top[0];
-    out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: (f.posters || {})[x.title], title: x.title,
-      html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 240, x.media_type === 'music' ? 240 : 360, x.media_type === 'music') : ''}
+    out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: _pos(f, x.title, x.media_type), title: x.title,
+      html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${_pos(f, x.title, x.media_type) ? _posterImg(_pos(f, x.title, x.media_type), 240, x.media_type === 'music' ? 240 : 360, x.media_type === 'music') : ''}
         <h2 class="wus-h">${_s(x.title)}</h2><div class="wus-big"><span class="wus-n" data-count="${Math.round(x.hours)}">${Math.round(x.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(x.hours)})}</span></div>
         ${_rankLine(x, ex, f.period)}`});
   }
   // Spotify's block: the number one, then the five it led (Top Songs, Top Artists).
   if (top.length >= 3) {
     out.push({cls: 'top5', share: top.slice(0, 5).map((x, i) => `${i + 1}. ${x.title}`).join(' · '),
-      ..._spotOf(top.slice(0, 5)),
+      ..._spotOf(top.slice(0, 5)), spotMt: top.slice(0, 5).map(x => x.media_type),
       html: `<div class="wus-eyebrow">${period}</div><h2 class="wus-h">${th('story.top5')}</h2>
         <ol class="wus-top5">${top.slice(0, 5).map((x, i) => `<li data-spot="${i}" class="${x.media_type === 'music' ? 'is-music' : ''}"><span class="wus-top5-n">${i + 1}</span>
-          ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 160, x.media_type === 'music' ? 160 : 240, x.media_type === 'music') : '<span class="wus-top5-ph"></span>'}
+          ${_pos(f, x.title, x.media_type) ? _posterImg(_pos(f, x.title, x.media_type), 160, x.media_type === 'music' ? 160 : 240, x.media_type === 'music') : '<span class="wus-top5-ph"></span>'}
           <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}</ol>`});
   }
   // Each medium's number one, with its next four (Spotify's "top artists"):
   // the overall top five of a music year held no anime, so an anime's
   // opening and characters never had a slide (owner, 2026-12-02).
+  // A medium's slide is about what the top five did not show: the walk (its
+  // picture, colour and music, row by row) takes only the titles new to the
+  // story, and a medium whose five were all on the top five has no slide -
+  // five list slides in a row repeated the same titles for minutes (audit
+  // 2026-12-03). Media are compared by place and share, never by hours: an
+  // artist's hours and a film's are not the same measure.
   const tops = ex.top_by_type || {};
+  const shown = new Set(top.length >= 3 ? top.slice(0, 5).map(x => `${x.media_type}:${x.title}`) : []);
+  if (top.length) shown.add(`${top[0].media_type}:${top[0].title}`);      // the reveal
   for (const mt of MEDIUM_ORDER) {
     const list = tops[mt] || [];
-    if (!list.length || (top.length && top.slice(0, 5).every(x => x.media_type === mt))) continue;
-    const one = list[0], poster = (f.posters || {})[one.title];
-    out.push({cls: 'medium', title: one.title, art: poster, ..._spotOf(list),
+    const fresh = list.map((x, row) => ({x, row})).filter(o => !shown.has(`${mt}:${o.x.title}`));
+    if (!list.length || !fresh.length) continue;
+    const one = list[0], poster = _pos(f, one.title, mt), lead = fresh[0].x;
+    const of = (tp.by_type || {})[mt];
+    const place = [of > 0 ? t(`story.medium_share.${mt}`, {p: Math.max(1, _pct(one.hours / of))}) : '',
+      one.overall > 1 ? t('story.rank_overall', {n: one.overall}) : ''].filter(Boolean).join(' · ');
+    out.push({cls: 'medium', title: lead.title, art: _pos(f, lead.title, mt), ..._spotOf(fresh.map(o => o.x)),
+      spotRows: fresh.map(o => o.row), spotMt: mt,
       share: `${t(`story.medium_one.${mt}`)}: ${one.title}`,
       html: `<div class="wus-eyebrow">${th(`story.medium_one.${mt}`)}</div>
         <ol class="wus-mlist">
           <li data-spot="0" class="wus-mlist-one">${poster ? _posterImg(poster, 240, mt === 'music' ? 240 : 360, mt === 'music') : ''}
             <h2 class="wus-h">${_s(one.title)}</h2>
-            <div class="wus-big"><span class="wus-n" data-count="${Math.round(one.hours)}">${Math.round(one.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(one.hours)})}</span></div></li>
+            <div class="wus-big"><span class="wus-n" data-count="${Math.round(one.hours)}">${Math.round(one.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(one.hours)})}</span></div>
+            ${place ? `<p class="wus-text wus-quiet">${_s(place)}</p>` : ''}</li>
           ${list.slice(1).map((x, i) => `<li data-spot="${i + 1}"><span class="wus-top5-n">${i + 2}</span>
-            ${(f.posters || {})[x.title] ? _posterImg((f.posters || {})[x.title], 66, mt === 'music' ? 66 : 99, mt === 'music') : '<span class="wus-top5-ph"></span>'}
+            ${_pos(f, x.title, mt) ? _posterImg(_pos(f, x.title, mt), 66, mt === 'music' ? 66 : 99, mt === 'music') : '<span class="wus-top5-ph"></span>'}
             <span class="wus-top5-t">${_s(x.title)}</span><span class="wus-top5-h">${_s(_hours(x.hours))}</span></li>`).join('')}
         </ol>`});
   }
@@ -546,11 +688,13 @@ function build(d) {
   }
   const months = _months(f);
   if (months) out.push(months);
+  for (const sl of _yearSlides(f)) out.push(sl);
+  for (const sl of _soundSlides(f)) out.push(sl);
   if (tp.by_day_h && Object.keys(tp.by_day_h).length >= 5) {
     const bd = tp.biggest_day || {};
     out.push({cls: 'rhythm', share: t('story.rhythm_share', {n: tp.active_days, run: tp.longest_streak_days}),
       html: `<div class="wus-eyebrow">${th('story.rhythm')}</div><h2 class="wus-h">${th('story.days_on', {n: tp.active_days})}</h2>
-        ${heatmap(tp.by_day_h, f.period.start, f.period.end)}
+        ${heatmap(tp.by_day_h, f.period.start, f.period.end, {first: f.period.first_day, last: f.period.last_day})}
         <p class="wus-text">${th('story.longest_run', {n: tp.longest_streak_days})}${bd.date ? ` ${th('story.biggest_day', {date: bd.date, hours: _hours(bd.hours)})}` : ''}</p>`});
   }
   const clockSvg = clock(tp.clock_h);
@@ -702,7 +846,8 @@ function _show(dir) {
   // a stagger and a bar's width, set the sanctioned way (_vars)
   slide.querySelectorAll('.wus-new-l li[data-i]').forEach(li => _vars(li, {'--i': li.dataset.i}));
   slide.querySelectorAll('.wus-split-b i[data-w]').forEach(b => _vars(b, {'--w': `${b.dataset.w}%`}));
-  host.querySelectorAll('video').forEach(v => v.pause());   // a detached video can play on
+  host.querySelectorAll('video').forEach(_dropVideo);       // a detached video can play, and load, on
+  _freshPlan();
   host.replaceChildren(slide);
   el.querySelector('.wus-share-btn')?.toggleAttribute('hidden', !sl.share);
   slide.querySelectorAll('.wus-n[data-count]').forEach(n => { n.textContent = '0'; countTo(n, +n.dataset.count, 900); });
@@ -730,16 +875,32 @@ function _beat() {
   fr.classList.add('is-beat');
 }
 
+// The plan's links are signed for two hours (services/wrapup_sound). A story
+// left open longer - a paused tab over lunch - asks for a new plan before its
+// next slide, so the music and the openings do not go silent on a 404.
+const PLAN_MAX_AGE_MS = 90 * 60 * 1000;
+function _freshPlan() {
+  const f = st.data?.facts, data = st.data;
+  if (!st.plan || !st.planAt || Date.now() - st.planAt < PLAN_MAX_AGE_MS || !f?.scope || !f.period?.key) return;
+  st.planAt = Date.now();                       // one request, not one per slide
+  loadSoundPlan(f.scope, f.period.key).then(plan => {
+    if (st.data === data && st.el && plan) st.plan = plan;
+  });
+}
+
 // One step of a list slide's spotlight (_spotOf): the row lights up, and the
 // slide takes that title's picture, colour and music.
 function _spot(k) {
   const sl = st.slides[st.i], slide = _current();
   if (!sl?.spot || !slide || k >= sl.spot.length) return;
   st.spotK = k;
-  slide.querySelectorAll('[data-spot]').forEach(li => li.classList.toggle('is-lit', +li.dataset.spot === k));
+  // the row of this step: a medium's slide walks only the titles the story
+  // has not shown yet (spotRows), the top five every row
+  const row = sl.spotRows ? sl.spotRows[k] : k;
+  slide.querySelectorAll('[data-spot]').forEach(li => li.classList.toggle('is-lit', +li.dataset.spot === row));
   slide.classList.add('is-spot');
   const title = sl.spot[k];
-  const poster = (st.data?.facts?.posters || {})[title];
+  const poster = _pos(st.data?.facts, title, Array.isArray(sl.spotMt) ? sl.spotMt[k] : sl.spotMt);
   _paint(slide, poster || st.plan?.fanart?.[title]?.bg);
   quietMusic(_backdrop(slide, sl, title, {video: k === 0}));
   _music(title);
@@ -771,6 +932,12 @@ function _preload(title) {
 // five tilted cards, over its fanart (a wide background: Sonarr/Radarr, an
 // artist's from fanart.tv). Never a cast photo. Returns whether a video
 // carries the sound (the music steps aside).
+const VIDEO_WAIT_MS = 3000;
+/** Stop a video for good: paused, and its download let go (a removed
+ *  element with a source goes on loading the file). */
+function _dropVideo(v) {
+  try { v.pause(); v.removeAttribute('src'); v.load(); } catch { /* already gone */ }
+}
 const _BD_CLASSES = ['has-video', 'is-opening-video', 'is-trailer', 'has-fanart', 'has-art', 'has-cutouts', 'has-live'];
 function _img(cls, url, k = null) {
   const img = document.createElement('img');
@@ -788,7 +955,7 @@ function _backdrop(slide, sl, title = sl?.title, {video = true} = {}) {
   if (slide.dataset.backdrop === title) return slide.dataset.opening === '1';
   // a spotlight moving on: the last title's pictures and video go
   const last = deco.querySelector('.wus-bd');
-  last?.querySelectorAll('video').forEach(v => v.pause());
+  last?.querySelectorAll('video').forEach(_dropVideo);
   last?.remove();
   slide.classList.remove(..._BD_CLASSES);
   slide.dataset.backdrop = title;
@@ -826,6 +993,17 @@ function _backdrop(slide, sl, title = sl?.title, {video = true} = {}) {
       v.play().catch(() => { v.muted = true; slide.dataset.opening = ''; quietMusic(false); v.play().catch(() => {}); });
     }
     slide.dataset.opening = v.muted ? '' : '1';
+    // A video that does not start (the archive is slow, the link ran out,
+    // the browser cannot play the file) left the slide without any sound:
+    // the music had stepped aside for it. After a moment it comes back.
+    const giveUp = () => {
+      if (!v.classList.contains('is-wait') || !slide.isConnected || slide.dataset.opening !== '1' || st.paused) return;
+      v.muted = true;
+      slide.dataset.opening = '';
+      quietMusic(false);
+    };
+    v.addEventListener('error', giveUp, {once: true});
+    setTimeout(giveUp, VIDEO_WAIT_MS);
     return !v.muted;
   }
   // no fanart: the cover itself, alive
@@ -1065,6 +1243,179 @@ export async function shareWrapupSlide() {
   }
 }
 
+// ── the whole period as one picture ─────────────────────────────────────────
+// The end of the story is the moment to share, and it shared plain text. The
+// summary card is the period on one 1080x1920 picture: its name, the
+// archetype, the hours, and the top five with their covers - drawn IN THE
+// BROWSER like a slide's image, nothing uploaded, no server name and no user
+// name on it. The covers come through Curatarr's own image proxy, so the
+// canvas can be read back as a PNG.
+
+/** What the summary picture says, from the page's data. Pure. */
+export function summarySpec(d) {
+  const f = d?.facts || {}, s = d?.story || {}, tp = f.tempo || {};
+  const hours = Math.round(tp.hours || 0);
+  return {
+    label: periodLabel(f.period),
+    title: s.archetype_title || '',
+    line: s.share_line && s.share_line !== s.archetype_title ? s.share_line : '',
+    hours: hours.toLocaleString(loc()),
+    unit: t('story.hours_unit', {n: hours}),
+    days: tp.active_days ? `${tp.active_days} ${t('wrapup.active_days', {n: tp.active_days})}` : '',
+    top: (f.top || []).slice(0, 5).map((x, i) => ({rank: i + 1, title: x.title, sub: _hours(x.hours),
+      art: _pos(f, x.title, x.media_type), square: x.media_type === 'music'})),
+  };
+}
+
+/** ``text`` cut to ``maxWidth`` with an ellipsis, by measured width. Pure. */
+export function fitText(text, measure, maxWidth) {
+  let s = String(text || '');
+  if (measure(s) <= maxWidth) return s;
+  while (s.length > 1 && measure(`${s}…`) > maxWidth) s = s.slice(0, -1);
+  return `${s.trimEnd()}…`;
+}
+
+const COVER_WAIT_MS = 1800;
+function _cover(url) {
+  return new Promise(res => {
+    if (!url) { res(null); return; }
+    const img = new Image();
+    let done = false;
+    const end = v => { if (!done) { done = true; res(v); } };
+    img.onload = () => end(img);
+    img.onerror = () => end(null);
+    setTimeout(() => end(null), COVER_WAIT_MS);       // a slow cover: its row goes without
+    // TMDB's size segment only: the loose "/w<digits>/" also matched inside
+    // an inline (data:) picture and broke it
+    img.src = proxyImg(String(url).replace(/\/t\/p\/w\d+\//, '/t/p/w342/'));
+  });
+}
+
+async function _summaryImage(spec) {
+  const covers = await Promise.all(spec.top.map(r => _cover(r.art)));
+  const c = document.createElement('canvas');
+  c.width = SHARE_W; c.height = SHARE_H;
+  const g = c.getContext('2d');
+  const bg = _token('--bg', '#1a1d23'), text = _token('--text', '#c8cdd8'), amber = _token('--amber', '#e5a00d');
+  const X = 96, W = SHARE_W - 2 * X;
+  g.fillStyle = bg;
+  g.fillRect(0, 0, SHARE_W, SHARE_H);
+  const glow = g.createRadialGradient(SHARE_W * 0.75, SHARE_H * 0.18, 40, SHARE_W * 0.75, SHARE_H * 0.18, SHARE_W);
+  glow.addColorStop(0, amber + '33');
+  glow.addColorStop(1, 'transparent');
+  g.fillStyle = glow;
+  g.fillRect(0, 0, SHARE_W, SHARE_H);
+  const face = (px, w = 700) => `${w} ${px}px system-ui, sans-serif`;
+  const measure = (s, px) => { g.font = face(px); return g.measureText(s).width; };
+  g.textBaseline = 'top';
+  let y = 140;
+  g.fillStyle = amber;
+  g.font = face(44, 600);
+  g.fillText(fitText(String(spec.label || '').toUpperCase(), s => g.measureText(s).width, W), X, y);
+  y += 96;
+  if (spec.title) {
+    const lay = shareLayout(spec.title, measure, {maxWidth: W, maxHeight: 250, sizes: [96, 84, 72, 60]});
+    g.fillStyle = text;
+    g.font = face(lay.size);
+    lay.lines.forEach((l, k) => g.fillText(l, X, y + k * Math.round(lay.size * 1.16)));
+    y += lay.lines.length * Math.round(lay.size * 1.16) + 28;
+  }
+  if (spec.line) {
+    const lay = shareLayout(spec.line, measure, {maxWidth: W, maxHeight: 110, sizes: [40]});
+    g.globalAlpha = 0.75;
+    g.font = face(40, 500);
+    lay.lines.forEach((l, k) => g.fillText(l, X, y + k * 52));
+    g.globalAlpha = 1;
+    y += lay.lines.length * 52 + 28;
+  }
+  y += 24;
+  g.fillStyle = amber;
+  g.font = face(190);
+  g.fillText(spec.hours, X, y);
+  const numW = g.measureText(spec.hours).width;
+  g.fillStyle = text;
+  g.font = face(56, 600);
+  g.fillText(spec.unit, X + numW + 28, y + 108);
+  y += 212;
+  if (spec.days) {
+    g.globalAlpha = 0.75;
+    g.font = face(42, 500);
+    g.fillText(spec.days, X, y);
+    g.globalAlpha = 1;
+    y += 70;
+  }
+  // the top five fill what is left above the wordmark
+  const bottom = SHARE_H - 230, rows = spec.top.length;
+  const rowH = rows ? Math.min(176, Math.floor((bottom - (y + 40)) / rows)) : 0;
+  const art = Math.max(60, rowH - 26);
+  y += 40;
+  spec.top.forEach((r, k) => {
+    const top = y + k * rowH, img = covers[k];
+    g.fillStyle = amber;
+    g.font = face(54);
+    g.fillText(String(r.rank), X, top + (art - 54) / 2);
+    const ax = X + 78, aw = r.square ? art : Math.round(art * 2 / 3);
+    g.save();
+    g.beginPath();
+    if (g.roundRect) g.roundRect(ax + (art - aw) / 2, top, aw, art, 12); else g.rect(ax + (art - aw) / 2, top, aw, art);
+    g.clip();
+    if (img) {
+      // cover the box, the picture's middle kept
+      const sc = Math.max(aw / img.naturalWidth, art / img.naturalHeight);
+      const dw = img.naturalWidth * sc, dh = img.naturalHeight * sc;
+      g.drawImage(img, ax + (art - aw) / 2 + (aw - dw) / 2, top + (art - dh) / 2, dw, dh);
+    } else {
+      g.globalAlpha = 0.12;
+      g.fillStyle = text;
+      g.fillRect(ax, top, art, art);
+      g.globalAlpha = 1;
+    }
+    g.restore();
+    const tx = ax + art + 34, tw = SHARE_W - X - tx;
+    g.fillStyle = text;
+    g.font = face(50);
+    g.fillText(fitText(r.title, s => g.measureText(s).width, tw), tx, top + art / 2 - 58);
+    g.globalAlpha = 0.7;
+    g.font = face(36, 500);
+    g.fillText(r.sub, tx, top + art / 2 + 8);
+    g.globalAlpha = 1;
+  });
+  g.fillStyle = amber;
+  g.font = face(52);
+  g.fillText('Curatarr', X, SHARE_H - 150);
+  return new Promise(res => c.toBlob(res, 'image/png'));
+}
+
+/** Share (or save) the period's summary picture. Resolves to whether a
+ *  picture went out - false tells the caller to share its text instead. */
+export async function shareWrapupSummary(data = st.data) {
+  if (!data?.facts || data.facts.empty) return false;
+  const spec = summarySpec(data);
+  if (!spec.top.length) return false;
+  const inStory = !!st.el;
+  if (inStory) _hold(true);
+  try {
+    const blob = await _summaryImage(spec);
+    if (!blob) return false;
+    const file = new File([blob], shareFileName(spec.label, 0).replace(/-1\.png$/, '.png'), {type: 'image/png'});
+    if (navigator.canShare?.({files: [file]})) {
+      await navigator.share({files: [file], text: [spec.title, spec.label].filter(Boolean).join(' — ')});
+    } else {
+      const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(blob), download: file.name});
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    return true;
+  } catch (e) {
+    if (e?.name === 'AbortError') return true;        // the member closed the share sheet
+    console.warn('[wrapup] summary picture not shared', e);
+    return false;
+  } finally {
+    if (inStory) _hold(false);
+  }
+}
+
 /** Open the story for this wrap-up's data (the page's GET /api/wrapup answer). */
 export function playStory(data) {
   if (!data?.facts || data.facts.empty) return;
@@ -1083,6 +1434,7 @@ export function playStory(data) {
     loadSoundPlan(f.scope, f.period.key).then(plan => {
       if (st.data !== data || !st.el) return;
       st.plan = plan;
+      st.planAt = Date.now();
       const sl = st.slides[st.i];
       if (sl?.spot && st.spotK >= 0) {
         quietMusic(_backdrop(_current(), sl, sl.spot[st.spotK], {video: st.spotK === 0}));
@@ -1138,6 +1490,7 @@ export function closeWrapupStory() {
   document.removeEventListener('keydown', _key);
   document.removeEventListener('visibilitychange', _visibility);
   if (st.el) stopSound();
+  st.el?.querySelectorAll('video').forEach(_dropVideo);
   clearTimeout(st.npTimer);
   st.el?.remove();
   st.el = null;

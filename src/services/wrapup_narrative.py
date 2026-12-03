@@ -43,6 +43,13 @@ MONTH_MIN_SHARE = 0.35
 NIGHT_MIN_PLAYS = 3             # night plays of the series
 NIGHT_MIN_HOLD = 0.4            # of all the night plays
 NIGHT_MIN_SHARE = 0.25          # of its own plays
+# Over a year the late hours are spread over many series: no series holds 40 %
+# of them. One that is mostly watched at night is the night series all the
+# same - half of its own plays late, five of them at least, a tenth of the
+# night.
+NIGHT_OWN_SHARE = 0.5
+NIGHT_OWN_PLAYS = 5
+NIGHT_OWN_HOLD = 0.1
 
 # One timed play on the member's clock.
 Row = namedtuple("Row", "wd hour week month key mt genres ms day")
@@ -185,14 +192,21 @@ def night_shift(rows: list) -> dict:
     all_night = 0
     for r in rows:
         late = daypart(r.hour) == "night"
-        all_night += late
         if r.mt not in ("show", "anime"):
             continue
+        # of the series' own late plays: a song is a play too, and a night of
+        # music made every series look like a small part of the night
+        all_night += late
         plays[r.key] += 1
         kinds[r.key] = r.mt
         night[r.key] += late
-    best = max(((k, n) for k, n in night.items()
-                if n >= NIGHT_MIN_PLAYS and n / all_night >= NIGHT_MIN_HOLD and n / plays[k] >= NIGHT_MIN_SHARE),
+    def holds(k, n):
+        if not n or not all_night:
+            return False        # no late play of a series at all
+        hold, own = n / all_night, n / plays[k]
+        return ((n >= NIGHT_MIN_PLAYS and hold >= NIGHT_MIN_HOLD and own >= NIGHT_MIN_SHARE)
+                or (n >= NIGHT_OWN_PLAYS and hold >= NIGHT_OWN_HOLD and own >= NIGHT_OWN_SHARE))
+    best = max(((k, n) for k, n in night.items() if holds(k, n)),
                key=lambda kn: (kn[1], kn[1] / plays[kn[0]]), default=None)
     if best is None:
         return {}
@@ -206,7 +220,10 @@ def narrative(db, W, ms, base, local, period, comfort: Optional[dict]) -> dict:
     rows = _rows(db, W, ms, base, local)
     if not rows:
         return {}
-    out = {"ritual": ritual(rows), "comfort_genre": comfort_genre(rows, comfort),
+    # a genre of stories: among what was watched, where anything was
+    # (next to music the "genre you came back to" was a kind of music)
+    stories = [r for r in rows if r.mt != "music"] or rows
+    out = {"ritual": ritual(rows), "comfort_genre": comfort_genre(stories, comfort),
            "night_shift": night_shift(rows)}
     if not period.key.startswith(("week:", "month:")):
         out["of_the_month"] = of_the_month(rows)

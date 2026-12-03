@@ -166,7 +166,8 @@ async def push_wrapup_playlist(user, label: str, videos: list, tracks: list, *, 
     "missing": [title]}``, as the Plex push answers; ``key`` the playlist's
     id, for a link that plays it. ``name`` / ``aliases`` as the Plex push."""
     from src.database.runner import run_read
-    from src.services.plex_playlists import _MAX_WRAPUP_ITEMS, WRAPUP_PLAYLIST_PREFIX, _section_keys
+    from src.services.plex_playlists import (_MAX_WRAPUP_ITEMS, _MAX_WRAPUP_TRACKS, WRAPUP_PLAYLIST_PREFIX,
+                                             _section_keys)
     who = await server_user(user.id)
     if who is None:
         return {"skipped": "no_jellyfin_account"}
@@ -184,9 +185,19 @@ async def push_wrapup_playlist(user, label: str, videos: list, tracks: list, *, 
             key = await adapter.next_episode(who, key)
         (video_keys.append(key) if key else missing.append(v["title"]))
     music = await run_read(_section_keys, "music") if tracks else []
-    for t in tracks[:_MAX_WRAPUP_ITEMS]:
-        key = await adapter.search(t["track"], "track", library_keys=music, artist=t.get("artist"))
-        (track_keys.append(key) if key else missing.append(t["track"]))
+    searched = 0
+    for t in tracks[:_MAX_WRAPUP_TRACKS]:
+        key = t.get("key")          # the server's own id of the song (plex_playlists.push_wrapup_playlist)
+        if not key:
+            if searched >= _MAX_WRAPUP_ITEMS:
+                missing.append(t["track"])     # not looked up: a few are, not a hundred - but it is said
+                continue
+            searched += 1
+            key = await adapter.search(t["track"], "track", library_keys=music, artist=t.get("artist"))
+        if key and key not in track_keys:
+            track_keys.append(key)
+        elif not key:
+            missing.append(t["track"])
     pushed = []
     for media, keys, suffix in (("Video", video_keys, ""), ("Audio", track_keys, " · Music")):
         if not keys:

@@ -72,7 +72,11 @@ _ELIGIBLE_HOURS = 3
 # 18: consensus carries the duel - one title, your place and the crowd's
 # 19: extras for the story's slides - how many titles, artists, tracks and
 #     albums ("1 of 48"), fan since / member since, the top album
-FACTS_VERSION = 19
+# 20: the audit of 2026-12 - top songs and "on repeat" by listens on the member's
+#     own day, the top album by name and artist, the night series among the
+#     series' own late plays, the comfort genre among what was watched. Every
+#     stored period is built once more, and from then on carries its watermark.
+FACTS_VERSION = 20
 
 
 @dataclass(frozen=True)
@@ -182,6 +186,22 @@ def resolve_period(key: str, now: Optional[datetime] = None, zone=None) -> Perio
         end = datetime(y + 1, 1, 1)
         return Period(key, datetime(y, 1, 1), min(end, now), f"{y} in review", end <= now)
     raise ValueError(f"unknown period {key!r}")
+
+
+def period_days(period: Period, zone=None) -> tuple:
+    """(first, last) calendar day of a period as "YYYY-MM-DD" - what a
+    calendar of it shows. A week and a month are the member's own days. A
+    year, a season and the rolling spans are windows in UTC: their first day
+    is the UTC one (1 January, not the 2nd an hour east of it), their last
+    the UTC one once closed and the member's own today while they run. The
+    page drew these from the window's instants in the browser's zone: a
+    closed year began on 2 January and ended on an empty 1 January."""
+    from src.services.user_time import to_local
+    last = period.end - timedelta(seconds=1)
+    if period.key.startswith(("week:", "month:")):
+        return to_local(period.start, zone).date().isoformat(), to_local(last, zone).date().isoformat()
+    return (period.start.date().isoformat(),
+            (last if period.closed else to_local(last, zone)).date().isoformat())
 
 
 def scope_types(scope: str) -> tuple:
@@ -335,14 +355,26 @@ def top_by_type(user_id: int, scope: str, period_key: str, now: Optional[datetim
     ms = played_ms_sql(W)
     key = func.coalesce(W.series_title, W.title)
     out: dict = {}
+    types = scope_types(scope)
     with get_db_session() as db:
         orphaned.include(db)
-        for mt in scope_types(scope):
+        # Each title's place among everything played ("overall"): media are
+        # compared by place, never by hours - an artist's hours and a film's
+        # are not the same measure. Only where there is more than one medium.
+        place: dict = {}
+        if len(types) > 1:
+            every = (db.query(key, W.media_type)
+                     .filter(W.user_id == user_id, W.viewed_at >= period.start, W.viewed_at < period.end,
+                             W.media_type.in_(types), a_play(W))
+                     .group_by(key, W.media_type).order_by(func.sum(ms).desc()).all())
+            place = {(k, mt): i + 1 for i, (k, mt) in enumerate(r for r in every if r[0])}
+        for mt in types:
             rows = (db.query(key, func.sum(ms), func.count(), func.max(W.tmdb_id))
                     .filter(W.user_id == user_id, W.viewed_at >= period.start, W.viewed_at < period.end,
                             W.media_type == mt, a_play(W))
                     .group_by(key).order_by(func.sum(ms).desc()).limit(TOP_PER_TYPE).all())
-            items = [{"title": k, "media_type": mt, "hours": _h(v), "plays": int(n), "tmdb_id": tmdb}
+            items = [{"title": k, "media_type": mt, "hours": _h(v), "plays": int(n), "tmdb_id": tmdb,
+                      **({"overall": place[(k, mt)]} if (k, mt) in place else {})}
                      for k, v, n, tmdb in rows if k and v]
             if items:
                 out[mt] = items
@@ -367,9 +399,11 @@ def build_wrapup_facts(user_id: int, scope: str, period_key: str,
     base = (W.user_id == user_id, W.viewed_at >= period.start,
             W.viewed_at < period.end, W.media_type.in_(types), a_play(W))
 
+    first_day, last_day = period_days(period, user_zone_by_id(user_id))
     out: dict = {"facts_version": FACTS_VERSION, "scope": scope, "period": {
         "key": period.key, "label": period.label, "closed": period.closed,
-        "start": period.start.isoformat(), "end": period.end.isoformat()}}
+        "start": period.start.isoformat(), "end": period.end.isoformat(),
+        "first_day": first_day, "last_day": last_day}}
 
     with get_db_session() as db:
         orphaned.include(db)        # plays of media gone from Plex count
@@ -442,7 +476,7 @@ def build_wrapup_facts(user_id: int, scope: str, period_key: str,
                     enriched = {**enriched, **_verified_lookup(_with_ids(db, more))}
                 out["consensus"] = _sections.consensus(db, user_id, vpool, enriched)
         if "music" in types:
-            out["music"] = _music(db, W, ms, user_id, base, period)
+            out["music"] = _music(db, W, ms, user_id, base, period, local)
             moods = _moods(db, W, ms, base, local)
             if out["music"] and moods:
                 out["music"]["moods"] = moods
@@ -461,6 +495,21 @@ def build_wrapup_facts(user_id: int, scope: str, period_key: str,
             out["velocity"] = _sections.library_velocity(db, period, types)
         out["look_ahead"] = _look_ahead(db, user_id, types)
         out["extras"] = _extras(db, W, ms, base, user_id, types, titles)
+        if "music" in types:
+            # what the music sounded like, as far as it is measured yet
+            # (services/wrapup_sonic) - never the reason a wrap-up fails
+            try:
+                from src.services.wrapup_sonic import sound_facts
+                sound = sound_facts(db, W, ms, base, local)
+            except Exception as e:  # noqa: BLE001 - the sound is an extra: no cache, no slide, the facts stand
+                logger.debug("[wrapup] sound: %s", e)
+                sound = {}
+            if sound:
+                out["extras"]["sound"] = sound
+        if period.key.startswith("year:"):
+            # the year against the years before it (services/wrapup_years)
+            from src.services.wrapup_years import year_extras
+            out["extras"]["years"] = year_extras(db, W, ms, user_id, types, period.start.year, now)
 
     if period.key.startswith("season:") and "anime" in types:
         with get_db_session() as db:
@@ -528,13 +577,15 @@ def facts_hash(facts: dict) -> str:
     """The identity of the numbers: what a story was written for. Ignores the
     time of computation and anything decorative attached afterwards."""
     core = {k: v for k, v in facts.items()
-            if k not in ("generated_at", "facts_hash", "drift", "river", "posters", "extras", "watermark")}
+            if k not in ("generated_at", "facts_hash", "drift", "river", "posters", "posters_mt", "extras",
+                         "watermark")}
     # The window's own clock readings are no number of the story: an open
     # period ends "now", so they made every recompute a new hash - the page
     # said "your numbers moved" for good and the nightly pass rewrote the
     # story every night (audit 2026-12-03).
     if isinstance(core.get("period"), dict):
-        core["period"] = {k: v for k, v in core["period"].items() if k not in ("start", "end")}
+        core["period"] = {k: v for k, v in core["period"].items()
+                          if k not in ("start", "end", "first_day", "last_day")}
     return hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode(),
                         usedforsecurity=False).hexdigest()
 
@@ -955,7 +1006,7 @@ def _dismissal(cands, enriched) -> dict:
 
 # ── music ───────────────────────────────────────────────────────────────────
 
-def _music(db, W, ms, user_id, base, period) -> dict:
+def _music(db, W, ms, user_id, base, period, local=None) -> dict:
     """Top artists and tracks, the track on repeat (most plays in one day),
     the skip rate, and the user's best-rated artist (PlexAmp stars)."""
     from sqlalchemy import case, func
@@ -968,13 +1019,18 @@ def _music(db, W, ms, user_id, base, period) -> dict:
     artists = (db.query(W.series_title, total, func.count())
                .filter(*mb, W.series_title.isnot(None))
                .group_by(W.series_title).order_by(total.desc()).limit(5).all())
-    tracks = (db.query(W.title, W.series_title, func.count())
-              .filter(*mb).group_by(W.title, W.series_title)
-              .order_by(func.count().desc()).limit(5).all())
-    day = func.date(W.viewed_at)
-    rep = (db.query(W.title, W.series_title, day, func.count())
-           .filter(*mb).group_by(W.title, W.series_title, day)
-           .order_by(func.count().desc()).first())
+    # A play is one that was listened to (finished, or not skipped): a row is
+    # written for a skip too, and by rows a song skipped fifty times was a
+    # top song. The day of "on repeat" is the member's own, like every other
+    # day of the wrap-up (it was UTC's, a day off after midnight).
+    heard = func.sum(case((W.completed == True, 1), else_=0))      # noqa: E712
+    tracks = (db.query(W.title, W.series_title, heard)
+              .filter(*mb).group_by(W.title, W.series_title).having(heard > 0)
+              .order_by(heard.desc(), func.max(W.viewed_at).desc()).limit(5).all())
+    day = func.date(local if local is not None else W.viewed_at)
+    rep = (db.query(W.title, W.series_title, day, heard)
+           .filter(*mb).group_by(W.title, W.series_title, day).having(heard > 0)
+           .order_by(heard.desc()).first())
     fav = (db.query(PlexRating.artist_name, func.max(PlexRating.rating))
            .filter(PlexRating.user_id == user_id, PlexRating.artist_name.isnot(None))
            .group_by(PlexRating.artist_name).order_by(func.max(PlexRating.rating).desc())
@@ -1031,8 +1087,9 @@ def _extras(db, W, ms, base, user_id: int, types, titles: list) -> dict:
         c["artists"] = db.query(func.count(distinct(W.series_title))).filter(*mb).scalar() or 0
         c["tracks"] = db.query(W.title, W.series_title).filter(*mb).distinct().count()
         c["albums"] = db.query(func.count(distinct(W.album))).filter(*mb, W.album.isnot(None)).scalar() or 0
-        album = (db.query(W.album, func.max(W.series_title), func.sum(ms), func.count())
-                 .filter(*mb, W.album.isnot(None)).group_by(W.album)
+        # by name AND artist: "Greatest Hits" is not one album
+        album = (db.query(W.album, W.series_title, func.sum(ms), func.count())
+                 .filter(*mb, W.album.isnot(None)).group_by(W.album, W.series_title)
                  .order_by(func.sum(ms).desc()).first())
         if album and album[3] >= 3:
             out["top_album"] = {"album": album[0], "artist": album[1], "hours": _h(album[2]), "plays": int(album[3])}

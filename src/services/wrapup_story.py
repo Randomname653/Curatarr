@@ -487,11 +487,16 @@ def wrapup_discussion_block(facts: dict, story: Optional[dict]) -> str:
              "WRAP-UP FACTS (computed from their own history — the only numbers you may quote):\n"
              f"{sheet}\n")
     if story:
-        block += f"WHAT THE PAGE SAYS: archetype \"{story.get('archetype_title', '')}\""
+        block += "WHAT THE PAGE SAYS:"
+        if story.get("archetype_title"):
+            block += f" archetype \"{story['archetype_title']}\""
         if story.get("archetype_subhead"):
             block += f" — {story['archetype_subhead']}"
         block += "\n"
-        for c in story.get("era_chapters") or []:
+        # a story borrowed for one medium has slides and no chapters of its own
+        chapters = story.get("era_chapters") or [{"title": s.get("headline"), "commentary": s.get("text")}
+                                                 for s in story.get("slides") or []]
+        for c in chapters:
             block += f"  Chapter \"{c.get('title', '')}\": {c.get('commentary', '')}\n"
         rt = story.get("roast_and_toast") or {}
         if rt:
@@ -658,6 +663,9 @@ async def warm_all(task=None) -> bool:
         if task is not None:
             task_monitor.update(task, processed=i, total=len(users))
         await warm(uid, admin)
+    # the next songs' loudness and album year, for "your sound" (services/wrapup_sonic)
+    from src.services import wrapup_sonic
+    await wrapup_sonic.collect()
     return True
 
 

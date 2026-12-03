@@ -66,9 +66,19 @@ const drawn = [];
 // a canvas that measures like a font: 0.55 of the size per letter
 const px = f => +String(f).match(/(\d+)px/)[1];
 const fakeMeasure = (t, size) => String(t).length * size * 0.55;
+const covers = [];
 const fakeCtx = {font: '', fillRect() {}, fillText(t) { drawn.push(String(t)); },
   measureText(t) { return {width: fakeMeasure(t, px(this.font))}; },
-  createRadialGradient: () => ({addColorStop() {}})};
+  createRadialGradient: () => ({addColorStop() {}}),
+  save() {}, restore() {}, beginPath() {}, clip() {}, rect() {}, drawImage(img) { covers.push(img.src); }};
+// a cover that loads at once; one whose address says "broken" does not
+class Image {
+  set src(v) { this._src = v; setTimeout(() => (String(v).includes('broken') ? this.onerror?.() : this.onload?.()), 0); }
+  get src() { return this._src; }
+  get naturalWidth() { return 200; }
+  get naturalHeight() { return 300; }
+}
+const proxyImg = u => `/proxy?u=${u}`;
 const downloads = [];
 const document = {
   documentElement: {},
@@ -105,14 +115,26 @@ const countTo = () => {}; const haptic = () => {}; const loc = () => undefined;
   navigator.share = async o => { shared.push({files: o.files.map(f => [f.name, f.type]), text: o.text}); };
   await shareWrapupSlide();                                  // the share sheet, with the file
   const plain = slides.findIndex(s => !s.share);
+  const _sharedSlides = shared.slice();
   // told from the cards alone (no story yet): a device card names what the household named
   const cardsOnly = build({facts: data.facts, story: null, insights: %s});
   // a written slide without a headline: its body text may name anything
   const bare = build({facts: data.facts, story: {version: 2, slides: [
     {id: 'I01', beat: 'rhythm', headline: '', text: 'After 23:00 it was the Fennick Den TV.', item_refs: []}], refs: {}},
     insights: []});
+  // the whole period as one picture
+  const sumData = {...data, facts: {...data.facts, posters: {'Starfall Archive': 'https://image.tmdb.org/t/p/w780/a.jpg',
+                                                             'The Lantern Room': 'https://img.example/broken.jpg'}}};
+  const spec = summarySpec(sumData);
+  drawn.length = 0; covers.length = 0; shared.length = 0;
+  const sent = await shareWrapupSummary(sumData);
+  const summary = {spec, sent, drawn: drawn.slice(), covers: covers.slice(), shared: shared.slice(),
+    empty: await shareWrapupSummary({facts: {empty: true}}),
+    fit: [fitText('Twelve hours', t => t.length * 10, 500), fitText('A very long title of a series', t => t.length * 10, 120)]};
+  shared.length = 0;
   console.log(JSON.stringify({
-    perSlide, downloads, shared, paused: st.paused, noShareSlide: plain,
+    summary,
+    perSlide, downloads, shared: _sharedSlides, paused: st.paused, noShareSlide: plain,
     cardsOnly: cardsOnly.filter(x => x.cls.startsWith('beat')).map(x => x.share),
     bare: bare.filter(x => x.cls.startsWith('beat')).map(x => x.share),
     long: shareLayout('Die Donnerstagabende gehörten der Fernsehserienwiederholungsnacht', fakeMeasure),
@@ -162,6 +184,29 @@ const countTo = () => {}; const haptic = () => {}; const loc = () => undefined;
           and any(res["cardsOnly"]), res.get("cardsOnly"))
     check("a written slide without a headline offers no share line: its text is not a share line",
           res.get("bare") == [""], res.get("bare"))
+    # ── the whole period as one picture ─────────────────────────────────────
+    sm = res.get("summary") or {}
+    sp = sm.get("spec") or {}
+    check("the summary picture says the period, the archetype, the hours and the top titles",
+          sp.get("label") == "Week 45, 2026" and sp.get("title") == "The Night Archivist"
+          and sp.get("line") == "A week of lanterns" and sp.get("hours") == "13"
+          and [(r["rank"], r["title"], r["square"]) for r in sp.get("top") or []]
+          == [(1, "Starfall Archive", False), (2, "The Lantern Room", False)], sp)
+    every = " ".join(sm.get("drawn") or [])
+    check("...all of it is drawn, with the wordmark, and nothing else",
+          sm.get("sent") is True and all(x in every for x in (
+              "WEEK 45, 2026", "Night Archivist", "A week of lanterns", "13", "Starfall Archive",
+              "The Lantern Room", "Curatarr")), sm.get("drawn"))
+    check("...no user name, no server name, no household name on it",
+          not any(n.lower() in every.lower() for n in ("Fennick", "Orla", "Basement")), every)
+    check("a cover is drawn through Curatarr's own image proxy, small; a broken one leaves its row without",
+          sm.get("covers") == ["/proxy?u=https://image.tmdb.org/t/p/w342/a.jpg"], sm.get("covers"))
+    check("the picture goes to the share sheet as a PNG named after the period",
+          sm.get("shared") == [{"files": [["curatarr-week-45-2026.png", "image/png"]],
+                                "text": "The Night Archivist — Week 45, 2026"}], sm.get("shared"))
+    check("nothing played: no picture - the caller shares its text", sm.get("empty") is False)
+    check("a title too long for its row ends with an ellipsis, a short one stays",
+          sm.get("fit") == ["Twelve hours", "A very long…"], sm.get("fit"))
 else:
     print("  (node not installed - share images not run)")
 

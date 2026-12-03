@@ -109,6 +109,61 @@ check("...the next most played stand by, a song the server never had is none of 
 check("the artists' ids come most heard first, not by the alphabet",
       list(picks["mbids"]) == ["Zephyr Lane", "Mira Vale", "Aster Bay"], list(picks["mbids"]))
 
+# ── the playlist: the period's most played songs ────────────────────────────
+with conn.get_db_session() as db:
+    # skipped fifty times: no top song
+    for k in range(50):
+        db.add(WatchHistoryEntry(user_id=UID, plex_user_id="aud-1", media_type="music", source="spotify",
+                                 plex_item_id="spotify:track:skp", title="Skipped", series_title="Zephyr Lane",
+                                 view_offset_ms=4000, completed=False, viewed_at=at + timedelta(days=9, minutes=k)))
+    db.commit()
+songs = ws.playlist_tracks(UID, "music", "year:2026", now=datetime(2026, 12, 1))
+check("the playlist holds the most played songs, most played first, by the server's id where there is one",
+      [(s["track"], s["key"], s["plays"]) for s in songs]
+      == [("Elsewhere", "901", 11), ("Glass Harbour", "902", 6), ("Low Lanterns", "903", 4), ("Nowhere", None, 3)],
+      songs)
+check("...a song only ever skipped is none of them", "Skipped" not in [s["track"] for s in songs])
+with conn.get_db_session() as db:
+    # the library was rebuilt: the old plays keep an id the server no longer has
+    for k, (key, day) in enumerate([("950", 1), ("950", 2), ("120", 20), ("120", 21)]):
+        db.add(WatchHistoryEntry(user_id=UID, plex_user_id="aud-1", media_type="music", plex_item_id=key,
+                                 title="Rebuilt", series_title="Aster Bay", duration_ms=H // 20,
+                                 view_offset_ms=H // 20, completed=True, viewed_at=datetime(2026, 10, day, 9, k)))
+    db.commit()
+check("a song played under two ids of the server goes by the newest play's (the old one is gone)",
+      [s["key"] for s in ws.playlist_tracks(UID, "music", "year:2026", now=datetime(2026, 12, 1))
+       if s["track"] == "Rebuilt"] == ["120"])
+check("...as many as asked for, and none outside music",
+      len(ws.playlist_tracks(UID, "music", "year:2026", n=2, now=datetime(2026, 12, 1))) == 2
+      and ws.playlist_tracks(UID, "movie", "year:2026", now=datetime(2026, 12, 1)) == [])
+
+# ids of a library since rebuilt: asked in one request, the dead ones left out
+import httpx  # noqa: E402
+from src.services import plex_playlists as pp  # noqa: E402
+from src.services.media_server.plex_adapter import PlexAdapter  # noqa: E402
+
+asked = []
+
+
+def _plex(request):
+    ids = request.url.path.rsplit("/", 1)[1].split(",")
+    asked.append(ids)
+    have = [i for i in ids if i in ("901", "903")]
+    if not have:
+        return httpx.Response(404)
+    return httpx.Response(200, json={"MediaContainer": {"Metadata": [{"ratingKey": i} for i in have]}})
+
+
+async def _ask(keys):
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_plex)) as client:
+        return await PlexAdapter("http://plex.test", "tok").items_alive(client, keys)
+alive = asyncio.run(_ask(["901", "902", "903"]))
+check("the server is asked once for all ids and names the ones it still has",
+      alive == {"901", "903"} and asked == [["901", "902", "903"]], (alive, asked))
+check("...only dead ids: none (the server answers 404, not an empty list)", asyncio.run(_ask(["902"])) == set())
+check("a server that cannot be asked holds nothing up: the ids count as alive, an import's id is no id",
+      asyncio.run(pp.keys_alive(["901", "902", "spotify:track:x"])) == {"901", "902"})
+
 # ── a slide's medium, a card's titles ───────────────────────────────────────
 cards = {"I01": {"id": "I01", "slide": "rhythm", "kind": "rhythm", "score": 0.7, "why": "w",
                  "refs": ["Starfall Archive"], "media_type": "anime"},
@@ -174,6 +229,7 @@ check("a bound whose number is the card's own is the card's wording",
 # a closed period thaws when a play inside it arrives later
 who = SimpleNamespace(id=UID, is_admin=False)
 asyncio.run(wr.attach_posters({}))             # nothing to fetch: no network in what follows
+_attach = wr.attach_posters
 wr.attach_posters = lambda facts: asyncio.sleep(0)
 nov, _ = asyncio.run(wr.current_facts(who, "music", "month:2026-11"))
 plays0 = nov["tempo"]["plays"]
@@ -265,6 +321,42 @@ sheet, idx2 = st.render_fact_sheet({"period": {"label": "x"}, "top": [
 check("the same name in two media: two refs, each with its medium",
       sorted(v["media_type"] for v in idx2["items"].values() if v["title"] == "Ghost Light") == ["movie", "music"])
 
+# each medium's five carry their place among everything; a cover is kept by medium and title
+from src.services.wrapup_facts import top_by_type  # noqa: E402
+with conn.get_db_session() as db:
+    for k in range(3):
+        db.add(WatchHistoryEntry(user_id=UID, plex_user_id="aud-1", media_type="movie", plex_item_id="7001",
+                                 title="Mira Vale", duration_ms=2 * H, view_offset_ms=2 * H, completed=True,
+                                 viewed_at=datetime(2026, 8, 1 + k, 20, 0)))      # a film named like an artist
+    db.commit()
+tops = top_by_type(UID, "all", "year:2026", now=datetime(2026, 12, 4))
+check("a medium's titles carry their place among everything played, by hours",
+      [(x["title"], x["overall"]) for x in tops["movie"]] == [("Mira Vale", 1)]
+      and all(x["overall"] > 1 for x in tops["music"]), tops)
+check("...one medium alone has no such place",
+      all("overall" not in x for x in top_by_type(UID, "music", "year:2026", now=datetime(2026, 12, 4))["music"]))
+facts_p = {"top": [{"title": "Mira Vale", "media_type": "movie", "hours": 6.0, "tmdb_id": 5},
+                   {"title": "Mira Vale", "media_type": "music", "hours": 0.3},
+                   {"title": "Harbour Lights", "media_type": "show", "hours": 2.0}],
+           "posters": {"Harbour Lights": "https://img.example/own.jpg"}}
+check("a film and an artist of one name are two pictures to fetch",
+      list(wr.poster_wants(facts_p)) == [("Mira Vale", "movie"), ("Mira Vale", "music"), ("Harbour Lights", "show")])
+import src.routers.recommendations as _recs  # noqa: E402
+
+
+async def _fake_fetch(title, media_type, tmdb_id=None, mbid=None):
+    return f"https://img.example/{media_type}.jpg", None
+_real_fetch, _recs._fetch_tmdb = _recs._fetch_tmdb, _fake_fetch
+asyncio.run(_attach(facts_p))
+_recs._fetch_tmdb = _real_fetch
+check("...each kept under its medium, the page's by-name map as before, a row's own picture not fetched again",
+      facts_p["posters_mt"] == {"movie:Mira Vale": "https://img.example/movie.jpg",
+                                "music:Mira Vale": "https://img.example/music.jpg",
+                                "show:Harbour Lights": "https://img.example/own.jpg"}
+      and facts_p["posters"]["Mira Vale"] == "https://img.example/movie.jpg", facts_p)
+check("the pictures are no numbers of the story",
+      facts_hash({"a": 1, "posters_mt": {"x": "y"}}) == facts_hash({"a": 1}))
+
 # a remake and its original share a title: the one that was played
 from src.database.models import MediaIdentity  # noqa: E402
 from src.services.wrapup_facts import _identities  # noqa: E402
@@ -277,5 +369,84 @@ with conn.get_db_session() as db:
     plain = _identities(db, [{"title": "The Long Tide", "media_type": "movie"}])[("the long tide", "movie")].year
 check("two films of one title: the one the plays name, by its TMDB id or by its item",
       (by_tmdb, by_item, plain) == (2021, 2021, 1974), (by_tmdb, by_item, plain))
+
+# ── a period's own calendar days ────────────────────────────────────────────
+from zoneinfo import ZoneInfo  # noqa: E402
+from src.services.wrapup_facts import period_days, resolve_period  # noqa: E402
+berlin = ZoneInfo("Europe/Berlin")
+check("a closed year is 1 January to 31 December, whatever the member's clock",
+      period_days(resolve_period("year:2025", datetime(2026, 12, 4), berlin), berlin) == ("2025-01-01", "2025-12-31"))
+check("a member's month is their own days, though its window begins the evening before in UTC",
+      period_days(resolve_period("month:2026-11", datetime(2026, 12, 4), berlin), berlin) == ("2026-11-01", "2026-11-30"))
+check("a year still running ends on the member's own today: half past midnight in Berlin is already the 4th",
+      period_days(resolve_period("year:2026", datetime(2026, 12, 3, 23, 30), berlin), berlin) == ("2026-01-01", "2026-12-04"))
+check("the calendar days are no numbers of the hash (the last one moves every day)",
+      facts_hash({"period": {"key": "30d", "first_day": "a", "last_day": "b"}})
+      == facts_hash({"period": {"key": "30d", "first_day": "c", "last_day": "d"}}))
+check("the sound of a closed period is asked again after a night, after a week once nothing was added",
+      wr._sound_due("music", {"music": {"x": 1}, "extras": {"sound_at": (datetime.utcnow() - timedelta(days=2)).isoformat()}})
+      and not wr._sound_due("music", {"music": {"x": 1}, "extras": {
+          "sound_idle": True, "sound_at": (datetime.utcnow() - timedelta(days=2)).isoformat()}})
+      and wr._sound_due("music", {"music": {"x": 1}, "extras": {
+          "sound_idle": True, "sound_at": (datetime.utcnow() - timedelta(days=8)).isoformat()}})
+      and not wr._sound_due("movie", {"extras": {}}))
+
+# ── the remaining audit findings ────────────────────────────────────────────
+from collections import namedtuple  # noqa: E402
+from src.services import wrapup_narrative as wn  # noqa: E402
+from src.services.wrapup_facts import build_wrapup_facts  # noqa: E402
+
+with conn.get_db_session() as db:
+    def song(n, title, artist, album, at, done=True, key="spotify:track:q"):
+        for k in range(n):
+            db.add(WatchHistoryEntry(user_id=UID, plex_user_id="aud-1", media_type="music", source="spotify",
+                                     plex_item_id=key, title=title, series_title=artist, album=album,
+                                     view_offset_ms=H // 20 if done else 3000, completed=done,
+                                     viewed_at=at + timedelta(minutes=4 * k)))
+    # one name, two albums: the bigger one is not the two together
+    song(8, "Hit A", "Aster Bay", "Greatest Hits", datetime(2026, 7, 1, 10))
+    song(6, "Hit B", "Nobody Here", "Greatest Hits", datetime(2026, 7, 2, 10))
+    song(9, "Own Song", "Mira Vale", "Low Tide", datetime(2026, 7, 3, 10))
+    # after midnight on the member's clock (Berlin, summer): 23:30 UTC is the next day there
+    song(7, "Late One", "Mira Vale", "Low Tide", datetime(2026, 7, 9, 22, 30))
+    song(6, "Night Loop", "Mira Vale", "Low Tide", datetime(2026, 8, 14, 22, 30))
+    db.commit()
+fm = build_wrapup_facts(UID, "music", "month:2026-07", now=datetime(2026, 8, 2))
+check("the top album is one artist's album: a name two artists share is two albums",
+      fm["extras"]["top_album"]["album"] == "Low Tide" and fm["extras"]["top_album"]["artist"] == "Mira Vale",
+      fm["extras"].get("top_album"))
+fy = build_wrapup_facts(UID, "music", "year:2026", now=datetime(2026, 12, 4))
+tt = [(t["track"], t["plays"]) for t in fy["music"]["top_tracks"]]
+check("a top song is one that was listened to: the song with fifty skipped rows is none, the rest by listens",
+      tt[:3] == [("Elsewhere", 11), ("Own Song", 9), ("Hit A", 8)] and "Skipped" not in dict(tt), tt)
+check("...and the song that opens the story is the page's number one",
+      ws.pick(UID, "music", "year:2026", now=datetime(2026, 12, 4))["hero"]["title"] == tt[0][0])
+rep = build_wrapup_facts(UID, "music", "month:2026-08", now=datetime(2026, 9, 2))["music"].get("on_repeat") or {}
+check("\"on repeat\" names the member's own day: half past midnight in Berlin is the 15th, not UTC's 14th",
+      rep == {"track": "Night Loop", "artist": "Mira Vale", "date": "2026-08-15", "plays": 6}, rep)
+
+Row = namedtuple("Row", "wd hour week month key mt genres ms day")
+night = [Row(1, 23, "2026-W40", "2026-10", "Harbour Lights", "show", "Drama", H, f"2026-10-0{d}") for d in range(1, 5)]
+night += [Row(2, 20, "2026-W40", "2026-10", "Tide Diaries", "show", "Drama", H, "2026-10-06")]
+music = [Row(1, 23, "2026-W40", "2026-10", "Mira Vale", "music", "Rock", H, "2026-10-01") for _ in range(60)]
+check("a night of music does not hide the series of the night",
+      wn.night_shift(night + music).get("title") == "Harbour Lights", wn.night_shift(night + music))
+# a whole year: the late plays are spread over many series, none holds two fifths of them
+spread = [Row(1, 23, "w", "m", "Starfall Archive", "anime", "", H, "d")] * 9 + [Row(1, 20, "w", "m", "Starfall Archive", "anime", "", H, "d")] * 3
+spread += [Row(1, 23, "w", "m", f"Series {i}", "anime", "", H, "d") for i in range(25) for _ in range(3)]
+spread += [Row(1, 20, "w", "m", f"Series {i}", "anime", "", H, "d") for i in range(25) for _ in range(9)]
+check("over a year the night series is the one mostly watched at night, though it holds a tenth of the nights",
+      wn.night_shift(spread) == {"title": "Starfall Archive", "media_type": "anime", "night_plays": 9, "plays": 12,
+                                 "share": 0.75}, wn.night_shift(spread))
+check("...no late play of any series: none, and no error", wn.night_shift(music) == {})
+stories = [r for r in night + music if r.mt != "music"]
+check("the genre you came back to is asked of what was watched: sixty hours of one artist no longer bury it",
+      wn.comfort_genre(stories).get("genre") == "Drama" and wn.comfort_genre(music + night).get("genre") != "Drama",
+      (wn.comfort_genre(stories), wn.comfort_genre(music + night)))
+
+block = st.wrapup_discussion_block({"period": {"label": "x"}}, {"version": 2, "sliced_from": "all", "slides": [
+    {"headline": "A ritual", "text": "Sunday evenings were Starfall Archive."}]})
+check("\"Ask\" on a medium's tab knows the borrowed slides it shows",
+      'Chapter "A ritual": Sunday evenings were Starfall Archive.' in block and "archetype" not in block, block[-300:])
 
 check.done()

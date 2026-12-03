@@ -472,6 +472,56 @@ class PlexAdapter:
         return {"path": path, "duration_s": (md.get("duration") or part.get("duration") or 0) / 1000,
                 "levels": levels}
 
+    _ALIVE_BATCH = 50
+
+    async def items_alive(self, client: httpx.AsyncClient, keys: list) -> set:
+        """Which of these item ids the server still has. Several ids go in
+        one request: the server answers with the ones it has and leaves the
+        others out, and a request of only dead ids is a 404, not an empty
+        list (measured on a live server, 2026-12-04)."""
+        alive: set = set()
+        keys = [str(int(k)) for k in keys if str(k).isdigit()]
+        for i in range(0, len(keys), self._ALIVE_BATCH):
+            body = await self._get(client, f"/library/metadata/{','.join(keys[i:i + self._ALIVE_BATCH])}",
+                                   allow_404=True)
+            alive |= {str(m.get("ratingKey")) for m in (body or {}).get("Metadata") or []}
+        return alive
+
+    @staticmethod
+    def _sound_of(md: dict) -> Optional[dict]:
+        """{"loudness", "lra", "peak", "year"} of a track's metadata as the
+        server analysed it (the values come as strings), or None when the
+        answer carries no audio stream at all."""
+        def num(x):
+            try:
+                return float(x)
+            except (TypeError, ValueError):
+                return None
+        part = (((md.get("Media") or [{}])[0]).get("Part") or [{}])[0]
+        stream = next((x for x in part.get("Stream") or [] if x.get("streamType") == 2), None)
+        if stream is None:
+            return None
+        year = md.get("parentYear") or md.get("year")
+        return {"loudness": num(stream.get("loudness")), "lra": num(stream.get("lra")),
+                "peak": num(stream.get("peak")), "year": int(year) if str(year or "").isdigit() else None}
+
+    async def tracks_sound(self, client: httpx.AsyncClient, keys: list) -> dict:
+        """{id: _sound_of} for the tracks the server still has (services/
+        wrapup_sonic). Several ids in one request; an entry that came
+        without its streams is asked again on its own."""
+        out: dict = {}
+        keys = [str(int(k)) for k in keys if str(k).isdigit()]
+        for i in range(0, len(keys), self._ALIVE_BATCH):
+            body = await self._get(client, f"/library/metadata/{','.join(keys[i:i + self._ALIVE_BATCH])}",
+                                   allow_404=True)
+            for md in (body or {}).get("Metadata") or []:
+                key, sound = str(md.get("ratingKey")), self._sound_of(md)
+                if sound is None:
+                    one = await self._get(client, f"/library/metadata/{int(key)}", allow_404=True)
+                    sound = self._sound_of(((one or {}).get("Metadata") or [{}])[0]) or {}
+                out[key] = sound
+        return out
+
     async def audio_theme(self, client: httpx.AsyncClient, episode_key: str) -> Optional[dict]:
         """{"path"} of the theme song of an episode's show, or None."""
         body = await self._get(client, f"/library/metadata/{int(episode_key)}", allow_404=True)
