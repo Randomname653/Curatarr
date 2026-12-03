@@ -298,7 +298,7 @@ Condensed release history, newest first.
   genres, and an artist known only by its id gets a short profile without the model instead of
   "not found". Library artists already written off are tried again over the next two days. Each
   member's 50 most played artists of the last four weeks also get Wikidata's genres and the
-  Wikipedia intro in what the curator reads about them.
+  Wikipedia intro in what the curator reads about them (#431).
 
 ---
 
