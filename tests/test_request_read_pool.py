@@ -87,6 +87,31 @@ async def main():
 
 
 asyncio.run(main())
+
+
+class UvloopLike:
+    """A loop that keeps its default pool to itself, as uvloop does."""
+    __slots__ = ("got",)
+
+    def set_default_executor(self, ex):
+        self.got = ex
+
+
+async def measured():
+    fake = UvloopLike()
+    pool = runner.install_default_executor(fake)
+    check("the default pool is handed to the loop", fake.got is pool)
+    loop = asyncio.get_running_loop()
+    jobs = [loop.run_in_executor(pool, slow_job) for _ in range(pool._max_workers + 3)]
+    await asyncio.sleep(0.05)
+    stats = runner.pool_stats()
+    check("a full default pool shows its queue on a loop that hides it (uvloop)",
+          f"{pool._max_workers} threads, 3 queued" in stats, stats)
+    await asyncio.gather(*jobs)
+    pool.shutdown()
+    runner._default = None
+
+asyncio.run(measured())
 runner.shutdown_writer()
 check("shutdown drops the request pool", runner._reader is None)
 
