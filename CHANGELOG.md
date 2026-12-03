@@ -14,7 +14,7 @@ Condensed release history, newest first.
   pictures ahead. The opening shows the hours by medium, the moods say one mood once, "New to
   you" arrives one by one, a story no longer prints "283 days | nine months" (stories already
   written are written once more), and a period shows its own marks ("2,000 hours in the year").
-  A proxy's error page shows as a short notice.
+  A proxy's error page shows as a short notice (#421).
 - **New:** the bell says when Curatarr cannot reach Plex, Jellyfin, Radarr, Sonarr or Lidarr
   for six hours and more: since when, how many attempts, the last error (tokens blanked) and
   Retry now. It goes away by itself once the service answers again (#391).
