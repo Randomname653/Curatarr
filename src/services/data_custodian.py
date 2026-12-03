@@ -636,6 +636,15 @@ async def _run_lyrics_sync(task=None) -> bool:
     return await run_lyrics_sync(task=task)
 
 
+async def _run_music_rekey(task=None) -> bool:
+    """Music plays under a Plex track id the server gave up, moved to the
+    track's id today (services/music_rekey). After the lyrics sync: its
+    track index is what a live id is told apart by. No model."""
+    from src.services.music_rekey import run_music_rekey
+    await run_music_rekey(task=task)
+    return True
+
+
 async def _run_lyrics_profiles(task=None) -> bool:
     """One summariser call per artist with enough lyrics on file (step 2 of
     src/services/lyrics.py): profile, attach to the raw entries, re-polish
@@ -1113,6 +1122,8 @@ def _registry() -> list[Task]:
         # Lyrics collector: cheap (LAN page listings + one text fetch per new
         # sidecar), no GPU; the profile walker of step 2 reads its cache.
         Task("lyrics_sync",      f"Lyrics from {srv}",     24.0,  _run_lyrics_sync,
+             takes_task=True),
+        Task("music_rekey",      "Music plays under old track ids", 24.0, _run_music_rekey,
              takes_task=True),
         Task("lyrics_profile",   "Lyrics profiles",      24.0,  _run_lyrics_profiles,
              needs_llm=True, takes_task=True, llm_role="summarizer"),

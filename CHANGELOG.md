@@ -299,6 +299,13 @@ Condensed release history, newest first.
   "not found". Library artists already written off are tried again over the next two days. Each
   member's 50 most played artists of the last four weeks also get Wikidata's genres and the
   Wikipedia intro in what the curator reads about them (#431).
+- **Fixed:** Music played before Plex rebuilt its music library counts again. A rebuilt library
+  gives every track a new id, and the plays kept the old one: their moods, the Wrap-Up's songs and
+  clips, the lyrics' listen counts and the track ratings found nothing for them. Once a night
+  Curatarr now moves the plays under an id Plex no longer has to the same song's id today (same
+  artist and title; the length, the album or the earliest album where there are several), and a
+  track rating moves with them unless the new id is rated already. Every move is recorded with its
+  old id, and a song without a match is tried again a month later (#433).
 - **New:** Wrap-Up: Share at the end of a story (and on the page) now makes one picture of the
   period - its name, the archetype, the hours and your top five with their covers - drawn in
   your browser, nothing uploaded. The Wrap-Up playlist holds your hundred most played songs of
