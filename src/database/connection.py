@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from src.config import settings
 from src.database.models import Base
+from src.database.runner import READ_POOL_SIZE
 
 # How long a statement waits for another writer's lock before "database is
 # locked". It was 60 s while coroutines ran SQLite on the event loop: a lock
@@ -41,8 +42,9 @@ else:
         # the worker threads that now carry every read, without a request
         # queueing behind a background job for a pooled connection; a
         # checkout that still waits 10 s points at a leak, not at load.
+        # The overflow covers the request-read threads on top (runner.py).
         pool_size=10,
-        max_overflow=10,
+        max_overflow=10 + READ_POOL_SIZE,
         pool_timeout=10,
     )
 
