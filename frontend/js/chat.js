@@ -584,12 +584,26 @@ export async function momentPlaylist(key, btn) {
     toast(_errMsg(e).slice(0, 200), 'danger');
   }
 }
+// A card's button removes or repaints the card it sits in, and focus falls to
+// <body> (WCAG 2.4.3): a keyboard user would tab back from the top of the page.
+// `wasIn` is read before the change (a pressed button reads as <body> if busy).
+const _focusWasIn = el => {
+  const ae = document.activeElement;
+  return !!el && (el.contains(ae) || ae === document.body || !ae);
+};
+// After a landing card is gone: the landing's first action, else the message box.
+function _focusLanding() {
+  (document.querySelector('#landing button, #landing a[href]') || document.getElementById('chat-input'))?.focus();
+}
 export function hideMoment(key) {
+  const card = document.querySelector(`#moments-panel [data-moment="${CSS.escape(key)}"]`);
+  const wasIn = _focusWasIn(card);
   try {
     const keep = _hiddenMoments().filter(k => k !== key).slice(-30);
     localStorage.setItem(_MOMENT_HIDDEN, JSON.stringify([...keep, key]));
   } catch { /* private mode: hidden for this view only */ }
-  document.querySelector(`#moments-panel [data-moment="${CSS.escape(key)}"]`)?.remove();
+  card?.remove();
+  if (wasIn) _focusLanding();
 }
 // ── CHAT LANDING "TONIGHT" CARD ─────────────────────────────────────────────
 // One pick for this moment of the member's week (GET /api/home/tonight,
@@ -633,7 +647,7 @@ function _paintTonight() {
     <div class="flex gap-8 flex-wrap mt-10">
       ${it.link ? `<a class="btn btn-primary btn-sm" href="${escAttr(it.link)}" target="_blank" rel="noopener">${th('actions.open_in', {server: serverLabel()})}</a>` : ''}
       ${canList ? `<button type="button" class="btn btn-secondary btn-sm" ${act('tonightWatchlist', EL)}>${th('actions.watchlist')}</button>` : ''}
-      ${_tonight.items.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" ${act('tonightNext')}>${th('tonight.something_else')}</button>` : ''}
+      ${_tonight.items.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" id="tonight-next" ${act('tonightNext')}>${th('tonight.something_else')}</button>` : ''}
       ${_tonight.ask ? `<button type="button" class="btn btn-ghost btn-sm" ${act('askTonight')}>${th('tonight.ask')}</button>` : ''}
       <button type="button" class="btn btn-ghost btn-sm" ${act('hideTonight')}>${th('common.not_now')}</button>
     </div></div></div></div>`;
@@ -647,8 +661,10 @@ export function askTonight() {
 }
 export function tonightNext() {
   if (!_tonight) return;
+  const wasIn = _focusWasIn(document.getElementById('tonight-panel'));
   _tonight.at = (_tonight.at + 1) % _tonight.items.length;
   _paintTonight();
+  if (wasIn) document.getElementById('tonight-next')?.focus(); // the repaint replaced the pressed button
 }
 export async function tonightWatchlist(btn) {
   const it = _tonight?.items[_tonight.at];
@@ -664,8 +680,10 @@ export async function tonightWatchlist(btn) {
   }
 }
 export function hideTonight() {
+  const wasIn = _focusWasIn(document.getElementById('tonight-panel'));
   _tonight = null;
   _paintTonight();
+  if (wasIn) _focusLanding();
 }
 export function hideFollowup() {
   const el = document.getElementById('followup-panel');

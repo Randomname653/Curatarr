@@ -602,6 +602,52 @@ console.log(JSON.stringify({html}));
         check(f"setup.step_done exists in {loc}", bool(d.get("setup.step_done")))
 
 
+# ── 9. Home cards: Something else / Not now keep keyboard focus ─────────────
+
+def test_home_card_focus():
+    """The Tonight card repaints itself (Something else) or empties (Not now),
+    and a moment card removes itself: the pressed button went with it and focus
+    fell to <body> (WCAG 2.4.3). Something else refocuses its replacement;
+    Not now / a hidden moment move to the landing's first action, else the
+    message box. Focus elsewhere is left alone."""
+    src = _read("chat.js")
+    helpers = re.search(r"const _focusWasIn.*?(?=export function hideMoment)", src, re.S).group(0)
+    fns = "\n".join([helpers, _fn(src, "hideMoment"), _fn(src, "tonightNext"), _fn(src, "hideTonight")])
+    out = _node("""
+let focused = null, activeEl = null;
+const body = {};
+const mk = n => ({focus() { focused = n; }});
+const panel = {contains: e => e === inPanel};
+let inPanel = null, cardEl = null;
+const card = {contains: e => e === inPanel, remove() { cardEl = null; }};
+const chatInput = mk('input'), nextBtn = mk('next'), firstAction = mk('first');
+let landingHas = true;
+globalThis.CSS = {escape: x => x};
+globalThis.localStorage = {getItem: () => '[]', setItem() {}};
+globalThis.document = {body, get activeElement() { return activeEl; },
+  getElementById: id => id === 'tonight-panel' ? panel : id === 'tonight-next' ? nextBtn : id === 'chat-input' ? chatInput : null,
+  querySelector: sel => sel.startsWith('#moments-panel') ? card : sel.startsWith('#landing') ? (landingHas ? firstAction : null) : null};
+const _hiddenMoments = () => [];
+let _tonight = {at: 0, items: [1, 2]}; const _paintTonight = () => {};
+%s
+const run = (fn, where) => { inPanel = {}; activeEl = where === 'in' ? inPanel : where === 'body' ? body : {}; focused = null; fn(); return focused; };
+const r = {};
+r.next = run(tonightNext, 'in'); r.nextBody = run(tonightNext, 'body'); r.nextElsewhere = run(tonightNext, 'out');
+r.hide = run(hideTonight, 'in'); _tonight = {at: 0, items: [1]};
+landingHas = false; r.hideEmpty = run(hideTonight, 'in'); landingHas = true;
+r.moment = run(() => hideMoment('k'), 'in'); r.momentElsewhere = run(() => hideMoment('k'), 'out');
+console.log(JSON.stringify(r));
+""" % fns) if fns.strip() else {}
+    if out is not None:
+        check("Something else refocuses the repainted button", out.get("next") == "next")
+        check("a busy (disabled) pressed button that read as body still refocuses", out.get("nextBody") == "next")
+        check("Something else leaves focus elsewhere alone", out.get("nextElsewhere") is None)
+        check("Not now moves focus to the landing's first action", out.get("hide") == "first")
+        check("Not now falls back to the message box", out.get("hideEmpty") == "input")
+        check("a hidden moment card moves focus on", out.get("moment") == "first")
+        check("a hidden moment leaves focus elsewhere alone", out.get("momentElsewhere") is None)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

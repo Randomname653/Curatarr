@@ -224,6 +224,7 @@ Condensed release history, newest first.
 - **Fixed:** Pages stay responsive while background work runs. A page's database reads now
   have their own threads. Before, they waited behind an enrichment run or a music import, and
   Wrap-Up could take minutes to load (#419).
+- **Fixed:** "Something else" and "Not now" on the home page's Tonight and moment cards keep keyboard focus instead of dropping it to the top of the page (#420).
 
 ---
 
