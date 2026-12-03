@@ -244,15 +244,20 @@ export function seasonLabel(key, long = false) {
 // ── charts ──────────────────────────────────────────────────────────────────
 /** GitHub-style grid of the period (the last 365 days of a longer one): a
  *  column per week, a row per weekday, four levels by the period's quartiles. */
-export function heatmap(byDay, startIso, endIso) {
+export function heatmap(byDay, startIso, endIso, cal = null) {
   const days = Object.keys(byDay || {});
   if (!days.length) return '';
   // The window's ends are UTC instants, the days are the member's own
   // (by_day_h): each end is read as the calendar day it is on the member's
   // clock - the browser's. Read as local time they slid a day near midnight.
+  // ``cal``: the period's own first and last calendar day, as the server
+  // names them (wrapup_facts.period_days) - no date arithmetic in the
+  // browser's zone. Without them (facts stored before) the ends are read on
+  // the browser's clock.
+  const day = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
   const first = _utc(startIso), last = new Date(_utc(endIso).getTime() - 1);
-  const end = new Date(Date.UTC(last.getFullYear(), last.getMonth(), last.getDate()));
-  const start0 = new Date(Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()));
+  const end = cal?.last ? day(cal.last) : new Date(Date.UTC(last.getFullYear(), last.getMonth(), last.getDate()));
+  const start0 = cal?.first ? day(cal.first) : new Date(Date.UTC(first.getFullYear(), first.getMonth(), first.getDate()));
   const start = new Date(Math.max(start0.getTime(), end.getTime() - 364 * 86400000));
   const vals = days.map(d => byDay[d]).filter(v => v > 0).sort((a, b) => a - b);
   const q = p => vals[Math.min(vals.length - 1, Math.floor(p * vals.length))] || 0;
@@ -545,7 +550,7 @@ function _yearSlides(f) {
   pair(y.staying && {x: y.staying, head: t('story.stayed'), line: t('story.stayed_line', {y: y.staying.since})},
     y.newcomer && {x: y.newcomer, head: t('story.new_year'),
       line: t(`story.new_line.${y.newcomer.media_type}`, {n: y.newcomer.rank})}, 'stayed');
-  pair(y.loyal && {x: y.loyal, head: t('story.loyal'), line: t('story.loyal_line', {n: y.loyal.months, of: y.loyal.of_months})},
+  pair(y.loyal && {x: y.loyal, head: t(y.loyal.months / Math.max(1, y.loyal.of_months) >= 0.8 ? 'story.loyal' : 'story.returning'), line: t('story.loyal_line', {n: y.loyal.months, of: y.loyal.of_months})},
     y.obsession && {x: y.obsession, head: t('story.obsession'),
       line: t('story.obsession_line', {p: _pct(y.obsession.share), hours: _hours(y.obsession.hours)})}, 'loyal');
   return out;
@@ -689,7 +694,7 @@ function build(d) {
     const bd = tp.biggest_day || {};
     out.push({cls: 'rhythm', share: t('story.rhythm_share', {n: tp.active_days, run: tp.longest_streak_days}),
       html: `<div class="wus-eyebrow">${th('story.rhythm')}</div><h2 class="wus-h">${th('story.days_on', {n: tp.active_days})}</h2>
-        ${heatmap(tp.by_day_h, f.period.start, f.period.end)}
+        ${heatmap(tp.by_day_h, f.period.start, f.period.end, {first: f.period.first_day, last: f.period.last_day})}
         <p class="wus-text">${th('story.longest_run', {n: tp.longest_streak_days})}${bd.date ? ` ${th('story.biggest_day', {date: bd.date, hours: _hours(bd.hours)})}` : ''}</p>`});
   }
   const clockSvg = clock(tp.clock_h);

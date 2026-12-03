@@ -204,6 +204,9 @@ TEXTS = {
                                 "centre on {video_year}.", "Two timelines, one taste."),
         "de": ("Zwei Kalender", "Die Hälfte deines Hörens ist Musik ab {music_year}; deine Filme und Serien liegen "
                                 "um {video_year}.", "Zwei Zeitachsen, ein Geschmack.")},
+    "returning_title": {
+        "en": ("Kept coming back", "{title} was played in {months} of {of_months} months.", None),
+        "de": ("Kam immer wieder", "{title} lief in {months} von {of_months} Monaten.", None)},
     "obsession_title": {
         "en": ("Three weeks", "{title}: {hours:n} hours, {share:p} of its year, inside three weeks from {start:d}.",
                "It burned bright."),
@@ -355,6 +358,7 @@ WHY_DE = {
     "years_staying": "Jahr für Jahr in den Top 5: keine Phase",
     "years_newcomer": "vor diesem Jahr nie gelaufen, und es bekam richtig Zeit",
     "loyal_title": "in fast jedem Monat dabei: Gesellschaft, kein Besuch",
+    "returning_title": "keine Phase und keine Gewohnheit: es kam immer wieder",
     "obsession_title": "fast alles in drei Wochen, und dann war es vorbei",
     "sound_daypart": "dieselbe Person, an einem Ende des Tages leiser gedreht",
     "music_age": "Ohren und Augen leben in verschiedenen Jahren",

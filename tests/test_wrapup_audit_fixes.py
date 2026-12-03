@@ -370,6 +370,27 @@ with conn.get_db_session() as db:
 check("two films of one title: the one the plays name, by its TMDB id or by its item",
       (by_tmdb, by_item, plain) == (2021, 2021, 1974), (by_tmdb, by_item, plain))
 
+# ── a period's own calendar days ────────────────────────────────────────────
+from zoneinfo import ZoneInfo  # noqa: E402
+from src.services.wrapup_facts import period_days, resolve_period  # noqa: E402
+berlin = ZoneInfo("Europe/Berlin")
+check("a closed year is 1 January to 31 December, whatever the member's clock",
+      period_days(resolve_period("year:2025", datetime(2026, 12, 4), berlin), berlin) == ("2025-01-01", "2025-12-31"))
+check("a member's month is their own days, though its window begins the evening before in UTC",
+      period_days(resolve_period("month:2026-11", datetime(2026, 12, 4), berlin), berlin) == ("2026-11-01", "2026-11-30"))
+check("a year still running ends on the member's own today: half past midnight in Berlin is already the 4th",
+      period_days(resolve_period("year:2026", datetime(2026, 12, 3, 23, 30), berlin), berlin) == ("2026-01-01", "2026-12-04"))
+check("the calendar days are no numbers of the hash (the last one moves every day)",
+      facts_hash({"period": {"key": "30d", "first_day": "a", "last_day": "b"}})
+      == facts_hash({"period": {"key": "30d", "first_day": "c", "last_day": "d"}}))
+check("the sound of a closed period is asked again after a night, after a week once nothing was added",
+      wr._sound_due("music", {"music": {"x": 1}, "extras": {"sound_at": (datetime.utcnow() - timedelta(days=2)).isoformat()}})
+      and not wr._sound_due("music", {"music": {"x": 1}, "extras": {
+          "sound_idle": True, "sound_at": (datetime.utcnow() - timedelta(days=2)).isoformat()}})
+      and wr._sound_due("music", {"music": {"x": 1}, "extras": {
+          "sound_idle": True, "sound_at": (datetime.utcnow() - timedelta(days=8)).isoformat()}})
+      and not wr._sound_due("movie", {"extras": {}}))
+
 # ── the remaining audit findings ────────────────────────────────────────────
 from collections import namedtuple  # noqa: E402
 from src.services import wrapup_narrative as wn  # noqa: E402

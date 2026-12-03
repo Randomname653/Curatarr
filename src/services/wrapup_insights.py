@@ -538,6 +538,9 @@ def _narrative(f) -> list:
     return out
 
 
+ALWAYS_SHARE = 0.8          # of the months with any play, for "always there" (the page uses the same)
+
+
 def _years(f) -> list:
     """The year against the years before it (services/wrapup_years, kept in
     the facts' extras): who stayed, what was new, who was always there, what
@@ -559,9 +562,14 @@ def _years(f) -> list:
                          [n["title"]], n.get("media_type")))
     lo = y.get("loyal")
     if lo:
+        # "always there" only where it was: four months of twelve is a title
+        # that kept coming back, and saying "nearly every month" of it is false
+        always = lo["months"] / max(1, lo["of_months"]) >= ALWAYS_SHARE
         out.append(_card("identity", "identity", 0.3 + _clamp(lo["months"] / max(1, lo["of_months"])) * 0.4,
-                         "loyal_title", {"title": lo["title"], "months": lo["months"], "of_months": lo["of_months"]},
-                         "there in nearly every month: company, not a visit",
+                         "loyal_title" if always else "returning_title",
+                         {"title": lo["title"], "months": lo["months"], "of_months": lo["of_months"]},
+                         "there in nearly every month: company, not a visit" if always
+                         else "not a phase and not a habit: it kept coming back",
                          {"months": lo["months"], "of_months": lo["of_months"]},
                          {"months": say_count(lo["months"], "months")}, [lo["title"]], lo.get("media_type")))
     ob = y.get("obsession")

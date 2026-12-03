@@ -195,6 +195,7 @@ def late_plays(user_id: int, p, facts: dict) -> bool:
 
 
 _SOUND_EVERY = timedelta(hours=20)
+_SOUND_IDLE = timedelta(days=7)
 _SOUND_FULL = 0.95
 
 
@@ -209,7 +210,8 @@ def _sound_due(scope: str, facts: dict) -> bool:
     if ((ex.get("sound") or {}).get("coverage") or 0) >= _SOUND_FULL:
         return False
     try:
-        return datetime.utcnow() - datetime.fromisoformat(ex["sound_at"]) > _SOUND_EVERY
+        wait = _SOUND_IDLE if ex.get("sound_idle") else _SOUND_EVERY
+        return datetime.utcnow() - datetime.fromisoformat(ex["sound_at"]) > wait
     except (KeyError, TypeError, ValueError):
         return True
 
@@ -286,8 +288,12 @@ async def current_facts(user: User, scope: str, period: str, stale_ok: bool = Fa
         except Exception as e:  # noqa: BLE001 - no sound, the story stands
             logger.debug("[wrapup] sound: %s", e)
             sound = None
+        before = (ex.get("sound") or {}).get("coverage") or 0
         if sound:
             ex["sound"] = sound
+        # nothing added since the last look (a song only ever imported is
+        # never measured): the next one waits a week, not a night
+        ex["sound_idle"] = ((ex.get("sound") or {}).get("coverage") or 0) <= before
         ex["sound_at"] = datetime.utcnow().isoformat()
         await run_write(save_facts, user.id, scope, period, facts)
     if facts and (final or (age is not None and age < _FRESH)):

@@ -115,14 +115,14 @@ check("...and they are no numbers of the hash: a story written before them is no
 
 # ── the cards ───────────────────────────────────────────────────────────────
 cards = {c["key"]: c for c in wi.mine({**f, "extras": {"years": y}}, floor=0, limit=99)}
-check("the curator gets a card for each", {"years_staying", "years_newcomer", "loyal_title", "obsession_title"} <= set(cards),
+check("the curator gets a card for each", {"years_staying", "years_newcomer", "returning_title", "obsession_title"} <= set(cards),
       sorted(cards))
 check("...each names its title and its medium",
       cards["years_staying"]["refs"] == ["Harbour Lights"] and cards["years_staying"]["media_type"] == "show"
       and cards["obsession_title"]["refs"] == ["Starfall Archive"] and cards["obsession_title"]["media_type"] == "anime")
 check("the claims, in English",
       cards["years_staying"]["claim"] == "Harbour Lights has been in your top five every year since 2024."
-      and cards["loyal_title"]["claim"] == "Tide Diaries was played in 7 of 11 months."
+      and cards["returning_title"]["claim"] == "Tide Diaries was played in 7 of 11 months."
       and cards["obsession_title"]["claim"]
       == "Starfall Archive: 12 hours, 100% of its year, inside three weeks from 2026-03-02."
       and cards["years_newcomer"]["claim"] == "Night Ferry was new this year and took 5 hours.",
@@ -132,9 +132,14 @@ check("...and in German, numbers and dates the German way",
       de["obsession_title"]["claim"]
       == "Starfall Archive: 12 Stunden, 100 % seines Jahres, in drei Wochen ab dem 2.3.2026."
       and de["years_staying"]["claim"] == "Harbour Lights ist seit 2024 jedes Jahr in deinen Top 5."
-      and de["loyal_title"]["say"]["months"][0] == "7 Monate", [c["claim"] for c in de.values()])
+      and de["returning_title"]["say"]["months"][0] == "7 Monate", [c["claim"] for c in de.values()])
 check("every new card has its headline in both languages and a German note for the editor",
       all(wc.headline(cards[k], "en") and wc.headline(de[k], "de") and k in wc.WHY_DE
-          for k in ("years_staying", "years_newcomer", "loyal_title", "obsession_title")))
+          for k in ("years_staying", "years_newcomer", "returning_title", "obsession_title")))
+always = {c["key"]: c for c in wi.mine({**f, "extras": {"years": {"loyal": {**y["loyal"], "months": 10}}}}, floor=0, limit=99)}
+check("seven months of eleven \"kept coming back\"; \"always there\" is said from four fifths of the months",
+      wc.headline(cards["returning_title"], "en") == "Kept coming back" and wc.warm(cards["returning_title"], "en") == ""
+      and "nearly every month" not in cards["returning_title"]["why"]
+      and wc.headline(always["loyal_title"], "en") == "Always there" and "returning_title" not in always)
 
 check.done()

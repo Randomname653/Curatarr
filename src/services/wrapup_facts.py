@@ -188,6 +188,22 @@ def resolve_period(key: str, now: Optional[datetime] = None, zone=None) -> Perio
     raise ValueError(f"unknown period {key!r}")
 
 
+def period_days(period: Period, zone=None) -> tuple:
+    """(first, last) calendar day of a period as "YYYY-MM-DD" - what a
+    calendar of it shows. A week and a month are the member's own days. A
+    year, a season and the rolling spans are windows in UTC: their first day
+    is the UTC one (1 January, not the 2nd an hour east of it), their last
+    the UTC one once closed and the member's own today while they run. The
+    page drew these from the window's instants in the browser's zone: a
+    closed year began on 2 January and ended on an empty 1 January."""
+    from src.services.user_time import to_local
+    last = period.end - timedelta(seconds=1)
+    if period.key.startswith(("week:", "month:")):
+        return to_local(period.start, zone).date().isoformat(), to_local(last, zone).date().isoformat()
+    return (period.start.date().isoformat(),
+            (last if period.closed else to_local(last, zone)).date().isoformat())
+
+
 def scope_types(scope: str) -> tuple:
     if scope not in SCOPES:
         raise ValueError(f"unknown scope {scope!r}")
@@ -383,9 +399,11 @@ def build_wrapup_facts(user_id: int, scope: str, period_key: str,
     base = (W.user_id == user_id, W.viewed_at >= period.start,
             W.viewed_at < period.end, W.media_type.in_(types), a_play(W))
 
+    first_day, last_day = period_days(period, user_zone_by_id(user_id))
     out: dict = {"facts_version": FACTS_VERSION, "scope": scope, "period": {
         "key": period.key, "label": period.label, "closed": period.closed,
-        "start": period.start.isoformat(), "end": period.end.isoformat()}}
+        "start": period.start.isoformat(), "end": period.end.isoformat(),
+        "first_day": first_day, "last_day": last_day}}
 
     with get_db_session() as db:
         orphaned.include(db)        # plays of media gone from Plex count
@@ -566,7 +584,8 @@ def facts_hash(facts: dict) -> str:
     # said "your numbers moved" for good and the nightly pass rewrote the
     # story every night (audit 2026-12-03).
     if isinstance(core.get("period"), dict):
-        core["period"] = {k: v for k, v in core["period"].items() if k not in ("start", "end")}
+        core["period"] = {k: v for k, v in core["period"].items()
+                          if k not in ("start", "end", "first_day", "last_day")}
     return hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode(),
                         usedforsecurity=False).hexdigest()
 

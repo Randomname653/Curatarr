@@ -190,6 +190,7 @@ async def push_wrapup_playlist(user, label: str, videos: list, tracks: list, *, 
         key = t.get("key")          # the server's own id of the song (plex_playlists.push_wrapup_playlist)
         if not key:
             if searched >= _MAX_WRAPUP_ITEMS:
+                missing.append(t["track"])     # not looked up: a few are, not a hundred - but it is said
                 continue
             searched += 1
             key = await adapter.search(t["track"], "track", library_keys=music, artist=t.get("artist"))

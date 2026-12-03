@@ -349,7 +349,12 @@ function _posterTile(f, x, extra) {
 
 function _calendar(dates, f) {
   if (!dates?.length) return '';
-  const start = new Date(f.period.start), end = new Date(f.period.end);
+  // the period's own calendar days where the facts name them (services/
+  // wrapup_facts.period_days): read from the window's instants as local
+  // time, a month's first cell stood a day early
+  const utc = s => new Date(`${s}T00:00:00Z`);
+  const start = f.period.first_day ? utc(f.period.first_day) : new Date(f.period.start);
+  const end = f.period.last_day ? utc(f.period.last_day) : new Date(f.period.end);
   const span = Math.round((end - start) / 86400000);
   if (span > 200 || span < 7) return '';
   const set = new Set(dates);

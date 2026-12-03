@@ -809,7 +809,8 @@ async def push_wrapup_playlist(user, label: str, videos: list[dict], tracks: lis
             key = None              # an id of a library since rebuilt: looked up by name
         if not key:
             if searched >= _MAX_WRAPUP_ITEMS:
-                continue            # a song only ever imported: a few are looked up, not a hundred
+                missing.append(t["track"])     # not looked up: a few are, not a hundred - but it is said
+                continue
             searched += 1
             key = await resolve_track_key(t["track"], t.get("artist"), sections=music_sections)
         if key and key not in track_keys:
