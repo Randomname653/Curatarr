@@ -52,7 +52,7 @@ _FRACTIONS_DE = ((0.25, "ein Viertel"), (1 / 3, "ein Drittel"), (0.5, "die Hälf
                  (2 / 3, "zwei Drittel"), (0.75, "drei Viertel"))
 _NOUNS_DE = {"plays": "Wiedergaben", "episodes": "Folgen", "titles": "Titel", "weeks": "Wochen",
              "replays": "Wiederholungen", "votes": "Stimmen", "days": "Tage", "day": "Tag",
-             "points": "Punkte", "hours": "Stunden"}
+             "points": "Punkte", "hours": "Stunden", "months": "Monate", "years": "Jahre"}
 
 
 def _de() -> bool:
@@ -538,8 +538,69 @@ def _narrative(f) -> list:
     return out
 
 
+def _years(f) -> list:
+    """The year against the years before it (services/wrapup_years, kept in
+    the facts' extras): who stayed, what was new, who was always there, what
+    burned out in three weeks."""
+    y, out = (f.get("extras") or {}).get("years") or {}, []
+    s = y.get("staying")
+    if s:
+        out.append(_card("identity", "identity", 0.4 + _clamp((s["years"] - 1) / 4) * 0.45,
+                         "years_staying", {"title": s["title"], "since": s["since"], "years": s["years"]},
+                         "in the top five year after year: not a phase",
+                         {"years": s["years"], "since": s["since"]}, {"years": say_count(s["years"], "years")},
+                         [s["title"]], s.get("media_type")))
+    n = y.get("newcomer")
+    if n:
+        out.append(_card("moment", "moment", 0.36 + _clamp(1 / max(1, n["rank"])) * 0.3,
+                         "years_newcomer", {"title": n["title"], "hours": n["hours"]},
+                         "never played before this year, and it took real time",
+                         {"hours": n["hours"], "rank": n["rank"]}, {"hours": say_hours(n["hours"])},
+                         [n["title"]], n.get("media_type")))
+    lo = y.get("loyal")
+    if lo:
+        out.append(_card("identity", "identity", 0.3 + _clamp(lo["months"] / max(1, lo["of_months"])) * 0.4,
+                         "loyal_title", {"title": lo["title"], "months": lo["months"], "of_months": lo["of_months"]},
+                         "there in nearly every month: company, not a visit",
+                         {"months": lo["months"], "of_months": lo["of_months"]},
+                         {"months": say_count(lo["months"], "months")}, [lo["title"]], lo.get("media_type")))
+    ob = y.get("obsession")
+    if ob:
+        out.append(_card("moment", "moment", 0.45 + _clamp((ob["share"] - 0.8) / 0.2) * 0.2
+                         + _clamp(ob["hours"] / 30) * 0.2,
+                         "obsession_title", {"title": ob["title"], "hours": ob["hours"], "share": ob["share"],
+                                             "start": ob["start"], "end": ob["end"]},
+                         "almost all of it inside three weeks, and then it was over",
+                         {"hours": ob["hours"], "share": ob["share"], "days": ob["days"]},
+                         {"hours": say_hours(ob["hours"]), "share": say_share(ob["share"])},
+                         [ob["title"]], ob.get("media_type")))
+    return out
+
+
+def _sound(f) -> list:
+    """What the music sounded like (services/wrapup_sonic, in the facts'
+    extras): quieter at one time of day than another, and the year of the
+    music next to the year of what was watched - one of the few facts that
+    hold two media side by side."""
+    from src.services.wrapup_sonic import AGE_GAP_MIN, GAP_MIN
+    s, out = (f.get("extras") or {}).get("sound") or {}, []
+    g = s.get("gap") or {}
+    if g and g["db"] >= GAP_MIN:
+        out.append(_card("contrast", "music", 0.35 + _clamp(g["db"] / 6) * 0.4,
+                         "sound_daypart", {"quiet": g["quiet"], "loud": g["loud"], "gap": g["db"]},
+                         "the same listener, turned down at one end of the day",
+                         {"gap": g["db"]}, {"gap": [f"{_fmt(g['db'])} dB"]}, media_type="music"))
+    video = (f.get("eras") or {}).get("viewing_age_year")
+    if s.get("year") and video and abs(s["year"] - video) >= AGE_GAP_MIN:
+        out.append(_card("contrast", "identity", 0.4 + _clamp(abs(s["year"] - video) / 30) * 0.4,
+                         "music_age", {"music_year": s["year"], "video_year": video},
+                         "the ears and the eyes live in different years",
+                         {"music_year": s["year"], "video_year": video}))
+    return out
+
+
 _MINERS = (_tempo, _top, _binge, _contrasts, _court, _balance, _identity, _decades, _music, _moods,
-           _devices, _narrative)
+           _devices, _narrative, _years, _sound)
 
 
 def mine(facts: dict, floor: float = FLOOR, limit: int = MAX_CARDS, lang: str = "en") -> list:

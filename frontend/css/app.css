@@ -2255,6 +2255,27 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-months-m { font-size: calc(3.4 * var(--u)); font-weight: 700; color: var(--amber); text-transform: uppercase; }
 .wus-months-t { font-size: calc(4.2 * var(--u)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wus-months-p { grid-column: 2; font-size: calc(3.2 * var(--u)); color: var(--text2); }
+/* The year against the years before it (wrapup_story._yearSlides): a row per
+   year - the year, its hours as a bar, its number one - and two cards side by
+   side for a contrast (who stayed / what was new). */
+.wus-years { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column;
+  gap: calc(2.4 * var(--u)); }
+.wus-years li { display: grid; grid-template-columns: calc(13 * var(--u)) 1fr auto; column-gap: calc(3 * var(--u));
+  align-items: center; }
+.wus-years-y { font-size: calc(4.4 * var(--u)); font-weight: 800; color: var(--text2); }
+.wus-years-h { font-size: calc(3.5 * var(--u)); font-weight: 700; }
+.wus-years-t { grid-column: 2 / span 2; font-size: calc(3.5 * var(--u)); color: var(--text2); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.wus-years li.is-now .wus-years-y { color: var(--amber); }
+.wus-years li.is-now .wus-years-t { color: inherit; font-weight: 700; }
+.wus-vs { display: flex; align-items: center; gap: calc(3.2 * var(--u)); margin-top: calc(1.6 * var(--u)); }
+.wus-vs-t { font-size: calc(5.2 * var(--u)); font-weight: 800; line-height: 1.15; }
+/* Your sound (wrapup_story._soundSlides): the parts of the day as points in a
+   field - up is louder, right is more dynamic. */
+.wus-snd-axis { stroke: currentColor; stroke-width: 1; opacity: .35; }
+.wus-snd-dot { fill: var(--amber); }
+.wus-snd-name { font-size: 9px; font-weight: 700; fill: currentColor; }
+.wus-snd-end { font-size: 7px; fill: currentColor; opacity: .7; }
 /* Posters scale with the frame; the helper's pixel size is the fallback. */
 .wus-slide .poster-img, .wus-slide .poster-ph { width: calc(34 * var(--u)) !important; height: auto !important;
   box-shadow: 0 calc(2 * var(--u)) calc(7 * var(--u)) color-mix(in srgb, black 40%, transparent); }

@@ -185,6 +185,30 @@ TEXTS = {
     "first_title": {
         "en": ("How it began", "It started with {title}.", None),
         "de": ("Wie es anfing", "Es fing an mit {title}.", None)},
+    "years_staying": {
+        "en": ("The one that stayed", "{title} has been in your top five every year since {since}.",
+               "Some things are not a phase."),
+        "de": ("Was geblieben ist", "{title} ist seit {since} jedes Jahr in deinen Top 5.",
+               "Manches ist keine Phase.")},
+    "years_newcomer": {
+        "en": ("New this year", "{title} was new this year and took {hours:n} hours.", None),
+        "de": ("Neu in diesem Jahr", "{title} war dieses Jahr neu und bekam {hours:n} Stunden.", None)},
+    "loyal_title": {
+        "en": ("Always there", "{title} was played in {months} of {of_months} months.", "Good company, all year."),
+        "de": ("Immer dabei", "{title} lief in {months} von {of_months} Monaten.", "Gute Gesellschaft, das ganze Jahr.")},
+    "sound_daypart": {
+        "en": ("Day and night", "Your {quiet} music ran {gap:n} dB quieter than your {loud} music.", None),
+        "de": ("Tag und Nacht", "{quiet:wA} lief deine Musik {gap:n} dB leiser als {loud:wa}.", None)},
+    "music_age": {
+        "en": ("Two calendars", "Half your listening is music from {music_year} or later; your films and series "
+                                "centre on {video_year}.", "Two timelines, one taste."),
+        "de": ("Zwei Kalender", "Die Hälfte deines Hörens ist Musik ab {music_year}; deine Filme und Serien liegen "
+                                "um {video_year}.", "Zwei Zeitachsen, ein Geschmack.")},
+    "obsession_title": {
+        "en": ("Three weeks", "{title}: {hours:n} hours, {share:p} of its year, inside three weeks from {start:d}.",
+               "It burned bright."),
+        "de": ("Drei Wochen", "{title}: {hours:n} Stunden, {share:p} seines Jahres, in drei Wochen ab dem {start:d}.",
+               "Kurz und heftig.")},
 }
 
 # Words the facts carry in English, said in German.
@@ -328,6 +352,12 @@ WHY_DE = {
     "of_the_month": "ein Titel, dem ein ganzer Monat gehörte",
     "night_shift": "eine Serie für die Stunden, wenn alle anderen aufgehört haben",
     "first_title": "das Erste, was im Zeitraum lief",
+    "years_staying": "Jahr für Jahr in den Top 5: keine Phase",
+    "years_newcomer": "vor diesem Jahr nie gelaufen, und es bekam richtig Zeit",
+    "loyal_title": "in fast jedem Monat dabei: Gesellschaft, kein Besuch",
+    "obsession_title": "fast alles in drei Wochen, und dann war es vorbei",
+    "sound_daypart": "dieselbe Person, an einem Ende des Tages leiser gedreht",
+    "music_age": "Ohren und Augen leben in verschiedenen Jahren",
 }
 
 

@@ -46,13 +46,15 @@ async def _zone(user):
 
 
 def poster_wants(facts: dict) -> dict:
-    """{title: (media_type, tmdb_id)} for every title a tile or chapter may
-    show artwork for, most important first."""
+    """{(title, media_type): tmdb_id} for every title a tile or chapter may
+    show artwork for, most important first. By title AND medium: a film and
+    an artist of one name are two pictures (by title alone the second took
+    the first's)."""
     want: dict = {}
 
     def add(title, media_type, tmdb_id=None):
-        if title and media_type and title not in want:
-            want[title] = (media_type, tmdb_id)
+        if title and media_type and (title, media_type) not in want:
+            want[(title, media_type)] = tmdb_id
 
     for t in facts.get("top") or []:
         add(t["title"], t["media_type"], t.get("tmdb_id"))
@@ -67,6 +69,11 @@ def poster_wants(facts: dict) -> dict:
     for key in ("in_48h", "deepest_sitting"):
         x = (facts.get("binge") or {}).get(key) or {}
         add(x.get("series"), x.get("media_type"))
+    # the year against the years before it (services/wrapup_years)
+    yx = (facts.get("extras") or {}).get("years") or {}
+    for x in (*[r.get("top") for r in (yx.get("by_year") or [])[-6:]], yx.get("staying"), yx.get("newcomer"),
+              yx.get("loyal"), yx.get("obsession")):
+        add((x or {}).get("title"), (x or {}).get("media_type"))
     # the narrative cards' titles (services/wrapup_narrative): their slides
     for x in (facts.get("ritual"), facts.get("night_shift"), *(facts.get("of_the_month") or [])):
         add((x or {}).get("title"), (x or {}).get("media_type"))
@@ -123,10 +130,22 @@ async def attach_posters(facts: dict) -> None:
 
     from src.database.runner import run_read
 
+    from collections import Counter
     posters = dict(facts.get("posters") or {})
-    want = {k: v for k, v in poster_wants(facts).items() if k not in posters}
+    # by medium and title ("anime:Title") beside the page's {title: url}
+    by_type = dict(facts.get("posters_mt") or {})
+    wants = poster_wants(facts)
+    names = Counter(t for t, _mt in wants)
+    want = {}
+    for (title, mt), tmdb in wants.items():
+        if f"{mt}:{title}" in by_type:
+            continue
+        if title in posters and names[title] == 1:
+            by_type[f"{mt}:{title}"] = posters[title]     # the row's own picture, or one fetched before
+        else:
+            want[(title, mt)] = tmdb
     try:
-        mbids = await run_read(artist_mbids, [t for t, (mt, _) in want.items() if mt == "music"])
+        mbids = await run_read(artist_mbids, [t for (t, mt) in want if mt == "music"])
     except Exception as e:  # noqa: BLE001 - a name search is the fallback
         logger.debug("[wrapup] artist ids not read: %s", e)
         mbids = {}
@@ -136,16 +155,18 @@ async def attach_posters(facts: dict) -> None:
         async with sem:
             try:
                 poster, _ = await _fetch_tmdb(title, media_type, tmdb_id=tmdb_id,
-                                              mbid=mbids.get(title))
-                return title, poster
+                                              mbid=mbids.get(title) if media_type == "music" else None)
+                return title, media_type, poster
             except Exception as e:
                 log_topup_failure(logger, "[wrapup] poster", title, e)
-                return title, None
+                return title, media_type, None
 
-    for title, url in await asyncio.gather(*(one(t, mt, tid) for t, (mt, tid) in want.items())):
+    for title, mt, url in await asyncio.gather(*(one(t, mt, tid) for (t, mt), tid in want.items())):
         if url:
-            posters[title] = url
+            by_type[f"{mt}:{title}"] = url
+            posters.setdefault(title, url)
     facts["posters"] = posters
+    facts["posters_mt"] = by_type
 
 
 def _final(p, row: dict) -> bool:
@@ -173,6 +194,26 @@ def late_plays(user_id: int, p, facts: dict) -> bool:
                                      W.viewed_at < p.end).first() is not None
 
 
+_SOUND_EVERY = timedelta(hours=20)
+_SOUND_FULL = 0.95
+
+
+def _sound_due(scope: str, facts: dict) -> bool:
+    """Whether stored facts should have their music's sound read again: a
+    medium with music, not (nearly) fully measured, and not asked in the
+    last hours. Pure."""
+    from src.services.wrapup_facts import scope_types
+    if "music" not in scope_types(scope) or not (facts.get("music") or {}):
+        return False
+    ex = facts.get("extras") or {}
+    if ((ex.get("sound") or {}).get("coverage") or 0) >= _SOUND_FULL:
+        return False
+    try:
+        return datetime.utcnow() - datetime.fromisoformat(ex["sound_at"]) > _SOUND_EVERY
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
 def refreshing(user_id: int, scope: str, period: str) -> bool:
     """Whether this wrap-up's facts are being made new behind the answer."""
     return (int(user_id), scope, period) in _refreshing
@@ -194,6 +235,7 @@ async def _compute(user, scope: str, period: str) -> dict:
     from src.services.wrapup_store import save_facts
     facts = await run_read(build_wrapup_facts, user.id, scope, period, is_admin=bool(user.is_admin))
     if not facts.get("empty"):
+        facts.setdefault("extras", {})["sound_at"] = datetime.utcnow().isoformat()
         await _with_tops(user, scope, period, facts)
         await attach_posters(facts)
         await run_write(save_facts, user.id, scope, period, facts)
@@ -222,6 +264,32 @@ async def current_facts(user: User, scope: str, period: str, stale_ok: bool = Fa
     if final and await run_read(late_plays, user.id, p, facts):
         final, facts = False, None      # plays arrived inside a closed period: it thaws
     age = facts and row.get("facts_at") and datetime.utcnow() - row["facts_at"]
+    if (facts and not facts.get("empty") and period.startswith("year:")
+            and "years" not in (facts.get("extras") or {})):
+        # stored before the year was read against the years before it: added,
+        # not rebuilt (a closed year's numbers and its story stay as they are)
+        from src.services.wrapup_years import year_extras_for
+        try:
+            facts.setdefault("extras", {})["years"] = await run_read(year_extras_for, user.id, scope, period)
+        except Exception as e:  # noqa: BLE001 - no year over year, the story stands
+            logger.debug("[wrapup] years: %s", e)
+            facts.setdefault("extras", {})["years"] = {}
+        await attach_posters(facts)
+        await run_write(save_facts, user.id, scope, period, facts)
+    if final and not facts.get("empty") and _sound_due(scope, facts):
+        # A closed period's sound is renewed while the nightly collection
+        # still adds to it (services/wrapup_sonic): added, not rebuilt.
+        from src.services.wrapup_sonic import sound_for
+        ex = facts.setdefault("extras", {})
+        try:
+            sound = await run_read(sound_for, user.id, scope, period)
+        except Exception as e:  # noqa: BLE001 - no sound, the story stands
+            logger.debug("[wrapup] sound: %s", e)
+            sound = None
+        if sound:
+            ex["sound"] = sound
+        ex["sound_at"] = datetime.utcnow().isoformat()
+        await run_write(save_facts, user.id, scope, period, facts)
     if facts and (final or (age is not None and age < _FRESH)):
         if not facts.get("empty") and "top_by_type" not in (facts.get("extras") or {}):
             # stored before the per-medium tops existed: added, not rebuilt
@@ -557,8 +625,10 @@ async def push_playlist(body: dict, user: User = Depends(get_current_user)):
         if x.get("title") and x.get("media_type") and x["title"] not in seen:
             seen.add(x["title"])
             videos.append({"title": x["title"], "media_type": x["media_type"]})
-    tracks = [{"track": t["track"], "artist": t["artist"]}
-              for t in (facts.get("music") or {}).get("top_tracks") or []]
+    # The period's most played songs, a hundred of them (services/wrapup_sound
+    # .playlist_tracks) - it was the five the page lists.
+    from src.services import wrapup_sound as ws
+    tracks = await run_read(ws.playlist_tracks, user.id, scope, period)
     if not videos and not tracks:
         raise HTTPException(404, "Nothing in this wrap-up to put in a playlist")
     server = "Jellyfin" if active_kind() == "jellyfin" else "Plex"

@@ -2742,7 +2742,14 @@ async def _build_discuss_context_block(
             logger.info("Discuss context: wrapup %s/%s not found for user %d",
                         ctx.wrapup_scope, ctx.wrapup_period, user_id)
             return "", "", domain
-        block = wrapup_discussion_block(row["facts"], row.get("story"))
+        story = row.get("story")
+        if not story and ctx.wrapup_scope != "all":
+            # a medium's tab shows the all-media story's slides of that medium
+            # (wrapup_story.slice_story): the same ones are what is asked about
+            from src.services.wrapup_story import slice_story
+            whole = await run_read(_load_wrapup, user_id, "all", ctx.wrapup_period)
+            story = slice_story(whole and whole.get("story"), ctx.wrapup_scope)
+        block = wrapup_discussion_block(row["facts"], story)
         logger.info("💉 [WRAPUP CONTEXT] %s/%s injected", ctx.wrapup_scope, ctx.wrapup_period)
         return block, "", (ctx.wrapup_scope if ctx.wrapup_scope in ("movie", "show", "anime", "music")
                            else domain)

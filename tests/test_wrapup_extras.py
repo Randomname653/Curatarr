@@ -122,13 +122,15 @@ if node:
     body = re.sub(r"^import .*$", "", js, flags=re.M).replace("export function", "function")
     data = {"facts": {
         "period": {"key": "year:2026", "label": "2026 in review", "start": "2026-01-01T00:00:00", "end": "2026-12-02T00:00:00", "closed": False},
-        "tempo": {"hours": 40, "plays": 60, "active_days": 30},
+        "tempo": {"hours": 40, "plays": 60, "active_days": 30, "by_type": {"anime": 20, "show": 3, "music": 1}},
         "top": [{"title": "Starfall Archive", "media_type": "anime", "hours": 12}, {"title": "Harbour Lights", "media_type": "show", "hours": 3},
                 {"title": "The Lantern Room", "media_type": "movie", "hours": 2}],
         "extras": {"top_by_type": {
-                       "anime": [{"title": "Starfall Archive", "media_type": "anime", "hours": 12},
-                                 {"title": "Paper Moon Club", "media_type": "anime", "hours": 5}],
-                       "music": [{"title": "The Tidewater Band", "media_type": "music", "hours": 1}]},
+                       "anime": [{"title": "Starfall Archive", "media_type": "anime", "hours": 12, "overall": 1},
+                                 {"title": "Paper Moon Club", "media_type": "anime", "hours": 5, "overall": 2},
+                                 {"title": "Glass Garden", "media_type": "anime", "hours": 3, "overall": 4}],
+                       "show": [{"title": "Harbour Lights", "media_type": "show", "hours": 3, "overall": 3}],
+                       "music": [{"title": "The Tidewater Band", "media_type": "music", "hours": 1, "overall": 9}]},
                    "counts": {"titles": 5, "series": 48, "albums": 2}, "since": {"title": "Starfall Archive", "year": 2023},
                    "member_since": 2023, "top_album": {"album": "Low Tide", "artist": "The Tidewater Band", "plays": 6, "hours": 0.4}},
         "of_the_month": [{"month": "2026-03", "year": 2026, "title": "Starfall Archive"},
@@ -142,7 +144,7 @@ const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').repl
 const act = (n, ...a) => `data-action="${n}"`; const _posterImg = u => `<img src="${u}">`;
 const countTo = () => {}; const haptic = () => {}; const loc = () => 'en-US'; const proxyImg = u => u; const hydrateStyles = () => {};
 """ + body + ("\nconst s = build(%s);\nconsole.log(JSON.stringify(s.filter(x => x.cls === 'medium' || x.cls === 'top5')"
-              ".map(x => [x.cls, x.title || null, x.spot || null, x.dwell || null])));"
+              ".map(x => [x.cls, x.title || null, x.spot || null, x.dwell || null, x.spotRows || null])));"
               "\nconsole.log(JSON.stringify(s.map(x => [x.cls, x.html])));\n") % json.dumps(data)
     r = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8")
     slides = dict(json.loads(r.stdout.strip().splitlines()[-1])) if r.returncode == 0 else {}
@@ -150,13 +152,19 @@ const countTo = () => {}; const haptic = () => {}; const loc = () => 'en-US'; co
         print(r.stderr[:800])
     spots = json.loads(r.stdout.strip().splitlines()[-2]) if r.returncode == 0 else []
     medium_html = "".join(h for c, h in slides_list if c == "medium") if (slides_list := json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else []) else ""
-    check("each medium gets its number one with the rest of its five, walked one by one; the top five "
-          "is walked too; a medium of one title has no walk",
-          spots == [["top5", None, ["Starfall Archive", "Harbour Lights", "The Lantern Room"], 9000 + 2 * 4500 + 1500],
-                    ["medium", "Starfall Archive", ["Starfall Archive", "Paper Moon Club"], 9000 + 4500 + 1500],
-                    ["medium", "The Tidewater Band", None, None]], spots)
-    check("the number one anime's slide names it and lists the next one",
-          'data-spot="1"' in medium_html and "Paper Moon Club" in medium_html, medium_html[:300])
+    check("the top five is walked row by row; a medium's slide walks only the titles the story has not "
+          "shown yet, on their own rows; a medium of one new title has no walk",
+          spots == [["top5", None, ["Starfall Archive", "Harbour Lights", "The Lantern Room"], 9000 + 2 * 4500 + 1500, None],
+                    ["medium", "Paper Moon Club", ["Paper Moon Club", "Glass Garden"], 9000 + 4500 + 1500, [1, 2]],
+                    ["medium", "The Tidewater Band", None, None, [0]]], spots)
+    check("...a medium whose titles were all on the top five has no slide (the series)",
+          "Your number one series" not in medium_html)
+    check("the number one anime's slide still names it and lists the rest",
+          "Starfall Archive" in medium_html and 'data-spot="1"' in medium_html and "Paper Moon Club" in medium_html,
+          medium_html[:300])
+    check("...with its share of the medium's time; a place among all media only below the first",
+          "60% of your anime time" in medium_html and "#1 across" not in medium_html
+          and "100% of your music time · #9 across all media" in medium_html, medium_html)
     check("the number one says how many it beat and since when",
           "#1 of 48 · First played in 2023" in slides.get("reveal", ""), slides.get("reveal", "")[-200:])
     check("a year's opening says when the member's story began", "Your story here began in 2023." in slides.get("open", ""))

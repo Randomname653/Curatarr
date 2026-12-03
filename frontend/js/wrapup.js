@@ -8,7 +8,7 @@ import { serverLabel, state } from './state.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { _repBar as _bar, renderLedger } from './report.js';
 import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, escAttr, haptic, loc, toast } from './ui.js';
-import { asOf, periodLabel, playStory, seasonLabel } from './wrapup_story.js';
+import { asOf, periodLabel, playStory, seasonLabel, shareWrapupSummary } from './wrapup_story.js';
 import { t, th } from './i18n.js';
 import { brandMarkHtml } from './brand.js';
 
@@ -691,8 +691,11 @@ async function _shareText(text) {
     if (e?.name !== 'AbortError') toast(t('wrapup.share_failed'), 'danger');
   }
 }
-export function shareWrapup() {
+export async function shareWrapup() {
   const d = wu.data, s = d?.story, f = d?.facts || {};
+  // the period as one picture (wrapup_story.shareWrapupSummary); its text
+  // where a picture cannot be made
+  if (await shareWrapupSummary(d)) return;
   const head = `${_archetype(f, s)} — ${periodLabel(f.period)}`;
   const line = s?.share_line && s.share_line !== s.archetype_title ? `\n${s.share_line}` : '';
   _shareText(`${head}${line}\n` + (f.top || []).slice(0, 5).map((x, i) => `${i + 1}. ${x.title}`).join('\n'));

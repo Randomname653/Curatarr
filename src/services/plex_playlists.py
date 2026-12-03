@@ -719,6 +719,26 @@ async def push_user_music_playlist(user) -> dict:
 
 WRAPUP_PLAYLIST_PREFIX = "Curatarr Wrap-Up · "
 _MAX_WRAPUP_ITEMS = 12
+_MAX_WRAPUP_TRACKS = 100       # the songs of a Wrap-Up playlist; those without a key are searched,
+#                                at most _MAX_WRAPUP_ITEMS of them (a search each)
+
+
+async def keys_alive(keys: list) -> set:
+    """Which of these item ids the server still has (the adapter's
+    items_alive). A member's old plays keep the ids of a library since
+    rebuilt. When the server cannot be asked they all count as alive - the
+    push is not held up by a check."""
+    keys = [str(k) for k in dict.fromkeys(keys) if str(k).isdigit()]
+    if not keys:
+        return set()
+    try:
+        from src.services.media_server import get_adapter
+        adapter = get_adapter()
+        async with adapter._client() as client:
+            return await adapter.items_alive(client, keys)
+    except Exception as e:  # noqa: BLE001 - unknown: let the push decide
+        logger.debug("[playlists] ids not checked: %s", e)
+        return set(keys)
 
 
 async def resolve_track_key(track: str, artist: str, sections: Optional[list[str]] = None) -> Optional[str]:
@@ -781,11 +801,20 @@ async def push_wrapup_playlist(user, label: str, videos: list[dict], tracks: lis
             missing.append(v["title"])
     track_keys = []
     music_sections = await music_section_keys() if tracks else []
-    for t in tracks[:_MAX_WRAPUP_ITEMS]:
-        key = await resolve_track_key(t["track"], t.get("artist"), sections=music_sections)
-        if key:
+    searched = 0
+    alive = await keys_alive([t["key"] for t in tracks[:_MAX_WRAPUP_TRACKS] if t.get("key")])
+    for t in tracks[:_MAX_WRAPUP_TRACKS]:
+        key = t.get("key")          # the server's own id of the song, from the member's plays
+        if key and str(key) not in alive:
+            key = None              # an id of a library since rebuilt: looked up by name
+        if not key:
+            if searched >= _MAX_WRAPUP_ITEMS:
+                continue            # a song only ever imported: a few are looked up, not a hundred
+            searched += 1
+            key = await resolve_track_key(t["track"], t.get("artist"), sections=music_sections)
+        if key and key not in track_keys:
             track_keys.append(key)
-        else:
+        elif not key:
             missing.append(t["track"])
 
     for kind, keys, suffix in (("video", video_keys, ""), ("audio", track_keys, " · Music")):
