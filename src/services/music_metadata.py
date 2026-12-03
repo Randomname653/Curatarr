@@ -35,17 +35,38 @@ _MB_SEM = asyncio.Semaphore(1)
 _MB_LAST_REQUEST = 0.0
 
 
+_MB_PAUSE_UNTIL = 0.0
+MB_PAUSE_MAX_S = 60.0
+
+
+def _retry_after_s(resp: httpx.Response, default: float) -> float:
+    try:
+        return max(0.0, float(resp.headers.get("Retry-After", default)))
+    except (TypeError, ValueError):
+        return default
+
+
 async def _mb_request(client: httpx.AsyncClient, url: str, params: dict) -> httpx.Response:
-    """Rate-limited MusicBrainz request — max 1 req/sec globally."""
-    global _MB_LAST_REQUEST
+    """Rate-limited MusicBrainz request — max 1 req/sec globally.
+
+    A 503 or 429 is MusicBrainz asking us to slow down: every request after
+    it waits out its Retry-After (at least 2 s, at most a minute). Before,
+    a throttled run went on knocking every 1.1 s (API audit, 2026-12-03)."""
+    global _MB_LAST_REQUEST, _MB_PAUSE_UNTIL
+    import time
     async with _MB_SEM:
-        # Ensure at least 1.1s between requests
-        import time
-        elapsed = time.monotonic() - _MB_LAST_REQUEST
-        if elapsed < 1.1:
-            await asyncio.sleep(1.1 - elapsed)
+        # Ensure at least 1.1s between requests, and the pause MB asked for
+        now = time.monotonic()
+        wait = max(1.1 - (now - _MB_LAST_REQUEST), _MB_PAUSE_UNTIL - now)
+        if wait > 0:
+            await asyncio.sleep(wait)
         _MB_LAST_REQUEST = time.monotonic()
-        return await client.get(url, params=params, headers=MB_HEADERS)
+        r = await client.get(url, params=params, headers=MB_HEADERS)
+        if r.status_code in (429, 503):
+            pause = min(MB_PAUSE_MAX_S, max(2.0, _retry_after_s(r, 2.0)))
+            _MB_PAUSE_UNTIL = time.monotonic() + pause
+            logger.info("[musicbrainz] HTTP %d - pausing %.0f s", r.status_code, pause)
+        return r
 
 
 # The cache is its own SQLite file: every read and write goes to a worker
@@ -295,6 +316,12 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
                     client, f"{MB_BASE}/artist",
                     {"query": mb_artist_query(artist_name), "limit": 10, "fmt": "json"},
                 )
+                if r.status_code == 400:
+                    # MB refused the query itself: the name cannot be searched
+                    # this way, which no retry changes. A miss, kept 7 days.
+                    await asyncio.to_thread(_cache_set, cache_key,
+                                            {"miss": _MB_QUERY_VERSION}, 7)
+                    return None
                 if r.status_code != 200:
                     # 429/503 is MB having a moment, not "no such artist" —
                     # neg-caching it froze a hiccup into a 7-day miss and the
@@ -315,8 +342,10 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
                 client, f"{MB_BASE}/artist/{mbid}",
                 {"inc": "tags+genres+ratings+artist-rels", "fmt": "json"},
             )
-            if r2.status_code == 404:
-                await asyncio.to_thread(_cache_set, cache_key, None, 7)   # definitive: no such mbid
+            if r2.status_code in (400, 404):
+                # 404: no such mbid; 400: "Invalid mbid." - not one at all.
+                # Both definitive: retrying them was forever (API audit).
+                await asyncio.to_thread(_cache_set, cache_key, None, 7)
                 return None
             if r2.status_code != 200:
                 return TRANSIENT                           # throttled / down
@@ -515,6 +544,7 @@ async def enrich_album(album_name: str, artist_name: str, mbid: str = None) -> O
     # Last.fm album tags
     lastfm_key = settings.lastfm_key
     lastfm_tags = []
+    lastfm_failed = False
     if lastfm_key:
         try:
             async with httpx.AsyncClient(verify=tls_context(), timeout=10) as client:
@@ -526,10 +556,15 @@ async def enrich_album(album_name: str, artist_name: str, mbid: str = None) -> O
                     "format": "json",
                     "limit": 10,
                 })
-            if r.status_code == 200:
-                tags_data = r.json().get("toptags", {}).get("tag", [])
-                lastfm_tags = [t["name"].lower() for t in tags_data
-                               if int(t.get("count", 0)) >= 25][:8]
+            answer = lastfm_budget.read(r) or {}
+            top = answer.get("toptags") if isinstance(answer.get("toptags"), dict) else {}
+            lastfm_tags = [t["name"].lower() for t in lastfm_budget.as_list(top.get("tag"))
+                           if t.get("name") and int(t.get("count") or 0) >= 25][:8]
+        except lastfm_budget.LastfmTransient as e:
+            # No verdict: the album is kept a day, not 60, so the tags come later.
+            lastfm_failed = True
+            log_topup_failure(logger, "[music] lastfm album tags",
+                              f"{artist_name} - {album_name}", e)
         except Exception as e:
             log_topup_failure(logger, "[music] lastfm album tags",
                               f"{artist_name} - {album_name}", e)
@@ -553,7 +588,7 @@ async def enrich_album(album_name: str, artist_name: str, mbid: str = None) -> O
         "source": "musicbrainz_album",
     }
 
-    await asyncio.to_thread(_cache_set, cache_key, result, 60)
+    await asyncio.to_thread(_cache_set, cache_key, result, 1 if lastfm_failed else 60)
     return result
 
 
@@ -570,6 +605,7 @@ async def fetch_lastfm_artist(artist_name: str) -> Optional[dict]:
     if cached:
         return cached["response"]   # may legitimately be None (neg-cached)
 
+    similar_ok = True
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             r = await lastfm_budget.get(
@@ -582,23 +618,18 @@ async def fetch_lastfm_artist(artist_name: str) -> Optional[dict]:
                     "autocorrect": 1,
                 },
             )
-            # Pass 80: cache the "no record" outcome for 7 days. Last.fm
-            # also returns 200 with an empty body for artists it doesn't
-            # know — the old code dropped that on the floor and re-queried
-            # forever on every retry tick (same hammer-loop as MB above).
-            if r.status_code != 200:
-                # 429/5xx is Last.fm having a moment, not "no such artist" —
-                # freezing it for 7 days starves tags/similar/bio downstream.
-                # The marker tells the enrichment "unavailable", not "miss".
-                return TRANSIENT
-            data = r.json().get("artist", {})
-            if not data:
-                # 200 with an empty body IS the definitive no-record answer
-                # (Pass 80) — that one stays cached.
+            # The verdict is in the body's error code (lastfm_budget.read):
+            # error 6 - under a 404 or a 200 - is the definitive "no such
+            # artist" and stays cached for 7 days (Pass 80); a throttle or a
+            # refused key is no verdict and caches nothing.
+            answer = lastfm_budget.read(r)
+            data = (answer or {}).get("artist") or {}
+            if not isinstance(data, dict) or not data:
                 await asyncio.to_thread(_cache_set, cache_key, None, 7)
                 return None
 
-            # Similar artists
+            # Similar artists: a failure here leaves the profile without them
+            # and keeps it for a day instead of 30, so they are asked again.
             r2 = await lastfm_budget.get(
                 client,
                 {
@@ -610,37 +641,41 @@ async def fetch_lastfm_artist(artist_name: str) -> Optional[dict]:
                     "autocorrect": 1,
                 },
             )
-            similar = []
-            if r2.status_code == 200:
-                similar = [
-                    a.get("name", "")
-                    for a in r2.json().get("similarartists", {}).get("artist", [])
-                ]
+            try:
+                sim = lastfm_budget.read(r2) or {}
+                similar = lastfm_budget.names(sim.get("similarartists"), "artist")
+            except lastfm_budget.LastfmTransient:
+                similar, similar_ok = [], False
 
+    except (lastfm_budget.LastfmTransient, lastfm_budget.LastfmBudgetSpent) as e:
+        logger.debug("Last.fm gave no verdict for %s: %s", artist_name, e)
+        return TRANSIENT
     except (httpx.HTTPError, ValueError) as e:
         # An outage or a non-JSON body (see the MusicBrainz fetch above).
         logger.debug("Last.fm error for %s: %s", artist_name, e)
         return TRANSIENT
 
-    tags = [t.get("name", "") for t in data.get("tags", {}).get("tag", [])]
+    tags = lastfm_budget.names(data.get("tags"), "tag")
     # Strip HTML link tail then scrub Wikipedia-style footnote citations like [4][5]
-    bio_raw = data.get("bio", {}).get("summary", "").split("<a href")[0].strip()
+    bio_src = data.get("bio") if isinstance(data.get("bio"), dict) else {}
+    bio_raw = str(bio_src.get("summary") or "").split("<a href")[0].strip()
     bio = re.sub(r'\[\d+\]', '', bio_raw).strip()
     # Collapse multiple spaces/newlines left over after stripping
     bio = re.sub(r'[ \t]{2,}', ' ', bio).strip()
+    stats = data.get("stats") if isinstance(data.get("stats"), dict) else {}
 
     result = {
         "name": data.get("name", artist_name),
         "tags": tags,
         "genres": tags[:6],
         "similar_artists": similar,
-        "listeners": data.get("stats", {}).get("listeners"),
-        "playcount": data.get("stats", {}).get("playcount"),
+        "listeners": stats.get("listeners"),
+        "playcount": stats.get("playcount"),
         "bio": bio[:500] if bio else "",
         "source": "lastfm",
     }
 
-    await asyncio.to_thread(_cache_set, cache_key, result, 30)
+    await asyncio.to_thread(_cache_set, cache_key, result, 30 if similar_ok else 1)
     return result
 
 
@@ -855,16 +890,18 @@ async def enrich_track(title: str, artist: str, album: str = "") -> Optional[dic
                     "autocorrect": 1,
                 },
             )
-        if r.status_code != 200:
-            # 404 is Last.fm's "no such track"; 429/5xx/... is Last.fm having
-            # a moment — serve the fallback without freezing it for a week.
-            return await _cache_artist_fallback(cacheable=r.status_code == 404)
+        try:
+            answer = lastfm_budget.read(r)
+        except lastfm_budget.LastfmTransient:
+            # Throttled, down or a refused key - often under a 200: serve
+            # the fallback without freezing it for a week.
+            return await _cache_artist_fallback(cacheable=False)
 
-        track = r.json().get("track", {})
-        if not track:
-            return await _cache_artist_fallback()
+        track = (answer or {}).get("track") or {}
+        if not isinstance(track, dict) or not track:
+            return await _cache_artist_fallback()     # error 6: no such track
 
-        tags = [t.get("name", "") for t in track.get("toptags", {}).get("tag", [])]
+        tags = lastfm_budget.names(track.get("toptags"), "tag")
         result = {
             "title": title,
             "artist": artist,

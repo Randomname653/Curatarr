@@ -184,18 +184,18 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
     if settings.lastfm_key:
         try:
             async with httpx.AsyncClient(verify=tls_context(), timeout=15) as c:
-                lf = (await lastfm_budget.get(c, {
+                lf = lastfm_budget.read(await lastfm_budget.get(c, {
                     "method": "album.getinfo",
                     "api_key": settings.lastfm_key,
                     "artist": artist.get("artistName"),
-                    "album": alb.get("title"), "format": "json"})).json()
-            a = lf.get("album") or {}
+                    "album": alb.get("title"), "format": "json"})) or {}
+            a = lf.get("album") if isinstance(lf.get("album"), dict) else {}
             bits = []
             if a.get("listeners"):
                 bits.append(f"{int(a['listeners']):,} listeners")
             if a.get("playcount"):
                 bits.append(f"{int(a['playcount']):,} plays")
-            tags = [t.get("name") for t in (a.get("tags") or {}).get("tag", [])][:6]
+            tags = lastfm_budget.names(a.get("tags"), "tag")[:6]
             if bits or tags:
                 line = "Community (Last.fm): " + ", ".join(bits)
                 if tags:

@@ -228,6 +228,9 @@ Condensed release history, newest first.
 - **Fixed:** A title no source knows is no longer retried every hour. The hourly upgrade pass now
   waits out its not-found backoff, as a normal run does, instead of rebuilding your taste each
   time. The slow-request log line shows how full the default thread pool is on Linux too (#422).
+- **Fixed:** Music profiles move again. Last.fm's "not found" was read as an outage, so most artists
+  stayed due for good, and a throttled answer was cached for a week as "not found". MusicBrainz's
+  "invalid id" is now a miss, and when MusicBrainz asks us to slow down, we wait (#423).
 
 ---
 

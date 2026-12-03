@@ -36,6 +36,75 @@ class LastfmBudgetSpent(Exception):
     """This month's Last.fm budget is used up."""
 
 
+# ── reading an answer ────────────────────────────────────────────────────────
+# Last.fm puts the verdict in the body's ``error`` code, and the HTTP status
+# around it is not reliable: "not found" (6) arrives as 404 or as 200, a rate
+# limit (29) as 429 or as 200. Reading the status alone kept every unknown
+# artist "unavailable" for good, and froze a throttled 200 into a week-long
+# "not found" (API audit, 2026-12-03).
+MISS_CODES = frozenset({6})                      # no such artist / track / album
+CONFIG_CODES = frozenset({4, 9, 10, 13, 26})     # auth, session, key, signature, suspended key
+
+
+class LastfmTransient(Exception):
+    """Last.fm gave no verdict: throttled, down, or an answer we cannot read.
+    The work stays due."""
+
+
+class LastfmConfigError(LastfmTransient):
+    """The key or the account is refused. No verdict either; said once as a
+    warning, so the owner sees it."""
+
+
+_said: set = set()
+
+
+def read(resp: httpx.Response) -> Optional[dict]:
+    """The answer's JSON, or None when Last.fm says the thing does not exist
+    (error 6). Raises LastfmTransient (LastfmConfigError for a refused key)
+    for every other error, a 5xx, and a body that is not a JSON object."""
+    try:
+        data = resp.json()
+    except ValueError:
+        raise LastfmTransient(f"HTTP {resp.status_code}, not JSON") from None
+    if not isinstance(data, dict):
+        raise LastfmTransient(f"HTTP {resp.status_code}, unexpected answer")
+    err = data.get("error")
+    if err is None:
+        if resp.status_code >= 400:
+            raise LastfmTransient(f"HTTP {resp.status_code}")
+        return data
+    try:
+        code = int(err)
+    except (TypeError, ValueError):
+        code = -1
+    if code in MISS_CODES:
+        return None
+    msg = f"Last.fm error {code}: {str(data.get('message') or '')[:120]}"
+    if code not in _said:            # the first of each code per process, so the log shows what Last.fm says
+        _said.add(code)
+        (logger.warning if code in CONFIG_CODES else logger.info)("[lastfm] %s (HTTP %s)", msg, resp.status_code)
+    if code in CONFIG_CODES:
+        raise LastfmConfigError(msg)
+    raise LastfmTransient(msg)
+
+
+def as_list(value) -> list:
+    """A Last.fm list field: one entry arrives as a bare dict, none as "" or
+    a missing key."""
+    if isinstance(value, list):
+        return [v for v in value if isinstance(v, dict)]
+    return [value] if isinstance(value, dict) else []
+
+
+def names(container, key: str) -> list:
+    """``{"tag": [...]}``-style lists (tags, similar artists): the names, in
+    order, whatever shape the container came in."""
+    if not isinstance(container, dict):
+        return []
+    return [n for n in (e.get("name") for e in as_list(container.get(key))) if n]
+
+
 def _month() -> str:
     return datetime.utcnow().strftime("%Y-%m")
 
