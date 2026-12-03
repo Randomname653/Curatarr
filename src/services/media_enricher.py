@@ -40,6 +40,7 @@ from src.services.llm_utils import (clean_llm_text, strip_think_tags, ollama_opt
 
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
+from src.services import key_health
 from src.services.http_client import tls_context
 from src.services.rating_value import prompt_rating, rating_number
 
@@ -801,6 +802,20 @@ _DISAMBIG = re.compile(
 _WIKI_API = "https://en.wikipedia.org/w/api.php"
 
 
+def _wiki_error(r) -> str:
+    """The MediaWiki error code a 200 carries, or "" for a real answer."""
+    try:
+        body = r.json()
+    except ValueError:
+        return ""          # not JSON: the caller's own reading decides
+    err = body.get("error") if isinstance(body, dict) else None
+    if not err:
+        return ""
+    code = str((err or {}).get("code") or "error") if isinstance(err, dict) else "error"
+    logger.debug("[wikipedia] error %s in a 200", code)
+    return code
+
+
 async def _wiki_get(client, params: dict, *, tries: int = 3):
     """One Wikipedia API call that respects being told to slow down.
 
@@ -813,6 +828,9 @@ async def _wiki_get(client, params: dict, *, tries: int = 3):
 
     Returns the last response, so callers keep their own status handling; a
     network-level failure returns None, which they already treat as transient.
+    So does a 200 whose body is an ``error`` (maxlag, ratelimited, an
+    internal error): MediaWiki answers those with a 200, and read as "no
+    hits" they stamped a title "no article" for good (API audit, 2026-12-03).
     """
     delay = 1.0
     for attempt in range(tries):
@@ -824,7 +842,10 @@ async def _wiki_get(client, params: dict, *, tries: int = 3):
             await asyncio.sleep(delay)
             delay *= 2
             continue
-        if r.status_code not in (429, 503) or attempt == tries - 1:
+        if r.status_code == 200 and _wiki_error(r):
+            if attempt == tries - 1:
+                return None
+        elif r.status_code not in (429, 503) or attempt == tries - 1:
             return r
         try:
             wait = float(r.headers.get("Retry-After", "") or delay)
@@ -1105,22 +1126,24 @@ async def fetch_wikipedia_summary(
             if page_by_id:
                 pages_to_try = [(page_by_id, True)]
             else:
-                sr = await client.get("https://en.wikipedia.org/w/api.php", params={
+                sr = await _wiki_get(client, {
                     "action": "query", "list": "search", "srsearch": query,
                     "format": "json", "srlimit": 5,
                 })
-                hits = sr.json().get("query", {}).get("search", []) if sr.status_code == 200 else []
+                hits = (sr.json().get("query", {}).get("search", [])
+                        if sr is not None and sr.status_code == 200 else [])
                 named = [h["title"] for h in hits if _wiki_hit_matches(title, h["title"], media_type)]
                 named = [p for p in named if _year_fits(p, year) is not False]
                 # the right year in the disambiguator first, then the rest in search order
                 named.sort(key=lambda p: _year_fits(p, year) is not True)
                 pages_to_try = [(p, _year_fits(p, year) is True) for p in named[:2]]
             for page, year_settled in pages_to_try:
-                ex = await client.get("https://en.wikipedia.org/w/api.php", params={
+                ex = await _wiki_get(client, {
                     "action": "query", "prop": "extracts",
                     "explaintext": 1, "redirects": 1, "titles": page, "format": "json",
                 })
-                pages = ex.json().get("query", {}).get("pages", {}) if ex.status_code == 200 else {}
+                pages = (ex.json().get("query", {}).get("pages", {})
+                         if ex is not None and ex.status_code == 200 else {})
                 for _pid, pdata in pages.items():
                     extract = (pdata.get("extract") or "").strip()
                     if len(extract) < 120:
@@ -2430,7 +2453,6 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
                                      body_snippet=f"network: {type(e).__name__}: {e}")
 
     if r.status_code == 200:
-        from src.services import key_health
         await key_health.accepted("tmdb")
         return r.json()
 
@@ -2439,7 +2461,6 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
         # Read Access Token pasted as the key). That says nothing about the
         # title: an empty answer here stamped the whole library "not found"
         # (API audit, 2026-12-03). No verdict; the bell says why.
-        from src.services import key_health
         await key_health.refused("tmdb", f"HTTP {r.status_code}: {r.text[:120]}")
         raise TMDBTransientError(r.status_code, retry_after_s=60.0, path=path,
                                  body_snippet="key refused: " + r.text[:120])
@@ -2765,6 +2786,8 @@ def _omdb_day() -> str:
 
 
 _omdb_count_warned_at = None    # monotonic() is seconds since boot: 0.0 hid the first warning on a fresh host
+_omdb_refused: tuple = ("", 0.0)  # (key, monotonic until): a refused key rests ten minutes, not one call per title
+_OMDB_REFUSED_REST_S = 600.0
 
 
 def omdb_calls_today() -> int:
@@ -2822,9 +2845,12 @@ async def fetch_omdb_data(imdb_id: str) -> Optional[dict]:
     Requires OMDB_API_KEY in .env — silently returns None if unavailable,
     and None (transient, never stamped) once the day's budget is spent.
     """
+    global _omdb_refused
     omdb_key = settings.omdb_key
     if not omdb_key or not imdb_id:
         return None
+    if _omdb_refused[0] == omdb_key and time.monotonic() < _omdb_refused[1]:
+        return None    # the key was refused a moment ago; a new key is tried at once
     if await run_read(omdb_quota_left) <= 0:
         logger.debug("[omdb] daily budget spent — %s waits for tomorrow", imdb_id)
         return None
@@ -2837,9 +2863,16 @@ async def fetch_omdb_data(imdb_id: str) -> Optional[dict]:
                 "plot": "full",
             })
         await run_write(_omdb_note_call)
-        if r.status_code != 200:
+        # OMDb sends "Request limit reached!" and "Invalid API key!" with a
+        # 401 and the usual JSON body: reading the status first made the
+        # limit branch below dead code, so a spent day kept calling, and a
+        # bad key was a silent blip for ever (API audit, 2026-12-03).
+        try:
+            d = r.json()
+        except ValueError:
+            return None            # not JSON (an outage page): transient
+        if not isinstance(d, dict) or (r.status_code != 200 and d.get("Response") != "False"):
             return None
-        d = r.json()
         if d.get("Response") == "False":
             # OMDb answers "False" for two OPPOSITE reasons, and they must not
             # share a value. "Movie not found!" is a definitive statement about
@@ -2850,12 +2883,17 @@ async def fetch_omdb_data(imdb_id: str) -> Optional[dict]:
             # hiccup into a permanent "nothing there".
             err = (d.get("Error") or "").lower()
             if "not found" in err or "incorrect imdb" in err:
+                await key_health.accepted("omdb")
                 return {}          # definitive — this id has no OMDb record
             if "limit" in err:
                 await run_write(_omdb_note_call, spent=True)   # the rest of today waits at once
                 logger.info("[omdb] OMDb reports the daily limit — lookups resume tomorrow")
+            elif "api key" in err:  # "Invalid API key!", "No API key provided."
+                _omdb_refused = (omdb_key, time.monotonic() + _OMDB_REFUSED_REST_S)
+                await key_health.refused("omdb", d.get("Error") or "")
             return None            # transient — quota, bad key, anything else
 
+        await key_health.accepted("omdb")
         # Extract Rotten Tomatoes and Metacritic scores
         ratings = {}
         for rating in d.get("Ratings", []):

@@ -154,8 +154,17 @@ async def _fetch(cache_key: str, url: str, parse, client: Optional[httpx.AsyncCl
             if r.status_code == 404:   # fanart.tv has nothing for it
                 _cache[cache_key] = (time.monotonic(), {})
                 return {}
+            if r.status_code == 401:   # refused as both kinds of key
+                from src.services import key_health
+                await key_health.refused("fanart", "HTTP 401")
+                _backoff["until"] = time.monotonic() + 600     # not one refusal per slide
+                return {}
+            if r.status_code >= 500:   # away: every slide would ask in vain
+                _backoff["until"] = time.monotonic() + 60
             r.raise_for_status()
             _param["name"] = name
+            from src.services import key_health
+            await key_health.accepted("fanart")
             got = parse(r.json())
             _cache[cache_key] = (time.monotonic(), got)
             return dict(got)

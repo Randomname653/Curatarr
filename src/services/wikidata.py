@@ -106,17 +106,20 @@ async def resolve_enwiki_article(imdb_id: str, *,
     digits = str(imdb_id).replace("tt", "")
     if not digits.strip("0"):
         return ""
+    if _paused():
+        return None
     try:
-        async with httpx.AsyncClient(verify=tls_context(), 
+        async with httpx.AsyncClient(verify=tls_context(),
                 timeout=timeout, headers={"User-Agent": USER_AGENT}) as client:
             r = await client.get(WD_API, params={
                 "action": "query", "list": "search",
                 "srsearch": f"haswbstatement:P345={imdb_id}",
-                "srnamespace": 0, "srlimit": 1, "format": "json",
+                "srnamespace": 0, "srlimit": 1, "format": "json", "maxlag": 5,
             })
-            if r.status_code != 200:
+            body = _api_json(r)
+            if body is None:
                 return None
-            hits = r.json().get("query", {}).get("search", [])
+            hits = body.get("query", {}).get("search", [])
             if not hits:
                 return ""          # no entity carries this id
             entity = hits[0].get("title") or ""
@@ -125,11 +128,12 @@ async def resolve_enwiki_article(imdb_id: str, *,
             r = await client.get(WD_API, params={
                 "action": "wbgetentities", "ids": entity,
                 "props": "sitelinks|claims", "sitefilter": "enwiki",
-                "format": "json",
+                "format": "json", "maxlag": 5,
             })
-            if r.status_code != 200:
+            body = _api_json(r)
+            if body is None:
                 return None
-            ent = r.json().get("entities", {}).get(entity, {})
+            ent = body.get("entities", {}).get(entity, {})
             # The search found the entity BECAUSE of the claim, but verify it
             # anyway: full-text search is allowed to be fuzzy, an identity
             # join is not.
@@ -142,6 +146,53 @@ async def resolve_enwiki_article(imdb_id: str, *,
     except Exception as e:
         log_topup_failure(logger, "[wikidata] sitelink", imdb_id, e)
         return None
+
+
+# Wikidata asks for a pause when it is busy: the action API as a 200 with
+# error "maxlag"/"ratelimited" plus Retry-After, the query service as a 429
+# with Retry-After. Both read as "no hits" or a bare retry before; now the
+# title stays due and nothing asks again until the pause is over (API
+# audit, 2026-12-03).
+_pause_until = 0.0
+
+
+def _paused() -> bool:
+    import time
+    return time.monotonic() < _pause_until
+
+
+def _pause(r, default_s: float = 30.0) -> None:
+    import time
+    global _pause_until
+    try:
+        wait = float(r.headers.get("Retry-After") or default_s)
+    except (TypeError, ValueError):
+        wait = default_s
+    _pause_until = max(_pause_until, time.monotonic() + min(max(wait, 1.0), 300.0))
+    logger.info("[wikidata] asked to pause %.0fs", min(max(wait, 1.0), 300.0))
+
+
+def _api_json(r) -> Optional[dict]:
+    """An action-API answer, or None when it is no answer (not 200, not
+    JSON, or an ``error`` in a 200)."""
+    if r.status_code in (429, 503):
+        _pause(r)
+        return None
+    if r.status_code != 200:
+        return None
+    try:
+        body = r.json()
+    except ValueError:
+        return None
+    if not isinstance(body, dict):
+        return None
+    if body.get("error"):
+        code = (body["error"] or {}).get("code") if isinstance(body["error"], dict) else ""
+        if code in ("maxlag", "ratelimited"):
+            _pause(r, 5.0)
+        logger.debug("[wikidata] error %s in a 200", code)
+        return None
+    return body
 
 
 async def fetch_wikidata_facts(imdb_id: str, *, timeout: float = 25.0) -> Optional[dict]:
@@ -159,11 +210,15 @@ async def fetch_wikidata_facts(imdb_id: str, *, timeout: float = 25.0) -> Option
     # to prevent.
     if not re.fullmatch(r"tt\d{5,10}", str(imdb_id or "")):
         return {}
+    if _paused():
+        return None
     url = f"{SPARQL_URL}?format=json&query={urllib.parse.quote(_QUERY % imdb_id)}"
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=timeout) as client:
             r = await client.get(url, headers={"User-Agent": USER_AGENT,
                                                "Accept": "application/json"})
+        if r.status_code in (429, 503):
+            _pause(r, 60.0)
         if r.status_code != 200:
             logger.debug("[wikidata] HTTP %s for %s", r.status_code, imdb_id)
             return None

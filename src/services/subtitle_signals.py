@@ -756,6 +756,25 @@ async def _os_login(client, api_key: str, user: str, pw: str):
         return None
 
 
+_os_pause = {"until": 0.0}    # monotonic; a 429's Retry-After pauses the whole pass
+
+
+def _os_paused(r) -> None:
+    import time
+    try:
+        wait = float(r.headers.get("Retry-After") or 60)
+    except (TypeError, ValueError):
+        wait = 60.0
+    _os_pause["until"] = time.monotonic() + min(max(wait, 1.0), 3600.0)
+
+
+def _os_human(hit: dict) -> bool:
+    """A subtitle a person wrote: machine and AI translations would measure
+    the translator's vocabulary, not the film's (API audit, 2026-12-03)."""
+    attrs = hit.get("attributes") or {}
+    return not (attrs.get("ai_translated") or attrs.get("machine_translated"))
+
+
 async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
                               episode_ref=None):
     """Best subtitle text for an IMDb id, or the tri-state signals.
@@ -772,6 +791,9 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
         return None                      # transient by design: tomorrow works
     if await run_read(_os_blocked_today):
         return None
+    import time
+    if time.monotonic() < _os_pause["until"]:
+        return None                      # OpenSubtitles asked for a pause
 
     imdb = str(imdb_id or "").lower().replace("tt", "").lstrip("0")
     if not imdb.isdigit():
@@ -798,12 +820,15 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
             r = await c.get(_OS_BASE + "/subtitles", headers=head,
                             params=params)
             if r.status_code == 429:
+                _os_paused(r)
                 return None
             r.raise_for_status()
+            from src.services import key_health
+            await key_health.accepted("opensubtitles")
             data = (r.json() or {}).get("data") or []
             file_id = None
             lang = ""
-            for hit in data:
+            for hit in filter(_os_human, data):
                 attrs = hit.get("attributes") or {}
                 files = attrs.get("files") or []
                 if files and files[0].get("file_id"):
@@ -817,6 +842,7 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
                 **head, "Content-Type": "application/json"},
                 json={"file_id": file_id})
             if d.status_code == 429:
+                _os_paused(d)
                 return None
             d.raise_for_status()
             link = (d.json() or {}).get("link")
@@ -839,6 +865,9 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
             return ""
         if code in (401, 403, 406):
             await run_write(_os_block_today, f"HTTP {code}")
+            if code in (401, 403):
+                from src.services import key_health
+                await key_health.refused("opensubtitles", f"HTTP {code}")
         else:
             logger.warning("[subtitles] OpenSubtitles HTTP %s for %s - retried later",
                            code, imdb_id)

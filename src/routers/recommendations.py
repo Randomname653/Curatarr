@@ -312,7 +312,10 @@ async def _fetch_tmdb(
         return hit[0], hit[1]
 
     if category == "music":
-        poster = await _fetch_deezer_artist(title, mbid=mbid)
+        try:
+            poster = await _fetch_deezer_artist(title, mbid=mbid)
+        except _DeezerAway:
+            return None, None      # no answer: not kept, the next view asks again
         _TMDB_CACHE[cache_key] = (poster, None, time.monotonic())
         return poster, None
 
@@ -437,6 +440,27 @@ def _deezer_pic(pic: Optional[str]) -> Optional[str]:
     return pic if pic and not any(b in pic for b in _DEEZER_BLANK) else None
 
 
+class _DeezerAway(Exception):
+    """Deezer gave no answer: an outage, or an ``error`` in a 200 (its quota
+    of 50 calls in 5 s answers that way). Kept as "no picture", it hid the
+    artist's picture for the whole cache life (API audit, 2026-12-03)."""
+
+
+def _deezer_body(r) -> dict:
+    if r.status_code != 200:
+        raise _DeezerAway(f"HTTP {r.status_code}")
+    d = r.json()
+    if not isinstance(d, dict):
+        raise _DeezerAway("unexpected answer")
+    err = d.get("error")
+    if err:
+        # code 800 "no data" is Deezer's own not-found; everything else is no answer
+        if isinstance(err, dict) and err.get("code") == 800:
+            return {}
+        raise _DeezerAway(str(err)[:120])
+    return d
+
+
 async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Optional[str]:
     """Fetch artist image from Deezer (free, no key). Returns picture_medium URL or None.
 
@@ -455,12 +479,13 @@ async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Opt
             if deezer_id:
                 async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
                     r = await client.get(f"https://api.deezer.com/artist/{deezer_id}")
-                if r.status_code == 200:
-                    d = r.json()
-                    pic = _deezer_pic(d.get("picture_medium") or d.get("picture"))
-                    if pic:
-                        return pic
+                d = _deezer_body(r)
+                pic = _deezer_pic(d.get("picture_medium") or d.get("picture"))
+                if pic:
+                    return pic
             # No Deezer link / lookup whiffed — fall through to name search.
+        except _DeezerAway as e:
+            log_topup_failure(logger, "[recs] deezer mbid", artist_name, e)
         except Exception as e:
             log_topup_failure(logger, "[recs] deezer mbid", artist_name, e)
 
@@ -471,17 +496,18 @@ async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Opt
                 "https://api.deezer.com/search/artist",
                 params={"q": artist_name, "limit": 1},
             )
-        if r.status_code != 200:
-            return None
-        data = r.json().get("data", [])
+        data = _deezer_body(r).get("data", [])
         if not data:
             return None
         # Deezer returns a generic silhouette or a blank for unknown artists — skip it
         pic = _deezer_pic(data[0].get("picture_medium") or data[0].get("picture"))
         if pic:
             return pic
+    except _DeezerAway:
+        raise
     except Exception as e:
         log_topup_failure(logger, "[recs] deezer search", artist_name, e)
+        raise _DeezerAway(type(e).__name__) from e
     return None
 
 

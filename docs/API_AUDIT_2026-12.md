@@ -20,10 +20,10 @@ The pattern behind most bugs: a client sorts an answer into the wrong bucket.
 | A1 ✅ #423 | Last.fm | any non-200 = transient; "not found" comes as 404 + error 6 → retried forever. Reverse: a 200 with error 29/11/16/10/26 = "not found", cached 7 days (artist and track). Single tag / similar artist arrives as a bare dict, not handled. The matcher already reads error codes; the enrichment path does not | the music lane skips ~all items as "Last.fm unavailable" | ✔ |
 | A2 ✅ #423 | MusicBrainz | 400 "Invalid mbid" = transient forever; 503 Retry-After ignored, no backoff | stuck rows; we keep hammering while throttled | |
 | A3 ✅ #423 | TMDB | 401 (bad/suspended key) returns `{}` like a 404 → every title stamped "not found"; reviews 404 = transient forever | a key problem poisons the library | ✔ |
-| A4 | OMDb | status ≠ 200 returns before reading the body; OMDb sends "Request limit reached!" / "Invalid API key!" with 401, so the quota-spent branch is dead | quota burnt all day; bad key "transient" forever | |
+| A4 ✅ #423 | OMDb | status ≠ 200 returns before reading the body; OMDb sends "Request limit reached!" / "Invalid API key!" with 401, so the quota-spent branch is dead | quota burnt all day; bad key "transient" forever | |
 | A5 ✅ #423 | AniList | lookup by id: 404 = transient (live-checked); pacing ignored the live X-RateLimit-Limit (30/min degraded); reception bypassed the pacer | dead ids retried forever | |
-| A6 | Wikidata / Wikipedia | a 200 with an `error` object reads as "no hits" = definitive miss | a throttle stamps "no article" | ✔ |
-| A7 | MAL, Deezer, AnimeThemes | MAL 401/403 = transient; Deezer and AnimeThemes put errors in a 200 body, read as "nothing" and cached | silent misses | |
+| A6 ✅ #423 | Wikidata / Wikipedia | a 200 with an `error` object reads as "no hits" = definitive miss | a throttle stamps "no article" | ✔ |
+| A7 ✅ #423 | MAL, Deezer, AnimeThemes (+ fanart.tv, OpenSubtitles) | MAL 401/403 = transient; Deezer and AnimeThemes put errors in a 200 body, read as "nothing" and cached | silent misses | |
 | A8 | Ollama | embed: 404 (model missing), 400 and outage all = `[]`, one bad input blanks a 32-item batch; chat stream: a mid-stream error or a cut-off answer is saved as a finished turn | missing vectors; broken chat turns kept | |
 
 ## B. A neighbour's outage counted as "not there"
