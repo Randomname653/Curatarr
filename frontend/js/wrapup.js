@@ -356,7 +356,9 @@ function _calendar(dates, f) {
   const start = f.period.first_day ? utc(f.period.first_day) : new Date(f.period.start);
   const end = f.period.last_day ? utc(f.period.last_day) : new Date(f.period.end);
   const span = Math.round((end - start) / 86400000);
-  if (span > 200 || span < 7) return '';
+  // a week is six days from its first to its last (the old span ran to the
+  // window's exclusive end and was seven)
+  if (span > 200 || span < (f.period.first_day ? 6 : 7)) return '';
   const set = new Set(dates);
   const cells = [];
   for (let i = 0; i <= span; i++) {
