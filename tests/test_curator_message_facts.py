@@ -72,6 +72,13 @@ check("one episode stopped early does not make an eleven-episode run 'dropped'",
 check("...two pilots and a film stopped at 15% do, each with its facts",
       got["count"] == 3 and any("Some Film\" (film): stopped at 15%" in f for f in got["facts"])
       and any("Show One\" (show): 1 episode watched" in f for f in got["facts"]), got)
+check("...each says what filled the gap: the long run and the film came after the pilots",
+      any("Show One" in f and "since then 2 other shows or films watched" in f for f in got["facts"]), got)
+alone = pm.detect_low_completion([row("show", 30, "P", "Quiet One", season=1, episode=1),
+                                  row("show", 31, "P", "Quiet Two", season=1, episode=1)], now)
+check("...and when nothing else was watched, it says so (the gap is no verdict on the show)",
+      alone and any("Quiet One" in f and "nothing else watched since either" in f for f in alone["facts"]),
+      alone)
 check("a show left yesterday is not dropped yet",
       pm.detect_low_completion([row("show", 1, "P", "Fresh", season=1, episode=1),
                                 row("show", 1, "P", "Fresh 2", season=1, episode=1)], now) is None)
@@ -243,5 +250,36 @@ check("every message about one subject gets its long view",
       pm.long_view_target(trig) == ("music", "Steady Band")
       and pm.long_view_target({"type": "binge_episode", "series": "S"}) == ("show", "S")
       and pm.long_view_target({"type": "low_completion"}) is None)
+
+
+# ── a genre that was big, went quiet, and is back ───────────────────────────
+print("genre return")
+for i in range(110):                                    # 2023: a big trip-hop stretch
+    play("music", f"Mist {i}", "Mist Band", datetime(2023, 1 + i % 12, 1 + i % 25), "Trip-Hop, Downtempo")
+play("music", "Mist again", "Mist Band", now - timedelta(days=200), "Trip-Hop")
+for i in range(110):                                    # techno: every month, never quiet
+    play("music", f"Beat {i}", "Busy DJ", now - timedelta(days=3 * i + 40), "Techno")
+d2 = pd.build(ex, 1, now)
+check("a tag with 100+ plays and almost none in the last year is dormant, with who played it",
+      "trip-hop" in d2["dormant"] and d2["dormant"]["trip-hop"]["year"] == 1
+      and d2["dormant"]["trip-hop"]["top"] == ["Mist Band"], d2.get("dormant"))
+check("a tag played all year is not", "techno" not in d2["dormant"])
+back = [row("music", i, f"New mist {i}", "Mist Band", "Trip-Hop") for i in range(1, 5)]
+got = pm.detect_new_genre(back + [row("music", 50, "x", "Busy DJ", "Electronic")], now, None, d2)
+check("its return this month is the news, with the numbers then and now",
+      got and got.get("comeback") and got["genre"] == "trip-hop"
+      and got["facts"][0].startswith("trip-hop: 4 plays in the last 30 days")
+      and "earlier: 110 plays, most by Mist Band" in got["facts"][2], got)
+busy = {"dormant": {"trip-hop": dict(d2["dormant"]["trip-hop"], year=40)}}
+check("...not when the months before were not quiet (40 plays is no pause)",
+      pm.detect_new_genre(back, now, None, busy) is None)
+check("...but not on two plays", pm.detect_new_genre(back[:2], now, None, d2) is None)
+check("...and no return without the digest", pm.detect_new_genre(back, now, None, None) is None)
+p_back = pm._compose_prompt(dict(got, register="curious"), "")
+check("the prompt asks what brought them back, not what is new", "is back in the user's plays" in p_back)
+p_hist = pm._compose_prompt({"type": "history_deep_dive", "register": "dry", "title": "Gone Band",
+                             "media_type": "music", "genres": "", "viewed_at": "2024-06-01T00:00:00",
+                             "facts": ["30 plays 2024-03 to 2024-06"]}, "")
+check("the history question says when the stretch was", "saying when it was" in p_hist)
 
 check.done()

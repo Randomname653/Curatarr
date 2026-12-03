@@ -89,7 +89,7 @@ def _detect(ttype, entries, now, asked, zone, rng, digest):
         return fn(entries, now, asked, zone)
     if ttype == "history_deep_dive":
         return fn(entries, now, asked, rng, digest)
-    if ttype == "genre_absence":
+    if ttype in ("genre_absence", "new_genre"):
         return fn(entries, now, asked, digest)
     return fn(entries, now, asked)
 

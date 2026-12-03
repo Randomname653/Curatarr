@@ -636,6 +636,13 @@ def detect_low_completion(entries: list[dict], now: datetime,
         if e["media_type"] not in ("show", "anime", "movie") or not e["viewed_at"]:
             continue
         by_title.setdefault((_subject_of(e), e["media_type"]), []).append(e)
+    def _since(title: str, after) -> str:
+        # "nineteen days of nothing" reads true only if other things were watched
+        others = {_subject_of(r) for r in entries if r["viewed_at"] and r["viewed_at"] > after
+                  and r["media_type"] in ("show", "anime", "movie") and _subject_of(r) != title}
+        return (f"; since then {len(others)} other shows or films watched" if others
+                else "; nothing else watched since either")
+
     dropped = []
     for (title, kind), rows in by_title.items():
         newest = max(r["viewed_at"] for r in rows)
@@ -647,13 +654,14 @@ def detect_low_completion(entries: list[dict], now: datetime,
             rate = max(_completion_rate(r) for r in rows)
             if rate >= 0.3:
                 continue
-            fact = f"\"{title}\" (film): stopped at {round(rate * 100)}%, on {_on(newest, now)}"
+            fact = (f"\"{title}\" (film): stopped at {round(rate * 100)}%, on {_on(newest, now)}"
+                    + _since(title, newest))
         else:
             episodes = {(r.get("season"), r.get("episode")) for r in rows}
             if len(episodes) > 2:
                 continue
             fact = (f"\"{title}\" ({kind}): {len(episodes)} episode{'s' if len(episodes) != 1 else ''} "
-                    f"watched, the last on {_on(newest, now)}")
+                    f"watched, the last on {_on(newest, now)}" + _since(title, newest))
         dropped.append((newest, {"title": title, "media_type": kind}, fact))
     if len(dropped) < 2:
         return None
@@ -762,7 +770,8 @@ def detect_history_deep_dive(entries: list[dict], now: datetime,
 
 
 def detect_new_genre(entries: list[dict], now: datetime,
-                     asked_subjects: dict | None = None) -> Optional[dict]:
+                     asked_subjects: dict | None = None,
+                     digest: dict | None = None) -> Optional[dict]:
     """A genre family three or more different artists or titles brought
     into the last 30 days, with no play of it in the 90 days before.
 
@@ -799,6 +808,45 @@ def detect_new_genre(entries: list[dict], now: datetime,
             "facts": [f"{len(subjects)} different artists or titles of {genre} in the last 30 days, "
                       f"none in the 90 days before",
                       f"played most: {top}"],
+        }
+    return _genre_return(entries, now, asked_subjects, digest)
+
+
+_RETURN_QUIET_PLAYS = 12      # the eleven months before: about one play a month at most
+
+
+def _genre_return(entries: list[dict], now: datetime, asked_subjects: dict | None,
+                  digest: dict | None) -> Optional[dict]:
+    """A genre tag that was big once and nearly silent for a year, played
+    again this month (play_digest's ``dormant``): for a member who plays
+    every family every month, the return is what reads as news."""
+    dormant = (digest or {}).get("dormant") or {}
+    if not dormant:
+        return None
+    recent: dict = {}
+    for e in entries:
+        if not e["viewed_at"] or e["viewed_at"] < now - timedelta(days=30):
+            continue
+        for leaf in {g.strip().lower() for g in (e.get("genres") or "").split(",")} - {""}:
+            if leaf in dormant:
+                recent.setdefault(leaf, Counter())[_subject_of(e)] += 1
+    for tag, subjects in sorted(recent.items(), key=lambda kv: sum(kv[1].values()), reverse=True):
+        n = sum(subjects.values())
+        if n < 3 or _subject_asked(asked_subjects, "new_genre", tag, days=90, now=now):
+            continue
+        d = dormant[tag]
+        if d["year"] - n > _RETURN_QUIET_PLAYS:
+            continue                  # it never went quiet: 16 a month is no pause
+        now_top = ", ".join(f"{s} ({c})" for s, c in subjects.most_common(3))
+        before = ", ".join(d.get("top") or []) or "various"
+        return {
+            "type": "new_genre",
+            "genre": tag,
+            "comeback": True,
+            "count": n,
+            "facts": [f"{tag}: {n} plays in the last 30 days: {now_top}",
+                      f"the year before that: {max(0, d['year'] - n)} plays",
+                      f"earlier: {d['plays'] - d['year']} plays, most by {before}"],
         }
     return None
 
@@ -1250,7 +1298,7 @@ def _run_all_triggers(entries: list[dict], now: datetime, user_id: int,
         ("guilty_pleasure",   lambda: detect_guilty_pleasure(entries, now, asked_subjects)),
         ("genre_absence",     lambda: detect_genre_absence(entries, now, asked_subjects, digest)),
         ("low_completion",    lambda: detect_low_completion(entries, now, asked_subjects)),
-        ("new_genre",         lambda: detect_new_genre(entries, now, asked_subjects)),
+        ("new_genre",         lambda: detect_new_genre(entries, now, asked_subjects, digest)),
         ("night_owl",         lambda: detect_night_owl(entries, now, asked_subjects, zone)),
         ("history_deep_dive", lambda: detect_history_deep_dive(entries, now, asked_subjects, rng, digest)),
     ]
@@ -1790,8 +1838,17 @@ def _compose_prompt(trigger: dict, taste_blurb: str) -> Optional[str]:
         prompt = (
             f"Looking back at the user's history: \"{trigger['title']}\" "
             f"({trigger['media_type']}, genres: {trigger['genres'] or 'unknown'}), last{ago}.{taste}{prog_line}\n\n"
-            f"Write one short message about that stretch: ask what it was about it then, "
+            f"Write one short message about that stretch, saying when it was (the years "
+            f"from the facts): ask what it was about it then, "
             f"or how it holds up now. Genuine interest, not a questionnaire. Max 2 sentences."
+        )
+
+    elif t == "new_genre" and trigger.get("comeback"):
+        prompt = (
+            f"{trigger['genre'].capitalize()} is back in the user's plays after a long "
+            f"quiet stretch (see the facts).{taste}\n\n"
+            f"Write a short message noticing the return with one of the titles, and ask "
+            f"what brought them back to it. Max 2 sentences."
         )
 
     elif t == "new_genre":

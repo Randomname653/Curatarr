@@ -26,6 +26,12 @@ MAX_AGE = timedelta(hours=24)
 PHASES = 150                 # the biggest stretches kept for the history question
 FAMILIES = 40
 MUSIC_PHASE_PLAYS = 20       # an artist needs this many plays to be a "stretch"
+# A genre tag that was big and went quiet: a return of it is news, a new one
+# for a listener of everything rarely is (2026-12-03 bench: trip-hop back
+# after 1,067 plays read well, a techno sub-tag of one album read odd).
+DORMANT_MIN_PLAYS = 100
+DORMANT_SHARE = 20          # the last year holds at most 1/20 of its plays
+DORMANT_TAGS = 200
 
 _SUBJECT = "coalesce(nullif(series_title, ''), title)"
 
@@ -38,7 +44,8 @@ VIDEO_SQL = (
     f"from watch_history where user_id = :uid and viewed_at < :before "
     f"and media_type in ('movie', 'show', 'anime') group by 1, 2")
 GENRE_SQL = (
-    f"select genres, media_type, {_SUBJECT}, count(*), max(viewed_at) "
+    f"select genres, media_type, {_SUBJECT}, count(*), max(viewed_at), "
+    f"sum(case when viewed_at >= :year_ago then 1 else 0 end) "
     f"from watch_history where user_id = :uid and viewed_at < :before "
     f"and genres is not null and genres != '' group by 1, 2, 3")
 SUBJECT_SQL = (
@@ -88,8 +95,15 @@ def digest_from_rows(subject_months, video, genres, now: datetime) -> dict:
     phases.sort(key=lambda p: p["plays"], reverse=True)
 
     fam: dict = {}
-    for tags, kind, name, n, last in genres:
+    tag: dict = {}
+    for tags, kind, name, n, last, *rest in genres:
         last = _dt(last)
+        year = int(rest[0] or 0) if rest else 0
+        for leaf in {g.strip().lower() for g in (tags or '').split(',')} - {''}:
+            t = tag.setdefault(leaf, {"plays": 0, "year": 0, "subjects": Counter()})
+            t["plays"] += n
+            t["year"] += year
+            t["subjects"][_first_name(name)] += n - year
         for key in genre_keys(tags):
             f = fam.setdefault(key, {"plays": 0, "subjects": Counter(), "last": last, "kinds": set()})
             f["plays"] += n
@@ -101,12 +115,18 @@ def digest_from_rows(subject_months, video, genres, now: datetime) -> dict:
             "top": [[s, c] for s, c in f["subjects"].most_common(3)],
             "last": f["last"].isoformat(timespec="seconds"), "kinds": sorted(f["kinds"])}
         for k, f in sorted(fam.items(), key=lambda kv: kv[1]["plays"], reverse=True)[:FAMILIES]}
-    return {"built": now.isoformat(timespec="seconds"), "phases": phases[:PHASES], "families": families}
+    dormant = {
+        k: {"plays": t["plays"], "year": t["year"],
+            "top": [s for s, c in t["subjects"].most_common(3) if c > 0]}
+        for k, t in sorted(tag.items(), key=lambda kv: kv[1]["plays"], reverse=True)
+        if t["plays"] >= DORMANT_MIN_PLAYS and t["year"] * DORMANT_SHARE <= t["plays"]}
+    return {"built": now.isoformat(timespec="seconds"), "phases": phases[:PHASES], "families": families,
+            "dormant": dict(list(dormant.items())[:DORMANT_TAGS])}
 
 
 def build(execute, user_id: int, now: datetime) -> dict:
     """``execute(sql, params) -> rows``: a session's or a sqlite3 copy's."""
-    p = {"uid": user_id, "before": str(now)}
+    p = {"uid": user_id, "before": str(now), "year_ago": str(now - timedelta(days=365))}
     return digest_from_rows(execute(SUBJECT_MONTHS_SQL, p), execute(VIDEO_SQL, p),
                             execute(GENRE_SQL, p), now)
 
