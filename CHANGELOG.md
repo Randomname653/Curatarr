@@ -305,7 +305,7 @@ Condensed release history, newest first.
   Curatarr now moves the plays under an id Plex no longer has to the same song's id today (same
   artist and title; the length, the album or the earliest album where there are several), and a
   track rating moves with them unless the new id is rated already. Every move is recorded with its
-  old id, and a song without a match is tried again a month later.
+  old id, and a song without a match is tried again a month later (#433).
 
 ---
 
