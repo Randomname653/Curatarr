@@ -204,8 +204,8 @@ try:
     check("the bell: the PC is 3 commits behind, one click updates it",
           len(n["items"]) == 1 and n["items"][0]["action"]["key"] == "pc_update"
           and "3 commits behind" in n["items"][0]["text"])
-    check("...answered in the bell, not counted for the Settings bubble",
-          n["needs_action"] == 1 and n["settings_action"] == 0)
+    check("...listed under Settings > Health and counted there, not on the bell badge",
+          n["items"][0]["place"] == "health" and n["needs_action"] == 0 and n["settings_action"] == 1)
     pc_host.snapshot = lambda: {"build": dict(build, can_update=False,
                                               reason="tracked files have local changes")}
     item = nt._pc_update_items()[0]

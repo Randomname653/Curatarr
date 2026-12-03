@@ -79,7 +79,8 @@ mine = [i for i in sysn["items"] if i["kind"] == "wrapup"]
 check("every member gets their own in the bell, not only the admin",
       len(mine) == 1 and sysn["needs_action"] >= 1, sysn)
 check("...and it does not light the Settings bubble (it is answered in the bell)",
-      sysn["settings_action"] == sum(1 for i in sysn["items"] if i.get("action") and i["kind"] != "wrapup"))
+      mine[0]["place"] == "bell"
+      and sysn["settings_action"] == sum(1 for i in sysn["items"] if i["place"] == "health"))
 
 ws.mark_seen(UID, "year:2026")
 check("put off: gone from the bell for good",

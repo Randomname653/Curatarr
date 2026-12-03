@@ -65,8 +65,8 @@ try:
           and "memories" in items[0]["text"])
     nf.PROVIDERS[:] = [(p, a) for p, a in nf.PROVIDERS if p is nf._ollama_down_items]
     out = nf.system_notifications(SimpleNamespace(is_admin=True))
-    check("...counts in the bell badge, not in the Settings bubble (nothing to decide there)",
-          out["needs_action"] == 1 and out["settings_action"] == 0)
+    check("...lives in Settings > Health: the Settings bubble counts it, the bell badge does not",
+          out["items"][0]["place"] == "health" and out["needs_action"] == 0 and out["settings_action"] == 1)
     check("...and only admins see it",
           nf.system_notifications(SimpleNamespace(is_admin=False))["items"] == [])
 

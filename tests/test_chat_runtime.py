@@ -249,8 +249,8 @@ def test_an_unstarted_stream_releases_the_guard_on_collection():
 # ── 4. Respond must not consume a verification question ─────────────────────
 
 def test_respond_leaves_a_verification_question_open_for_the_answer():
-    js = _src("frontend/js/notifications.js")
-    body = js[js.index("export async function respondToMessage"):]
+    js = _src("frontend/js/chat.js")
+    body = js[js.index("export async function replyToCurator"):]
     body = body[:body.index("\n}\n")]
     mark = body.index("/read`")
     guard = body.rindex("if (triggerType !== 'verification')", 0, mark)
@@ -281,10 +281,11 @@ def test_only_a_shown_message_counts_an_impression():
     finally:
         pm.get_db_session = orig
 
-    js = _src("frontend/js/notifications.js")
-    assert "loadUnreadMessages(true)" in js and "'/api/messages/unread?seen=1'" in js
-    assert "setInterval(loadUnreadMessages, 60_000)" in _src("frontend/js/auth.js"), \
-        "the poll passes no seen flag"
+    # Only the chat landing's card reads messages (seen=1: it is on screen);
+    # the bell's minute poll no longer reads them at all.
+    assert "'/api/messages/unread?seen=1&landing=1'" in _src("frontend/js/chat.js")
+    assert "/api/messages/unread" not in _src("frontend/js/notifications.js")
+    assert "setInterval(loadUnreadMessages, 60_000)" in _src("frontend/js/auth.js")
     assert "seen: bool = False" in _src("src/routers/messages.py")
 
 

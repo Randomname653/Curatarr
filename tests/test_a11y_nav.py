@@ -498,26 +498,27 @@ let _plexPoll = null; const setInterval = () => 0;
                   out.get("drawn") == 1 and out.get("focusedId") == want)
 
 
-# ── 7. the bell panel takes focus when opened and keeps it after Skip ───────
+# ── 7. the bell panel takes focus when opened; Not now keeps it ────────────
 
 def test_bell_panel_focus():
     """#msg-panel precedes #msg-bell in the DOM and nothing moved focus, so a
-    keyboard user who opened it stayed on the bell with the Respond/Skip
-    buttons behind them; Skip then redrew the list and focus fell to <body>
-    (WCAG 2.4.3). The panel is a labelled region, opening focuses its first
-    action, and a redraw after Skip refocuses."""
+    keyboard user who opened it stayed on the bell with its buttons behind
+    them (WCAG 2.4.3). The panel is a labelled region and opening focuses its
+    first action. The curator's messages moved to the chat landing's card
+    (2026-12-03): Not now there redraws the card, and focus goes to the next
+    message's button or back to the landing, never to <body>."""
     check("panel is a labelled region",
           re.search(r'<div id="msg-panel" role="region" aria-label="[^"]+" data-i18n-aria-label="top.notifications"', markup()) is not None)
     src = _read("notifications.js")
-    fns = "\n".join(_fn(src, n) for n in ("_focusPanel", "toggleMsgPanel", "skipMessage"))
+    fns = "\n".join(_fn(src, n) for n in ("_focusPanel", "toggleMsgPanel"))
     out = _node("""
-let focused = null, open = false, ids = {};
+let focused = null, open = false;
 const mk = (name, conn) => ({name, isConnected: conn, focus() { focused = name; }, setAttribute() {}, textContent: '', disabled: false});
-let listBtn = mk('respond', true), closeBtn = mk('close', true);
+let listBtn = mk('first', true), closeBtn = mk('close', true);
 const panel = {classList: {contains: () => open, toggle() { open = !open; }},
   querySelector: s => s === '#msg-list button' ? listBtn : closeBtn};
 globalThis.document = {getElementById: id => id === 'msg-panel' ? panel : id === 'msg-bell' ? mk('bell', true) : null};
-const api = async () => ({}), encodeURIComponent = x => x, _armPanelClose = () => {};
+const _armPanelClose = () => {};
 async function loadUnreadMessages() { return; }
 %s
 (async () => {
@@ -525,18 +526,39 @@ async function loadUnreadMessages() { return; }
   const afterOpen = focused;
   listBtn = null; focused = null;                       // empty list: close button
   await _focusPanel(); const empty = focused;
-  listBtn = mk('next', true); focused = null;
-  await skipMessage(1, mk('skip', false)); const gone = focused;   // pressed button was redrawn away
-  focused = null;
-  await skipMessage(1, mk('skip', true)); const kept = focused;     // still in the DOM: leave focus alone
-  console.log(JSON.stringify({afterOpen, empty, gone, kept}));
+  console.log(JSON.stringify({afterOpen, empty}));
 })();
 """ % fns) if fns.strip() else {}
     if out is not None:
-        check("opening focuses the first action", out.get("afterOpen") == "respond")
+        check("opening focuses the first action", out.get("afterOpen") == "first")
         check("empty panel focuses the close button", out.get("empty") == "close")
-        check("Skip redraw refocuses the panel", out.get("gone") == "next")
-        check("Skip leaves focus alone when its button survives", out.get("kept") is None)
+
+    chat = _read("chat.js")
+    skip = _fn(chat, "skipCurator")
+    out = _node("""
+let focused = null, inCard = true, nextBtn = null;
+const mk = name => ({name, focus() { focused = name; }, disabled: false});
+const card = {querySelector: s => s === 'button' ? nextBtn : null};
+globalThis.document = {getElementById: id => id === 'curator-panel' ? card : null};
+const api = async () => ({}), encodeURIComponent = x => x;
+const _focusWasIn = () => inCard;
+async function loadCuratorCard() { return; }
+function _focusLanding() { focused = 'landing'; }
+%s
+(async () => {
+  nextBtn = mk('next');
+  await skipCurator(1, mk('skip')); const next = focused;        // another message waits
+  nextBtn = null; focused = null;
+  await skipCurator(1, mk('skip')); const empty = focused;       // the card is gone
+  inCard = false; nextBtn = mk('next'); focused = null;
+  await skipCurator(1, mk('skip')); const away = focused;        // focus was elsewhere: leave it
+  console.log(JSON.stringify({next, empty, away}));
+})();
+""" % skip) if skip else {}
+    if out is not None:
+        check("Not now on the curator card focuses the next message", out.get("next") == "next")
+        check("...or the landing when none is left", out.get("empty") == "landing")
+        check("...and leaves focus alone when it was not in the card", out.get("away") is None)
 
 
 # ── 8. Back after deletion: removing a row keeps keyboard focus ─────────────

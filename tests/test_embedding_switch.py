@@ -362,7 +362,7 @@ from src.routers.setup import EmbeddingSwitchRequest, SetupCompleteRequest, embe
 from src.services.model_catalog import EMBEDDING_MODELS  # noqa: E402
 
 check("the provider is registered for admins, answered in the bell",
-      (nf._embedding_switch_items, True) in nf.PROVIDERS and "embedding_switch" in nf._BELL_ONLY)
+      (nf._embedding_switch_items, True) in nf.PROVIDERS and "embedding_switch" not in nf.HEALTH_KINDS)
 route = next((r for r in router.routes if getattr(r, "path", "") == "/embedding-switch"), None)
 check("POST /api/setup/embedding-switch exists and is admin-only",
       route is not None and "POST" in route.methods

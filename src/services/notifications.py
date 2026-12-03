@@ -12,9 +12,18 @@ An item: ``{"id", "kind", "severity": "info"|"warn"|"danger", "title",
 SYS_ACTIONS) — the server never sends a function name to call; ``arg`` is
 the one value that handler gets (data, escaped like any other).
 
-``needs_action`` counts the items that wait for a decision, and the danger
-items that wait for a hand elsewhere (no button); that number is
-the bell badge's share and the Settings bubble in the sidebar.
+Every item has a ``place``. "health": something to fix or to update, shown
+under Settings > Health (a service refusing its key or not answering, a
+model or the PC with an update, plays from a library no longer mapped) -
+the *arr apps' System > Health and Home Assistant's Repairs keep these apart
+from messages the same way. "bell": a question answered right there (a
+game, a switch offer, a Wrap-Up ready). The bell had grown to hold both,
+and a quiet question sat under a list of outages (2026-12-03).
+
+``needs_action`` counts the bell's items that wait for a decision or are a
+danger; that number is the bell badge's share. ``settings_action`` counts
+the Health items; it is the Settings bubble in the sidebar and the Health
+tab's count.
 """
 from __future__ import annotations
 
@@ -122,8 +131,9 @@ def forget_game_questions() -> None:
 
 
 _pc_update_hidden = {"until": 0.0}
-_BELL_ONLY = frozenset({"game_question", "pc_update", "sync_down", "key_refused", "pitcher_switch",
-                        "embedding_switch", "wrapup"})
+# What Settings > Health lists; every other kind is a question for the bell.
+HEALTH_KINDS = frozenset({"model_update", "pc_update", "ollama_down", "sync_down", "key_refused",
+                          "orphan_sections"})
 
 
 def _pc_update_items() -> list[dict]:
@@ -213,6 +223,31 @@ def _wrapup_items(user) -> list[dict]:
     return bell_items(user)
 
 
+ORPHAN_STATE_KEY = "orphan_sections"
+
+
+def _orphan_section_items() -> list[dict]:
+    """Plays from Plex libraries no longer mapped to a category (the weekly
+    orphan check writes what it found; it clears with the next check that
+    finds none). Was a "message from the curator" in the bell: a library
+    setting, worded as a chat line, and asked again every week."""
+    import json
+    from src.services.app_state import get_state
+    try:
+        found = json.loads(get_state(ORPHAN_STATE_KEY) or "[]")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(found, list) or not found:
+        return []
+    plays = sum(int(o.get("count") or 0) for o in found if isinstance(o, dict))
+    n = len(found)
+    return [{"id": f"orphan-sections:{n}:{plays}", "kind": "orphan_sections", "severity": "warn",
+             "title": f"Plays from {n} Plex librar{'ies' if n != 1 else 'y'} no longer mapped",
+             "text": (f"{plays} plays come from libraries Curatarr has no category for, so they are "
+                      f"missing from taste profiles. Map them to a category, or leave them out."),
+             "action": {"key": "open_plex_libraries", "label": "Review"}}]
+
+
 def _key_refused_items() -> list[dict]:
     """An outside service refusing our key (key_health); goes by itself with
     the first answer it accepts."""
@@ -224,7 +259,8 @@ def _key_refused_items() -> list[dict]:
 PROVIDERS = [(_model_update_items, True), (_game_question_items, True),
              (_pc_update_items, True), (_ollama_down_items, True),
              (_sync_down_items, True), (_pitcher_switch_items, True),
-             (_embedding_switch_items, True), (_key_refused_items, True)]
+             (_embedding_switch_items, True), (_key_refused_items, True),
+             (_orphan_section_items, True)]
 # Providers about the member themself: called with the user, for everyone.
 USER_PROVIDERS = [_wrapup_items]
 
@@ -243,10 +279,11 @@ def system_notifications(user) -> dict:
             items += provider(user)
         except Exception as e:
             logger.warning("[notifications] %s failed: %s", provider.__name__, e)
+    for i in items:
+        i["place"] = "health" if i["kind"] in HEALTH_KINDS else "bell"
+    bell = [i for i in items if i["place"] == "bell"]
     return {"items": items,
             # a danger item has no button but must not hide behind a quiet bell
-            "needs_action": sum(1 for i in items if i.get("action") or i.get("severity") == "danger"),
-            # The sidebar's Settings bubble: decisions that live in Settings
-            # (a game question or the PC's update is answered in the bell).
-            "settings_action": sum(1 for i in items
-                                   if i.get("action") and i["kind"] not in _BELL_ONLY)}
+            "needs_action": sum(1 for i in bell if i.get("action") or i.get("severity") == "danger"),
+            # Settings > Health: every item there is something to fix or update.
+            "settings_action": len(items) - len(bell)}

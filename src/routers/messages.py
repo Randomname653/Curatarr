@@ -10,11 +10,18 @@ router = APIRouter()
 
 
 @router.get("/unread")
-async def get_unread(seen: bool = False, user: User = Depends(get_current_user)):
-    # seen=1 only from the open notification panel: a background badge poll
-    # is not an impression (see get_unread_messages).
-    result = await get_unread_messages(user.id, seen=seen)
-    return result
+async def get_unread(seen: bool = False, landing: bool = False, user: User = Depends(get_current_user)):
+    """The next message from the curator, for the chat landing's card.
+    seen=1 only when the card is on screen: a background read is not an
+    impression (see get_unread_messages). landing=1 leaves out the message
+    the follow-up card above it already asks about."""
+    skip_id = None
+    if landing:
+        from src.database.runner import run_read
+        from src.services.proactive_messages import followup_card
+        card = await run_read(followup_card, user.id)
+        skip_id = card["id"] if card else None
+    return await get_unread_messages(user.id, seen=seen, skip_id=skip_id)
 
 
 @router.get("/followup")

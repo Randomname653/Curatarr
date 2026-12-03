@@ -627,9 +627,10 @@ store["summarizer"] = {"role": "summarizer", "base": "granite4.1:8b", "bake": "c
                        "running": "sha256:s", "remote": "sha256:t" * 1, "status": "update",
                        "comparable": False}
 n = nt.system_notifications(U(True))
-check("bell: an update waiting = an item with the test action, counted as needs-action",
+check("Health: an update waiting = an item with the test action, counted on the Settings bubble",
       any(i["title"].startswith("New weights for gemma4:31b") and i["action"]["key"] == "model_updates"
-          for i in n["items"]) and n["needs_action"] == 2)
+          for i in n["items"]) and all(i["place"] == "health" for i in n["items"])
+      and n["settings_action"] == len(n["items"]) == 2 and n["needs_action"] == 0)
 check("bell: the summarizer says there is no test for it",
       any("no test for this role" in i["text"] for i in n["items"]))
 check("bell: a non-admin sees nothing of it", nt.system_notifications(U(False))["items"] == [])

@@ -116,9 +116,9 @@ finally:
     nf.PROVIDERS[:] = saved
     sh.notice_items = real_items
     media_server.active_kind = real_kind
-check("the bell shows it to the admin and counts it on the badge",
-      len(admin["items"]) == 1 and admin["needs_action"] == 1)
-check("...not in the Settings bubble (Retry is answered in the bell)", admin["settings_action"] == 0)
+check("Settings > Health shows it to the admin and counts it on the Settings bubble",
+      len(admin["items"]) == 1 and admin["items"][0]["place"] == "health" and admin["settings_action"] == 1)
+check("...not on the bell badge (an outage is no question)", admin["needs_action"] == 0)
 check("a member's bell stays empty", member["items"] == [])
 reset()
 

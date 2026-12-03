@@ -298,7 +298,7 @@ def test_every_way_into_a_thread_is_guarded_and_loads_its_history():
     chat, dels, notes = _read("chat.js"), _read("deletions.js"), _read("notifications.js")
     entries = [(chat, "discussDeletion"), (chat, "useStarter"), (chat, "discussLastPlayed"),
                (dels, "onReevaluateDeletion"), (notes, "discussPrinciple"),
-               (notes, "respondToMessage")]
+               (chat, "replyToCurator")]
     for src, name in entries:
         fn = _function(src, name)
         assert "_busyStreaming()" in fn, f"{name}() switches threads under a running reply"

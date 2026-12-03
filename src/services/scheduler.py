@@ -1012,7 +1012,8 @@ async def job_memory_decay():
 
 
 async def job_orphan_check():
-    """Weekly: detect orphaned Plex sections and notify admin via proactive message."""
+    """Weekly: detect orphaned Plex sections; Settings > Health shows them
+    until a check finds none (services/notifications._orphan_section_items)."""
     logger.info("[scheduler] Running orphaned section check")
     from src.services.task_monitor import task_monitor
     task = task_monitor.create(name="Orphan Check", category="orphan_check")
@@ -1020,43 +1021,19 @@ async def job_orphan_check():
     try:
         from src.services.orphan_repair import detect_orphaned_sections
         orphans = await detect_orphaned_sections()
-        if not orphans:
+        import json
+        from src.database.runner import run_write
+        from src.services.app_state import set_state
+        from src.services.notifications import ORPHAN_STATE_KEY
+        found = [{"section_id": o.get("section_id"), "count": o.get("count")} for o in orphans or []]
+        await run_write(set_state, ORPHAN_STATE_KEY, json.dumps(found) if found else "")
+        if not found:
             task_monitor.done(task, "No orphaned sections")
             logger.info("[scheduler] No orphaned sections found")
             return
-
-        from src.database.connection import get_db_session
-        from src.database.models import User, ProactiveMessage
-        from src.database.runner import run_write
-        import json
-
-        def _notify_admin() -> bool:
-            with get_db_session() as db:
-                admin = db.query(User).filter_by(is_admin=True).first()
-                if not admin:
-                    return False
-                summary = ", ".join(
-                    f"section {o['section_id']} ({o['count']} items)" for o in orphans[:3]
-                )
-                db.add(ProactiveMessage(
-                    user_id=admin.id,
-                    trigger_type="orphan_sections",
-                    trigger_data=json.dumps(orphans),
-                    message=(
-                        f"Curatarr found {len(orphans)} orphaned Plex section(s) "
-                        f"({summary}) that are not mapped to a library category. "
-                        "Open Settings → Library to review and remap them."
-                    ),
-                ))
-                db.commit()
-                return True
-
-        if not await run_write(_notify_admin):
-            task_monitor.skip(task, "No admin user")
-            return
-
-        task_monitor.done(task, f"{len(orphans)} orphaned section(s) found")
-        logger.info("[scheduler] Orphan check: %d orphaned sections found, admin notified", len(orphans))
+        task_monitor.done(task, f"{len(found)} orphaned section(s) found")
+        logger.info("[scheduler] Orphan check: %d orphaned sections found, shown in Settings > Health",
+                    len(found))
     except Exception as e:
         task_monitor.error(task, str(e))
         logger.error("[scheduler] Orphan check failed: %s", e)

@@ -429,7 +429,6 @@
  "bell.close": "Close notifications",
  "bell.contradiction": "contradiction",
  "bell.empty": "No new notifications",
- "bell.from_curator": "From the curator",
  "bell.more_principles": {
   "one": "{n} more in the Learned principles panel",
   "other": "{n} more in the Learned principles panel"
@@ -443,7 +442,6 @@
  "bell.principles": "Principles awaiting review",
  "bell.respond": "Respond",
  "bell.review_together": "Review together",
- "bell.skip": "Skip",
  "bell.skip_title": "Skip — may come back later",
  "bell.system": "System",
  "bell.trigger.attention_deficit": "Started, not finished",
@@ -1507,7 +1505,7 @@
  "nav.reclassify": "Reclassify",
  "nav.recs": "Recommendations",
  "nav.settings": "Settings",
- "nav.settings_badge": "Waiting for an admin decision: a model update to test or a result to decide",
+ "nav.settings_badge": "Settings > Health: something to fix or update (a service, an update, unmapped plays)",
  "nav.shows": "TV Shows",
  "nav.sign_out": "Sign out",
  "nav.swipe": "Swipe",
@@ -3063,5 +3061,13 @@
  "set.int.soulsync": "SoulSync",
  "set.int.notice": "Notice",
  "set.int.clear_body_switch": "To stop using {name} and keep the key, switch it off at the top of its block instead.",
- "credits.opensubtitles": "Data sourced from OpenSubtitles.com — not affiliated with or endorsed by OpenSubtitles."
+ "credits.opensubtitles": "Data sourced from OpenSubtitles.com — not affiliated with or endorsed by OpenSubtitles.",
+ "settings.health": "Health",
+ "set.health.lead": "What needs a hand: a service that refuses its key or does not answer, an update, plays Curatarr cannot place. Each goes by itself once it is solved.",
+ "set.health.empty": "Everything runs. Nothing to fix or update.",
+ "bell.health_line": {
+  "one": "{n} thing to fix or update in Health",
+  "other": "{n} things to fix or update in Health"
+ },
+ "bell.open_health": "Open Health"
 }

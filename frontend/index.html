@@ -222,7 +222,7 @@
       <a class="sb-item" href="#settings" data-view="settings" title="Settings" data-i18n-title="nav.settings">
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         <span class="sb-text" data-i18n="nav.settings">Settings</span>
-        <span class="sb-badge" hidden id="settings-badge" title="Waiting for an admin decision: a model update to test or a result to decide" data-i18n-title="nav.settings_badge">0</span>
+        <span class="sb-badge" hidden id="settings-badge" title="Settings > Health: something to fix or update (a service, an update, unmapped plays)" data-i18n-title="nav.settings_badge">0</span>
       </a>
     </div>
    </div>
@@ -283,6 +283,7 @@
         <div id="landing" class="landing" aria-live="off">
           <div id="glance-panel" aria-live="off"></div>
           <div id="followup-panel" aria-live="off"></div>
+          <div id="curator-panel" aria-live="off"></div>
           <div id="tonight-panel" aria-live="off"></div>
           <div id="moments-panel" aria-live="off"></div>
           <div id="last-played-panel" aria-live="off"></div>
@@ -755,6 +756,7 @@
           <nav class="side-col-200 settings-nav">
             <button class="settings-tab active" data-pane="account" data-action="openSettingsPane" data-args='["account","$el"]' data-i18n="settings.account">Account</button>
             <button class="settings-tab" data-pane="notifications" data-action="openSettingsPane" data-args='["notifications","$el"]' data-i18n="settings.notifications">Notifications</button>
+            <button class="settings-tab admin-action-row" hidden data-pane="health" data-action="openSettingsPane" data-args='["health","$el"]'><span data-i18n="settings.health">Health</span> <span class="sb-badge" hidden id="health-tab-badge">0</span></button>
             <button class="settings-tab admin-action-row" hidden data-pane="plex-libraries" data-action="openSettingsPane" data-args='["plex-libraries","$el"]' id="settings-libs-tab">Plex libraries</button>
             <button class="settings-tab admin-action-row" hidden data-pane="library" data-action="openSettingsPane" data-args='["library","$el"]' data-i18n="settings.arr_apps">Arr apps</button>
             <button class="settings-tab admin-action-row" hidden data-pane="integrations" data-action="openSettingsPane" data-args='["integrations","$el"]' data-i18n="settings.integrations">Integrations</button>
@@ -765,6 +767,16 @@
 
           <!-- RIGHT PANES: one .section per topic, the status next to its Save -->
           <div class="col-wide settings-content">
+
+            <!-- Health pane (admin only): what to fix or update - a service
+                 refusing its key or not answering, an update, unmapped
+                 plays (services/notifications HEALTH_KINDS). -->
+            <section class="settings-pane" data-pane="health" hidden>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="settings.health">Health</h3><span class="section-hint" data-i18n="set.health.lead">What needs a hand: a service that refuses its key or does not answer, an update, plays Curatarr cannot place. Each goes by itself once it is solved.</span></div>
+                <div class="section-body"><div id="health-list"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
+              </section>
+            </section>
 
             <!-- Account pane -->
             <section class="settings-pane" data-pane="account">
