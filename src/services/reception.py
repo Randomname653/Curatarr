@@ -133,18 +133,31 @@ def _clip(s: Optional[str], n: int) -> str:
 
 # ── fetchers ─────────────────────────────────────────────────────────────────
 
+async def _anilist_post(client: httpx.AsyncClient, body: dict) -> httpx.Response:
+    """One AniList call through the enricher's shared pacer: reception went
+    around it and its 429 backoff (API audit, 2026-12-03)."""
+    from src.services.media_enricher import _anilist_note, _anilist_set_backoff, _anilist_wait
+    await _anilist_wait()
+    r = await client.post(ANILIST_URL, json=body)
+    _anilist_note(r.headers)
+    if r.status_code == 429:
+        _anilist_set_backoff(r.headers)
+    return r
+
+
 async def _anilist_media(client: httpx.AsyncClient, *, anilist_id=None,
                          search: str = None, year: int = None) -> dict:
     if anilist_id:
         q = "query($id:Int){ Media(id:$id, type:ANIME){ %s } }" % _ANILIST_FIELDS
-        r = await client.post(ANILIST_URL,
-                              json={"query": q, "variables": {"id": int(anilist_id)}})
+        r = await _anilist_post(client, {"query": q, "variables": {"id": int(anilist_id)}})
         if r.status_code == 200:
             return (r.json().get("data") or {}).get("Media") or {}
+        if r.status_code == 404:
+            return {}      # AniList's "Not Found.": the id is dead, not AniList
         return None    # transient — a 429 is not "this anime does not exist"
     q = ("query($search:String){ Page(perPage:5){ media(search:$search, type:ANIME)"
          "{ %s } } }" % _ANILIST_FIELDS)
-    r = await client.post(ANILIST_URL, json={"query": q, "variables": {"search": search}})
+    r = await _anilist_post(client, {"query": q, "variables": {"search": search}})
     if r.status_code != 200:
         return None    # transient
     media = ((r.json().get("data") or {}).get("Page") or {}).get("media") or []
@@ -180,6 +193,11 @@ async def _tmdb_reviews(client: httpx.AsyncClient, tmdb_id, media_type: str) -> 
             f"https://api.themoviedb.org/3/{kind}/{tmdb_id}/reviews",
             params={"api_key": settings.tmdb_key, "language": "en-US"},
         )
+        if r.status_code == 404:
+            return []      # TMDB code 34: the id is gone - no reviews, for good
+        if r.status_code in (401, 403):
+            from src.services import key_health
+            await key_health.refused("tmdb", f"HTTP {r.status_code}")
         return (r.json().get("results") or []) if r.status_code == 200 else None
     except ValueError:
         return None    # a 200 that is not JSON: no answer, not "no reviews"

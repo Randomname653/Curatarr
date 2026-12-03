@@ -93,10 +93,10 @@ async def characters(anilist_id: int, n: int = 5, client: Optional[httpx.AsyncCl
     query = ("query ($id: Int) { Media(id: $id) { characters(role: MAIN, sort: FAVOURITES_DESC, perPage: 8) "
              "{ nodes { name { full } image { large } } } } }")
     try:
-        from src.services.media_enricher import _anilist_set_backoff, _anilist_wait
+        from src.services.media_enricher import _anilist_note, _anilist_set_backoff, _anilist_wait
         await _anilist_wait()
         r = await _post(client, ANILIST_API, {"query": query, "variables": {"id": int(anilist_id)}},
-                        on_429=_anilist_set_backoff)
+                        on_429=_anilist_set_backoff, on_headers=_anilist_note)
         nodes = ((((r or {}).get("data") or {}).get("Media") or {}).get("characters") or {}).get("nodes") or []
         out = [{"name": (nd.get("name") or {}).get("full") or "", "image": (nd.get("image") or {}).get("large")}
                for nd in nodes if CHARACTER_IMG.fullmatch((nd.get("image") or {}).get("large") or "")
@@ -130,16 +130,27 @@ async def stills(tmdb_id: int, kind: str, n: int = 5, client: Optional[httpx.Asy
         return []
 
 
-async def _post(client, url, body, on_429=None):
+async def _post(client, url, body, on_429=None, on_headers=None):
+    """A GraphQL call. {} for a 404 (the id is dead: kept as nothing); raises
+    for a throttle, an outage, or an answer that is only ``errors`` -
+    AnimeThemes and AniList put those in a 200, and reading one as "no
+    opening" kept the miss for an hour (API audit, 2026-12-03)."""
     from src.services.http_client import tls_context
     own = client is None
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=15)
     try:
         r = await client.post(url, json=body, headers={"User-Agent": _UA, "Accept": "application/json"})
+        if on_headers:
+            on_headers(r.headers)
         if r.status_code == 429 and on_429:
             on_429(r.headers)
+        if r.status_code == 404:
+            return {}
         r.raise_for_status()
-        return r.json()
+        data = r.json()
+        if isinstance(data, dict) and data.get("errors") and not data.get("data"):
+            raise httpx.HTTPError(f"GraphQL errors from {r.url.host}: {str(data['errors'])[:120]}")
+        return data
     finally:
         if own:
             await client.aclose()

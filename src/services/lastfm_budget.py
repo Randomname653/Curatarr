@@ -73,6 +73,7 @@ def read(resp: httpx.Response) -> Optional[dict]:
     if err is None:
         if resp.status_code >= 400:
             raise LastfmTransient(f"HTTP {resp.status_code}")
+        note_accepted()
         return data
     try:
         code = int(err)
@@ -85,8 +86,34 @@ def read(resp: httpx.Response) -> Optional[dict]:
         _said.add(code)
         (logger.warning if code in CONFIG_CODES else logger.info)("[lastfm] %s (HTTP %s)", msg, resp.status_code)
     if code in CONFIG_CODES:
+        _note_refused(msg)
         raise LastfmConfigError(msg)
     raise LastfmTransient(msg)
+
+
+def _note_refused(msg: str) -> None:
+    """The bell's "Last.fm refuses Curatarr's key" (key_health). ``read`` is
+    sync and runs on the event loop: the note is written in the background."""
+    from src.services import key_health
+    if key_health._mem.get("lastfm") == "refused":
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        key_health.refused_sync("lastfm", msg)
+        return
+    loop.create_task(key_health.refused("lastfm", msg))
+
+
+def note_accepted() -> None:
+    """A Last.fm answer without an error: clears a refused-key notice."""
+    from src.services import key_health
+    if key_health._mem.get("lastfm") == "ok":
+        return
+    try:
+        asyncio.get_running_loop().create_task(key_health.accepted("lastfm"))
+    except RuntimeError:
+        key_health.accepted_sync("lastfm")
 
 
 def as_list(value) -> list:

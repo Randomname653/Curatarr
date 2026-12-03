@@ -2297,6 +2297,31 @@ async def _anilist_wait() -> None:
         _anilist_last_req = time.monotonic()
 
 
+def _anilist_note(headers) -> None:
+    """Pace by what AniList says on every answer: X-RateLimit-Limit is the
+    current per-minute limit (90 on paper, 30 when AniList runs degraded -
+    it said 30 on 2026-12-03 while we paced at 80), X-RateLimit-Remaining
+    near zero waits for X-RateLimit-Reset (epoch seconds)."""
+    global _ANILIST_MIN_INTERVAL, _anilist_backoff_until
+    try:
+        limit = int(headers.get("x-ratelimit-limit") or 0)
+    except (TypeError, ValueError):
+        limit = 0
+    if limit > 0:
+        _ANILIST_MIN_INTERVAL = max(0.75, 60.0 / limit + 0.05)
+    try:
+        remaining = int(headers.get("x-ratelimit-remaining"))
+    except (TypeError, ValueError):
+        return
+    if remaining <= 1:
+        try:
+            wait = float(headers.get("x-ratelimit-reset")) - time.time()
+        except (TypeError, ValueError):
+            wait = 60.0
+        if 0 < wait <= 120:
+            _anilist_backoff_until = max(_anilist_backoff_until, time.monotonic() + wait + 1.0)
+
+
 def _anilist_set_backoff(headers) -> float:
     """Parse Retry-After from a 429 response and set the module-level backoff.
 
@@ -2405,7 +2430,19 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
                                      body_snippet=f"network: {type(e).__name__}: {e}")
 
     if r.status_code == 200:
+        from src.services import key_health
+        await key_health.accepted("tmdb")
         return r.json()
+
+    if r.status_code in (401, 403):
+        # TMDB codes 3/7/10/14: an invalid or suspended key (or the long
+        # Read Access Token pasted as the key). That says nothing about the
+        # title: an empty answer here stamped the whole library "not found"
+        # (API audit, 2026-12-03). No verdict; the bell says why.
+        from src.services import key_health
+        await key_health.refused("tmdb", f"HTTP {r.status_code}: {r.text[:120]}")
+        raise TMDBTransientError(r.status_code, retry_after_s=60.0, path=path,
+                                 body_snippet="key refused: " + r.text[:120])
 
     if r.status_code == 429 or 500 <= r.status_code < 600:
         # Honour Retry-After if present; else back off conservatively.
@@ -2420,8 +2457,8 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
         raise TMDBTransientError(r.status_code, retry_after_s=ra, path=path,
                                  body_snippet=r.text[:120])
 
-    # 4xx other than 429 — real "not found" / "bad request". Caller can
-    # interpret an empty result as "TMDB really doesn't have this".
+    # 404 (code 34) or another 4xx - a real "not found" / "bad request".
+    # Caller can interpret an empty result as "TMDB really doesn't have this".
     return {}
 
 
@@ -2584,16 +2621,19 @@ async def fetch_tmdb_full(tmdb_id: int, media_type: str = "movie") -> dict:
     """
     endpoint = "movie" if media_type in ("movie", "radarr") else "tv"
 
+    # One call instead of four: TMDB appends up to 20 sub-requests to a
+    # details call, and the answer is whole - four parallel calls could
+    # leave a profile without its credits for 90 days when one of them
+    # failed (API audit, 2026-12-03).
     async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
-        details, credits, keywords, ext_ids = await asyncio.gather(
-            _tmdb_get(client, f"/{endpoint}/{tmdb_id}", {"append_to_response": ""}),
-            _tmdb_get(client, f"/{endpoint}/{tmdb_id}/credits"),
-            _tmdb_get(client, f"/{endpoint}/{tmdb_id}/keywords"),
-            _tmdb_get(client, f"/{endpoint}/{tmdb_id}/external_ids"),
-        )
+        details = await _tmdb_get(client, f"/{endpoint}/{tmdb_id}",
+                                  {"append_to_response": "credits,keywords,external_ids"})
 
     if not details:
         return {}
+    credits = details.pop("credits", None) or {}
+    keywords = details.pop("keywords", None) or {}
+    ext_ids = details.pop("external_ids", None) or {}
 
     # Extract cast (top 8) and director
     cast = []
@@ -3153,6 +3193,7 @@ async def fetch_anilist_full(anilist_id: int) -> dict:
                 "https://graphql.anilist.co",
                 json={"query": ANILIST_QUERY, "variables": {"id": anilist_id}},
             )
+            _anilist_note(r.headers)
             if r.status_code == 429:
                 _anilist_set_backoff(r.headers)
                 return TRANSIENT          # throttled — not "no such id"
@@ -5006,6 +5047,7 @@ async def search_anilist_by_title(title: str, year: Optional[int] = None,
                 "https://graphql.anilist.co",
                 json={"query": ANILIST_SEARCH_QUERY, "variables": {"search": title}},
             )
+            _anilist_note(r.headers)
             if r.status_code == 429:
                 wait_s = _anilist_set_backoff(r.headers)
                 logger.info("AniList 429 for '%s' — skipping (backed off %.0fs)", title, wait_s)
@@ -5124,6 +5166,9 @@ async def anilist_candidates(title: str, limit: int = 6) -> list[dict]:
                 "https://graphql.anilist.co",
                 json={"query": ANILIST_SEARCH_QUERY, "variables": {"search": title}},
             )
+        _anilist_note(r.headers)
+        if r.status_code == 429:
+            _anilist_set_backoff(r.headers)
         if r.status_code != 200:
             return []
         media = r.json().get("data", {}).get("Page", {}).get("media") or []

@@ -42,7 +42,11 @@ PAYLOADS = {
 
 
 async def fake_tmdb_get(client, path, params=None):
-    return PAYLOADS.get(path, {})
+    # As TMDB answers append_to_response: each sub-request under its own key.
+    out = dict(PAYLOADS.get(path, {}))
+    for sub in filter(None, ((params or {}).get("append_to_response") or "").split(",")):
+        out[sub] = PAYLOADS.get(f"{path}/{sub}", {})
+    return out
 
 
 me._tmdb_get = fake_tmdb_get
