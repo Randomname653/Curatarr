@@ -104,7 +104,9 @@ def _voice(db, uid: int) -> str:
 
 def _generate(args, system: str, prompt: str) -> str:
     r = httpx.post(f"{args.ollama}/api/chat", timeout=300, json={
-        "model": args.model, "stream": False, "keep_alive": "10m",
+        # think off, as the app's curator_options sends it: with thinking on the
+        # model spent all 800 tokens reasoning and 5 of 9 replies came back empty
+        "model": args.model, "stream": False, "keep_alive": "10m", "think": False,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         "options": {"temperature": 0.85, "num_predict": 800, "num_ctx": 8192, "num_gpu": 99}})
     r.raise_for_status()
