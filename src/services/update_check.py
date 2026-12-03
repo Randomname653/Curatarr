@@ -184,8 +184,11 @@ async def _get(client, path: str) -> dict:
     r = await client.get(f"{API}{path}", headers={"Accept": "application/vnd.github+json",
                                                   "X-GitHub-Api-Version": "2022-11-28",
                                                   "User-Agent": USER_AGENT})
-    if r.status_code in (403, 429) and (r.headers.get("x-ratelimit-remaining") == "0"
-                                        or r.headers.get("retry-after")):
+    if r.status_code == 429 or (r.status_code == 403 and (
+            r.headers.get("x-ratelimit-remaining") == "0" or r.headers.get("retry-after")
+            or "rate limit" in r.text.lower())):
+        # A secondary limit can come without either header: GitHub asks for
+        # at least a minute then (API audit review, 2026-12-03).
         # Asking again before the reset only counts against the next hour
         # (API audit, 2026-12-03).
         try:

@@ -185,13 +185,21 @@ async def fetch_artist_popularity(artist_mbid: str,
         log_topup_failure(logger, "[listenbrainz]", artist_mbid, e)
         return None
 
-    if r.status_code == 404:
-        # Unknown MBID is a definitive answer, not an outage.
+    if r.status_code in (400, 404):
+        # An unknown (404) or malformed (400) MBID is a definitive answer,
+        # not an outage; a 400 was retried on every pass.
         await _set({}, _NEGATIVE_TTL_DAYS)
         return {}
+    if r.status_code == 401:
+        # The token was refused: the bell says so (API audit review, 2026-12-03).
+        from src.services import key_health
+        await key_health.refused("listenbrainz", "HTTP 401: the token was refused")
+        return None
     if r.status_code != 200:
         logger.debug("[listenbrainz] HTTP %s for %s", r.status_code, artist_mbid)
         return None
+    from src.services import key_health
+    await key_health.accepted("listenbrainz")
     try:
         entries = r.json()
     except ValueError:

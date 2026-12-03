@@ -224,4 +224,19 @@ asyncio.run(ask())
 check("... and the next check asks nobody", gh["n"] == 1)
 uc._gh_rest_until = 0.0
 
+
+def github_secondary(request):
+    return httpx.Response(403, json={"message": "You have exceeded a secondary rate limit."})
+
+
+async def ask_secondary():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(github_secondary)) as c:
+        try:
+            await uc._get(c, "/repos/x/y/commits/main")
+        except Exception:  # noqa: BLE001 - only the rest it sets matters
+            pass
+asyncio.run(ask_secondary())
+check("a secondary limit without headers rests at least a minute", 55 < uc._gh_rest_until - time.time() <= 61)
+uc._gh_rest_until = 0.0
+
 check.done()

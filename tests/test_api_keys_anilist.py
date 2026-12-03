@@ -285,6 +285,15 @@ try:
 except httpx.HTTPError:
     raised = True
 check("a 200 that is only errors raises (not 'no opening')", raised)
+gql["body"] = {"errors": [{"message": "Internal Server Error"}], "data": {"filterAnimeByExternalSite": None}}
+try:
+    run(post())
+    raised = False
+except httpx.HTTPError:
+    raised = True
+check("errors beside a data block of nulls raise too", raised)
+gql["body"] = {"errors": [{"message": "one field failed"}], "data": {"x": [1], "y": None}}
+check("errors beside real data: the data is read", run(post())["data"]["x"] == [1])
 gql["body"] = {"data": {"x": []}}
 check("a 200 with data is read", run(post()) == {"data": {"x": []}})
 gql.update(status=404, body={"errors": [{"message": "Not Found."}]})

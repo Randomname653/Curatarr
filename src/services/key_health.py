@@ -37,7 +37,7 @@ SERVICES = {
     "mal": ("MyAnimeList", "Anime miss their MyAnimeList scores and rankings."),
     "fanart": ("fanart.tv", "Wrap-Up slides miss their backdrops and logos."),
     "opensubtitles": ("OpenSubtitles", "Subtitle signals for the curator are not read."),
-    "listenbrainz": ("ListenBrainz", "Listens are not sent and popularity is not read."),
+    "listenbrainz": ("ListenBrainz", "Artist popularity from ListenBrainz is not read."),
     "soulsync": ("SoulSync", "Music profiles and wishes do not reach SoulSync."),
     "shoko": ("Shoko", "Watched anime episodes are not sent to Shoko."),
     "plex": ("Plex", "New plays, ratings and watch status don't arrive."),

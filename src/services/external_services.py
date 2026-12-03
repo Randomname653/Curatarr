@@ -59,7 +59,7 @@ SERVICES: list = [
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
      "guard": ["graphql.anilist.co", "s4.anilist.co"],
      "hosts": ["graphql.anilist.co", "s4.anilist.co"],
-     "terms_url": 'https://anilist.gitbook.io/anilist-apiv2-docs/docs/guide/terms-of-use', "attribution": 'No notice required; non-commercial use.', "support_url": None},
+     "terms_url": 'https://docs.anilist.co/guide/terms-of-use', "attribution": 'No notice required; non-commercial use.', "support_url": None},
     {"id": "myanimelist", "name": "MyAnimeList", "site": "https://myanimelist.net", "logo": "myanimelist",
      "group": "anime",
      "purpose": "Scores, rank, popularity and the content rating; genres and studios where AniList has none; "

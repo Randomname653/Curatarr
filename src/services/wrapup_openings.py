@@ -149,7 +149,11 @@ async def _post(client, url, body, on_429=None, on_headers=None):
             return {}
         r.raise_for_status()
         data = r.json()
-        if isinstance(data, dict) and data.get("errors") and not data.get("data"):
+        # Errors with nothing beside them - no data, or every field null
+        # ({"data": {"filterAnimeByExternalSite": null}}) - are no answer.
+        got = data.get("data") if isinstance(data, dict) else None
+        if isinstance(data, dict) and data.get("errors") and not (
+                isinstance(got, dict) and any(v is not None for v in got.values())):
             raise httpx.HTTPError(f"GraphQL errors from {r.url.host}: {str(data['errors'])[:120]}")
         return data
     finally:

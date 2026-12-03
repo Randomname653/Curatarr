@@ -58,7 +58,7 @@ SoulSync) are not listed: they are yours.
 - **Key:** none
 - **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
 - **Attribution:** No notice required; non-commercial use.
-- **Terms:** https://anilist.gitbook.io/anilist-apiv2-docs/docs/guide/terms-of-use
+- **Terms:** https://docs.anilist.co/guide/terms-of-use
 
 ### [MyAnimeList](https://myanimelist.net)
 
