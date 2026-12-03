@@ -16,7 +16,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Movie and series metadata, posters, credits, reviews; scene stills in the Wrap-Up.
 - **Sends:** A title and its year when searching, otherwise the TMDB/TVDB/IMDb id; the API key.
 - **Key:** `TMDB_API_KEY` ([get one](https://www.themoviedb.org/settings/api))
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Kept:** Answers at most 6 months: refreshed before then, as TMDB's terms ask.
 - **Attribution:** This product uses the TMDB API but is not endorsed or certified by TMDB. (TMDB's terms ask for this notice and its logo, limit caching to 6 months, bar derivatives and AI use of TMDB content, and treat a chatbot over it as commercial: your own key, your own terms. Where OMDb has a plot, the curator reads that one.)
 - **Terms:** https://www.themoviedb.org/api-terms-of-use
@@ -26,7 +26,7 @@ SoulSync) are not listed: they are yours.
 - **For:** IMDb rating, awards, Rotten Tomatoes and Metascore; the plot the curator reads first.
 - **Sends:** The IMDb id; the API key.
 - **Key:** `OMDB_API_KEY` ([get one](https://www.omdbapi.com/apikey.aspx))
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Kept:** Answers 90 days; the title's profile until its sources change.
 - **Attribution:** Content CC BY-NC 4.0 (credit OMDb, keep it non-commercial); not affiliated with IMDb.
 - **Terms:** https://www.omdbapi.com/legal.htm
@@ -37,7 +37,7 @@ SoulSync) are not listed: they are yours.
 - **For:** What a title is known for (the curator's significance evidence); ids and studios.
 - **Sends:** A title with its year as a search, or the IMDb id.
 - **Key:** none
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Attribution:** Wikipedia text is CC BY-SA 4.0 (credit with a link to the article); Wikidata is CC0.
 - **Terms:** https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content
 - **Support the project:** https://donate.wikimedia.org/
@@ -47,7 +47,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Posters and pictures your Sonarr and Radarr point to, through Curatarr's image proxy.
 - **Sends:** Nothing but the image's address, which Sonarr or Radarr gave.
 - **Key:** none
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 
 ## Anime
 
@@ -56,7 +56,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Anime metadata and the anime id spine; characters in the Wrap-Up.
 - **Sends:** An anime's title as a search, otherwise its AniList id.
 - **Key:** none
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Attribution:** No notice required; non-commercial use.
 - **Terms:** https://docs.anilist.co/guide/terms-of-use
 
@@ -65,7 +65,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Scores, rank, popularity and the content rating; genres and studios where AniList has none; the synopsis only when no other source has a text.
 - **Sends:** An anime's title as a search, otherwise its MAL id; your own client id.
 - **Key:** `MAL_CLIENT_ID` ([get one](https://myanimelist.net/apiconfig))
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Kept:** Answers 90 days; scores in the title's profile until its sources change.
 - **Attribution:** Its API agreement: one client id per application, never shared; no altering MyAnimeList's content (so its synopsis is a last resort); a privacy policy (docs/PRIVACY.md); tell MyAnimeList when you publish an application.
 - **Terms:** https://myanimelist.net/static/apiagreement.html
@@ -75,7 +75,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Which TVDB, AniDB, AniList and MAL ids are the same anime.
 - **Sends:** Nothing: both lists are downloaded whole.
 - **Key:** none
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Kept:** The local copies, refreshed weekly; switched off, the copy on disk stays in use.
 - **Attribution:** Contains information from anime-offline-database (manami-project, continued by cedya77), made available under the ODbL 1.0; its contents under the DbCL 1.0.
 
@@ -86,7 +86,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Music ids, genres and band members; album art (Cover Art Archive).
 - **Sends:** An artist's or album's name as a search, otherwise its MusicBrainz id.
 - **Key:** none
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Attribution:** Core data CC0; tags and ratings CC BY-NC-SA 3.0, credit MusicBrainz.
 - **Terms:** https://musicbrainz.org/doc/About/Data_License
 - **Support the project:** https://metabrainz.org/donate
@@ -96,7 +96,7 @@ SoulSync) are not listed: they are yours.
 - **For:** How widely an artist's albums are listened to (curator evidence).
 - **Sends:** An artist's MusicBrainz id; your ListenBrainz token.
 - **Key:** `LISTENBRAINZ_TOKEN` ([get one](https://listenbrainz.org/settings/))
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Support the project:** https://metabrainz.org/donate
 
 ### [Last.fm](https://www.last.fm)
@@ -104,7 +104,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Off unless you switch it on: music tags and similar artists, and genres MusicBrainz has none for.
 - **Sends:** Artist, album and track names - for tracks from an imported listening history too; the API key. Never who listened or when.
 - **Key:** `LASTFM_API_KEY` ([get one](https://www.last.fm/api/account/create))
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`), off until you switch it on
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`), off until you switch it on
 - **Kept:** Answers temporarily; at most 2 requests a second and a monthly budget (LASTFM_MONTHLY_BUDGET).
 - **Attribution:** Powered by AudioScrobbler and Last.fm (credit with a link back). Its terms (2026) need an active Last.fm Pro account, allow personal non-commercial use only, a temporary cache of at most 50 MB with no permanent copy, no images, at most 2 requests a second and 50,000 a month, no AI training, and deleting what was kept when you stop. Hence off by default.
 - **Terms:** https://www.last.fm/api/tos
@@ -114,7 +114,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Artist pictures on cards, for artists your library has none for.
 - **Sends:** An artist's name or Deezer id.
 - **Key:** none
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Kept:** Nothing: pictures pass through, never stored, not kept by the browser.
 - **Attribution:** Its terms (27 October 2026): private non-commercial use, no local copy of any content, no use with AI systems; Curatarr shows its pictures and never gives them to the curator.
 - **Terms:** https://developers.deezer.com/termsofuse
@@ -124,7 +124,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Music styles (sub-genres), looked up offline.
 - **Sends:** Nothing: the dump is downloaded whole.
 - **Key:** none
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Attribution:** The data dumps are CC0.
 
 ## Subtitles
@@ -134,7 +134,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Dialogue lines for the curator when a title has no subtitle file.
 - **Sends:** The IMDb id with season and episode, the languages; Curatarr's app key and your own OpenSubtitles login.
 - **Key:** `OPENSUBTITLES_USERNAME` ([get one](https://www.opensubtitles.com))
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Kept:** The figures (words per minute, quiet stretches), not the subtitle file.
 - **Attribution:** Data sourced from OpenSubtitles.com — not affiliated with or endorsed by OpenSubtitles. One app key for Curatarr (their rule); each user signs in with their own account and downloads on its quota (20 a day free, more with VIP). Curatarr counts against OPENSUBTITLES_DAILY_BUDGET and stops first. No training on subtitles.
 - **Terms:** https://opensubtitles.stoplight.io/docs/opensubtitles-api/f43c0749230b3-terms-of-use-for-integrators
@@ -157,7 +157,7 @@ SoulSync) are not listed: they are yours.
 - **For:** The Wrap-Up's pictures: an artist's wide background and logo; a series' or film's logo and background; a series' characters as drawn.
 - **Sends:** The artist's MusicBrainz id, a series' TheTVDB id or a film's TMDB id; your fanart.tv key (personal or project), in a header.
 - **Key:** `FANART_API_KEY` ([get one](https://fanart.tv/get-an-api-key/))
-- **Off:** a tick in Settings → Integrations (`DISABLED_SERVICES`)
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Kept:** The image addresses a week, in memory; the pictures in the image cache like every poster.
 - **Attribution:** Its terms ask no notice. The images' copyright stays with their owners: shown only on the household's own screens, never in a shared slide picture (those carry text only).
 

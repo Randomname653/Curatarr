@@ -1878,6 +1878,12 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .ext-row .wiz-logo { width: 20px; height: 20px; }
 .ext-links a { color: var(--text2); }
 .ext-links a.t-amber { color: var(--amber); }
+/* Settings → Integrations: one block per service or program, its switch in
+   the head; switched off, the rest of the block steps back. */
+.int-block .panel-item-title { align-items: center; }
+.int-block .wiz-logo { margin-right: 0; }
+.int-block.is-off .int-block-body { opacity: .55; }
+.int-block.is-off .int-block-body:focus-within { opacity: 1; }
 /* The shelf: every written story of a named period, newest first, one row
    that scrolls sideways on a phone (wrapup.js _shelf). */
 .wu-shelf { margin-bottom: 14px; }
