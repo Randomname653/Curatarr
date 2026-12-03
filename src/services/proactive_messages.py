@@ -52,6 +52,7 @@ from src.services.series_progress import (
     normalize_title,
 )
 from src.services.viewing_sessions import episode_id, rhythm as _viewing_rhythm
+from src.services.genre_families import genre_keys
 from src.services.user_time import server_zone, to_local, to_utc, user_zone_by_id
 from src.services.http_client import tls_context
 
@@ -70,6 +71,13 @@ _TRIGGER_COOLDOWN_DAYS = 1
 # verification-question >=10 floor — this is for genuinely-obsessive
 # replays ("hundreds of plays" territory), not just a song you liked.
 _TRACK_OBSESSION_THRESHOLD = 50
+# The history the detectors read: all of the last 120 days (a heavy
+# listener's 120 days: ~14,000 rows), then older films and shows.
+_HISTORY_DAYS = 120
+_HISTORY_ROWS = 20000
+_OLDER_VIDEO_ROWS = 3000
+# A stretch from the play digest counts as left after this long without a play.
+PHASE_ENDED_DAYS = 180
 
 # System prompt template — the language directive is filled in per call so
 # proactive nudges arrive in the same language the user has been chatting in.
@@ -121,6 +129,21 @@ def _to_dicts(entries) -> list[dict]:
         row["rating"] = getattr(e, "rating", None)
         out.append(row)
     return out
+
+
+def _subject_of(e: dict) -> str:
+    """What a row is about: its series or artist, else its title. A credit
+    for several artists ("A;B") counts under the first."""
+    s = (e.get("series_title") or e.get("title") or "").strip()
+    return s.split(";")[0].strip() or s
+
+
+def _on(dt: Optional[datetime], now: datetime) -> str:
+    """A play's date for the facts: the day and how long ago."""
+    if not dt:
+        return "an unknown day"
+    days = max(0, (now - dt).days)
+    return f"{dt:%Y-%m-%d} ({'today' if days == 0 else f'{days} days ago'})"
 
 
 def _completion_rate(e: dict) -> float:
@@ -522,188 +545,364 @@ def detect_track_obsession(user_id: int,
 
 
 def detect_genre_absence(entries: list[dict], now: datetime,
-                         asked_subjects: dict | None = None) -> Optional[dict]:
-    """Loved genre (top-5 historically) not seen in 30+ days - while its
-    own kind of media WAS played. A genre only counts as gone when its
-    music, films or shows went on without it: when no music arrived at all
-    (a Spotify import not repeated, a player Plex does not see), its genres
-    are not absent, the source is quiet (Electronic "silent for thirty
-    days" after six weeks without one music play, 2026-11-14)."""
+                         asked_subjects: dict | None = None,
+                         digest: dict | None = None) -> Optional[dict]:
+    """A genre the user played steadily - 10+ plays from 3+ artists or
+    titles before the last 30 days - with nothing of it since, while its own
+    kind of media went on (a quiet source is no absence: Electronic "silent
+    for thirty days" after six weeks without one music play, 2026-11-14).
+
+    Compared by family (services/genre_families): techno all month left
+    "Electronic" silent by name, and "Latin" with 3 plays was a loved genre
+    gone (2026-11). The facts name what carried it, the last play and what
+    played instead, so the message has something to say besides a guess.
+    With the play digest (services/play_digest) the totals are the whole
+    history's, not the 120 days loaded."""
     if not entries:
         return None
-
-    # One pass counts overall frequency AND collects the recent set
-    # (Jules PR #19) — the split-and-strip work per row happens once
-    # instead of twice over a multi-year history.
-    genre_counter: Counter = Counter()
-    recent_genres: set = set()
-    genre_kinds: dict = {}            # genre -> the media types that carry it
-    recent_kinds: set = set()         # media types with any play in the window
-    cutoff_30d = now - timedelta(days=30)
+    cutoff = now - timedelta(days=30)
+    total: Counter = Counter()
+    subjects: dict = {}               # family -> Counter(subject)
+    last: dict = {}                   # family -> newest play before the window
+    kinds: dict = {}                  # family -> media types that carried it
+    recent_keys: set = set()
+    recent_kinds: set = set()
+    recent_mix: Counter = Counter()   # (kind, family) played in the window
+    recent_subjects: set = set()
     for e in entries:
-        viewed_at = e.get("viewed_at")
-        is_recent = viewed_at and viewed_at >= cutoff_30d
-        kind = e.get("media_type") or ""
-        if is_recent:
-            recent_kinds.add(kind)
-        genres = e.get("genres")
-        if not genres:
+        t = e.get("viewed_at")
+        if not t:
             continue
-        for g in genres.split(","):
-            g = g.strip()
-            if g:
-                genre_counter[g] += 1
-                genre_kinds.setdefault(g, set()).add(kind)
-                if is_recent:
-                    recent_genres.add(g)
+        kind = e.get("media_type") or ""
+        keys = genre_keys(e.get("genres"))
+        if t >= cutoff:
+            recent_kinds.add(kind)
+            recent_keys |= keys
+            recent_subjects.add(_subject_of(e))
+            for k in keys:
+                recent_mix[(kind, k)] += 1
+            continue
+        for k in keys:
+            total[k] += 1
+            subjects.setdefault(k, Counter())[_subject_of(e)] += 1
+            last[k] = max(last.get(k, t), t)
+            kinds.setdefault(k, set()).add(kind)
 
-    if not genre_counter:
-        return None
-
-    for genre, total in genre_counter.most_common(5):
-        if genre not in recent_genres and genre_kinds.get(genre, set()) & recent_kinds:
-            if _subject_asked(asked_subjects, "genre_absence", genre, days=30, now=now):
-                continue
-            return {
-                "type": "genre_absence",
-                "genre": genre,
-                "total_watched": total,
-                "days_absent": 30,
-            }
+    fams = {k: {"plays": n, "subjects": len(subjects[k]), "top": subjects[k].most_common(3),
+                "last": last[k], "kinds": kinds[k]} for k, n in total.items()}
+    if digest and digest.get("families"):
+        fams = {k: {"plays": f["plays"], "subjects": f["subjects"], "top": f["top"],
+                    "last": datetime.fromisoformat(f["last"]), "kinds": set(f["kinds"])}
+                for k, f in digest["families"].items()}
+    for genre, f in sorted(fams.items(), key=lambda kv: kv[1]["plays"], reverse=True)[:5]:
+        n = f["plays"]
+        if genre in recent_keys or n < 10 or f["subjects"] < 3:
+            continue
+        if not f["kinds"] & recent_kinds:
+            continue
+        # Its artists still playing under other tags is no gap: a language
+        # tag with tens of thousands of plays was "gone" while its top artists played on
+        # (an older source tagged them so, 2026-12-03).
+        if any(s in recent_subjects for s, _c in f["top"]):
+            continue
+        if _subject_asked(asked_subjects, "genre_absence", genre, days=60, now=now):
+            continue
+        top = ", ".join(f"{s} ({c})" for s, c in f["top"])
+        instead = [k for (kd, k), _c in recent_mix.most_common() if kd in f["kinds"]][:2]
+        facts = [f"{n} plays of {genre} from {f['subjects']} artists or titles, most of them: {top}",
+                 f"the last one on {_on(f['last'], now)}, nothing of it since"]
+        if instead:
+            facts.append("what they played since instead: " + ", ".join(instead))
+        return {
+            "type": "genre_absence",
+            "genre": genre,
+            "total_watched": n,
+            "days_absent": (now - f["last"]).days,
+            "facts": facts,
+        }
     return None
 
 
 def detect_low_completion(entries: list[dict], now: datetime,
                           asked_subjects: dict | None = None) -> Optional[dict]:
-    """3+ shows dropped with <30% completion in the last 60 days — and at
-    least one of them not asked about within 30 days, or it is the same
-    question again (nine times in three weeks, 2026-09)."""
-    cutoff = now - timedelta(days=60)
-    dropped = []
-    seen_series: set = set()
+    """Two or more shows or films started and left: a series with one or
+    two episodes, or a film stopped before 30%, last played 14 to 90 days
+    ago and not picked up since. Read per row, one episode stopped early
+    made a long run "dropped", and the same three anime came back in every
+    message (2026-09/10); a title asked about stays out for 90 days."""
+    lo, hi = now - timedelta(days=90), now - timedelta(days=14)
+    by_title: dict = {}
     for e in entries:
-        if e["media_type"] not in ("show", "anime", "movie"):
+        if e["media_type"] not in ("show", "anime", "movie") or not e["viewed_at"]:
             continue
-        if not (e["viewed_at"] and e["viewed_at"] >= cutoff):
+        by_title.setdefault((_subject_of(e), e["media_type"]), []).append(e)
+    def _since(title: str, after) -> str:
+        # "nineteen days of nothing" reads true only if other things were watched
+        others = {_subject_of(r) for r in entries if r["viewed_at"] and r["viewed_at"] > after
+                  and r["media_type"] in ("show", "anime", "movie") and _subject_of(r) != title}
+        return (f"; since then {len(others)} other shows or films watched" if others
+                else "; nothing else watched since either")
+
+    dropped = []
+    for (title, kind), rows in by_title.items():
+        newest = max(r["viewed_at"] for r in rows)
+        if not lo <= newest <= hi:
             continue
-        rate = _completion_rate(e)
-        if rate < 0.3:
-            key = e["series_title"] or e["title"]
-            if key not in seen_series:
-                seen_series.add(key)
-                dropped.append({"title": key, "rate": round(rate, 2), "media_type": e["media_type"]})
-
-    if len(dropped) >= 3:
-        if all(_subject_asked(asked_subjects, "low_completion", d["title"], days=30, now=now) for d in dropped):
-            return None
-        return {
-            "type": "low_completion",
-            "dropped": dropped[:5],
-            "count": len(dropped),
-        }
-    return None
-
-
-def detect_history_deep_dive(entries: list[dict], now: datetime,
-                             asked_subjects: dict | None = None) -> Optional[dict]:
-    """Pick a random memorable item from history older than 60 days.
-
-    Skips subjects already reflected on (series gated by progress, movies/music
-    one-and-done) so the curator rotates to fresh memories instead of dredging
-    up the same title. NOTE: ``completed`` here is per-row (a single finished
-    episode), so for a series this means "an episode they finished long ago", NOT
-    "they finished the series" — the progress phrase attached at send time keeps
-    the LLM from assuming an ending.
-    """
-    old = [e for e in entries
-           if e["viewed_at"] and e["viewed_at"] < now - timedelta(days=60)]
-    if not old:
+        if _subject_asked(asked_subjects, "low_completion", title, days=90, now=now):
+            continue
+        if kind == "movie":
+            rate = max(_completion_rate(r) for r in rows)
+            if rate >= 0.3:
+                continue
+            fact = (f"\"{title}\" (film): stopped at {round(rate * 100)}%, on {_on(newest, now)}"
+                    + _since(title, newest))
+        else:
+            episodes = {(r.get("season"), r.get("episode")) for r in rows}
+            if len(episodes) > 2:
+                continue
+            fact = (f"\"{title}\" ({kind}): {len(episodes)} episode{'s' if len(episodes) != 1 else ''} "
+                    f"watched, the last on {_on(newest, now)}" + _since(title, newest))
+        dropped.append((newest, {"title": title, "media_type": kind}, fact))
+    if len(dropped) < 2:
         return None
-
-    # Prefer highly rewatched or completed items
-    completed = [e for e in old if e.get("completed") or _completion_rate(e) >= 0.9]
-    pool = completed if completed else old
-
-    def _covered(e: dict) -> bool:
-        key = e["series_title"] or e["title"]
-        if e["media_type"] in ("show", "anime"):
-            return _series_recently_covered(key, entries, asked_subjects)
-        return _titled_recently_covered(key, asked_subjects)
-
-    pool = [e for e in pool if not _covered(e)]
-    if not pool:
-        return None
-
-    pick = random.choice(pool[:100])
+    dropped.sort(key=lambda d: d[0], reverse=True)
     return {
-        "type": "history_deep_dive",
-        "title": pick["series_title"] or pick["title"],
-        "media_type": pick["media_type"],
-        "viewed_at": pick["viewed_at"].isoformat() if pick["viewed_at"] else None,
-        "genres": pick.get("genres", ""),
+        "type": "low_completion",
+        "dropped": [d[1] for d in dropped[:3]],
+        "count": len(dropped),
+        "facts": [d[2] for d in dropped[:3]],
     }
 
 
-def detect_new_genre(entries: list[dict], now: datetime,
-                     asked_subjects: dict | None = None) -> Optional[dict]:
-    """A genre appears in last 30d that wasn't in prior 90d history."""
-    cutoff_recent = now - timedelta(days=30)
-    cutoff_prior_start = now - timedelta(days=120)
-    cutoff_prior_end = now - timedelta(days=30)
+def detect_history_deep_dive(entries: list[dict], now: datetime,
+                             asked_subjects: dict | None = None, rng=random,
+                             digest: dict | None = None) -> Optional[dict]:
+    """Something the user was into more than 60 days ago and has not played
+    since: an artist with five or more plays then, a series with three or
+    more episodes, a film they finished. The facts say how much and when,
+    so the message asks about that stretch instead of "do you still think
+    about it?" over a single old play (2026-11).
 
-    recent_genres: Counter = Counter()
-    prior_genres: set = set()
-
+    Skips subjects already reflected on (series gated by progress, movies/music
+    one-and-done) so the curator rotates to fresh memories instead of dredging
+    up the same title. With the play digest (services/play_digest) the
+    stretches come from the whole history: "N plays from 2021-02 to
+    2022-11, most in 2022-05", not just what the 120 days loaded hold."""
+    cutoff = now - timedelta(days=60)
+    played_since: set = set()
+    then: dict = {}                   # (subject, kind) -> rows before the cutoff
     for e in entries:
         t = e["viewed_at"]
         if not t:
             continue
-        for g in (e.get("genres") or "").split(","):
-            g = g.strip().lower()
-            if not g:
-                continue
-            if t >= cutoff_recent:
-                recent_genres[g] += 1
-            elif cutoff_prior_start <= t < cutoff_prior_end:
-                prior_genres.add(g)
+        key = (_subject_of(e), e["media_type"])
+        if t >= cutoff:
+            played_since.add(key)
+        else:
+            then.setdefault(key, []).append(e)
 
-    for genre, count in recent_genres.most_common():
-        if count >= 3 and genre not in prior_genres:
-            if _subject_asked(asked_subjects, "new_genre", genre, days=30, now=now):
-                continue
-            return {"type": "new_genre", "genre": genre, "count": count}
+    def _covered(subject: str, kind: str) -> bool:
+        if kind in ("show", "anime"):
+            return _series_recently_covered(subject, entries, asked_subjects)
+        return _titled_recently_covered(subject, asked_subjects)
+
+    if digest and digest.get("phases"):
+        # Over the whole history a stretch has ended after half a year: an
+        # artist played for ten years and paused for two months has not
+        # been left (2026-12-03, the bench's first pass).
+        ended = now - timedelta(days=PHASE_ENDED_DAYS)
+        phases = [ph for ph in digest["phases"]
+                  if (ph["subject"], ph["kind"]) not in played_since
+                  and datetime.fromisoformat(ph["last"]) < ended
+                  and not _covered(ph["subject"], ph["kind"])]
+        if phases:
+            ph = rng.choice(phases[:20])
+            last = datetime.fromisoformat(ph["last"])
+            span = f"{ph['first']} to {ph['until']}" if ph["first"] != ph["until"] else f"in {ph['first']}"
+            if ph["kind"] == "music":
+                fact = f"{ph['plays']} plays {span}" + (
+                    f", most in {ph['peak']} ({ph['peak_plays']})" if ph["first"] != ph["until"] else "")
+            elif ph["kind"] == "movie":
+                fact = f"watched {ph['plays']} time{'s' if ph['plays'] != 1 else ''}, the last on {last:%Y-%m-%d}"
+            else:
+                fact = f"{ph['episodes']} episodes {span}"
+            return {
+                "type": "history_deep_dive",
+                "title": ph["subject"],
+                "media_type": ph["kind"],
+                "viewed_at": ph["last"],
+                "genres": "",
+                "facts": [fact, f"nothing of it since ({(now - last).days} days)"],
+            }
+
+    pool = []
+    for (subject, kind), rows in then.items():
+        if not subject or (subject, kind) in played_since:
+            continue
+        if kind == "music":
+            enough = len(rows) >= 5
+        elif kind in ("show", "anime"):
+            enough = len({(r.get("season"), r.get("episode")) for r in rows}) >= 3
+        else:
+            enough = any(r.get("completed") or _completion_rate(r) >= 0.9 for r in rows)
+        if enough and not _covered(subject, kind):
+            pool.append((len(rows), subject, kind, rows))
+    if not pool:
+        return None
+    pool.sort(key=lambda p: p[0], reverse=True)
+    _n, subject, kind, rows = rng.choice(pool[:20])
+    first = min(r["viewed_at"] for r in rows)
+    newest = max(r["viewed_at"] for r in rows)
+    unit = {"music": "plays", "movie": "views"}.get(kind, "episodes")
+    count = (len({(r.get("season"), r.get("episode")) for r in rows})
+             if kind in ("show", "anime") else len(rows))
+    span = (f"{count} {unit} between {first:%Y-%m-%d} and {newest:%Y-%m-%d}"
+            if (newest - first).days >= 1 else f"{count} {unit} on {first:%Y-%m-%d}")
+    genres = next((r.get("genres") for r in rows if r.get("genres")), "")
+    return {
+        "type": "history_deep_dive",
+        "title": subject,
+        "media_type": kind,
+        "viewed_at": newest.isoformat(),
+        "genres": genres or "",
+        "facts": [span, f"nothing of it since ({(now - newest).days} days)"],
+    }
+
+
+def detect_new_genre(entries: list[dict], now: datetime,
+                     asked_subjects: dict | None = None,
+                     digest: dict | None = None) -> Optional[dict]:
+    """A genre family three or more different artists or titles brought
+    into the last 30 days, with no play of it in the 90 days before.
+
+    By leaf tag and by plays, four plays of one album were a "new genre"
+    nearly every day ("rock (indie / alternative)" in a library full of
+    rock), and the model got no titles: it invented one or wrote
+    "[INSERT TITLE]" (2026-11). Now by family (services/genre_families),
+    by distinct subjects, and the facts name them."""
+    cutoff_recent = now - timedelta(days=30)
+    cutoff_prior_start = now - timedelta(days=120)
+    recent: dict = {}                 # family -> Counter(subject)
+    prior: set = set()
+    for e in entries:
+        t = e["viewed_at"]
+        if not t or t < cutoff_prior_start:
+            continue
+        keys = genre_keys(e.get("genres"))
+        if t >= cutoff_recent:
+            for k in keys:
+                recent.setdefault(k, Counter())[_subject_of(e)] += 1
+        else:
+            prior |= keys
+
+    for genre, subjects in sorted(recent.items(), key=lambda kv: len(kv[1]), reverse=True):
+        if genre in prior or len(subjects) < 3:
+            continue
+        if _subject_asked(asked_subjects, "new_genre", genre, days=90, now=now):
+            continue
+        top = ", ".join(f"{s} ({c})" for s, c in subjects.most_common(3))
+        return {
+            "type": "new_genre",
+            "genre": genre,
+            "count": sum(subjects.values()),
+            "facts": [f"{len(subjects)} different artists or titles of {genre} in the last 30 days, "
+                      f"none in the 90 days before",
+                      f"played most: {top}"],
+        }
+    return _genre_return(entries, now, asked_subjects, digest)
+
+
+_RETURN_QUIET_PLAYS = 12      # the eleven months before: about one play a month at most
+
+
+def _genre_return(entries: list[dict], now: datetime, asked_subjects: dict | None,
+                  digest: dict | None) -> Optional[dict]:
+    """A genre tag that was big once and nearly silent for a year, played
+    again this month (play_digest's ``dormant``): for a member who plays
+    every family every month, the return is what reads as news."""
+    dormant = (digest or {}).get("dormant") or {}
+    if not dormant:
+        return None
+    recent: dict = {}
+    for e in entries:
+        if not e["viewed_at"] or e["viewed_at"] < now - timedelta(days=30):
+            continue
+        for leaf in {g.strip().lower() for g in (e.get("genres") or "").split(",")} - {""}:
+            if leaf in dormant:
+                recent.setdefault(leaf, Counter())[_subject_of(e)] += 1
+    for tag, subjects in sorted(recent.items(), key=lambda kv: sum(kv[1].values()), reverse=True):
+        n = sum(subjects.values())
+        if n < 3 or _subject_asked(asked_subjects, "new_genre", tag, days=90, now=now):
+            continue
+        d = dormant[tag]
+        if d["year"] - n > _RETURN_QUIET_PLAYS:
+            continue                  # it never went quiet: 16 a month is no pause
+        now_top = ", ".join(f"{s} ({c})" for s, c in subjects.most_common(3))
+        before = ", ".join(d.get("top") or []) or "various"
+        return {
+            "type": "new_genre",
+            "genre": tag,
+            "comeback": True,
+            "count": n,
+            "facts": [f"{tag}: {n} plays in the last 30 days: {now_top}",
+                      f"the year before that: {max(0, d['year'] - n)} plays",
+                      f"earlier: {d['plays'] - d['year']} plays, most by {before}"],
+        }
     return None
 
 
 def detect_night_owl(entries: list[dict], now: datetime,
-                     asked_subjects: dict | None = None) -> Optional[dict]:
-    # Watched something between 2 AM and 5 AM
+                     asked_subjects: dict | None = None,
+                     zone: Optional[tzinfo] = None) -> Optional[dict]:
+    """Plays between 1 and 5 at night, on the member's clock, on two or more
+    of the last seven nights. One play at 04:00 UTC (05:00 in Berlin, a
+    playlist running on) was enough before, and the message guessed at
+    insomnia (2026-11/12). The facts give the nights, the hour and what
+    played; what it means is the member's to say."""
+    zone = zone or server_zone()
     cutoff = now - timedelta(days=7)
-    recent = [e for e in entries if (e.get("last_viewed_at") or datetime.min) >= cutoff]
-
-    for e in recent:
-        view_time = e.get("last_viewed_at")
-        if view_time and 2 <= view_time.hour <= 5:
-            # Carry artist + media type: a bare music-track title ("Celebrity
-            # Skin") was meaningless in the message AND unresolvable in the
-            # follow-up chat — the curator had to admit it didn't know what
-            # it had flagged.
-            title = e.get("title") or "something"
-            mt = e.get("media_type")
-            artist = (e.get("series_title") or "").strip()
-            display = f"{artist} – {title}" if (mt == "music" and artist) else title
-            if _subject_asked(asked_subjects, "night_owl", display, days=30, now=now):
-                continue
-            verb = "listening to" if mt == "music" else "watching"
-            return {
-                "type": "night_owl",
-                "trigger_type": "night_owl",
-                "media_title": display,
-                "title": title,
-                "artist": artist or None,
-                "media_type": mt,
-                "context": f"Up late {verb} {display}",
-            }
+    nights: dict = {}                 # night (local date it began) -> its last play
+    by_subject: dict = {}             # artist / series / film -> Counter(what played)
+    rows: dict = {}                   # subject -> a row naming it
+    for e in entries:
+        t = e.get("last_viewed_at")
+        if not t or t < cutoff:
+            continue
+        local = to_local(t, zone)
+        if not 1 <= local.hour < 5:
+            continue
+        night = (local - timedelta(hours=5)).date()
+        nights[night] = max(nights.get(night, local), local)
+        # The subject is the artist or series: by track, the same artist came
+        # back three mornings running, one song at a time.
+        subject = _subject_of(e) or "something"
+        title = e.get("title") or subject
+        shown = f"{subject} – {title}" if e.get("media_type") == "music" and title != subject else title
+        by_subject.setdefault(subject, Counter())[shown] += 1
+        rows.setdefault(subject, e)
+    if len(nights) < 2:
+        return None
+    ranked = sorted(by_subject.items(), key=lambda kv: sum(kv[1].values()), reverse=True)
+    for subject, played in ranked:
+        if _subject_asked(asked_subjects, "night_owl", subject, days=30, now=now):
+            continue
+        e = rows[subject]
+        mt = e.get("media_type")
+        last = nights[max(nights)]
+        verb = "listening to" if mt == "music" else "watching"
+        top = ", ".join(f"{d} ({c})" for d, c in played.most_common(3))
+        return {
+            "type": "night_owl",
+            "trigger_type": "night_owl",
+            "media_title": subject,
+            "title": e.get("title") or subject,
+            "artist": subject if mt == "music" else None,
+            "media_type": mt,
+            "context": f"Up late {verb} {subject}",
+            "facts": [f"plays between 1 and 5 at night on {len(nights)} of the last 7 nights",
+                      f"the most recent: {last:%A} at {last:%H:%M}",
+                      f"played most then: {top}"],
+        }
     return None
 
 
@@ -720,18 +919,24 @@ def detect_genre_rut(entries: list[dict], now: datetime,
         return None
 
     genres_seen: set = set()
+    subjects: Counter = Counter()
     for e in recent:
         primary = (e.get("genres") or "").split(",")[0].strip().lower()
         if primary:
             genres_seen.add(primary)
+        subjects[_subject_of(e)] += 1
 
-    if len(genres_seen) == 1:
-        if _subject_asked(asked_subjects, "genre_rut", next(iter(genres_seen)), days=30, now=now):
+    # Ten episodes of one show are one title, not a run of a genre.
+    if len(genres_seen) == 1 and len(subjects) >= 4:
+        genre = next(iter(genres_seen))
+        if _subject_asked(asked_subjects, "genre_rut", genre, days=30, now=now):
             return None
         return {
             "type": "genre_rut",
-            "genre": next(iter(genres_seen)),
-            "count": len(recent),
+            "genre": genre,
+            "count": len(subjects),
+            "facts": [f"{len(subjects)} different titles in the last 14 days, all {genre}",
+                      "most watched: " + ", ".join(f"{s} ({c})" for s, c in subjects.most_common(3))],
         }
     return None
 
@@ -758,7 +963,10 @@ def detect_attention_deficit(entries: list[dict], now: datetime,
         titles = [e["series_title"] or e["title"] for e in dropped[:2]]
         if all(_subject_asked(asked_subjects, "attention_deficit", t, days=14, now=now) for t in titles):
             return None
-        return {"type": "attention_deficit", "titles": titles}
+        return {"type": "attention_deficit", "titles": titles,
+                "facts": [f"\"{e['series_title'] or e['title']}\": stopped at "
+                          f"{round(_completion_rate(e) * 100)}%, on {_on(e['viewed_at'], now)}"
+                          for e in dropped]}
     return None
 
 
@@ -1055,7 +1263,8 @@ def _run_all_triggers(entries: list[dict], now: datetime, user_id: int,
                       disabled: set[str] | None = None,
                       asked_subjects: dict | None = None,
                       last_fired: dict | None = None,
-                      rng=random, zone: Optional[tzinfo] = None) -> Optional[dict]:
+                      rng=random, zone: Optional[tzinfo] = None,
+                      digest: dict | None = None) -> Optional[dict]:
     """
     Run every trigger that is neither cooling down nor disabled by the user,
     then let _pick_trigger choose among the hits.
@@ -1087,11 +1296,11 @@ def _run_all_triggers(entries: list[dict], now: datetime, user_id: int,
         ("procrastinator",    lambda: detect_procrastinator(entries, now, asked_subjects)),
         ("genre_rut",         lambda: detect_genre_rut(entries, now, asked_subjects)),
         ("guilty_pleasure",   lambda: detect_guilty_pleasure(entries, now, asked_subjects)),
-        ("genre_absence",     lambda: detect_genre_absence(entries, now, asked_subjects)),
+        ("genre_absence",     lambda: detect_genre_absence(entries, now, asked_subjects, digest)),
         ("low_completion",    lambda: detect_low_completion(entries, now, asked_subjects)),
-        ("new_genre",         lambda: detect_new_genre(entries, now, asked_subjects)),
-        ("night_owl",         lambda: detect_night_owl(entries, now, asked_subjects)),
-        ("history_deep_dive", lambda: detect_history_deep_dive(entries, now, asked_subjects)),
+        ("new_genre",         lambda: detect_new_genre(entries, now, asked_subjects, digest)),
+        ("night_owl",         lambda: detect_night_owl(entries, now, asked_subjects, zone)),
+        ("history_deep_dive", lambda: detect_history_deep_dive(entries, now, asked_subjects, rng, digest)),
     ]
     hits = []
     for ttype, fn in candidates:
@@ -1150,12 +1359,6 @@ def _load_asked_subjects(user_id: int, limit: int = 400) -> dict:
     Most-recent message wins (``setdefault`` over a newest-first scan), so the
     stored milestone reflects the last position we asked about.
     """
-    tracks: set = set()
-    titles: set = set()
-    series: dict = {}
-    subjects: dict = {}      # "type:subject" -> when it was last the message (newest wins)
-    ids: dict = {}           # any subject key -> message ids, newest first (earlier threads)
-
     with get_db_session() as db:
         rows = (
             db.query(ProactiveMessage.trigger_type, ProactiveMessage.trigger_data,
@@ -1165,6 +1368,18 @@ def _load_asked_subjects(user_id: int, limit: int = 400) -> dict:
             .limit(limit)
             .all()
         )
+    return asked_index(rows)
+
+
+def asked_index(rows) -> dict:
+    """The asked-subjects index from (trigger_type, trigger_data, created_at,
+    id) rows, newest first. Separate so the proactive bench can build it from
+    a database copy as of an old message's time."""
+    tracks: set = set()
+    titles: set = set()
+    series: dict = {}
+    subjects: dict = {}      # "type:subject" -> when it was last the message (newest wins)
+    ids: dict = {}           # any subject key -> message ids, newest first (earlier threads)
 
     for row in rows:
         ttype, tdata_raw = row[0], row[1]
@@ -1386,6 +1601,23 @@ def _attach_series_progress(trigger: dict, user_id: int,
         trigger["furthest_episode"] = prog["furthest_episode"]
 
 
+def long_view_target(trigger: dict) -> Optional[tuple[str, str]]:
+    """(media type, subject) of the one artist, series or film a message is
+    about, for its long-view line; None when it is about several things or
+    already carries the long view (history)."""
+    t = trigger.get("type")
+    if t in ("track_obsession", "music_marathon") and trigger.get("artist"):
+        return "music", trigger["artist"]
+    if t == "night_owl" and trigger.get("media_title"):
+        return trigger.get("media_type") or "music", trigger["media_title"]
+    if t in _SERIES_TRIGGER_TYPES and trigger.get("series"):
+        return trigger.get("media_type") or "show", trigger["series"]
+    if t in ("rewatch", "guilty_pleasure", "recommendation_followup") and trigger.get("title"):
+        kind = trigger.get("media_type") or trigger.get("category") or "movie"
+        return ("show" if kind == "series" else kind), trigger["title"]
+    return None
+
+
 def _mark_asked(asked_subjects: dict, trigger: dict) -> None:
     """Record a just-generated subject in the in-memory index so the NEXT slot in
     the same generation run doesn't pick it again."""
@@ -1579,20 +1811,19 @@ def _compose_prompt(trigger: dict, taste_blurb: str) -> Optional[str]:
 
     elif t == "genre_absence":
         prompt = (
-            f"The user loves {trigger['genre']} content (watched it {trigger['total_watched']} times) "
-            f"but hasn't watched anything in that genre for {trigger['days_absent']}+ days.{taste}\n\n"
-            f"Write one short message noticing the absence. Is it a mood thing? Burned out? "
-            f"Suggest they might be missing it. Max 2 sentences."
+            f"The user played a lot of {trigger['genre']} and nothing of it for "
+            f"{trigger['days_absent']} days.{taste}\n\n"
+            f"Write one short message: name the gap with one of the titles, and ask whether "
+            f"they want it back or have moved on. Max 2 sentences."
         )
 
     elif t == "low_completion":
         dropped_titles = ", ".join(f"\"{d['title']}\"" for d in trigger["dropped"][:3])
         prompt = (
-            f"The user abandoned {trigger['count']} shows recently without finishing them: "
+            f"The user started {trigger['count']} shows or films recently and left them early: "
             f"{dropped_titles}.{taste}\n\n"
-            f"Write one question about why. "
-            f"Wrong picks? Wrong mood? Too much commitment required? "
-            f"Max 2 sentences. Reference specific titles."
+            f"Write one question about one of them: what about it did not hold them, "
+            f"or is it only paused? Max 2 sentences."
         )
 
     elif t == "history_deep_dive":
@@ -1605,37 +1836,42 @@ def _compose_prompt(trigger: dict, taste_blurb: str) -> Optional[str]:
             except (ValueError, TypeError):
                 pass
         prompt = (
-            f"Looking back at the user's watch history, they watched \"{trigger['title']}\" "
-            f"({trigger['media_type']}, genres: {trigger['genres'] or 'unknown'}){ago}.{taste}{prog_line}\n\n"
-            f"Write one short message asking if they still think about it, "
-            f"or how their opinion has changed. Make it feel like genuine interest, "
-            f"not a questionnaire. Max 2 sentences."
+            f"Looking back at the user's history: \"{trigger['title']}\" "
+            f"({trigger['media_type']}, genres: {trigger['genres'] or 'unknown'}), last{ago}.{taste}{prog_line}\n\n"
+            f"Write one short message about that stretch, saying when it was (the years "
+            f"from the facts): ask what it was about it then, "
+            f"or how it holds up now. Genuine interest, not a questionnaire. Max 2 sentences."
+        )
+
+    elif t == "new_genre" and trigger.get("comeback"):
+        prompt = (
+            f"{trigger['genre'].capitalize()} is back in the user's plays after a long "
+            f"quiet stretch (see the facts).{taste}\n\n"
+            f"Write a short message noticing the return with one of the titles, and ask "
+            f"what brought them back to it. Max 2 sentences."
         )
 
     elif t == "new_genre":
         prompt = (
-            f"The user has recently started watching {trigger['count']} things "
-            f"in the \"{trigger['genre']}\" genre — this genre barely appeared in their "
-            f"history before.{taste}\n\n"
-            f"Write a short message noticing this shift. Are they exploring something new? "
-            f"Going through something? Max 2 sentences."
+            f"{trigger['genre'].capitalize()} is new in the user's plays: it was not there in "
+            f"the 90 days before this month.{taste}\n\n"
+            f"Write a short message noticing it with one of the titles, and ask what drew "
+            f"them to it. Max 2 sentences."
         )
 
     elif t == "night_owl":
         prompt = (
-            f"The user has been watching things late at night: \"{trigger['media_title']}\". "
-            f"Context: {trigger['context']}.{taste}\n\n"
-            f"Write one short message about this pattern. Insomnia? Comfort watching? "
-            f"Something they wouldn't watch with others? Max 2 sentences."
+            f"The user has been up late with \"{trigger['media_title']}\" this week.{taste}\n\n"
+            f"Write one short message about what they played at night, not about their "
+            f"sleep or why they are awake. Max 2 sentences."
         )
 
     elif t == "genre_rut":
         prompt = (
-            f"The user has watched {trigger['count']} things in the last two weeks, and literally "
-            f"EVERY SINGLE ONE was in the '{trigger['genre']}' genre.{taste}\n\n"
-            f"Write a short message. Are they settling into a comfort zone, "
-            f"or do they need background noise that doesn't challenge them right now? "
-            f"Max 2 sentences."
+            f"The user has watched {trigger['count']} different titles in the last two weeks, "
+            f"all of them {trigger['genre']}.{taste}\n\n"
+            f"Write a short message about the run: one title that stood out, or whether "
+            f"they want something else next. Max 2 sentences."
         )
 
     elif t == "attention_deficit":
@@ -1643,8 +1879,8 @@ def _compose_prompt(trigger: dict, taste_blurb: str) -> Optional[str]:
             f"The user just started and immediately quit 4 different things in a row "
             f"(including {', '.join(trigger['titles'])}), barely making it past the 10-minute mark "
             f"on any of them.{taste}\n\n"
-            f"Write a short message. Was everything they picked wrong for them, or was it "
-            f"the day? Max 2 sentences."
+            f"Write a short message asking what put them off, about one of the titles. "
+            f"Max 2 sentences."
         )
 
     elif t == "procrastinator":
@@ -1676,6 +1912,15 @@ def _compose_prompt(trigger: dict, taste_blurb: str) -> Optional[str]:
         "about, verbatim, inside the message itself — never allude to it "
         "only as a mood or category."
     )
+    # THE FACTS - what the detector actually saw. Given only "new genre:
+    # horrorcore, 5", the model filled in an artist or "[INSERT TITLE]" and
+    # a reason ("a mid-life crisis"); with the plays in hand it has
+    # something true to say (2026-12-03).
+    if trigger.get("facts"):
+        prompt += ("\nFACTS (all that is known):\n"
+                   + "\n".join(f"- {f}" for f in trigger["facts"])
+                   + "\nUse only these facts and the ones above; add no other titles, artists, "
+                     "numbers or reasons.")
     prompt += _prior_block(trigger)
     prompt += "\n" + _register_line(trigger)
     return prompt
@@ -1836,25 +2081,29 @@ async def _generate_messages(user_id: int) -> int:
             # ⚡ Bolt: Query specific columns instead of full ORM objects.
             # Instantiating 5000 WatchHistoryEntry objects adds significant overhead.
             # Fetching tuples reduces execution time by ~50%.
-            entries_raw = (
-                db.query(
-                    WatchHistoryEntry.title,
-                    WatchHistoryEntry.series_title,
-                    WatchHistoryEntry.media_type,
-                    WatchHistoryEntry.viewed_at,
-                    WatchHistoryEntry.duration_ms,
-                    WatchHistoryEntry.view_offset_ms,
-                    WatchHistoryEntry.completed,
-                    WatchHistoryEntry.season,
-                    WatchHistoryEntry.episode,
-                    WatchHistoryEntry.genres,
-                )
-                .filter(WatchHistoryEntry.user_id == user_id)
-                .order_by(WatchHistoryEntry.viewed_at.desc())
-                .limit(5000)
-                .all()
-            )
-            entries = _to_dicts(entries_raw)
+            cols = (WatchHistoryEntry.title, WatchHistoryEntry.series_title,
+                    WatchHistoryEntry.media_type, WatchHistoryEntry.viewed_at,
+                    WatchHistoryEntry.duration_ms, WatchHistoryEntry.view_offset_ms,
+                    WatchHistoryEntry.completed, WatchHistoryEntry.season,
+                    WatchHistoryEntry.episode, WatchHistoryEntry.genres)
+            # Everything of the last 120 days, then older films and shows. The
+            # newest 5000 rows reached back 57 days for a music listener and
+            # held 32 videos (2026-12-03): "the 90 days before" was half
+            # empty, so nearly every genre was new, and the video triggers
+            # saw almost nothing. Newest first throughout.
+            since = now - timedelta(days=_HISTORY_DAYS)
+            recent_rows = (db.query(*cols)
+                           .filter(WatchHistoryEntry.user_id == user_id,
+                                   WatchHistoryEntry.viewed_at >= since)
+                           .order_by(WatchHistoryEntry.viewed_at.desc())
+                           .limit(_HISTORY_ROWS).all())
+            older_video = (db.query(*cols)
+                           .filter(WatchHistoryEntry.user_id == user_id,
+                                   WatchHistoryEntry.viewed_at < since,
+                                   WatchHistoryEntry.media_type.in_(("movie", "show", "anime")))
+                           .order_by(WatchHistoryEntry.viewed_at.desc())
+                           .limit(_OLDER_VIDEO_ROWS).all())
+            entries = _to_dicts(list(recent_rows) + list(older_video))
         return (unread_count, recent_triggers, last_fired, taste_blurb,
                 prev_register, entries, last_hour)
 
@@ -1889,6 +2138,18 @@ async def _generate_messages(user_id: int) -> int:
     # Y" framing. Empty on any failure -> watch-data-only framing.
     sonarr_index = await _get_sonarr_index()
 
+    # The long view (services/play_digest): rebuilt once a day from the
+    # whole history, stored for the next runs. A failure costs the long
+    # view, never the run.
+    from src.services import play_digest
+    try:
+        digest = await run_read(play_digest.load, user_id, now)
+        if digest.get("built") == now.isoformat(timespec="seconds"):
+            await run_write(play_digest.save, user_id, digest)
+    except Exception as e:  # noqa: BLE001 - the detectors fall back on the rows loaded
+        logger.warning("[proactive] play digest failed for user %d: %s", user_id, e)
+        digest = None
+
     slots = min(_CACHE_TARGET - unread_count, _MAX_PER_RUN, _MAX_PER_HOUR - last_hour)
     generated = 0
 
@@ -1902,9 +2163,20 @@ async def _generate_messages(user_id: int) -> int:
             asked_subjects=asked_subjects,
             last_fired=last_fired,
             zone=zone,
+            digest=digest,
         )
         if not trigger:
             break
+        # The long view of the one subject the message is about.
+        target = long_view_target(trigger)
+        if target:
+            try:
+                line = await run_read(play_digest.line_for, user_id, target[0], target[1], now)
+            except Exception as e:  # noqa: BLE001 - the message goes out without it
+                logger.debug("[proactive] long view failed: %s", e)
+                line = None
+            if line:
+                trigger.setdefault("facts", []).append(f"long view of {target[1]}: {line}")
 
         # Frame series triggers to the user's actual position and stamp the
         # progress milestone (persisted in trigger_data for future de-dup).

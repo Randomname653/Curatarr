@@ -145,14 +145,21 @@ def test_subject_memory_indexes_every_pattern_type_and_the_detectors_honour_it()
     assert pm.detect_night_owl(owl, now)["media_title"] == "The Empire"
     assert pm.detect_night_owl(owl, now, asked)["media_title"] == "Nine Blades"
 
-    dropped = [{"title": t, "series_title": t, "media_type": "show", "viewed_at": recent,
-                "duration_ms": 1_000_000, "view_offset_ms": 100_000, "completed": False, "genres": ""}
-               for t in ("Show A", "Show B", "Show C")]
+    left = now - timedelta(days=20)                 # a drop is 14 to 90 days old
+
+    def show(t):
+        return {"title": t, "series_title": t, "media_type": "show", "viewed_at": left, "season": 1,
+                "episode": 1, "duration_ms": 1_000_000, "view_offset_ms": 100_000, "completed": False,
+                "genres": ""}
+    dropped = [show(t) for t in ("Show A", "Show B", "Show C")]
     assert pm.detect_low_completion(dropped, now)["count"] == 3
     assert pm.detect_low_completion(dropped, now, asked) is None, "the same three dropped shows were asked five days ago"
-    dropped.append({"title": "Show D", "series_title": "Show D", "media_type": "show", "viewed_at": recent,
-                    "duration_ms": 1_000_000, "view_offset_ms": 100_000, "completed": False, "genres": ""})
-    assert pm.detect_low_completion(dropped, now, asked)["count"] == 4, "a new drop re-opens the subject"
+    dropped.append(show("Show D"))
+    assert pm.detect_low_completion(dropped, now, asked) is None, "one new drop alone is no pattern"
+    dropped.append(show("Show E"))
+    got = pm.detect_low_completion(dropped, now, asked)
+    assert got["count"] == 2 and {d["title"] for d in got["dropped"]} == {"Show D", "Show E"}, \
+        "new drops re-open it, and only they are named"
 
     marked = {"tracks": set(), "titles": set(), "series": {}, "subjects": {}}
     pm._mark_asked(marked, {"type": "new_genre", "genre": "Holiday", "count": 4})
