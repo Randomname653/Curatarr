@@ -31,11 +31,12 @@ from typing import Optional
 
 import httpx
 
+from src.services.http_client import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 DATA_INDEX = "https://data.discogs.com/"
-UA = {"User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr; "
-                    "personal media curator) python-httpx"}
+UA = {"User-Agent": USER_AGENT}
 # repo-root-anchored — background/standalone runners don't share the app CWD
 from src.paths import ROOT as _REPO_ROOT
 from src.database.loop_guard import sqlite_connect

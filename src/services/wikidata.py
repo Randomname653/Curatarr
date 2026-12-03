@@ -37,13 +37,12 @@ from src.cache.metadata_cache import MetadataCache, write_fields
 
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
-from src.services.http_client import tls_context
+from src.services.http_client import tls_context, USER_AGENT
 
 # The query service moved to a new backend in 2026; the old host answered
 # 502 and took 3-9 s where the new one answered in under a second with the
 # same rows (API audit, 2026-12-03).
 SPARQL_URL = "https://query-next.wikidata.org/sparql"
-USER_AGENT = "Curatarr/1.0 (https://github.com/Randomname653/Curatarr)"
 
 # Properties: P345 IMDb id, P144 based on, P50 author, P166 award received,
 # P1476 title. Fetched in ONE query per title; the OPTIONAL blocks mean a

@@ -20,6 +20,8 @@ from typing import Optional
 
 import httpx
 
+from src.services.http_client import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 API = "https://webservice.fanart.tv/v3.2/music/{mbid}"
@@ -30,7 +32,7 @@ IMAGE = re.compile(r"https://assets[.]fanart[.]tv/fanart/(?:music/[0-9a-f-]{36}|
                    r"(?:artistbackground|hdmusiclogo|hdtvlogo|clearlogo|hdmovielogo|characterart|"
                    r"showbackground|moviebackground)/[A-Za-z0-9_.()%-]+[.](?:jpg|jpeg|png)")
 _LANGS = ("en", "00", "")          # a logo in English or without words first
-_UA = "Curatarr/1.0 (self-hosted media curation)"
+_UA = USER_AGENT
 _TTL_S, _MISS_TTL_S = 7 * 24 * 3600, 6 * 3600
 _cache: dict = {}
 _param: dict = {"name": None}      # "client-key" or "api-key", once one worked

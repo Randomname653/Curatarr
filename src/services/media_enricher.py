@@ -41,7 +41,7 @@ from src.services.llm_utils import (clean_llm_text, strip_think_tags, ollama_opt
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.services import key_health
-from src.services.http_client import UA, tls_context
+from src.services.http_client import UA, tls_context, USER_AGENT
 from src.services.rating_value import prompt_rating, rating_number
 
 
@@ -907,8 +907,7 @@ async def fetch_significance(
         # Wikipedia's API rejects generic / browser-spoofing User-Agents with a
         # 403 — it requires a descriptive UA that includes a contact/URL.
         async with httpx.AsyncClient(verify=tls_context(), timeout=20, headers={
-            "User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr; "
-                          "personal media curator) python-httpx"
+            "User-Agent": USER_AGENT
         }) as client:
             extract = ""
             # The strongest identity first: the IMDb id names the Wikidata
@@ -1120,8 +1119,7 @@ async def fetch_wikipedia_summary(
             from src.services.wikidata import resolve_enwiki_article
             page_by_id = await resolve_enwiki_article(imdb_id) or None   # "" / None: fall back to the search
         async with httpx.AsyncClient(verify=tls_context(), timeout=20, headers={
-            "User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr; "
-                          "personal media curator) python-httpx"
+            "User-Agent": USER_AGENT
         }) as client:
             if page_by_id:
                 pages_to_try = [(page_by_id, True)]

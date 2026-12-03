@@ -19,13 +19,13 @@ from src.config import settings
 from src.cache.metadata_cache import MetadataCache
 from src.services.enrichment_state import TRANSIENT, log_topup_failure
 from src.services import lastfm_budget
-from src.services.http_client import tls_context
+from src.services.http_client import tls_context, USER_AGENT
 
 logger = logging.getLogger(__name__)
 
 MB_BASE = "https://musicbrainz.org/ws/2"
 MB_HEADERS = {
-    "User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr)",
+    "User-Agent": USER_AGENT,
     "Accept": "application/json",
 }
 

@@ -42,11 +42,11 @@ from src.config import settings
 
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
-from src.services.http_client import tls_context
+from src.services.http_client import tls_context, USER_AGENT
 
 LB_BASE = "https://api.listenbrainz.org/1"
 LB_HEADERS = {
-    "User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/Curatarr)",
+    "User-Agent": USER_AGENT,
     "Accept": "application/json",
 }
 

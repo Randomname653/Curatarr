@@ -19,7 +19,12 @@ import httpx
 # Who is knocking: TMDB, OMDb, AniList, MAL, Last.fm and Deezer got httpx's
 # "python-httpx/x" and nothing to tell Curatarr apart from any script
 # (API audit, 2026-12-03). Wikipedia, MusicBrainz and the rest set their own.
-USER_AGENT = "Curatarr/1.0 (+https://github.com/Randomname653/curatarr)"
+from src.config import settings  # noqa: E402 - light: no service imports
+
+# The running version, not a frozen 1.0: MusicBrainz, ListenBrainz, Wikimedia
+# and OpenSubtitles all ask for the real one (API audit review, 2026-12-03).
+APP_VERSION = settings.VERSION
+USER_AGENT = f"Curatarr/{APP_VERSION} (+https://github.com/Randomname653/curatarr)"
 UA = {"User-Agent": USER_AGENT}
 
 _ctx: ssl.SSLContext | None = None

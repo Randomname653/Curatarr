@@ -25,8 +25,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # ── User-Agent ──────────────────────────────────────────────────────────────
 print("\n-- User-Agent --")
-check("the UA names Curatarr and where it lives",
-      http_client.USER_AGENT.startswith("Curatarr/") and "github.com" in http_client.USER_AGENT)
+from src.config import settings as _s  # noqa: E402
+check("the UA names Curatarr, the running version and where it lives",
+      http_client.USER_AGENT.startswith(f"Curatarr/{_s.VERSION} ") and "github.com" in http_client.USER_AGENT)
 from src.config import settings  # noqa: E402
 from src.services import media_enricher as me  # noqa: E402
 settings.TMDB_API_KEY = "tmdb-test-key"

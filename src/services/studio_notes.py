@@ -27,6 +27,7 @@ from typing import Optional
 import httpx
 
 from src.config import settings
+from src.services.http_client import USER_AGENT
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import (clean_llm_text, ollama_options,
@@ -36,8 +37,7 @@ from src.services.enrichment_state import log_topup_failure
 logger = logging.getLogger(__name__)
 
 WIKI_API = "https://en.wikipedia.org/w/api.php"
-WIKI_HEADERS = {"User-Agent": "Curatarr/1.0 (https://github.com/Randomname653/curatarr; "
-                              "personal media curator) python-httpx"}
+WIKI_HEADERS = {"User-Agent": USER_AGENT}
 # Reputation moves slowly, but a decade turned any transient bad fetch (a
 # vandalised article, a mis-resolved page) into a ten-year payload reused
 # across every title of that studio or director. A year keeps the cache

@@ -31,6 +31,8 @@ import re
 import time
 from typing import Optional
 
+from src.services.http_client import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 REPO = "Randomname653/Curatarr"
@@ -181,7 +183,7 @@ async def _get(client, path: str) -> dict:
         raise RuntimeError("GitHub's rate limit: the check waits for its reset")
     r = await client.get(f"{API}{path}", headers={"Accept": "application/vnd.github+json",
                                                   "X-GitHub-Api-Version": "2022-11-28",
-                                                  "User-Agent": "Curatarr-update-check"})
+                                                  "User-Agent": USER_AGENT})
     if r.status_code in (403, 429) and (r.headers.get("x-ratelimit-remaining") == "0"
                                         or r.headers.get("retry-after")):
         # Asking again before the reset only counts against the next hour

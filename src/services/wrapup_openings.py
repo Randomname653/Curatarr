@@ -26,6 +26,8 @@ from typing import Optional
 
 import httpx
 
+from src.services.http_client import USER_AGENT
+
 logger = logging.getLogger(__name__)
 
 ANIMETHEMES_API = "https://rs.animethemes.moe/graphql"
@@ -34,7 +36,7 @@ TMDB_API = "https://api.themoviedb.org/3"
 # The only addresses a stream or an image may come from.
 OPENING_URL = re.compile(r"https://v[.]animethemes[.]moe/[A-Za-z0-9_.-]+[.]webm")
 CHARACTER_IMG = re.compile(r"https://s4[.]anilist[.]co/file/anilistcdn/character/[a-z]+/[A-Za-z0-9_.-]+")
-_UA = "Curatarr/1.0 (self-hosted media curation)"
+_UA = USER_AGENT
 _TTL_S, _MISS_TTL_S = 24 * 3600, 3600
 _cache: dict = {}
 
