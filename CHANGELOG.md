@@ -244,6 +244,11 @@ Condensed release history, newest first.
 - **Fixed:** Syncing a very large Plex library no longer asks the server for a whole section or
   your whole play history in one request. Those lists are now read page by page, and every Plex
   request identifies Curatarr the same way (name, version, device) (#425).
+- **Fixed:** Music profiles fill again when Last.fm or MusicBrainz cannot answer (#424). A Last.fm key
+  without a Pro subscription (error 33) or a refused key now pauses Last.fm for a day, with a notice
+  in the bell, instead of keeping every artist waiting. When MusicBrainz is busy, a request is asked
+  again after the short wait MusicBrainz names, so a few busy answers no longer stop the music part
+  of a run.
 
 ---
 

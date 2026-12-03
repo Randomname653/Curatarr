@@ -3628,7 +3628,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     return
                 _transient_streak[pcat] += 1
                 logger.warning(
-                    "[enrichment][%s] TMDB transient (HTTP %d) on '%s' — "
+                    "[enrichment][%s] no source answered (HTTP %d) on '%s' — "
                     "sleeping %.1fs then skipping (streak=%d). Body: %s",
                     pcat, te.status_code, canonical, te.retry_after_s,
                     _transient_streak[pcat], te.body_snippet[:80],
@@ -3636,7 +3636,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                 await asyncio.sleep(te.retry_after_s)
                 if _transient_streak[pcat] >= 5 and pcat not in _producer_abort_reason:
                     reason = (
-                        f"5 consecutive TMDB transient errors — backing "
+                        f"5 titles in a row without an answer — backing "
                         f"off this category for the rest of the run"
                     )
                     _producer_abort_reason[pcat] = reason
