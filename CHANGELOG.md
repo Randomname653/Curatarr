@@ -243,7 +243,7 @@ Condensed release history, newest first.
   from one user are read for what they are, and a key notice leaves the bell once that key is gone.
 - **Fixed:** Syncing a very large Plex library no longer asks the server for a whole section or
   your whole play history in one request. Those lists are now read page by page, and every Plex
-  request identifies Curatarr the same way (name, version, device) (#TBD).
+  request identifies Curatarr the same way (name, version, device) (#425).
 
 ---
 
