@@ -289,7 +289,7 @@ Condensed release history, newest first.
   numbers it has and updates them a moment later, and the nightly preparation also covers the last
   30 days and, in January, the year just ended, and no longer waits while a game uses the graphics
   card. An anime's opening is the one that ran where you watched, never a version marked as a
-  spoiler.
+  spoiler (#430).
 
 ---
 
