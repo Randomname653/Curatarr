@@ -611,8 +611,7 @@ def test_home_card_focus():
     Not now / a hidden moment move to the landing's first action, else the
     message box. Focus elsewhere is left alone."""
     src = _read("chat.js")
-    start = src.index("const _focusWasIn")
-    helpers = src[start:src.index("export function hideMoment")]
+    helpers = re.search(r"const _focusWasIn.*?(?=export function hideMoment)", src, re.S).group(0)
     fns = "\n".join([helpers, _fn(src, "hideMoment"), _fn(src, "tonightNext"), _fn(src, "hideTonight")])
     out = _node("""
 let focused = null, activeEl = null;
