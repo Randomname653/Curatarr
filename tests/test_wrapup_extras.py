@@ -152,8 +152,8 @@ const countTo = () => {}; const haptic = () => {}; const loc = () => 'en-US'; co
     medium_html = "".join(h for c, h in slides_list if c == "medium") if (slides_list := json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else []) else ""
     check("each medium gets its number one with the rest of its five, walked one by one; the top five "
           "is walked too; a medium of one title has no walk",
-          spots == [["top5", None, ["Starfall Archive", "Harbour Lights", "The Lantern Room"], 6500 + 2 * 3000 + 1500],
-                    ["medium", "Starfall Archive", ["Starfall Archive", "Paper Moon Club"], 6500 + 3000 + 1500],
+          spots == [["top5", None, ["Starfall Archive", "Harbour Lights", "The Lantern Room"], 9000 + 2 * 4500 + 1500],
+                    ["medium", "Starfall Archive", ["Starfall Archive", "Paper Moon Club"], 9000 + 4500 + 1500],
                     ["medium", "The Tidewater Band", None, None]], spots)
     check("the number one anime's slide names it and lists the next one",
           'data-spot="1"' in medium_html and "Paper Moon Club" in medium_html, medium_html[:300])

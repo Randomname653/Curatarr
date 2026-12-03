@@ -379,6 +379,13 @@ def stray_placeholders(text: str, names) -> list:
     return found
 
 
+# "283 days | nine months": two renderings of one value side by side
+_TWO_WAYS = re.compile(r"\S\s\|\s\S")
+# A stored story written before the renderings were offered as a choice is
+# written again once (wrapup_story.due_wrapups); assemble stamps the format.
+STORY_FMT = 2
+
+
 def check_section(text: str, headline: str, own: list, ev: dict, known_titles: list,
                   placeholders=()) -> list:
     """The faults of one written section. Strict on truth: each sentence's
@@ -391,6 +398,8 @@ def check_section(text: str, headline: str, own: list, ev: dict, known_titles: l
         return ["the section is empty"]
     for n in stray_placeholders(f"{headline}\n{text}", placeholders):
         faults.append(f"\"{n}\" is a field name, not a word: say the fact itself")
+    if _TWO_WAYS.search(f"{headline}\n{text}"):
+        faults.append("\"a | b\" gives two ways to say one fact: write one of them")
     if len(text) > _TEXT_MAX:
         faults.append(f"too long ({len(text)} characters, at most {_TEXT_MAX})")
     own_ev = [ev[i] for i in own if i in ev]
@@ -582,7 +591,7 @@ def _card_line(c: dict) -> str:
     from src.services.wrapup_insights import say_line
     say = say_line(c["say"])
     return (f"{c['id']} [{c['slide']}] {c['claim']} — why: {c['why']}."
-            + (f" Say: {say}." if say else ""))
+            + (f" Say one of each: {say}." if say else ""))
 
 
 from src.services.curator_voice import WORK  # noqa: E402 - the shared voice law
@@ -841,7 +850,7 @@ def assemble(edit: dict, written: dict, sources: dict, cards_by_id: dict, idx: d
     roast, toast = strip_cites(written["ROAST"][1]), strip_cites(written["TOAST"][1])
     nxt = strip_cites(written.get("NEXT", ("", ""))[1]) if "NEXT" in written else ""
     return {
-        "version": 2,
+        "version": 2, "fmt": STORY_FMT,
         "archetype_title": edit["archetype_title"], "archetype_subhead": edit["archetype_subhead"],
         "archetype_trait": edit.get("archetype_trait"), "share_line": edit["share_line"],
         "slides": slides,

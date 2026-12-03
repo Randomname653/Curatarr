@@ -264,12 +264,11 @@ async def soundtrack(scope: str = "all", period: str = "30d", user: User = Depen
     """What plays under the story (services/wrapup_sound): the hero track and
     the music of each title, as signed same-origin URLs with where to start.
     Empty when the server has nothing - the story then plays silent."""
-    from src.database.runner import run_read
     from src.services import wrapup_sound as ws
     _period(scope, period, await _zone(user))
-    picks = await run_read(ws.pick, user.id, scope, period)
+    sound = await ws.plan_for(user.id, scope, period)
     try:
-        return ws.public(user.id, await ws.resolve(picks))
+        return ws.public(user.id, sound)
     except RuntimeError:            # no signing key yet: no links to hand out
         return {"hero": None, "titles": {}}
 
@@ -358,7 +357,12 @@ def _milestones(user_id: int, period: str, lang: str = "en") -> dict:
 
     def dress(m):
         return {**m, "phrase": ms.phrase(m, lang)}
-    return {"period": [dress(m) for m in ms.in_period(user_id, p.start, p.end)],
+    span = "year" if period.startswith("year:") else "month" if period.startswith("month:") else "period"
+    marks = ms.in_period(user_id, p.start, p.end)
+    if period != "all":             # "in the period" of all time says nothing new
+        marks = sorted(marks + ms.period_marks(user_id, p.start, p.end, span),
+                       key=lambda m: str(m["reached_at"]))
+    return {"period": [dress(m) for m in marks],
             "history": [dress(m) for m in ms.history(user_id)],
             "kinds": list(ms.KINDS), "off": sorted(ms.kinds_off(user_id))}
 

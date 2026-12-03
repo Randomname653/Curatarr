@@ -99,4 +99,39 @@ except ValueError:
     bad = True
 check("an unknown kind is refused", bad)
 
+
+# ── the period's own marks ───────────────────────────────────────────────────
+# A year that only adds to an imported history crossed two lifetime
+# milestones (owner, 2026-12-03); these count from zero at the period's start.
+P0 = datetime(2026, 1, 1)
+with conn_mod.get_db_session() as db:
+    n2 = [0]
+
+    def play2(cat, title, at, series=None, dur=3_600_000):
+        n2[0] += 1
+        db.add(W(user_id=1, plex_user_id="1", plex_item_id=f"p{n2[0]}", title=title, series_title=series,
+                 media_type=cat, viewed_at=at, completed=True, duration_ms=dur))
+    for i in range(12):                                     # 12 different artists, one known from before
+        play2("music", f"Song {i}", P0 + timedelta(days=i), series=("Artist A" if i == 0 else f"New {i}"),
+              dur=240_000)
+    for i in range(6):
+        play2("movie", f"Year Film {i}", P0 + timedelta(days=20 + i), dur=2 * 3_600_000)
+    db.add(W(user_id=1, plex_user_id="1", plex_item_id="pm", title="Marked", media_type="movie",
+             viewed_at=P0 + timedelta(days=30), completed=True, duration_ms=2 * 3_600_000, source="marked"))
+    db.commit()
+marks = {m["kind"]: m for m in ms.period_marks(1, P0, datetime(2026, 12, 1), "year")}
+check("the period's marks count only its own plays: the 5th film of the year, the 10th artist new to "
+      "the member (one heard before does not count); 13 hours stay under the first hours mark (25)",
+      marks.get("p_films", {}).get("value") == 5 and marks["p_films"]["title"] == "Year Film 4"
+      and marks.get("p_artists", {}).get("value") == 10 and marks["p_artists"]["title"] == "New 10"
+      and "p_hours" not in marks, marks)
+check("...a title marked as played without a play is not one",
+      all(m.get("title") != "Marked" for m in marks.values()))
+check("...phrased for the year, in English and German",
+      ms.phrase(marks["p_films"]) == "5 films in the year" and ms.phrase(marks["p_films"], "de") == "5 Filme im Jahr")
+ms.set_kind(1, "films", False)
+check("...a kind switched off is off for its period mark too",
+      "p_films" not in {m["kind"] for m in ms.period_marks(1, P0, datetime(2026, 12, 1), "year")})
+ms.set_kind(1, "films", True)
+
 check.done()

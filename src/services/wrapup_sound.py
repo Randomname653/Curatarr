@@ -420,7 +420,33 @@ async def resolve(picks: dict, adapter=None) -> dict:
         # the story then plays without music: say why where the owner looks
         logger.warning("[wrapup-sound] the media server answered none of %d requests (%s) - "
                        "the story plays without its music", len(jobs), failed[0])
+    out["complete"] = not failed
     return out
+
+
+# ── the plan, ready before the story opens ─────────────────────────────────
+# A story waited seconds for its music: the picks, the media server's
+# answers and the outside pictures were all asked when it opened (owner,
+# 2026-12-03). The resolved plan is kept per member and period, and the
+# custodian's nightly pass (wrapup_story.pregenerate_all -> warm) resolves
+# the ones a member is likely to open, so the first tap finds it ready. A
+# plan with a failed request is not kept: a fixed server or key shows at
+# the next open.
+PLAN_TTL_S = 26 * 3600         # the nightly pass refreshes it
+_plans: dict = {}
+
+
+async def plan_for(user_id: int, scope: str, period: str, fresh: bool = False) -> dict:
+    """The resolved soundtrack (resolve) of one member's period, kept."""
+    from src.database.runner import run_read
+    key = (int(user_id), scope, period)
+    hit = _plans.get(key)
+    if hit and not fresh and time.monotonic() - hit[0] < PLAN_TTL_S:
+        return hit[1]
+    sound = await resolve(await run_read(pick, user_id, scope, period))
+    if sound.get("complete"):
+        _plans[key] = (time.monotonic(), sound)
+    return sound
 
 
 # ── signed links ────────────────────────────────────────────────────────────
@@ -454,7 +480,8 @@ def public(user_id: int, sound: dict, now: Optional[float] = None) -> dict:
     def url(item):
         return (f"/api/wrapup/audio/{item['kind']}/{item['key']}"
                 f"?u={int(user_id)}&exp={exp}&sig={sign(user_id, item['kind'], item['key'], exp)}")
-    dress = lambda it: {"url": url(it), "start": it["start"], "label": it["label"]}  # noqa: E731
+    dress = lambda it: {"url": url(it), "start": it["start"], "label": it["label"],  # noqa: E731
+                        "kind": it["kind"]}
     return {"hero": dress(sound["hero"]) if sound.get("hero") else None,
             "titles": {t: dress(it) for t, it in (sound.get("titles") or {}).items()},
             "trailers": {t: dress(it) for t, it in (sound.get("trailers") or {}).items()},

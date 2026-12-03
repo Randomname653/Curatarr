@@ -3,8 +3,9 @@
 // wrapup_sound): the hero track, and per title its music - an artist's most
 // played track, a series' theme song. A slide about a title plays its music;
 // the opening, "who you were" and the send-off play the hero; every other
-// slide keeps what is playing (jellyfin-wrapped's music plan, Rewind's
-// "a slide without its own song keeps the current one").
+// slide plays a song of the member's own (the bed) - it keeps a song that is
+// playing, but a title's theme stays on its title's slide: an anime's theme
+// ran on under a series and a curator's chapter (owner, 2026-12-03).
 //
 // Two decks cross-fade through Web Audio gains: iOS ignores audio.volume, so
 // a fade written there is a cut on an iPhone. A switch waits a moment
@@ -22,14 +23,26 @@ export function soundOn() {
   try { return localStorage.getItem(SOUND_KEY) !== 'off'; } catch { return true; }
 }
 
-/** The music a slide plays: its title's, the hero on the opening, "who you
- *  were" and the end, otherwise null - what is playing goes on. Pure. */
-export function musicFor(slide, i, plan) {
+/** The songs that may play under any slide: the hero, then each artist's
+ *  track (a theme belongs to its title). Pure. */
+export function bedOf(plan) {
+  const songs = [plan?.hero, ...Object.values(plan?.titles || {}).filter(e => (e.kind || 'track') === 'track')];
+  return songs.filter((e, k) => e?.url && songs.findIndex(x => x?.url === e.url) === k);
+}
+
+/** The music a slide plays: its title's; the hero on the opening, "who you
+ *  were" and the end; otherwise a song of the bed - null (go on) while one
+ *  of those plays, a different one by the slide's place when a title's
+ *  theme or nothing plays. ``playing``: the entry now playing. Pure. */
+export function musicFor(slide, i, plan, playing = null) {
   if (!plan || !slide) return null;
   const own = slide.title && plan.titles?.[slide.title];
   if (own) return own;
   if (i === 0 || slide.cls === 'identity' || slide.cls === 'end') return plan.hero || null;
-  return null;
+  const bed = bedOf(plan);
+  if (!bed.length) return null;
+  if (playing && bed.some(e => e.url === playing.url)) return null;
+  return bed[i % bed.length];
 }
 
 /** In the tap that opens the story: the audio context and both decks. */
@@ -87,7 +100,13 @@ function _switch(entry) {
   const old = snd.cur;
   const deck = snd.decks.find(d => d !== old) || snd.decks[0];
   deck.url = entry.url;
-  deck.a.src = `${entry.url}#t=${Math.max(0, +entry.start || 0)}`;
+  // From its start point every time: a song taken up again went on from
+  // where it had stopped, which felt cut (owner, 2026-12-03). The fragment
+  // is the hint, the seek after the metadata the rule.
+  const start = Math.max(0, +entry.start || 0);
+  deck.a.addEventListener('loadedmetadata', () => { try { deck.a.currentTime = start; } catch { /* not seekable yet */ } },
+    {once: true});
+  deck.a.src = `${entry.url}#t=${start}`;
   deck.g.gain.value = 0;
   deck.a.play().then(() => _ramp(deck.g, VOL, FADE_IN_S)).catch(() => { /* blocked: retrySound() on the next tap */ });
   snd.cur = deck;
