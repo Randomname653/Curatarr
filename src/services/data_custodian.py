@@ -434,6 +434,13 @@ async def _run_playlist_push(deep: bool = False, task=None) -> bool:
     return all_ok
 
 
+async def _run_wrapup_warm(deep: bool = False, task=None) -> bool:
+    """Make every member's most opened wrap-ups ready (services/wrapup_story
+    .warm_all): facts, pictures, soundtrack. No model."""
+    from src.services.wrapup_story import warm_all
+    return await warm_all(task=task)
+
+
 async def _run_wrapup_pregen(deep: bool = False, task=None) -> bool:
     """Write the household's due wrap-ups ahead (services/wrapup_story): the
     rolling month weekly, the year from 1 December, the closed year once
@@ -1013,6 +1020,10 @@ def _registry() -> list[Task]:
         # instead of a "write it" button. Curator work — waits for a game.
         Task("wrapup_pregen", "Wrap-ups written ahead", 24.0,
              _run_wrapup_pregen, needs_llm=True, takes_task=True),
+        # The facts, pictures and music of the periods a member opens most.
+        # No model: it was the tail of wrapup_pregen and waited with it
+        # whenever a game held the card.
+        Task("wrapup_warm", "Wrap-ups made ready", 24.0, _run_wrapup_warm, takes_task=True),
         # Who convinced whom in each deletion debate: the summarizer reads
         # the debates a rule cannot decide, old and new alike.
         Task("debate_outcomes", "Debate outcomes", 24.0, _run_debate_outcomes,

@@ -284,7 +284,12 @@ Condensed release history, newest first.
   song ends. A media tab shows every chapter of its medium (rituals, night series, moods were
   missing), switching tabs quickly cannot show one medium's numbers under another's name, and the
   curator's text is no longer sent back for a library title that is also an everyday word, for
-  the year of the period, or for a German date.
+  the year of the period, or for a German date. A finished month or year now takes in plays that
+  arrive later (a Spotify or Netflix import, a phone that synced late). The page opens with the
+  numbers it has and updates them a moment later, and the nightly preparation also covers the last
+  30 days and, in January, the year just ended, and no longer waits while a game uses the graphics
+  card. An anime's opening is the one that ran where you watched, never a version marked as a
+  spoiler.
 
 ---
 

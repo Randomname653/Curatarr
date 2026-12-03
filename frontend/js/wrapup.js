@@ -104,9 +104,26 @@ export async function loadWrapup() {
     _render();
     if (story) { _markSeen(); playStory(wu.data); }
     if (wu.data.generating) _follow(wu.data.generating);
+    if (wu.data.refreshing) _recheck(seq, 0);
   } catch (e) {
     el.innerHTML = _errHtml(e, act('loadWrapup'));
   }
+}
+
+// The page was answered with the stored numbers while the server makes them
+// new (routers/wrapup "refreshing"): ask again in a moment and, when they
+// moved, show the new ones. Quietly - no skeleton, no story opening again.
+const RECHECK_MS = 4000, RECHECK_TRIES = 8;
+function _recheck(seq, n) {
+  setTimeout(async () => {
+    if (seq !== _loadSeq || !document.getElementById('wrapup-view')?.classList.contains('active')) return;
+    try {
+      const data = await api(`/api/wrapup?scope=${encodeURIComponent(wu.scope)}&period=${encodeURIComponent(_periodKey())}`);
+      if (seq !== _loadSeq) return;
+      if (data.refreshing && n + 1 < RECHECK_TRIES) { _recheck(seq, n + 1); return; }
+      if (data.facts?.facts_hash !== wu.data?.facts?.facts_hash) { wu.data = data; _render(); }
+    } catch (_) { /* the stored numbers stay on the page */ }
+  }, RECHECK_MS);
 }
 
 export function setWrapupPeriod(p) {

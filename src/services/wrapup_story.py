@@ -63,7 +63,9 @@ def render_fact_sheet(f: dict) -> tuple:
 
     def item(title: str, media_type: Optional[str] = None) -> str:
         for k, v in items.items():
-            if v["title"] == title:
+            # the same name in another medium is another title
+            if v["title"] == title and (not media_type or not v.get("media_type")
+                                        or v["media_type"] == media_type):
                 if media_type and not v.get("media_type"):
                     v["media_type"] = media_type
                 return k
@@ -613,7 +615,6 @@ async def pregenerate_all(task=None) -> bool:
             await generate_wrapup(uid, scope, period, admin, sub, ahead=_weekly(period))
             if sub.status.value == "error":
                 ok = False
-        await warm(uid, admin)
     return ok
 
 
@@ -628,11 +629,36 @@ WARM_SCOPES = ("all", "anime", "show", "movie", "music")
 
 
 def warm_periods(local) -> list:
-    """The periods a member opens most: this year, and the month just
-    ended (its card and the bell's "your month is ready"). Pure."""
+    """The periods a member opens most: the last 30 days (where the page
+    opens), this year, the month just ended (its card and the bell's "your
+    month is ready") - and in January the year just closed, which is the one
+    everybody opens then. Pure."""
     from datetime import timedelta
     prev = local.replace(day=1) - timedelta(days=1)
-    return [f"year:{local.year}", f"month:{prev.year}-{prev.month:02d}"]
+    out = ["30d", f"year:{local.year}", f"month:{prev.year}-{prev.month:02d}"]
+    if local.month == 1:
+        out.append(f"year:{local.year - 1}")
+    return out
+
+
+async def warm_all(task=None) -> bool:
+    """Custodian task: every active member's most opened periods made ready
+    (warm). No curator call - it runs while a game holds the card, which the
+    stories written ahead cannot."""
+    from src.database.connection import get_db_session
+    from src.database.models import User
+    from src.database.runner import run_read
+    from src.services.task_monitor import task_monitor
+
+    def _users():
+        with get_db_session() as db:
+            return [(u.id, bool(u.is_admin)) for u in db.query(User).filter(User.is_active == True).all()]  # noqa: E712
+    users = await run_read(_users)
+    for i, (uid, admin) in enumerate(users):
+        if task is not None:
+            task_monitor.update(task, processed=i, total=len(users))
+        await warm(uid, admin)
+    return True
 
 
 async def warm(uid: int, admin: bool) -> None:
@@ -652,8 +678,15 @@ async def warm(uid: int, admin: bool) -> None:
     except Exception:   # noqa: BLE001 - no zone: the server's clock
         local = datetime.now()
     who = SimpleNamespace(id=uid, is_admin=admin)
+    try:
+        from src.services.wrapup_facts import available
+        mine = set((await run_read(available, uid)).get("scopes") or WARM_SCOPES)
+    except Exception:   # noqa: BLE001 - not known: every medium
+        mine = set(WARM_SCOPES)
     for period in warm_periods(local):
         for scope in WARM_SCOPES:
+            if scope not in mine:
+                continue            # a medium the member never played has no tab
             try:
                 facts, _row = await current_facts(who, scope, period)
                 if facts and not facts.get("empty"):

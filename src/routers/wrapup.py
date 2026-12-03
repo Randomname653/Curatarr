@@ -19,6 +19,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _FRESH = timedelta(minutes=15)
+# Stored facts older than _FRESH are still shown at once, and made new behind
+# the answer (the page asks again): a medium's first open computed for
+# minutes on a busy server. Older than this they are computed first.
+_STALE_OK = timedelta(hours=36)
+_refreshing: set = set()
 _POSTER_MAX = 36           # the top five, each medium's five, the chapters' titles
 
 
@@ -151,11 +156,57 @@ def _final(p, row: dict) -> bool:
     return bool(p.closed and at and at >= p.end)
 
 
-async def current_facts(user: User, scope: str, period: str) -> tuple:
-    """(facts, stored row) — the stored facts while fresh, else recomputed,
-    decorated with artwork and saved."""
+def late_plays(user_id: int, p, facts: dict) -> bool:
+    """Whether a play inside the period arrived after its facts were built
+    (a row above their watermark): an import of last year's listening must
+    reach last year's wrap-up. False for facts without a watermark (built
+    before it existed). Blocking."""
+    mark = (facts or {}).get("watermark")
+    if mark is None:
+        return False
+    from src.database import orphaned
+    from src.database.connection import get_db_session
+    from src.database.models import WatchHistoryEntry as W
+    with get_db_session() as db:
+        orphaned.include(db)
+        return db.query(W.id).filter(W.user_id == user_id, W.id > int(mark), W.viewed_at >= p.start,
+                                     W.viewed_at < p.end).first() is not None
+
+
+def refreshing(user_id: int, scope: str, period: str) -> bool:
+    """Whether this wrap-up's facts are being made new behind the answer."""
+    return (int(user_id), scope, period) in _refreshing
+
+
+async def _refresh_behind(user_id: int, is_admin: bool, scope: str, period: str) -> None:
+    from types import SimpleNamespace
+    try:
+        await _compute(SimpleNamespace(id=user_id, is_admin=is_admin), scope, period)
+    except Exception as e:  # noqa: BLE001 - the stored facts stay; the next open tries again
+        logger.info("[wrapup] facts of %s/%s not refreshed: %s", scope, period, e)
+    finally:
+        _refreshing.discard((int(user_id), scope, period))
+
+
+async def _compute(user, scope: str, period: str) -> dict:
     from src.database.runner import run_read, run_write
-    from src.services.wrapup_facts import FACTS_VERSION, build_wrapup_facts
+    from src.services.wrapup_facts import build_wrapup_facts
+    from src.services.wrapup_store import save_facts
+    facts = await run_read(build_wrapup_facts, user.id, scope, period, is_admin=bool(user.is_admin))
+    if not facts.get("empty"):
+        await _with_tops(user, scope, period, facts)
+        await attach_posters(facts)
+        await run_write(save_facts, user.id, scope, period, facts)
+    return facts
+
+
+async def current_facts(user: User, scope: str, period: str, stale_ok: bool = False) -> tuple:
+    """(facts, stored row) — the stored facts while fresh, else recomputed,
+    decorated with artwork and saved. ``stale_ok`` (the page): stored facts
+    up to _STALE_OK old are answered at once and recomputed behind the
+    answer (``refreshing``)."""
+    from src.database.runner import run_read, run_write
+    from src.services.wrapup_facts import FACTS_VERSION
     from src.services.wrapup_store import load, save_facts
 
     p = _period(scope, period, await _zone(user))
@@ -167,7 +218,11 @@ async def current_facts(user: User, scope: str, period: str) -> tuple:
     facts = row and row.get("facts")
     if facts and facts.get("facts_version") != FACTS_VERSION:
         facts = None          # built on older watch data: a closed year thaws once
-    if facts and (_final(p, row) or (row.get("facts_at") and datetime.utcnow() - row["facts_at"] < _FRESH)):
+    final = bool(facts) and _final(p, row)
+    if final and await run_read(late_plays, user.id, p, facts):
+        final, facts = False, None      # plays arrived inside a closed period: it thaws
+    age = facts and row.get("facts_at") and datetime.utcnow() - row["facts_at"]
+    if facts and (final or (age is not None and age < _FRESH)):
         if not facts.get("empty") and "top_by_type" not in (facts.get("extras") or {}):
             # stored before the per-medium tops existed: added, not rebuilt
             # (a rebuild would change nothing the story was written for)
@@ -175,13 +230,16 @@ async def current_facts(user: User, scope: str, period: str) -> tuple:
             await attach_posters(facts)
             await run_write(save_facts, user.id, scope, period, facts)
         return facts, row
-    facts = await run_read(build_wrapup_facts, user.id, scope, period,
-                           is_admin=bool(user.is_admin))
-    if not facts.get("empty"):
-        await _with_tops(user, scope, period, facts)
-        await attach_posters(facts)
-        await run_write(save_facts, user.id, scope, period, facts)
-    return facts, row
+    if (stale_ok and facts and not facts.get("empty") and age is not None and age < _STALE_OK
+            and "top_by_type" in (facts.get("extras") or {})):
+        key = (int(user.id), scope, period)
+        if key not in _refreshing:
+            from src.services.bg_tasks import track_task
+            _refreshing.add(key)
+            track_task(_refresh_behind(user.id, bool(user.is_admin), scope, period),
+                       name=f"wrapup-facts-{user.id}-{scope}-{period}")
+        return facts, row
+    return await _compute(user, scope, period), row
 
 
 async def _with_tops(user: User, scope: str, period: str, facts: dict) -> None:
@@ -208,7 +266,7 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
 
     from src.services.user_language import ui_language, user_language
 
-    facts, row = await current_facts(user, scope, period)
+    facts, row = await current_facts(user, scope, period, stale_ok=True)
     story = row and row.get("story")
     # One medium without a story of its own: the all-media story's slides of
     # that medium (services/wrapup_story.slice_story) - written once, sliced.
@@ -237,6 +295,9 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
         "story_at": row and row.get("story_at"),
         "story_source": row and row.get("story_source"),
         "generating": _running_task(user.id, scope, period),
+        # the numbers shown are the stored ones and are being made new: the
+        # page asks again in a moment
+        "refreshing": refreshing(user.id, scope, period),
         "quotes": await run_read(_quotes_allowed, user.id),
         # opt-in, worked out on every open and never stored
         # (services/household_compare)

@@ -178,6 +178,7 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
                 items += [{"title": t, "media_type": mt} for t, _n in rows if t]
             idents = _identities(db, items)
             profiles = _profile_ids(db, items)
+            watched = _anime_episodes(db, W, base, [it["title"] for it in items if it["media_type"] == "anime"])
             arr = _arr_index()
             for it in items:
                 mi = idents.get((it["title"].lower(), it["media_type"]))
@@ -189,8 +190,29 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
                 if anilist or tmdb or tvdb:
                     out["ids"][it["title"]] = {"media_type": it["media_type"], "anilist_id": anilist,
                                                "tmdb_id": tmdb, "tvdb_id": tvdb if svc == "sonarr" else None}
+                    if watched.get(it["title"]):
+                        out["ids"][it["title"]]["episode"] = watched[it["title"]]
             out["fanart"] = _arr_fanart(items, out["ids"], arr)
     return out
+
+
+def _anime_episodes(db, W, base, titles: list) -> dict:
+    """{anime: the middle episode the member watched of it in the period} -
+    the opening is picked by it (a second cour has its own). Only where the
+    plays are of the first season: the AniList id Curatarr holds is the
+    first season's, and a later season's episode 3 is not its episode 3."""
+    if not titles:
+        return {}
+    eps: dict = {}
+    later: dict = {}
+    for name, season, ep in (db.query(W.series_title, W.season, W.episode)
+                             .filter(*base, W.media_type == "anime", W.series_title.in_(titles),
+                                     W.episode.isnot(None))):
+        if (season or 1) == 1:
+            eps.setdefault(name, []).append(int(ep))
+        else:
+            later[name] = later.get(name, 0) + 1
+    return {name: sorted(v)[len(v) // 2] for name, v in eps.items() if len(v) > later.get(name, 0)}
 
 
 # The arrs' artwork hosts (TheTVDB for Sonarr, TMDB for Radarr, fanart.tv):
@@ -338,8 +360,9 @@ async def _outside(picks: dict, out: dict) -> None:
     async def one(title, ids):
         try:
             if ids["media_type"] == "anime" and ids.get("anilist_id"):
-                if want_op and await wo.opening(ids["anilist_id"]):
-                    out["openings"][title] = {"kind": "opening", "key": str(int(ids["anilist_id"])),
+                if want_op and await wo.opening(ids["anilist_id"], episode=ids.get("episode")):
+                    out["openings"][title] = {"kind": "opening",
+                                              "key": wo.opening_key(ids["anilist_id"], ids.get("episode")),
                                               "start": 0.0, "label": title}
                 if want_art:
                     chars = await wo.characters(ids["anilist_id"])
@@ -489,7 +512,12 @@ def sign(user_id: int, kind: str, key: str, exp: int) -> str:
 
 
 def verify(user_id: int, kind: str, key: str, exp: int, sig: str, now: Optional[float] = None) -> bool:
-    if kind not in KINDS or not _server_key(key) or int(exp) < (now or time.time()):
+    if kind == "opening":
+        from src.services.wrapup_openings import OPENING_KEY
+        shaped = bool(OPENING_KEY.fullmatch(str(key or "")))
+    else:
+        shaped = bool(_server_key(key))
+    if kind not in KINDS or not shaped or int(exp) < (now or time.time()):
         return False
     try:
         return hmac.compare_digest(sign(user_id, kind, key, exp), str(sig or ""))
@@ -524,7 +552,7 @@ async def open_stream(kind: str, key: str, range_header: Optional[str], adapter=
     when the server has nothing (or something that is not audio) for it."""
     if kind == "opening":
         from src.services.wrapup_openings import open_opening
-        return await open_opening(int(key), range_header)
+        return await open_opening(key, range_header)
     if adapter is None:
         from src.services.media_server import get_adapter
         adapter = get_adapter()

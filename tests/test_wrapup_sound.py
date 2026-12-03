@@ -200,7 +200,8 @@ with MetadataCache() as cache:
     cache.set_cache("enriched:movie:556", {"title": "The Lantern Room", "tmdb_id": 888})
 ids = ws.pick(UID, "all", "month:2026-11", now=NOW)["ids"]
 check("an anime finds its AniList id and a series its TMDB id in the enrichment profile",
-      ids.get("Starfall Archive") == {"media_type": "anime", "anilist_id": 4242, "tmdb_id": None, "tvdb_id": None}
+      ids.get("Starfall Archive") == {"media_type": "anime", "anilist_id": 4242, "tmdb_id": None, "tvdb_id": None,
+                                      "episode": 3}   # the middle one of the four watched: picks the opening
       and ids.get("Harbour Lights") == {"media_type": "show", "anilist_id": None, "tmdb_id": 777, "tvdb_id": None}, ids)
 check("...a profile not enriched yet is not asked", "The Lantern Room" not in ids, ids)
 
@@ -510,8 +511,9 @@ asyncio.run(ws.plan_for(UID, "all", "month:2026-11", fresh=True))
 check("...the nightly pass asks again (fresh)", len(_calls) == 3, _calls)
 ws.resolve = _real_resolve
 from src.services.wrapup_story import warm_periods  # noqa: E402
-check("the nightly pass readies this year and the month just ended (January: last December)",
-      warm_periods(datetime(2026, 12, 3)) == ["year:2026", "month:2026-11"]
-      and warm_periods(datetime(2027, 1, 2)) == ["year:2027", "month:2026-12"])
+check("the nightly pass readies the last 30 days, this year and the month just ended",
+      warm_periods(datetime(2026, 12, 3)) == ["30d", "year:2026", "month:2026-11"])
+check("...in January also the year just closed, the one everybody opens then",
+      warm_periods(datetime(2027, 1, 2)) == ["30d", "year:2027", "month:2026-12", "year:2026"])
 
 check.done()

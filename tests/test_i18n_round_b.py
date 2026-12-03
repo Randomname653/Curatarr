@@ -199,7 +199,7 @@ check("a milestone's phrase in German, the English one unchanged for the curator
 
 
 async def _page():
-    async def facts(user, scope, period):
+    async def facts(user, scope, period, **_kw):
         return FACTS, {"story": {"lang": "en", "archetype_title": "x"}, "story_hash": None}
     saved = wr.current_facts, wr._milestones, wr._decades_prev
     wr.current_facts = facts
