@@ -2042,11 +2042,8 @@ async def library_breakdown(
         except Exception as e:
             logger.warning("[breakdown] Jellyfin libraries not read: %s", e)
     elif plex_url and plex_token and library_rows:
-        headers = {
-            "Accept": "application/json",
-            "X-Plex-Token": plex_token,
-            "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-        }
+        from src.services.media_server.plex_http import plex_headers
+        headers = plex_headers(plex_token)
         # Section metadata (scanned_at + verify keys still exist) — single call
         try:
             async with _httpx.AsyncClient(verify=tls_context(), timeout=15) as client:

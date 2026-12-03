@@ -109,6 +109,7 @@ class FakeResp:
         self.status_code = status
         self._payload = payload or {}
         self.text = ""
+        self.headers = {}
 
     def json(self):
         return self._payload

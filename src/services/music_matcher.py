@@ -29,6 +29,7 @@ import sys
 import unicodedata
 
 import httpx
+from src.services.media_server.plex_http import plex_headers
 
 from src.config import settings
 from sqlalchemy import update
@@ -221,11 +222,7 @@ async def match_spotify_to_plex(user_id: int) -> dict:
             return {"matched": 0, "unmatched": 0, "skipped": 0,
                     "warning": "No music library configured"}
 
-        headers = {
-            "Accept": "application/json",
-            "X-Plex-Token": plex_token,
-            "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-        }
+        headers = plex_headers(plex_token)
 
         # ── 2. Build Plex track index ─────────────────────────────────────────────
         # Key: (norm_artist, norm_title) → {"rating_key": str, "genres": list[str]}

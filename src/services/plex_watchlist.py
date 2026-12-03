@@ -40,10 +40,8 @@ _SEARCH_PARAMS = {"limit": 10, "searchTypes": "movies,tv", "includeMetadata": 1,
 
 
 def _headers(token: str) -> dict:
-    from src.config import settings
-    return {"X-Plex-Token": token, "Accept": "application/json",
-            "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-            "X-Plex-Product": "Curatarr", "X-Plex-Version": "1.0"}
+    from src.services.media_server.plex_http import plex_headers
+    return plex_headers(token)
 
 
 def _plex_error(resp) -> str:

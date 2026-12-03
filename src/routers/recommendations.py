@@ -30,6 +30,7 @@ from src.config import settings
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import UA, tls_context
+from src.services.media_server.plex_http import plex_headers
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -3190,8 +3191,7 @@ async def _probe_arr(service: str) -> bool:
         try:
             async with httpx.AsyncClient(verify=tls_context(), timeout=5) as client:
                 r = await client.get(f"{str(base).rstrip('/')}/identity",
-                                     headers={"X-Plex-Token": token,
-                                              "Accept": "application/json"})
+                                     headers=plex_headers(token))
             return r.status_code == 200
         except Exception as e:
             # unreachable reads as "down": the delete is deferred to limbo
@@ -3257,7 +3257,7 @@ async def _plex_delete_artist(key: str, client=None,
         logger.error("[plex] delete refused: malformed rating key %r", key)
         return False
     key = checked
-    headers = {"Accept": "application/json", "X-Plex-Token": token}
+    headers = plex_headers(token)
     owns = client is None
     client = client or httpx.AsyncClient(verify=tls_context(), timeout=30)
     try:

@@ -70,6 +70,7 @@ def _item_url(service: str, media_id) -> tuple:
     """(url, headers) of the item a proposal deletes, or (None, None)."""
     from src.config import settings
     from src.routers.recommendations import _require_media_id
+    from src.services.media_server.plex_http import plex_headers
     mid = _require_media_id(media_id, service)
     if mid is None:
         return None, None
@@ -78,7 +79,7 @@ def _item_url(service: str, media_id) -> tuple:
         if not base or not token:
             return None, None
         return (f"{str(base).rstrip('/')}/library/metadata/{mid}",
-                {"X-Plex-Token": token, "Accept": "application/json"})
+                plex_headers(token))
     arrs = {"radarr": (settings.effective_radarr_url, settings.RADARR_API_KEY, "api/v3/movie"),
             "sonarr": (settings.effective_sonarr_url, settings.SONARR_API_KEY, "api/v3/series"),
             "lidarr": (settings.effective_lidarr_url, settings.LIDARR_API_KEY, "api/v1/artist")}

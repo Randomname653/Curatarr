@@ -16,6 +16,7 @@ from typing import Optional
 import httpx
 
 from src.config import settings
+from src.services.media_server.plex_http import page_listing, plex_headers
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import ollama_client
 from src.database import orphaned
@@ -119,8 +120,8 @@ async def _sync_music_ratings(
         for sec_key, sec_title in music_keys:
             for type_num, level in _RATING_LEVELS:
                 try:
-                    resp = await client.get(
-                        f"{plex_url}/library/sections/{sec_key}/all",
+                    resp = await page_listing(
+                        client, f"{plex_url}/library/sections/{sec_key}/all",
                         headers=headers,
                         # ``userRating>>`` with value ``"0"`` = strictly
                         # greater than zero. Plex's filter operator
@@ -142,7 +143,7 @@ async def _sync_music_ratings(
                                        sec_title, level, resp.status_code)
                     continue
 
-                items = resp.json().get("MediaContainer", {}).get("Metadata", []) or []
+                items = resp.items
                 if not items:
                     continue
                 logger.info("[ratings] %r: %d rated %s(s)", sec_title, len(items), level)
@@ -359,11 +360,7 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     """The sync proper; ``_sync_plex_history_impl`` owns the Activity card
     and closes it on whatever path this takes out."""
     is_initial = last_sync is None
-    headers = {
-        "Accept": "application/json",
-        "X-Plex-Token": plex_token,
-        "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-    }
+    headers = plex_headers(plex_token)
 
     # /library/sections/{key}/all?viewCount>>=0 returns ALL ever-watched items.
     # For incremental syncs we add lastViewedAt>>=<last_sync_ts> so Plex
@@ -414,8 +411,8 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
                 # Only items whose lastViewedAt is >= our last sync timestamp
                 params["lastViewedAt>>"] = str(last_sync_ts - 60)  # 60s overlap for safety
 
-            resp = await client.get(
-                f"{plex_url}/library/sections/{sec_key}/all",
+            resp = await page_listing(
+                client, f"{plex_url}/library/sections/{sec_key}/all",
                 headers=headers,
                 params=params,
             )
@@ -460,7 +457,7 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
             except Exception as _e:  # noqa: BLE001 - only a 404-streak counter; the next sync resets it
                 logger.debug("Section miss streak reset failed: %s", _e)
 
-            items = resp.json().get("MediaContainer", {}).get("Metadata", []) or []
+            items = resp.items
             logger.info("Library %r (cat=%s): %d %s items",
                         sec_title, category, len(items),
                         "new/updated" if last_sync_ts else "watched")
@@ -512,15 +509,15 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
                 continue
             type_num = PLEX_TYPE_INPROGRESS[category]
 
-            resp = await client.get(
-                f"{plex_url}/library/sections/{sec_key}/all",
+            resp = await page_listing(
+                client, f"{plex_url}/library/sections/{sec_key}/all",
                 headers=headers,
                 params={"type": type_num, "viewOffset>>": "1",
                         "viewCount": "0", "includeGuids": "1"},
             )
             if resp.status_code != 200:
                 continue
-            items = resp.json().get("MediaContainer", {}).get("Metadata", []) or []
+            items = resp.items
             logger.info("Library %r in-progress: %d items", sec_title, len(items))
 
             for item in items:
@@ -1811,11 +1808,7 @@ async def import_plex_history_for_user(user_id: int) -> dict:
     plex_token = settings.effective_plex_token
     if not plex_url or not plex_token:
         return {"error": "Plex not configured"}
-    headers = {
-        "Accept": "application/json",
-        "X-Plex-Token": plex_token,
-        "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-    }
+    headers = plex_headers(plex_token)
 
     def _load_user() -> Optional[tuple]:
         with get_db_session() as db:
@@ -1991,11 +1984,7 @@ async def reattribute_watch_history() -> dict:
     if not plex_url or not plex_token:
         return {"error": "Plex not configured"}
 
-    headers = {
-        "Accept": "application/json",
-        "X-Plex-Token": plex_token,
-        "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-    }
+    headers = plex_headers(plex_token)
 
     exact, by_rk = await _fetch_plex_history_lookup(plex_url, headers)
 
@@ -2209,11 +2198,7 @@ async def cleanup_orphan_watch_history(force: bool = False) -> dict:
     if not plex_url or not plex_token:
         return {"error": "Plex not configured"}
 
-    headers = {
-        "Accept": "application/json",
-        "X-Plex-Token": plex_token,
-        "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-    }
+    headers = plex_headers(plex_token)
 
     from src.database.models import LibraryConfig
 
@@ -2946,8 +2931,7 @@ async def sync_tech_profiles(force: bool = False, include_music: bool = False) -
     if not force and last and (datetime.utcnow() - last).total_seconds() < 12 * 3600:
         return {"skipped": True, "last": last.isoformat()}
 
-    headers = {"Accept": "application/json", "X-Plex-Token": plex_token,
-               "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID}
+    headers = plex_headers(plex_token)
     from src.database.models import LibraryConfig
 
     def _load_configs() -> dict:

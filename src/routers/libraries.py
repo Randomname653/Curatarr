@@ -9,6 +9,7 @@ import logging
 from datetime import datetime
 
 import httpx
+from src.services.media_server.plex_http import plex_headers
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -60,11 +61,7 @@ async def _plex_sections() -> tuple[list, list]:
     if not plex_url or not plex_token:
         raise HTTPException(status_code=503, detail="Plex not configured")
 
-    headers = {
-        "Accept": "application/json",
-        "X-Plex-Token": plex_token,
-        "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID,
-    }
+    headers = plex_headers(plex_token)
 
     async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
         resp = await client.get(f"{plex_url}/library/sections", headers=headers)
