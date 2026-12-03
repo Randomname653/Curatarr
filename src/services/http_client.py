@@ -16,8 +16,45 @@ import threading
 
 import httpx
 
+# Who is knocking: TMDB, OMDb, AniList, MAL, Last.fm and Deezer got httpx's
+# "python-httpx/x" and nothing to tell Curatarr apart from any script
+# (API audit, 2026-12-03). Wikipedia, MusicBrainz and the rest set their own.
+USER_AGENT = "Curatarr/1.0 (+https://github.com/Randomname653/curatarr)"
+UA = {"User-Agent": USER_AGENT}
+
 _ctx: ssl.SSLContext | None = None
 _lock = threading.Lock()
+
+
+def conditional_headers(tag_file) -> dict:
+    """If-None-Match / If-Modified-Since from the validators saved beside a
+    downloaded file (``save_validators``); {} when there are none."""
+    import json
+    try:
+        v = json.loads(tag_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    if v.get("etag"):
+        out["If-None-Match"] = v["etag"]
+    if v.get("last_modified"):
+        out["If-Modified-Since"] = v["last_modified"]
+    return out
+
+
+def save_validators(tag_file, resp) -> None:
+    """Keep the answer's ETag / Last-Modified for the next conditional GET:
+    the weekly anime lists came down whole (60 MB) even when nothing
+    changed (API audit, 2026-12-03)."""
+    import json
+    v = {"etag": resp.headers.get("etag"), "last_modified": resp.headers.get("last-modified")}
+    try:
+        if v["etag"] or v["last_modified"]:
+            tag_file.write_text(json.dumps(v), encoding="utf-8")
+        else:
+            tag_file.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def tls_context() -> ssl.SSLContext:

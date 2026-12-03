@@ -121,9 +121,20 @@ async def _load_or_download() -> AnimeMapping:
 
     # Download fresh
     logger.info("Downloading anime-lists mapping from GitHub...")
+    from src.services.http_client import conditional_headers, save_validators
+    tag_file = MAPPING_DB_PATH.with_suffix(".etag")
     try:
+        ask = conditional_headers(tag_file) if MAPPING_DB_PATH.exists() else {}
         async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
-            r = await client.get(ANIME_LIST_URL)
+            r = await client.get(ANIME_LIST_URL, headers=ask)
+        if r.status_code == 304:
+            cached = await asyncio.to_thread(_load_from_db)
+            if cached.total_entries > 0:
+                await asyncio.to_thread(MAPPING_DB_PATH.touch)    # current for another week
+                logger.info("Anime mapping unchanged upstream: %d entries", cached.total_entries)
+                return cached
+            async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
+                r = await client.get(ANIME_LIST_URL)          # the cache is gone: the whole file
         if r.status_code != 200:
             logger.warning("Failed to download anime-lists: HTTP %s", r.status_code)
             return await asyncio.to_thread(_load_from_db)  # fall back to cached
@@ -141,6 +152,7 @@ async def _load_or_download() -> AnimeMapping:
             # survives because the swap is transactional.
             logger.warning("Anime mapping cache write failed: %s", e)
             return mapping
+        await asyncio.to_thread(save_validators, tag_file, r)
         logger.info("Anime mapping downloaded and cached: %d entries", mapping.total_entries)
         return mapping
 

@@ -41,7 +41,7 @@ from src.services.llm_utils import (clean_llm_text, strip_think_tags, ollama_opt
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.services import key_health
-from src.services.http_client import tls_context
+from src.services.http_client import UA, tls_context
 from src.services.rating_value import prompt_rating, rating_number
 
 
@@ -2445,7 +2445,7 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
     p = {"api_key": settings.tmdb_key, "language": "en-US", **(params or {})}
     async with _SEM_TMDB:   # Pass 99-fu3: cap parallel TMDB calls (16 concurrent)
         try:
-            r = await client.get(f"https://api.themoviedb.org/3{path}", params=p)
+            r = await client.get(f"https://api.themoviedb.org/3{path}", params=p, headers=UA)
         except Exception as e:
             # Network-level failure (DNS, connection reset, timeout). Always
             # treat as transient — the next run may well succeed.
@@ -2857,7 +2857,7 @@ async def fetch_omdb_data(imdb_id: str) -> Optional[dict]:
     _ensure_concurrency_primitives()
     try:
         async with _SEM_OMDB, httpx.AsyncClient(verify=tls_context(), timeout=8) as client:   # Pass 99-fu3: cap 4 concurrent
-            r = await client.get("https://www.omdbapi.com/", params={
+            r = await client.get("https://www.omdbapi.com/", headers=UA, params={
                 "apikey": omdb_key,
                 "i": imdb_id,
                 "plot": "full",
@@ -3228,7 +3228,7 @@ async def fetch_anilist_full(anilist_id: int) -> dict:
         await _anilist_wait()
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             r = await client.post(
-                "https://graphql.anilist.co",
+                "https://graphql.anilist.co", headers=UA,
                 json={"query": ANILIST_QUERY, "variables": {"id": anilist_id}},
             )
             _anilist_note(r.headers)
@@ -5082,7 +5082,7 @@ async def search_anilist_by_title(title: str, year: Optional[int] = None,
         await _anilist_wait()
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             r = await client.post(
-                "https://graphql.anilist.co",
+                "https://graphql.anilist.co", headers=UA,
                 json={"query": ANILIST_SEARCH_QUERY, "variables": {"search": title}},
             )
             _anilist_note(r.headers)
@@ -5201,7 +5201,7 @@ async def anilist_candidates(title: str, limit: int = 6) -> list[dict]:
         await _anilist_wait()
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             r = await client.post(
-                "https://graphql.anilist.co",
+                "https://graphql.anilist.co", headers=UA,
                 json={"query": ANILIST_SEARCH_QUERY, "variables": {"search": title}},
             )
         _anilist_note(r.headers)

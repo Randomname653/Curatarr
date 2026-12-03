@@ -101,7 +101,7 @@ async def find_lidarr_artist(client, base: str, key: str, *, mbid: str = None,
             return hit
     if mbid:
         try:
-            r = await client.get(f"{base}/api/v1/artist", params={"apikey": key, "mbId": mbid},
+            r = await client.get(f"{base}/api/v1/artist", params={"mbId": mbid}, headers={"X-Api-Key": key},
                                  timeout=_ONE_ARTIST_TIMEOUT_S)
             if r.status_code == 200:
                 data = r.json()
@@ -112,7 +112,7 @@ async def find_lidarr_artist(client, base: str, key: str, *, mbid: str = None,
             log_topup_failure(logger, "[lidarr] mbId lookup", mbid, e)
     if cached is not None:
         return None
-    r = await client.get(f"{base}/api/v1/artist", params={"apikey": key},
+    r = await client.get(f"{base}/api/v1/artist", headers={"X-Api-Key": key},
                          timeout=_FULL_LIST_TIMEOUT_S)
     if r.status_code != 200:
         return None
@@ -142,7 +142,7 @@ async def discography_summary(artist_mbid: str = None,
             if artist is None:
                 return None
             r2 = await client.get(f"{base}/api/v1/album",
-                                  params={"apikey": key, "artistId": artist["id"]})
+                                  params={"artistId": artist["id"]}, headers={"X-Api-Key": key})
             if r2.status_code != 200:
                 return None
             albums = r2.json()

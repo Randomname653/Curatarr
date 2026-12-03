@@ -40,7 +40,7 @@ def _safe_print(*args, **kwargs) -> None:
         print(*safe, **kwargs)
 
 from src.paths import ENV_FILE
-from src.services.http_client import tls_context
+from src.services.http_client import UA, tls_context
 ENV_PATH = ENV_FILE
 
 
@@ -314,7 +314,7 @@ async def test_tmdb(api_key: str) -> dict:
         async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
             r = await client.get(
                 "https://api.themoviedb.org/3/configuration",
-                params={"api_key": api_key},
+                params={"api_key": api_key}, headers=UA,
             )
         if r.status_code == 200:
             return {"ok": True}

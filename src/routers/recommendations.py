@@ -29,7 +29,7 @@ from src.routers.auth import get_current_user, require_admin
 from src.config import settings
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
-from src.services.http_client import tls_context
+from src.services.http_client import UA, tls_context
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -381,7 +381,7 @@ async def _fetch_tmdb(
                 # Deterministic path — query the exact entry by ID.
                 r = await client.get(
                     f"https://api.themoviedb.org/3/{media_type}/{tmdb_id}",
-                    params={"api_key": tmdb_key},
+                    params={"api_key": tmdb_key}, headers=UA,
                 )
                 if r.status_code != 200:
                     return None, None
@@ -398,7 +398,7 @@ async def _fetch_tmdb(
             if tvdb_id and media_type == "tv":
                 rf = await client.get(
                     f"https://api.themoviedb.org/3/find/{tvdb_id}",
-                    params={"api_key": tmdb_key, "external_source": "tvdb_id"},
+                    params={"api_key": tmdb_key, "external_source": "tvdb_id"}, headers=UA,
                 )
                 if rf.status_code == 200:
                     tv_results = rf.json().get("tv_results", [])
@@ -415,7 +415,7 @@ async def _fetch_tmdb(
                 params["year" if media_type == "movie" else "first_air_date_year"] = year
             r = await client.get(
                 f"https://api.themoviedb.org/3/search/{media_type}",
-                params=params,
+                params=params, headers=UA,
             )
         if r.status_code != 200:
             return None, None
@@ -478,7 +478,7 @@ async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Opt
             deezer_id = await fetch_deezer_id_via_mbid(mbid)
             if deezer_id:
                 async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
-                    r = await client.get(f"https://api.deezer.com/artist/{deezer_id}")
+                    r = await client.get(f"https://api.deezer.com/artist/{deezer_id}", headers=UA)
                 d = _deezer_body(r)
                 pic = _deezer_pic(d.get("picture_medium") or d.get("picture"))
                 if pic:
@@ -493,7 +493,7 @@ async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Opt
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
             r = await client.get(
-                "https://api.deezer.com/search/artist",
+                "https://api.deezer.com/search/artist", headers=UA,
                 params={"q": artist_name, "limit": 1},
             )
         data = _deezer_body(r).get("data", [])

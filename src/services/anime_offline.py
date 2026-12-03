@@ -85,6 +85,10 @@ def _fresh() -> bool:
         return False
 
 
+_failed_at = 0.0               # monotonic time of the last failed refresh
+_FAILED_REST_S = 6 * 3600
+
+
 async def ensure_offline_db(allow_download: bool = True) -> bool:
     """Make sure the weekly snapshot exists locally. Returns True when a
     usable DB is present. ``allow_download=False`` (JIT paths) never blocks
@@ -98,22 +102,37 @@ async def ensure_offline_db(allow_download: bool = True) -> bool:
     async with _get_load_lock():
         if await asyncio.to_thread(_fresh):
             return True
+        global _failed_at
+        if _failed_at and time.monotonic() - _failed_at < _FAILED_REST_S:
+            return await asyncio.to_thread(_usable)    # failed lately: not 60 MB again per caller
+        from src.services.http_client import conditional_headers, save_validators
+        tag_file = OFFLINE_DB_PATH.with_suffix(".etag")
         try:
             t0 = time.time()
+            ask = conditional_headers(tag_file) if await asyncio.to_thread(_usable) else {}
             async with httpx.AsyncClient(verify=tls_context(), timeout=300, follow_redirects=True) as client:
-                r = await client.get(DUMP_URL)
+                r = await client.get(DUMP_URL, headers=ask)
+            if r.status_code == 304:                    # unchanged: the snapshot is current again
+                await asyncio.to_thread(OFFLINE_DB_PATH.touch)
+                logger.info("[anime-offline] snapshot unchanged upstream")
+                return True
             if r.status_code != 200:
                 logger.warning("[anime-offline] download HTTP %s", r.status_code)
+                _failed_at = time.monotonic()
                 return await asyncio.to_thread(_usable)
             n = await asyncio.to_thread(_parse_and_rebuild, r.content)
             if not n:
                 logger.warning("[anime-offline] download held 0 entries — keeping snapshot")
+                _failed_at = time.monotonic()
                 return await asyncio.to_thread(_usable)
+            await asyncio.to_thread(save_validators, tag_file, r)
+            _failed_at = 0.0
             logger.info("[anime-offline] snapshot rebuilt: %d entries in %.0fs",
                         n, time.time() - t0)
             return True
         except Exception as e:
             logger.warning("[anime-offline] refresh failed: %s", e)
+            _failed_at = time.monotonic()
             # exists() alone said True for a file whose tables were dropped
             # by a half-finished rebuild; report whether lookups can work.
             return await asyncio.to_thread(_usable)

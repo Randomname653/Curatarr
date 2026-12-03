@@ -179,4 +179,5 @@ async def get(client: httpx.AsyncClient, params: dict) -> httpx.Response:
         await run_write(_spend)
     except Exception as e:  # noqa: BLE001 - an uncounted call is budget the next check does not see
         logger.warning("[lastfm] budget note failed: %s", e)
-    return await client.get(BASE, params=params)
+    from src.services.http_client import UA
+    return await client.get(BASE, params=params, headers=UA)

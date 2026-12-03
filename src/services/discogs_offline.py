@@ -133,7 +133,7 @@ def _library_artists() -> dict[str, tuple[set[str], set[str]]]:
             if artists is None:
                 from src.services.arr_client import listing_timeout
                 r = httpx.get(f"{base}/api/v1/artist",
-                              params={"apikey": settings.LIDARR_API_KEY},
+                              headers={"X-Api-Key": settings.LIDARR_API_KEY},
                               timeout=httpx.Timeout(listing_timeout(), connect=10.0))
                 artists = r.json() if r.status_code == 200 else []
             for a in artists:

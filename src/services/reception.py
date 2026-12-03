@@ -98,7 +98,7 @@ def _extract_relations(al: dict) -> list[dict]:
     return rels[:_MAX_RELATIONS]
 
 from src.services.llm_utils import UNTRUSTED_RULE, fence_untrusted  # noqa: E402
-from src.services.http_client import tls_context
+from src.services.http_client import UA, tls_context
 
 _CONDENSE_SYS = (
     "You write a RECEPTION summary for a media curator's evidence file. "
@@ -138,7 +138,7 @@ async def _anilist_post(client: httpx.AsyncClient, body: dict) -> httpx.Response
     around it and its 429 backoff (API audit, 2026-12-03)."""
     from src.services.media_enricher import _anilist_note, _anilist_set_backoff, _anilist_wait
     await _anilist_wait()
-    r = await client.post(ANILIST_URL, json=body)
+    r = await client.post(ANILIST_URL, json=body, headers=UA)
     _anilist_note(r.headers)
     if r.status_code == 429:
         _anilist_set_backoff(r.headers)
@@ -192,6 +192,7 @@ async def _tmdb_reviews(client: httpx.AsyncClient, tmdb_id, media_type: str) -> 
         r = await client.get(
             f"https://api.themoviedb.org/3/{kind}/{tmdb_id}/reviews",
             params={"api_key": settings.tmdb_key, "language": "en-US"},
+            headers=UA,
         )
         if r.status_code == 404:
             return []      # TMDB code 34: the id is gone - no reviews, for good

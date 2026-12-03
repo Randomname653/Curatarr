@@ -37,7 +37,7 @@ from src.database.runner import run_read, run_write
 from src.services.anime_mapping import get_anime_mapping
 from src.services.app_state import get_state, set_state
 from src.services.enrichment_state import is_transient_error
-from src.services.http_client import tls_context
+from src.services.http_client import USER_AGENT, tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +105,7 @@ async def _tmdb_meta(client: httpx.AsyncClient, tvdb_id: int) -> tuple[list, boo
         r = await client.get(
             f"https://api.themoviedb.org/3/find/{tvdb_id}",
             params={"external_source": "tvdb_id", "api_key": settings.tmdb_key},
+            headers={"User-Agent": USER_AGENT},
         )
         if r.status_code != 200:
             logger.debug("[lib-sort] TMDB meta lookup for tvdb %s -> HTTP %s",

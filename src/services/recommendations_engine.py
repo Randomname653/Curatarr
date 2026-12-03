@@ -32,7 +32,7 @@ from src.database.models import (
     TasteVectorEntry, User,
     EncryptedTasteVector, ProtectedMedia, EpisodicMemory
 )
-from src.services.http_client import tls_context
+from src.services.http_client import UA, tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -1130,7 +1130,7 @@ async def _get_trending(cat: str) -> list:
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             for path, extra in paths:
                 r = await client.get(f"https://api.themoviedb.org/3{path}",
-                                     params={"api_key": api_key, **extra})
+                                     params={"api_key": api_key, **extra}, headers=UA)
                 if r.status_code != 200:
                     continue
                 for it in (r.json().get("results") or []):

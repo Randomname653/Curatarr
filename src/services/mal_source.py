@@ -61,7 +61,9 @@ async def get(client: httpx.AsyncClient, path: str, params: dict) -> object:
     if not cid:
         return UNAVAILABLE
     try:
-        r = await client.get(f"{API}{path}", params=params, headers={"X-MAL-CLIENT-ID": cid})
+        from src.services.http_client import USER_AGENT
+        r = await client.get(f"{API}{path}", params=params,
+                             headers={"X-MAL-CLIENT-ID": cid, "User-Agent": USER_AGENT})
     except Exception as e:  # noqa: BLE001 — the network: ask again later
         logger.debug("[mal] %s: %s", path, type(e).__name__)
         return UNAVAILABLE

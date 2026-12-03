@@ -42,7 +42,7 @@ class _Client:
     async def __aexit__(self, *a):
         return False
 
-    async def get(self, url, params=None):
+    async def get(self, url, params=None, **kw):
         requests.append(params.get("i"))
         return _Resp()
 

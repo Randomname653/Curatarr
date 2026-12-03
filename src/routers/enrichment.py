@@ -1697,7 +1697,8 @@ async def match_candidates(
             params["year" if mt == "movie" else "first_air_date_year"] = year
         try:
             async with _hx.AsyncClient(verify=tls_context(), timeout=10) as c:
-                r = await c.get(f"https://api.themoviedb.org/3/search/{mt}", params=params)
+                from src.services.http_client import UA
+                r = await c.get(f"https://api.themoviedb.org/3/search/{mt}", params=params, headers=UA)
             results = (r.json().get("results") or [])[:8] if r.status_code == 200 else []
         except Exception as e:
             logger.warning("[match] candidate search failed for %r: %s", title, e)

@@ -92,6 +92,9 @@ def retry_after_s(header: Optional[str], default: float = 60.0,
         return min(default, cap)
 
 
+_GATEWAY_RETRIES = 2       # a read answered 502/503/504 (API audit, 2026-12-03)
+
+
 class ArrHTTPError(Exception):
     """An arr answered 4xx/5xx. The text stays "API error <status>: <body>"
     (the connection test reads it); the add flow reads ``status`` and
@@ -255,6 +258,7 @@ class MediaService(ABC):
         # (max_retries=0) silently fell through without retrying.
         rate_limit_attempts = 0
         timeout_attempts    = 0
+        gateway_attempts    = 0
 
         # ``timeout`` bounds the wait for the arr to START and KEEP answering
         # (sock_read), not the whole body: a 124 s Lidarr listing that streams
@@ -288,6 +292,12 @@ class MediaService(ABC):
                             f"Rate limited (attempt {rate_limit_attempts}/{max_retries + 1}), "
                             f"retrying after {retry_after:.0f}s"
                         )
+                    elif (resp.status in (502, 503, 504) and method.upper() == "GET"
+                          and gateway_attempts < _GATEWAY_RETRIES):
+                        gateway_attempts += 1
+                        retry_after = 2.0 * gateway_attempts
+                        logger.warning(f"HTTP {resp.status} on {endpoint} (attempt {gateway_attempts}/"
+                                       f"{_GATEWAY_RETRIES + 1}) - retrying in {retry_after:.0f}s")
                     elif resp.status >= 400:
                         error_text = await resp.text()
                         raise ArrHTTPError(resp.status, error_text)
