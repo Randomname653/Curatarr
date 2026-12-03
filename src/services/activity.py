@@ -40,7 +40,7 @@ JOB_AREA = {
     "arr_ledger": "sync", "music_catalog_sync": "sync", "shoko_watched": "sync",
     "deletion_returns": "sync", "limbo_reconcile": "sync", "plex_players": "sync",
     "editions_sync": "sync", "netflix_relink": "sync", "plex_rec_playlist": "sync",
-    "plex_music_playlist": "sync", "plex_collections": "sync", "lyrics_sync": "sync",
+    "plex_music_playlist": "sync", "plex_collections": "sync", "lyrics_sync": "sync", "music_rekey": "sync",
     "music_pipeline": "sync", "spotify_reread": "sync",
     # enrichment
     "arr_pre_enrich": "enrichment", "custodian_enrich": "enrichment",

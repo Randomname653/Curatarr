@@ -776,6 +776,21 @@ class PlexRating(Base):
     )
 
 
+class MusicKeyMove(Base):
+    """A music track id the media server gave up, and the id its plays and
+    track ratings were moved to (services/music_rekey). ``new_key`` NULL:
+    no track matched yet, asked again after a while. Undo: move each
+    ``new_key`` back to its ``old_key``."""
+    __tablename__ = "music_key_moves"
+
+    old_key    = Column(String(64), primary_key=True)
+    new_key    = Column(String(64), nullable=True)
+    method     = Column(String(16), nullable=False)   # only | length | album | earliest | no_track | length_differs
+    plays      = Column(Integer, nullable=False, default=0)
+    ratings    = Column(Integer, nullable=False, default=0)
+    checked_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
 class EnrichmentStatus(Base):
     """Tracks enrichment progress per media item.
 
