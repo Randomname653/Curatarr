@@ -145,7 +145,7 @@ console.log(JSON.stringify({clock: clock(rows), clockThin: clock([[1]]), river: 
     check("...with their own words: the peak hour and day, the leader and what is new, yours alone",
           "Most at 22:00, busiest on Fridays" in html.get("clock", "")
           and "crime thriller</h2>" not in html.get("river", "") and "crime thriller led" in html.get("river", "")
-          and "New to you: teen comedy" in html.get("river", ""))
+          and "New to you</div>" in html.get("river", "") and ">teen comedy</li>" in html.get("river", ""))
     # 2026-11-08: a scatter of every scored title hid the one the headline named
     duel_html = html.get("consensus", "")
     check("you and the crowd: one title, your place in amber and the crowd's, among the same titles",

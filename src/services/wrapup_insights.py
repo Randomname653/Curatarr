@@ -498,7 +498,11 @@ def _narrative(f) -> list:
                           "kind": r["media_type"], "weeks": r["weeks"], "of_weeks": r["of_weeks"]},
                          "the same evening and the same thing, week after week - a ritual, not a habit",
                          {"weeks": r["weeks"], "of_weeks": r["of_weeks"], "hours": r["hours"]},
-                         {"weeks": say_count(r["weeks"], "weeks"), "hours": say_hours(r["hours"])},
+                         {"weeks": say_count(r["weeks"], "weeks"),
+                          # the hours are of all those evenings together: alone,
+                          # "just over 90 hours" read as one Sunday (owner, 2026-12-03)
+                          "hours": [f"{x} {'über' if _de() else 'over'} {r['weeks']} "
+                                    f"{'Wochen' if _de() else 'weeks'}" for x in say_hours(r["hours"])]},
                          [r["title"]] if r["title"] else [], r["media_type"]))
     cg = f.get("comfort_genre") or {}
     if cg:
@@ -554,10 +558,12 @@ def mine(facts: dict, floor: float = FLOOR, limit: int = MAX_CARDS, lang: str = 
 
 
 def say_line(say: dict) -> str:
-    """A card's approved renderings for the model: "85% | four in five;
-    12 hours | just over 10 hours" - the values only. The slot names
-    ("new_share: 85%") were copied into a story as words."""
-    return "; ".join(" | ".join(v) for v in (say or {}).values() if v)
+    """A card's approved renderings for the model, each slot's as a choice:
+    '"85%" or "four in five"; "12 hours" or "just over 10 hours"' - the
+    values only. The slot names ("new_share: 85%") were copied into a story
+    as words, and a bare "85% | four in five" came back verbatim, bar and
+    all ("283 days | nine months", owner's story, 2026-12-03)."""
+    return "; ".join(" or ".join(f'"{x}"' for x in v) for v in (say or {}).values() if v)
 
 
 def placeholders(cards: list) -> set:

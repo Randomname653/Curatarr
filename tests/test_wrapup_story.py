@@ -190,7 +190,9 @@ check("not enough played → the task is skipped, nothing written", str(task2.st
 print("\nthe season")
 from datetime import datetime  # noqa: E402
 from zoneinfo import ZoneInfo  # noqa: E402
-fresh = {"story": {"x": 1}, "story_at": "2026-12-10T00:00:00", "story_hash": "a", "facts_hash": "a"}
+fresh = {"story": {"x": 1, "fmt": 2}, "story_at": "2026-12-10T00:00:00", "story_hash": "a", "facts_hash": "a"}
+check("a story written before the renderings came as a choice is written once more",
+      ("all", "30d") in st.due_wrapups(lambda s, p: dict(fresh, story={"x": 1}), datetime(2026, 12, 12)))
 check("nothing stored → the month is due", st.due_wrapups(lambda s, p: None, datetime(2026, 10, 15))
       == [("all", "30d")])
 check("a fresh month is left alone outside the season",

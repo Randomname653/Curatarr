@@ -388,4 +388,12 @@ check("a stored story is cleaned when loaded: chapters, slides, roast and toast,
       and c["roast_and_toast"]["roast"] == "Ruthless." and c["look_ahead_hook"]["challenge"] == "Harbour Lights is a dust collector."
       and ww.clean_story(c) == c)
 
+
+# ── one rendering, not two ──────────────────────────────────────────────────
+from src.services.wrapup_insights import say_line  # noqa: E402
+check("a card's renderings are offered as a choice, never as 'a | b' to copy",
+      say_line({"days": ["283 days", "nine months"], "share": ["12%"]}) == '"283 days" or "nine months"; "12%"')
+check("a section that writes both renderings side by side goes back for repair",
+      any("two ways" in f for f in faults(f"A 283 days | nine months run [{tempo['id']}].", [tempo["id"]])))
+
 check.done()

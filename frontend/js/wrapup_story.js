@@ -55,6 +55,21 @@ const _ok = (L, C, H) => `oklch(${(L * 100).toFixed(1)}% ${C.toFixed(3)} ${Math.
 const _clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const _hueGap = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
 const INK_DARK_FROM = 0.6;          // a background this light takes dark ink
+const DARK_COVER_L = 0.33;          // a cover this dark on average gives a dark slide
+
+/** A cover with no bold colour (a dark poster, a grey photo): its slide
+ *  dark when the cover is dark, light when it is light, in the cover's own
+ *  hue, the accent its most colourful bit or amber - a dark poster got a
+ *  bright mint palette by position (owner, 2026-12-03). Pure. */
+function _muted(cands, total) {
+  const L = cands.reduce((a, c) => a + c.L * c.n, 0) / total;
+  const lead = [...cands].sort((a, b) => b.n - a.n)[0];
+  const spark = cands.filter(c => c.C > 0.04 && c.n >= total * 0.01).sort((a, b) => b.C - a.C)[0];
+  const dark = L < 0.55;
+  const bg = _ok(dark ? _clamp(L, 0.17, 0.27) : _clamp(L, 0.86, 0.93), Math.min(0.035, lead.C), lead.H);
+  const accent = spark ? _ok(dark ? 0.8 : 0.38, _clamp(spark.C, 0.1, 0.18), spark.H) : 'var(--amber)';
+  return {bg, accent, ink: dark ? 'var(--wus-ink-light)' : 'var(--wus-ink-dark)'};
+}
 
 /** {bg, accent, ink} for a slide from RGBA pixels (a small draw of its
  *  cover), or null for a cover without colour. Pure. */
@@ -73,9 +88,14 @@ export function pickColors(px) {
     const [L, C, H] = oklch(e.r / e.n, e.g / e.n, e.b / e.n);
     return {L, C, H, n: e.n, score: e.n * (0.03 + C) * (1.2 - Math.abs(L - 0.6))};
   }).sort((a, b) => b.score - a.score);
+  if (!total) return null;
+  // a mostly dark cover makes a dark slide whatever small colour it holds:
+  // a dark poster with a red patch came out a bright red page
+  const meanL = cands.reduce((a, c) => a + c.L * c.n, 0) / total;
+  if (meanL < DARK_COVER_L) return _muted(cands, total);
   const vivid = cands.filter(c => c.C > 0.05 && c.L > 0.2 && c.L < 0.97 && c.n >= total * 0.02);
   const top = vivid[0];
-  if (!top) return null;
+  if (!top) return _muted(cands, total);
   const bgL = _clamp(top.L, 0.36, 0.62), bgC = _clamp(top.C, 0.09, 0.19);
   const darkInk = bgL >= INK_DARK_FROM;
   const other = vivid.find(c => _hueGap(c.H, top.H) > 40);
@@ -112,35 +132,23 @@ function _paint(slide, url) {
   });
 }
 
-// The cover, alive behind the slide (Apple Music's moving artwork): three
-// tiny draws of it, scaled up by CSS - the browser's smoothing is the blur,
-// no blur filter to pay for every frame - turning and drifting slowly
-// (transform only). Nothing when motion is reduced.
-const LIVE_PX = 24;
+// The cover behind the slide, sharp and slowly moving (a Ken Burns pan):
+// the blurred, turning copies of it could not be recognised - an artist was
+// a smear (owner, 2026-12-03). One picture, large enough, transform only;
+// still when motion is reduced.
 function _live(box, slide, url) {
-  if (!box || !url || REDUCED.matches) return;
+  if (!box || !url) return;
   const img = new Image();
   img.decoding = 'async';
+  img.className = 'wus-kb';
+  img.alt = '';
+  img.setAttribute('aria-hidden', 'true');
   img.onload = () => {
     if (!box.isConnected) return;
-    const wrap = document.createElement('div');
-    wrap.className = 'wus-live';
-    wrap.setAttribute('aria-hidden', 'true');
-    try {
-      for (let k = 0; k < 3; k++) {
-        const c = document.createElement('canvas');
-        c.width = c.height = LIVE_PX;
-        c.className = 'wus-live-c';
-        const g = c.getContext('2d');
-        g.filter = 'saturate(1.6)';
-        g.drawImage(img, 0, 0, LIVE_PX, LIVE_PX);
-        wrap.appendChild(c);
-      }
-    } catch { return; }             // a broken image: the slide keeps its colour
-    box.prepend(wrap);
+    box.prepend(img);
     slide.classList.add('has-live');
   };
-  img.src = proxyImg(String(url).replace(/\/w\d+\//, '/w185/'));
+  img.src = proxyImg(String(url).replace(/\/w\d+\//, '/w780/'));
 }
 
 // Computed values (a cover's colour, a stagger, the tap point) go the one
@@ -426,6 +434,19 @@ export function asOf(p) {
 // "#1 of 48 series" and "first played in 2019" under the number one: a
 // number means something next to how many it beat (Spotify's "of 2,917
 // titles", Apple's "fan since"). The counts are the period's (facts extras).
+const SPLIT_ORDER = ['music', 'anime', 'show', 'movie'];
+/** The hours by medium under the opening number: "2,630 hours" alone was
+ *  hard to read (owner, 2026-12-03). A bar per medium with its hours, the
+ *  largest first; nothing for one medium only. */
+export function _split(byType, total) {
+  const rows = SPLIT_ORDER.filter(mt => (byType || {})[mt] > 0).map(mt => [mt, byType[mt]])
+    .sort((a, b) => b[1] - a[1]);
+  if (rows.length < 2 || !total) return '';
+  return `<ul class="wus-split">${rows.map(([mt, h]) => `<li><span class="wus-split-n">${th(`story.split.${mt}`)}</span>
+    <span class="wus-split-b"><i data-w="${Math.max(2, Math.round(100 * h / total))}"></i></span>
+    <span class="wus-split-h">${_s(_hours(h))}</span></li>`).join('')}</ul>`;
+}
+
 function _rankLine(x, ex, period) {
   const c = ex.counts || {};
   const n = x.media_type === 'music' ? c.artists : x.media_type === 'movie' ? c.films : c.series || c.titles;
@@ -467,6 +488,7 @@ function build(d) {
     out.push({cls: 'open', share: `${_hours(tp.hours)} — ${label}`,
       html: `<div class="wus-eyebrow">${period}${cutoff ? ` · ${_s(cutoff)}` : ''}</div><div class="wus-big"><span class="wus-n" data-count="${Math.round(tp.hours)}">${Math.round(tp.hours).toLocaleString(loc())}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(tp.hours)})}</span></div>
         <p class="wus-text">${days >= 1 ? `${th('story.full_days', {n: days, x: _fmt(days)})} ` : ''}${th('story.plays_on_days', {plays: tp.plays ?? '', days: tp.active_days ?? ''})}</p>
+        ${_split(tp.by_type, tp.hours)}
         ${ex.member_since && String(f.period?.key || '').startsWith('year:') && ex.member_since < +String(f.period.key).slice(5)
           ? `<p class="wus-text wus-quiet">${th('story.member_since', {y: ex.member_since})}</p>` : ''}`});
   }
@@ -534,13 +556,19 @@ function build(d) {
   const clockSvg = clock(tp.clock_h);
   if (clockSvg) {
     const moods = f.music?.moods?.by_daypart || {};
-    const moodLine = ['morning', 'afternoon', 'evening', 'night'].filter(p => moods[p])
-      .map(p => `${th(`story.daypart.${p}`)}: ${_s(moods[p].mood)}`).join(' · ');
+    const parts = ['morning', 'afternoon', 'evening', 'night'].filter(p => moods[p]);
+    const kinds = new Set(parts.map(p => moods[p].mood));
+    // "morning: Aggressive · afternoon: Aggressive · ..." said one thing four
+    // times (owner, 2026-12-03): one mood is one line, a change a small table.
+    const moodLine = !parts.length ? ''
+      : kinds.size === 1 ? th('story.moods_same', {mood: [...kinds][0]})
+        : `${th('story.moods')}<dl class="wus-moods">${parts.map(p =>
+          `<dt>${th(`story.daypart.${p}`)}</dt><dd>${_s(moods[p].mood)}</dd>`).join('')}</dl>`;
     const day = _weekday(((tp.peak_weekday ?? 1) + 6) % 7, 'long');
     const head = t('story.clock_head', {h: tp.peak_hour ?? '', day});
     out.push({cls: 'clock', share: head,
       html: `<div class="wus-eyebrow">${th('story.clock')}</div><h2 class="wus-h">${_s(head)}</h2>
-        ${clockSvg}${moodLine ? `<p class="wus-text">${th('story.moods')} ${moodLine}.</p>` : ''}`});
+        ${clockSvg}${moodLine ? `<div class="wus-text">${moodLine}</div>` : ''}`});
   }
   // A slide's share line: the curator's headline, or - told from the cards
   // alone - the claim. Never one that names what the household named itself
@@ -564,9 +592,14 @@ function build(d) {
   const riverSvg = river(ng.by_month);
   if (riverSvg) {
     const lead = (ng.top || [])[0];
-    out.push({cls: 'river', share: lead ? `${lead.name}: ${_hours(lead.hours)}` : t('story.river'),
-      html: `<div class="wus-eyebrow">${th('story.river')}</div>${lead ? `<h2 class="wus-h">${th('story.led', {name: lead.name})}</h2>` : ''}
-        ${riverSvg}${(ng.new_to_you || []).length ? `<p class="wus-text">${th('story.new_to_you', {list: ng.new_to_you.join(', ')})}</p>` : ''}`});
+    // New to you came in one by one over the slide, not as a list in one
+    // breath (owner, 2026-12-03): each NEW_STEP_MS, the slide as long as it.
+    const fresh = (ng.new_to_you || []).slice(0, 6);
+    const html = `<div class="wus-eyebrow">${th('story.river')}</div>${lead ? `<h2 class="wus-h">${th('story.led', {name: lead.name})}</h2>` : ''}
+        ${riverSvg}${fresh.length ? `<div class="wus-new"><div class="wus-eyebrow">${th('story.new_to_you_head')}</div>
+        <ul class="wus-new-l">${fresh.map((x, k) => `<li data-i="${k}">${_s(x)}</li>`).join('')}</ul></div>` : ''}`;
+    out.push({cls: 'river', share: lead ? `${lead.name}: ${_hours(lead.hours)}` : t('story.river'), html,
+      dwell: Math.max(dwellMs(html), NEW_FIRST_MS + fresh.length * NEW_STEP_MS + 2500)});
   }
   const du = duel(f.consensus?.duel, f.posters);
   if (du) {
@@ -577,7 +610,7 @@ function build(d) {
   }
   const rt = s?.roast_and_toast;
   if (rt?.roast && rt?.toast) {
-    out.push({cls: 'pair', share: rt.toast,
+    out.push({cls: 'pair', pal: 'amber', share: rt.toast,
       html: `<div class="wus-roast"><div class="wus-eyebrow">${th('story.roast')}</div><p class="wus-text">${_s(rt.roast)}</p></div>
         <div class="wus-toast"><div class="wus-eyebrow">${th('story.toast')}</div><p class="wus-text">${_s(rt.toast)}</p></div>`});
   }
@@ -627,7 +660,11 @@ function build(d) {
 // A list slide walks its rows like Spotify's top songs: the first one long
 // enough for its opening or trailer, each next one with its own picture,
 // colour and music.
-const SPOT_FIRST_MS = 6500, SPOT_MS = 3000;
+// 6.5 s and 3 s let a theme barely start and a picture barely build
+// (owner, 2026-12-03): the first long enough for an opening's first bars,
+// each next one long enough to see its picture and hear its music arrive.
+const SPOT_FIRST_MS = 9000, SPOT_MS = 4500;
+const NEW_FIRST_MS = 1500, NEW_STEP_MS = 2200;      // the river's "new to you", one by one
 const MEDIUM_ORDER = ['anime', 'show', 'movie', 'music'];
 /** The spotlight of a list slide: its titles and the time it needs. */
 function _spotOf(items) {
@@ -653,12 +690,15 @@ function _show(dir) {
     : k === st.i ? ` is-on${sl.hold || REDUCED.matches ? ' is-hold' : ''}` : ''}"></i>`).join('');
   const host = el.querySelector('.wus-slides');
   const slide = document.createElement('section');
-  slide.className = `wus-slide wus-pal-${st.i % 6}`;
+  slide.className = `wus-slide wus-pal-${sl.pal || st.i % 6}`;
   slide.innerHTML = `<div class="wus-deco" aria-hidden="true">${_deco(sl, periodLabel(st.data?.facts?.period))}</div>
     <div class="wus-stage wus-s-${sl.cls}${REDUCED.matches ? '' : ' is-in'}">${sl.html}</div>`;
   slide.querySelectorAll('.wus-ring, .wus-dot').forEach((n, k) => _vars(n, {'--i': k}));
   if (!REDUCED.matches) slide.querySelectorAll('.wus-h, .wus-arch').forEach(splitWords);
   _paint(slide, sl.art);
+  // a stagger and a bar's width, set the sanctioned way (_vars)
+  slide.querySelectorAll('.wus-new-l li[data-i]').forEach(li => _vars(li, {'--i': li.dataset.i}));
+  slide.querySelectorAll('.wus-split-b i[data-w]').forEach(b => _vars(b, {'--w': `${b.dataset.w}%`}));
   host.querySelectorAll('video').forEach(v => v.pause());   // a detached video can play on
   host.replaceChildren(slide);
   el.querySelector('.wus-share-btn')?.toggleAttribute('hidden', !sl.share);
@@ -668,6 +708,8 @@ function _show(dir) {
   if (dir) whoosh();
   clearTimeout(st.spotTimer);
   st.spotK = -1;
+  const next = st.slides[st.i + 1];
+  if (next?.title) _preload(next.spot?.[0] || next.title);
   if (sl.spot && !REDUCED.matches) { _spot(0); return; }
   if (sl.art && !sl.title) _live(slide.querySelector('.wus-deco'), slide, sl.art);
   quietMusic(_backdrop(slide, sl));
@@ -698,16 +740,34 @@ function _spot(k) {
   _paint(slide, poster || st.plan?.fanart?.[title]?.bg);
   quietMusic(_backdrop(slide, sl, title, {video: k === 0}));
   _music(title);
+  if (k + 1 < sl.spot.length) _preload(sl.spot[k + 1]);
   clearTimeout(st.spotTimer);
   if (k + 1 < sl.spot.length && !st.paused) st.spotTimer = setTimeout(() => _spot(k + 1), k === 0 ? SPOT_FIRST_MS : SPOT_MS);
 }
 
+// A title's pictures, fetched before its turn: they arrived while the
+// spotlight was already on the next one (owner, 2026-12-03).
+const _preloaded = new Set();
+function _preload(title) {
+  const fa = st.plan?.fanart?.[title] || {};
+  const urls = [fa.bg, fa.logo, ...(fa.cutouts || []).slice(0, 3), ...(st.plan?.art?.[title] || []).slice(0, 5),
+    (st.data?.facts?.posters || {})[title]].filter(Boolean);
+  for (const u of urls) {
+    if (_preloaded.has(u)) continue;
+    _preloaded.add(u);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = proxyImg(u);
+  }
+}
+
 // What moves behind a slide about a title (services/wrapup_openings,
 // wrapup_sound): an anime's opening, full-bleed WITH its sound - the music
-// steps aside; a film's trailer, muted, the music going on; otherwise the
+// steps aside; a film's trailer, with its sound too; otherwise the
 // title's characters as AniList draws them, or its scenes, as a collage of
 // five tilted cards, over its fanart (a wide background: Sonarr/Radarr, an
-// artist's from fanart.tv). Never a cast photo. Returns whether an opening plays.
+// artist's from fanart.tv). Never a cast photo. Returns whether a video
+// carries the sound (the music steps aside).
 const _BD_CLASSES = ['has-video', 'is-opening-video', 'is-trailer', 'has-fanart', 'has-art', 'has-cutouts', 'has-live'];
 function _img(cls, url, k = null) {
   const img = document.createElement('img');
@@ -752,16 +812,18 @@ function _backdrop(slide, sl, title = sl?.title, {video = true} = {}) {
     const v = document.createElement('video');
     v.className = 'wus-bgvid is-wait';
     v.loop = true; v.playsInline = true; v.preload = 'auto';
-    v.muted = !op || !soundOn();
+    // a film's trailer speaks too: its slide had no music at all (owner, 2026-12-03)
+    v.muted = !soundOn();
     v.src = `${(op || tr).url}#t=${Math.max(0, +(op || tr).start || 0)}`;
     v.addEventListener('playing', () => v.classList.remove('is-wait'), {once: true});
     slide.classList.add('has-video', op ? 'is-opening-video' : 'is-trailer');
     bd.appendChild(v);
     if (!st.paused) {
-      v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });   // no sound allowed: muted
+      // no sound allowed: muted, and the music comes back
+      v.play().catch(() => { v.muted = true; slide.dataset.opening = ''; quietMusic(false); v.play().catch(() => {}); });
     }
-    slide.dataset.opening = op && !v.muted ? '1' : '';
-    return !!op && !v.muted;
+    slide.dataset.opening = v.muted ? '' : '1';
+    return !v.muted;
   }
   // no fanart: the cover itself, alive
   if (!fa.bg) _live(bd, slide, (st.data?.facts?.posters || {})[title] || (title === sl.title ? sl.art : null));
@@ -803,10 +865,10 @@ function _logo(slide, title, url) {
 // when it changes to a song with a name.
 function _music(title) {
   const sl = st.slides[st.i];
-  const m = musicFor(title ? {...sl, title} : sl, st.i, st.plan);
+  const m = musicFor(title ? {...sl, title} : sl, st.i, st.plan, st.playing);
   if (!m) return;
-  const changed = m.url !== st.playing;
-  st.playing = m.url;
+  const changed = m.url !== st.playing?.url;
+  st.playing = m;
   cueSound(m);
   const np = st.el?.querySelector('.wus-np');
   if (!np || !changed || !soundOn() || !m.label) return;

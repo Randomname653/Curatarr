@@ -2133,6 +2133,11 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus.is-paused .wus-bars, .wus.is-paused .wus-close, .wus.is-paused .wus-share-btn,
 .wus.is-paused .wus-sound { opacity: 0; transition-delay: .5s; }
 .wus.is-paused .wus-frame *, .wus.is-paused .wus-frame *::after { animation-play-state: paused; }
+/* ...but a slide's entrance finishes: held mid-rise, a heading stayed cut
+   in half on the screen (owner's screenshot, 2026-12-03). */
+.wus.is-paused .wus-wi, .wus.is-paused .wus-stage.is-in > *, .wus.is-paused .wus-split-b i,
+.wus.is-paused .wus-stage.is-in .wus-top5 > li, .wus.is-paused .wus-stage.is-in .wus-mlist > li {
+  animation-play-state: running; }
 /* The watermark: a screenshot of a slide says where it came from. */
 .wus-mark { position: absolute; left: calc(4 * var(--u)); bottom: max(calc(3.4 * var(--u)), env(safe-area-inset-bottom, 0px)); z-index: 3;
   width: 28px; height: 28px; opacity: .7; pointer-events: none; }
@@ -2188,7 +2193,7 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 }
 /* The beat (wrapup_sound.onBeat): a short pulse on what lies behind the
    words and on the big number. */
-.wus-frame.is-beat .wus-rings, .wus-frame.is-beat .wus-dots, .wus-frame.is-beat .wus-live { animation: wusBeat .3s ease-out; }
+.wus-frame.is-beat .wus-rings, .wus-frame.is-beat .wus-dots { animation: wusBeat .3s ease-out; }
 .wus-frame.is-beat .wus-n { animation: wusBeatN .3s ease-out; }
 @keyframes wusBeat { 40% { transform: scale(1.045); } }
 @keyframes wusBeatN { 40% { transform: scale(1.06); } }
@@ -2211,8 +2216,29 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-top5-n { font-size: calc(8 * var(--u)); font-weight: 800; color: var(--amber); line-height: 1; font-variant-numeric: tabular-nums; }
 .wus-slide .wus-top5 .poster-img { width: calc(11 * var(--u)) !important; }
 .wus-top5-ph { width: calc(11 * var(--u)); height: calc(11 * var(--u)); border-radius: 4px; background: var(--bg3); }
-.wus-top5-t { font-size: calc(4.4 * var(--u)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wus-top5-h { font-size: calc(3.4 * var(--u)); color: var(--text2); white-space: nowrap; }
+.wus-top5-t { font-size: calc(4.9 * var(--u)); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wus-top5-h { font-size: calc(3.9 * var(--u)); color: var(--text2); white-space: nowrap; }
+/* The hours by medium under the opening number. */
+.wus-split { list-style: none; margin: calc(1 * var(--u)) 0 0; padding: 0; width: 100%; display: flex; flex-direction: column;
+  gap: calc(1.6 * var(--u)); }
+.wus-split li { display: grid; grid-template-columns: calc(17 * var(--u)) 1fr auto; align-items: center; gap: calc(2.4 * var(--u)); }
+.wus-split-n { font-size: calc(3.7 * var(--u)); font-weight: 700; }
+.wus-split-b { height: calc(2.2 * var(--u)); border-radius: 999px; background: var(--bg3); overflow: hidden; }
+.wus-split-b i { display: block; height: 100%; width: var(--w, 0%); background: var(--amber); border-radius: inherit;
+  transform-origin: left; animation: wusGrow .9s cubic-bezier(.22, 1, .36, 1) both; animation-delay: .5s; }
+@keyframes wusGrow { from { transform: scaleX(0); } }
+.wus-split-h { font-size: calc(3.5 * var(--u)); color: var(--text2); white-space: nowrap; }
+/* The day's moods when they change: a small table. */
+.wus-moods { display: grid; grid-template-columns: auto 1fr; gap: calc(.8 * var(--u)) calc(3 * var(--u)); margin: calc(1.4 * var(--u)) 0 0; }
+.wus-moods dt { color: var(--text2); }
+.wus-moods dd { margin: 0; font-weight: 700; }
+/* New to you, one by one over the slide (wrapup_story NEW_STEP_MS). */
+.wus-new { display: flex; flex-direction: column; gap: calc(1.4 * var(--u)); }
+.wus-new-l { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: calc(1.6 * var(--u)); }
+.wus-new-l li { font-size: calc(4.4 * var(--u)); font-weight: 700; padding: calc(1 * var(--u)) calc(2.6 * var(--u));
+  border-radius: 999px; background: var(--bg2); border: 1px solid var(--border);
+  animation: wusIn .6s cubic-bezier(.22, 1, .36, 1) both; animation-delay: calc(1500ms + var(--i, 0) * 2200ms); }
+@media (prefers-reduced-motion: reduce) { .wus-split-b i, .wus-new-l li { animation: none; } }
 .wus-months li { display: grid; grid-template-columns: calc(11 * var(--u)) 1fr; column-gap: calc(2.6 * var(--u));
   align-items: baseline; }
 .wus-months-m { font-size: calc(3.4 * var(--u)); font-weight: 700; color: var(--amber); text-transform: uppercase; }
@@ -2251,19 +2277,16 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
    scaled up (the smoothing is the blur), turning and drifting - transform
    only, held by a hold like everything else. The slide's colour lies over
    it toward the words. */
-.wus-live { position: absolute; inset: -25%; opacity: .5; }
-.wus-live-c { position: absolute; border-radius: 50%; will-change: transform; }
-.wus-live-c:nth-child(1) { left: 0; top: 0; width: 80%; height: 80%; animation: wusLive1 34s linear infinite; }
-.wus-live-c:nth-child(2) { right: 0; top: 18%; width: 62%; height: 62%; opacity: .8; animation: wusLive2 46s linear infinite; }
-.wus-live-c:nth-child(3) { left: 24%; bottom: 0; width: 54%; height: 54%; opacity: .7;
-  animation: wusLive3 23s ease-in-out infinite alternate; }
-@keyframes wusLive1 { to { transform: rotate(360deg); } }
-@keyframes wusLive2 { from { transform: rotate(0deg) translateX(8%); } to { transform: rotate(-360deg) translateX(8%); } }
-@keyframes wusLive3 { from { transform: translate(-10%, 6%) rotate(-25deg); } to { transform: translate(10%, -8%) rotate(30deg) scale(1.18); } }
+.wus-kb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .34; will-change: transform;
+  transform-origin: 70% 40%; animation: wusKb 26s ease-in-out infinite alternate; }
+@keyframes wusKb { from { transform: scale(1.04) translate(0, 0); } to { transform: scale(1.16) translate(-3%, 2%); } }
 .wus-slide.has-live .wus-deco::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(to right, var(--wus-bg) 12%, color-mix(in srgb, var(--wus-bg) 55%, transparent) 60%,
     color-mix(in srgb, var(--wus-bg) 20%, transparent)); }
-@media (prefers-reduced-motion: reduce) { .wus-live-c { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .wus-kb { animation: none; } }
+/* Roast and toast in the app's own colours (amber on its dark story
+   ground), not a palette by position - it came out red (owner, 2026-12-03). */
+.wus-pal-amber { --wus-bg: var(--wus-p0-bg); --wus-accent: var(--wus-p0-acc); --wus-ink: var(--wus-ink-light); }
 /* What lies behind a slide about a title (wrapup_story.js _backdrop): one
    layer, replaced as a list slide's spotlight moves on. */
 .wus-bd { position: absolute; inset: 0; }
@@ -2390,7 +2413,7 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wus-rv.s2 { fill: color-mix(in srgb, var(--amber) 50%, transparent); }
 .wus-rv.s3 { fill: color-mix(in srgb, var(--amber) 32%, transparent); }
 .wus-rv.s4 { fill: color-mix(in srgb, var(--amber) 18%, transparent); }
-.wus-rv-lbl { font-size: 8px; fill: var(--text); paint-order: stroke; stroke: var(--bg2); stroke-width: 2px; }
+.wus-rv-lbl { font-size: 11px; font-weight: 600; fill: var(--text); paint-order: stroke; stroke: var(--bg2); stroke-width: 2.4px; }
 /* You and the crowd: one title, your place against the community's */
 .wus-duel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: 100%; max-width: 360px; }
 .wus-duel-side { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 10px; border-radius: var(--radius); background: var(--bg3); }
