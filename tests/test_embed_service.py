@@ -47,6 +47,7 @@ async def fake_post(model, inputs, num_ctx, gpu=False):
     return [[3.0, 4.0] for _ in inputs]
 
 
+real_post = es._post_embed
 es._post_embed = fake_post
 
 legacy = {"model": "m1", "prefixes": False, "num_ctx": 8192}
@@ -109,5 +110,49 @@ check("DB vector spaces (memories + principles) migrate too",
 en = (root / "src/routers/enrichment.py").read_text(encoding="utf-8")
 check("migration + rollback endpoints registered",
       '"/embedding-migration"' in en and '"/embedding-migration/rollback"' in en)
+
+# ── the real call: one refused input does not blank the batch ───────────────
+import httpx  # noqa: E402
+
+es._post_embed = real_post
+seen = []
+
+
+def ollama(request):
+    import json as _json
+    body = _json.loads(request.content)
+    seen.append(list(body["input"]))
+    if body["model"] == "gone":
+        return httpx.Response(404, json={"error": 'model "gone" not found, try pulling it first'})
+    if "BAD" in body["input"]:
+        return httpx.Response(400, json={"error": "the input length exceeds the context length"})
+    return httpx.Response(200, json={"embeddings": [[1.0, 0.0] for _ in body["input"]]})
+
+
+_RealClient = httpx.AsyncClient
+
+
+class _Mocked(_RealClient):
+    def __init__(self, *a, **k):
+        k.pop("verify", None)
+        super().__init__(*a, transport=httpx.MockTransport(ollama), **k)
+
+es.httpx.AsyncClient = _Mocked
+try:
+    out = asyncio.run(es.embed_documents(["a", "BAD", "c"], profile=legacy))
+    check("one refused input: the others keep their vectors (API audit)",
+          out == [[1.0, 0.0], None, [1.0, 0.0]] and seen[0] == ["a", "BAD", "c"] and len(seen) == 4)
+    seen.clear()
+    out = asyncio.run(es.embed_documents(["a", "b"], profile={**legacy, "model": "gone"}))
+    check("a model that is not pulled: None, one call, no retry per input",
+          out == [None, None] and len(seen) == 1)
+finally:
+    es.httpx.AsyncClient = _RealClient
+
+from src.services.llm_errors import LLMFailure, classify_status  # noqa: E402
+check("a 404 in Ollama's words is a missing model",
+      classify_status(404, 'model "x" not found, try pulling it first') is LLMFailure.MODEL_MISSING)
+check("a bare 404 (wrong URL, a proxy) is not",
+      classify_status(404, "<html><title>404 Not Found</title></html>") is LLMFailure.INFRA_ERROR)
 
 check.done()

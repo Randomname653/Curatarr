@@ -24,7 +24,7 @@ The pattern behind most bugs: a client sorts an answer into the wrong bucket.
 | A5 ✅ #423 | AniList | lookup by id: 404 = transient (live-checked); pacing ignored the live X-RateLimit-Limit (30/min degraded); reception bypassed the pacer | dead ids retried forever | |
 | A6 ✅ #423 | Wikidata / Wikipedia | a 200 with an `error` object reads as "no hits" = definitive miss | a throttle stamps "no article" | ✔ |
 | A7 ✅ #423 | MAL, Deezer, AnimeThemes (+ fanart.tv, OpenSubtitles) | MAL 401/403 = transient; Deezer and AnimeThemes put errors in a 200 body, read as "nothing" and cached | silent misses | |
-| A8 | Ollama | embed: 404 (model missing), 400 and outage all = `[]`, one bad input blanks a 32-item batch; chat stream: a mid-stream error or a cut-off answer is saved as a finished turn | missing vectors; broken chat turns kept | |
+| A8 ✅ #423 | Ollama | embed: 404 (model missing), 400 and outage all = `[]`, one bad input blanks a 32-item batch; chat stream: a mid-stream error or a cut-off answer is saved as a finished turn | missing vectors; broken chat turns kept | |
 
 ## B. A neighbour's outage counted as "not there"
 

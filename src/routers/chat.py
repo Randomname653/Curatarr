@@ -3724,6 +3724,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                     # take minutes before the first line, and a <think>
                                     # block streams lines the client never sees.
                                     paced = _lines_with_heartbeat(resp.aiter_lines(), _HEARTBEAT_S)
+                                    saw_done = False
                                     async with aclosing(paced) as lines:
                                         async for line in lines:
                                             if loop.time() - last_emit >= _HEARTBEAT_S:
@@ -3735,6 +3736,15 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                 chunk = json.loads(line)
                                             except json.JSONDecodeError:
                                                 continue
+                                            if chunk.get("error"):
+                                                # A runner crash or an unload after the first
+                                                # token: a 200 stream with one error line and
+                                                # no "done". Saved, it was half a reply kept
+                                                # as a whole one (API audit, 2026-12-03).
+                                                logger.error("[chat] Ollama stopped mid-reply: %r",
+                                                             str(chunk["error"])[:300])
+                                                error_text = _say("chat.error.finish")
+                                                break
                                             raw_token = chunk.get("message", {}).get("content", "")
                                             if raw_token:
                                                 # Emit any pending VRAM-fallback warning ONCE,
@@ -3758,10 +3768,20 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                     yield f"data: {json.dumps({'token': token})}\n\n"
                                                     last_emit = loop.time()
                                             if chunk.get("done"):
+                                                saw_done = True
                                                 remainder = think_filter.flush()
                                                 if remainder:
                                                     yield f"data: {json.dumps({'token': remainder})}\n\n"
+                                                if chunk.get("done_reason") == "length":
+                                                    # cut at num_predict: not a whole answer
+                                                    logger.warning("[chat] reply cut at the length limit (%d chars)",
+                                                                   len(full_response))
+                                                    error_text = _say("chat.error.finish")
                                                 break
+                                    if not saw_done and not error_text:
+                                        logger.warning("[chat] Ollama's stream ended without done (%d chars)",
+                                                       len(full_response))
+                                        error_text = _say("chat.error.finish")
                         break
                     except PcLost:
                         _attempt += 1

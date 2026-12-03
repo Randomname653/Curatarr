@@ -97,7 +97,10 @@ def classify_status(status: int, body: str) -> LLMFailure:
     if any(m in b for m in _CONTEXT_MARKERS):
         return LLMFailure.CONTEXT_OVERFLOW
     if status == 404:
-        return LLMFailure.MODEL_MISSING
+        # Ollama's own words ('model "x" not found, try pulling it first').
+        # A 404 without them is a wrong URL or a proxy path, not a model to
+        # pull (API audit, 2026-12-03).
+        return LLMFailure.MODEL_MISSING if ("model" in b and "not found" in b) else LLMFailure.INFRA_ERROR
     if any(m in b for m in _LOAD_MARKERS):
         return LLMFailure.INFRA_LOAD
     if status >= 500:

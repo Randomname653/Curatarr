@@ -658,6 +658,28 @@ def test_an_ollama_error_is_shown_but_never_persisted():
         assert rig.rows() == [] and "post_turn" not in rig.events and not rig.busy()
 
 
+def test_a_reply_that_did_not_finish_is_never_persisted():
+    # API audit 2026-12-03: a runner crash mid-reply is one {"error"} line in
+    # a 200 stream; a cut at num_predict ends with done_reason "length"; a
+    # torn connection ends without "done". None of them is a whole answer.
+    cases = {
+        "an error line": [{"message": {"content": "Half a"}}, {"error": "llama runner process has terminated"}],
+        "a length cut": [{"message": {"content": "Half a"}}, {"done": True, "done_reason": "length"}],
+        "no done": [{"message": {"content": "Half a"}}],
+    }
+    for name, lines in cases.items():
+        with _stream_rig(lines) as rig:
+            _, frames = _frames(rig)
+            assert "could not finish this reply" in _tokens(frames), name
+            assert frames[-1] == 'data: {"done": true}\n\n', name
+            assert rig.rows() == [], f"{name}: half a reply was kept as a turn"
+            assert "post_turn" not in rig.events, name
+            assert "curator_done" in rig.events and not rig.busy(), name
+    with _stream_rig(_OK[:-1] + [{"done": True, "done_reason": "stop"}]) as rig:
+        _frames(rig)
+        assert rig.rows() == [("user", "hi"), ("assistant", "Hello there")]
+
+
 def test_tonight_candidates_ride_only_the_evening_question_the_ui_starts():
     # UX audit 2026-11-08, C2, and the owner's measurement on real data: the
     # candidates help the open "what tonight?", but with the bare list a
