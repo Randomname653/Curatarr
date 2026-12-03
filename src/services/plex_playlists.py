@@ -47,6 +47,7 @@ from src.config import settings
 from src.database.runner import run_read, run_write
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
+from src.services.media_server.plex_http import plex_headers
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ def _base() -> str:
 
 
 def _headers(token: str) -> dict:
-    return {"Accept": "application/json", "X-Plex-Token": token}
+    return plex_headers(token)
 
 
 def _owner_token() -> Optional[str]:
@@ -127,8 +128,7 @@ async def server_token(user) -> Optional[str]:
         return hit[2]
     async with httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT) as c:
         r = await c.get("https://plex.tv/api/v2/resources", params={"includeHttps": "1"},
-                        headers={**_headers(account), "X-Plex-Product": "Curatarr",
-                                 "X-Plex-Client-Identifier": settings.PLEX_CLIENT_ID})
+                        headers=plex_headers(account))
     if r.status_code in (401, 403):
         logger.info("[playlists] %s: plex.tv refused the stored sign-in; skipped until "
                     "the next login", getattr(user, "plex_username", user.id))

@@ -189,7 +189,7 @@ _URL = re.compile(r"/library/|/status/sessions|X-Plex-Token|^/Items\b|/Items[/?]
 RATCHET = {
     "src/routers/auth.py": 3,
     "src/routers/libraries.py": 2,
-    "src/routers/library.py": 3,
+    "src/routers/library.py": 2,
     "src/routers/recommendations.py": 3,
     "src/services/arr_client.py": 4,
     "src/services/limbo_reconcile.py": 1,
@@ -198,10 +198,9 @@ RATCHET = {
     "src/services/music_tags.py": 3,
     "src/services/orphan_repair.py": 2,
     "src/services/plex_players.py": 1,
-    "src/services/plex_playlists.py": 9,
+    "src/services/plex_playlists.py": 8,
     "src/services/plex_sync.py": 10,
-    "src/services/plex_watchlist.py": 2,
-    "src/services/setup_wizard.py": 1,
+    "src/services/plex_watchlist.py": 1,
     "src/services/subtitle_signals.py": 5,
 }
 # SoulSync's own REST API has /library/ paths too; it is no media server.
