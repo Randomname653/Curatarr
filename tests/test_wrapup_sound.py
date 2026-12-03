@@ -157,7 +157,8 @@ asyncio.run(ws.resolve(picks, adapter=adapter))
 check("asked once: the answers are kept for hours", len(asked) == n_before)
 nobody = asyncio.run(ws.resolve(picks, adapter=SimpleNamespace(kind="plex", _client=lambda: (_ for _ in ()).throw(OSError("down")))))
 check("a server that is away: an empty plan, the story plays silent",
-      nobody == {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}, "fanart": {}}, nobody)
+      nobody == {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}, "fanart": {},
+                 "complete": False}, nobody)
 
 # A server that refuses (a token that went stale, 2026-12): said in the log,
 # and not kept - once the token is renewed the story has its music again.
@@ -454,7 +455,8 @@ if node:
     js = (Path(__file__).resolve().parents[1] / "frontend/js/wrapup_sound.js").read_text(encoding="utf-8")
     body = re.sub(r"^import .*$", "", js, flags=re.M).replace("export function", "function").replace("export async function", "async function")
     script = "const window = {}; const localStorage = {getItem: () => null};\n" + body + r"""
-const plan = {hero: {url: 'H'}, titles: {'Mira Vale': {url: 'M'}, 'Starfall Archive': {url: 'S'}}};
+const plan = {hero: {url: 'H', kind: 'track'}, titles: {'Mira Vale': {url: 'M', kind: 'track'},
+                                                          'Starfall Archive': {url: 'S', kind: 'theme'}}};
 let REPLY = {hero: null, titles: {}, trailers: {}, openings: {}, art: {'Harbour Lights': ['a.jpg']}};
 const api = async () => REPLY;
 (async () => {
@@ -470,6 +472,7 @@ console.log(JSON.stringify([
   musicFor({cls: 'reveal', title: 'Starfall Archive'}, 2, plan), musicFor({cls: 'rhythm'}, 3, plan),
   musicFor({cls: 'beat', title: 'The Lantern Room'}, 4, plan), musicFor({cls: 'identity'}, 8, plan),
   musicFor({cls: 'end', title: 'Mira Vale'}, 9, plan), musicFor({cls: 'end'}, 9, null),
+  musicFor({cls: 'rhythm'}, 3, plan, {url: 'M'}), musicFor({cls: 'rhythm'}, 3, plan, {url: 'S'}),
 ]));
 })();
 """
@@ -480,8 +483,35 @@ console.log(JSON.stringify([
           json.loads(lines[0]) == [True, True, None] if len(lines) > 1 else False, lines[:1])
     check("a beat is the bass a third above its last second, at most every 280 ms, never in near silence",
           json.loads(lines[1]) == [True, False, False, False] if len(lines) > 2 else False, lines[1:2])
-    check("a title's slide plays its music; the opening, 'who you were' and the end the hero; "
-          "other slides (and a film without music) keep what plays",
-          got == [{"url": "H"}, None, {"url": "S"}, None, None, {"url": "H"}, {"url": "M"}, None], got)
+    H, M, S = ({"url": "H", "kind": "track"}, {"url": "M", "kind": "track"}, {"url": "S", "kind": "theme"})
+    check("a title's slide plays its music; the opening, 'who you were' and the end the hero; any other "
+          "slide a song of the member's (by its place); a song that plays goes on, a title's theme "
+          "does not run on under the next slide",
+          got == [H, M, S, M, H, H, M, None, None, M], got)
+
+
+# ── the plan, kept and ready ─────────────────────────────────────────────────
+_calls = []
+
+
+async def _fake_resolve(picks, adapter=None):
+    _calls.append(1)
+    return {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}, "fanart": {},
+            "complete": len(_calls) > 1}
+_real_resolve = ws.resolve
+ws.resolve = _fake_resolve
+ws._plans.clear()
+asyncio.run(ws.plan_for(UID, "all", "month:2026-11"))
+asyncio.run(ws.plan_for(UID, "all", "month:2026-11"))
+asyncio.run(ws.plan_for(UID, "all", "month:2026-11"))
+check("a plan with a failed request is not kept; a complete one is, and the next open reads it",
+      len(_calls) == 2, _calls)
+asyncio.run(ws.plan_for(UID, "all", "month:2026-11", fresh=True))
+check("...the nightly pass asks again (fresh)", len(_calls) == 3, _calls)
+ws.resolve = _real_resolve
+from src.services.wrapup_story import warm_periods  # noqa: E402
+check("the nightly pass readies this year and the month just ended (January: last December)",
+      warm_periods(datetime(2026, 12, 3)) == ["year:2026", "month:2026-11"]
+      and warm_periods(datetime(2027, 1, 2)) == ["year:2027", "month:2026-12"])
 
 check.done()

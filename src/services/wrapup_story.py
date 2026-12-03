@@ -536,6 +536,9 @@ def due_wrapups(row_for, now=None, local=None, zone=None) -> list:
             at = datetime.fromisoformat(row["story_at"])
         except (TypeError, ValueError):
             return True
+        from src.services.wrapup_writer import STORY_FMT
+        if (row.get("story") or {}).get("fmt", 1) < STORY_FMT:
+            return True             # written before the renderings came as a choice
         if written_after is not None:
             return at < written_after or row.get("story_source") == "fallback"
         return now - at > timedelta(days=_REFRESH_DAYS) or row.get("story_hash") != row.get("facts_hash")
@@ -591,7 +594,46 @@ async def pregenerate_all(task=None) -> bool:
             await generate_wrapup(uid, scope, period, admin, sub)
             if sub.status.value == "error":
                 ok = False
+        await warm(uid, admin)
     return ok
+
+
+WARM_SCOPES = ("all", "anime", "show", "movie", "music")
+
+
+def warm_periods(local) -> list:
+    """The periods a member opens most: this year, and the month just
+    ended (its card and the bell's "your month is ready"). Pure."""
+    from datetime import timedelta
+    prev = local.replace(day=1) - timedelta(days=1)
+    return [f"year:{local.year}", f"month:{prev.year}-{prev.month:02d}"]
+
+
+async def warm(uid: int, admin: bool) -> None:
+    """Facts and soundtrack of the periods a member opens most, for every
+    medium, ready before they open them: the anime tab used to compute its
+    facts, ask the media server and fetch its pictures at the first tap -
+    minutes on a busy server (owner, 2026-12-03). Never raises."""
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from src.database.runner import run_read
+    from src.routers.wrapup import current_facts
+    from src.services import wrapup_sound as ws
+    from src.services.user_time import to_local, user_zone_by_id
+    try:
+        local = to_local(datetime.utcnow(), await run_read(user_zone_by_id, uid))
+    except Exception:   # noqa: BLE001 - no zone: the server's clock
+        local = datetime.now()
+    who = SimpleNamespace(id=uid, is_admin=admin)
+    for period in warm_periods(local):
+        for scope in WARM_SCOPES:
+            try:
+                facts, _row = await current_facts(who, scope, period)
+                if facts and not facts.get("empty"):
+                    await ws.plan_for(uid, scope, period, fresh=True)
+            except Exception as e:   # noqa: BLE001 - the member opens it cold, no worse
+                logger.debug("[wrapup] warm %s/%s for %s: %s", scope, period, uid, e)
 
 
 # ── one medium out of the all-media story ───────────────────────────────────

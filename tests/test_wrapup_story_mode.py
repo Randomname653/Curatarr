@@ -85,6 +85,7 @@ console.log(JSON.stringify({
   dwellHuge: dwellMs('word '.repeat(500)),
   red: pickColors(fill([220, 30, 40], 1024)), pale: pickColors(fill([250, 236, 150], 1024)),
   grey: pickColors(fill([128, 128, 128], 1024)), clear: pickColors(fill([220, 30, 40], 1024, 0)),
+  dark: pickColors(new Uint8ClampedArray([...fill([18, 16, 20], 1000), ...fill([180, 40, 30], 24)])),
   mixed: pickColors(new Uint8ClampedArray([...fill([20, 60, 200], 700), ...fill([240, 200, 30], 324)])),
   arts: slides.map(s => !!s.art),
 }));
@@ -139,8 +140,15 @@ console.log(JSON.stringify({
           pb and pb[0] <= 62 and pb[1] >= 0.09, pale)
     check("...light ink on the red, dark ink on a pale yellow cover",
           red.get("ink") == "var(--wus-ink-light)" and pale.get("ink") == "var(--wus-ink-dark)", (red, pale))
-    check("a grey or empty cover gives no colour: the slide keeps its palette",
-          res.get("grey") is None and res.get("clear") is None, (res.get("grey"), res.get("clear")))
+    grey, dark = res.get("grey") or {}, res.get("dark") or {}
+    db = okl(dark.get("bg"))
+    check("a dark cover without a bold colour paints a dark slide in its own hue, its red the accent, "
+          "light ink - not a bright palette by position",
+          db and db[0] <= 27 and dark.get("ink") == "var(--wus-ink-light)"
+          and (okl(dark.get("accent")) or (0, 0, 0))[2] < 45, dark)
+    check("...a grey cover a calm light one with dark ink and amber; a transparent one none",
+          (okl(grey.get("bg")) or (0,))[0] >= 86 and grey.get("ink") == "var(--wus-ink-dark)"
+          and grey.get("accent") == "var(--amber)" and res.get("clear") is None, (grey, res.get("clear")))
     mixed = res.get("mixed") or {}
     mb, ma = okl(mixed.get("bg")), okl(mixed.get("accent"))
     check("two colours: the bigger one (blue) is the background, the other (yellow) the accent",

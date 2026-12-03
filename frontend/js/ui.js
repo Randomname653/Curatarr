@@ -114,6 +114,9 @@ export function _errMsg(e) {
     const j = JSON.parse(e?.message || '');
     if (j?.detail) return typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail);
   } catch {}
+  // A proxy's own error page (Cloudflare's 524 after 100 s) came back as the
+  // message: its HTML filled the Wrap-Up's error box (2026-12-03).
+  if (/^\s*<(!doctype|html|head|body)/i.test(e?.message || '')) return t('common.server_slow');
   return e?.message || t('common.something_wrong');
 }
 // Standard "this view failed to load" block: reuses the .loading slot's

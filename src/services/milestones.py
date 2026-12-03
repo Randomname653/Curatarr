@@ -134,6 +134,16 @@ def phrase(m: dict, lang: str = "en") -> str:
     English for the facts the curator reads; the page asks for the user's
     language (``lang``, frontend/i18n "milestone.*": "100. Film geschaut")."""
     k, v = m.get("kind"), int(m.get("value") or 0)
+    if k in PERIOD_RULES:
+        span = m.get("span") if m.get("span") in ("year", "month") else "period"
+        if lang == "de":
+            num = f"{v:,}".replace(",", ".")
+            what = {"p_hours": "Stunden", "p_plays": "Wiedergaben", "p_artists": "neue Künstler",
+                    "p_episodes": "Folgen", "p_films": "Filme", "p_series": "neue Serien"}[k]
+            return f"{num} {what} {dict(year='im Jahr', month='im Monat').get(span, 'im Zeitraum')}"
+        what = {"p_hours": "hours", "p_plays": "plays", "p_artists": "new artists",
+                "p_episodes": "episodes", "p_films": "films", "p_series": "new series"}[k]
+        return f"{v:,} {what} {dict(year='in the year', month='in the month').get(span, 'in the period')}"
     if lang != "en" and k in _PHRASE_KINDS:
         from src.services.i18n import LANGUAGES, t
         if lang in LANGUAGES:
@@ -236,6 +246,83 @@ def set_kind(user_id: int, kind: str, on: bool) -> set:
     off = (off - {kind}) if on else (off | {kind})
     set_state(_OFF.format(uid=user_id), json.dumps(sorted(off)))
     return off
+
+
+# ── marks of one period ─────────────────────────────────────────────────────
+# The lifetime milestones are counted over the whole history, so an import of
+# years of plays reached them all at once, and a full year then crossed two
+# (owner, 2026-12-03). These count only the period's own plays, from zero at
+# its start: "2,000 hours in the year", "100 new artists in the year". For
+# each kind the highest mark the period crossed, with the day and the title
+# that crossed it. A kind switched off for the lifetime ones is off here too.
+PERIOD_RULES = {
+    "p_hours":    (25, 50, 100, 250, 500, 1000, 2000, 3000, 5000),
+    "p_plays":    (500, 1000, 2500, 5000, 10000, 25000, 50000),
+    "p_artists":  (10, 25, 50, 100, 250, 500, 1000),
+    "p_episodes": (25, 50, 100, 250, 500, 1000, 2500),
+    "p_films":    (5, 10, 25, 50, 100),
+    "p_series":   (3, 5, 10, 25, 50),
+}
+PERIOD_BASE = {"p_hours": "hours", "p_plays": "tracks", "p_artists": "artists", "p_episodes": "episodes",
+               "p_films": "films", "p_series": "series"}
+
+
+def _top_crossing(events: list, steps: tuple) -> Optional[tuple]:
+    """(value, when, title) of the highest step ``events`` [(when, title,
+    amount)] cross, counted from zero; None below the first. Pure."""
+    total, best, left = 0.0, None, list(steps)
+    for when, title, amount in events:
+        total += amount
+        while left and total >= left[0]:
+            best = (left.pop(0), when, title)
+    return best
+
+
+def period_marks(user_id: int, start: datetime, end: datetime, span: str = "year") -> list:
+    """The period's own marks (PERIOD_RULES), oldest first: {"kind", "value",
+    "reached_at", "title", "span"}. ``span``: year | month | period, for the
+    phrase. Hours as the Wrap-Up counts them (wrapup_facts.played_ms_sql).
+    Blocking."""
+    from src.database.connection import get_db_session
+    from src.database.models import WatchHistoryEntry as W
+    from src.services.wrapup_facts import a_play, played_ms_sql
+    off = kinds_off(user_id)
+    with get_db_session() as db:
+        rows = (db.query(W.viewed_at, W.media_type, W.title, W.series_title, W.completed, played_ms_sql(W))
+                .filter(W.user_id == user_id, W.viewed_at >= start, W.viewed_at < end, a_play(W))
+                .order_by(W.viewed_at).all())
+        if not rows:
+            return []
+        known_artists = {a.casefold() for (a,) in db.query(W.series_title).filter(
+            W.user_id == user_id, W.viewed_at < start, W.media_type == "music",
+            W.series_title.isnot(None)).distinct()}
+        known_series = {s.casefold() for (s,) in db.query(W.series_title).filter(
+            W.user_id == user_id, W.viewed_at < start, W.media_type.in_(("show", "anime")),
+            W.series_title.isnot(None)).distinct()}
+    ev: dict = {k: [] for k in PERIOD_RULES}
+    for at, cat, title, series, completed, ms in rows:
+        name = series if cat in ("show", "anime", "music") and series else title
+        ev["p_plays"].append((at, name, 1))
+        if ms:
+            ev["p_hours"].append((at, name, ms / 3_600_000))
+        if cat == "music" and series and series.casefold() not in known_artists:
+            known_artists.add(series.casefold())
+            ev["p_artists"].append((at, series, 1))
+        elif cat in ("show", "anime") and completed:
+            ev["p_episodes"].append((at, name, 1))
+            if series and series.casefold() not in known_series:
+                known_series.add(series.casefold())
+                ev["p_series"].append((at, series, 1))
+        elif cat == "movie" and completed:
+            ev["p_films"].append((at, title, 1))
+    out = []
+    for kind, steps in PERIOD_RULES.items():
+        if PERIOD_BASE[kind] in off:
+            continue
+        hit = _top_crossing(ev[kind], steps)
+        if hit:
+            out.append({"kind": kind, "value": hit[0], "reached_at": hit[1].isoformat(), "title": hit[2], "span": span})
+    return sorted(out, key=lambda m: m["reached_at"])
 
 
 def in_period(user_id: int, start: datetime, end: datetime) -> list:

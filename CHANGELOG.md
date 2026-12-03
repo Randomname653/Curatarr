@@ -6,6 +6,15 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
+  (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
+  other slides play your own songs, a song starts again from its start point, and a film's trailer
+  plays with its sound. Covers stay sharp and move slowly instead of turning blurred; a dark cover
+  gives a dark slide; roast and toast are amber. Lists take longer per title and load the next
+  pictures ahead. The opening shows the hours by medium, the moods say one mood once, "New to
+  you" arrives one by one, a story no longer prints "283 days | nine months" (stories already
+  written are written once more), and a period shows its own marks ("2,000 hours in the year").
+  A proxy's error page shows as a short notice (#421).
 - **New:** the bell says when Curatarr cannot reach Plex, Jellyfin, Radarr, Sonarr or Lidarr
   for six hours and more: since when, how many attempts, the last error (tokens blanked) and
   Retry now. It goes away by itself once the service answers again (#391).
@@ -212,6 +221,9 @@ Condensed release history, newest first.
   that most titles share counts for none of them. One you said once while discussing a single
   title stays with that title, unless you said it strongly or said it again. "Why?" says which,
   and the curator reads them when it judges (#418).
+- **Fixed:** Pages stay responsive while background work runs. A page's database reads now
+  have their own threads. Before, they waited behind an enrichment run or a music import, and
+  Wrap-Up could take minutes to load (#419).
 - **Fixed:** "Something else" and "Not now" on the home page's Tonight and moment cards keep keyboard focus instead of dropping it to the top of the page (#420).
 
 ---

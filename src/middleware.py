@@ -17,6 +17,8 @@ import time
 
 from starlette.exceptions import HTTPException
 
+from src.database.runner import open_request_scope, pool_stats
+
 logger = logging.getLogger(__name__)
 
 # One number to answer "which pages are actually slow?" — the page-switch
@@ -45,17 +47,26 @@ class SlowRequestLogMiddleware:
             return
 
         t0 = time.perf_counter()
+        # Reads from here until the last body byte use the request pool
+        # (runner.run_read); background tasks the handler starts fall back
+        # to the default pool once the answer is sent.
+        req = open_request_scope()
 
         async def send_timed(message):
             if message["type"] == "http.response.start":
                 ms = (time.perf_counter() - t0) * 1000
                 if ms >= SLOW_REQUEST_MS:
-                    logger.warning("[slow] %s %s — %.0f ms to response start",
+                    logger.warning("[slow] %s %s — %.0f ms to response start (%s)",
                                    scope.get("method", "?"),
-                                   scope.get("path", "?"), ms)
+                                   scope.get("path", "?"), ms, pool_stats())
+            elif message["type"] == "http.response.body" and not message.get("more_body"):
+                req.open = False
             await send(message)
 
-        await self.app(scope, receive, send_timed)
+        try:
+            await self.app(scope, receive, send_timed)
+        finally:
+            req.open = False
 
 
 def _load_refresh_subject(user_id: int):
