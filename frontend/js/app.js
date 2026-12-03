@@ -1,4 +1,4 @@
-import { _setNotifPref, cleanupOrphans, clearIntegrationSecret, decideModelUpdate, evaluateModelUpdate, loadDepsStatus, loadIntegrations, loadModelUpdates, loadNotificationPreferences, openModelUpdates, openSettingsPane, reattributeHistory, rebuildModels, rerunModelCompare, saveIntegrations, setCuratorVoice, setUiLanguage, showJellyfinWebhook, showSettingsAccount, startModelCompare, testIntegration } from './settings.js';
+import { _setNotifPref, cleanupOrphans, clearIntegrationSecret, decideModelUpdate, evaluateModelUpdate, jumpIntegrationArea, loadDepsStatus, loadIntegrations, loadModelUpdates, loadNotificationPreferences, openModelUpdates, openSettingsPane, reattributeHistory, rebuildModels, rerunModelCompare, saveIntegrations, setCuratorVoice, setUiLanguage, showJellyfinWebhook, showSettingsAccount, startModelCompare, switchIntegrationSetting, testIntegration } from './settings.js';
 import { applyBenchValues, onAdviceModelChange, onAdviceSizeChange, runSpeedCheck } from './host_advice.js';
 import { addArrItem, addBacklogArtist, debouncedAddSearch, goToLibrarySettings, loadArrPage, openLibraryItem, reEnrich, renderSpotifyBacklog, renderSynopsisBrowser, setArrTab, setBacklogNotAddedOnly, setBacklogOnlyResolved, setBrowserFilter, setBrowserSearch, setBrowserSort, onBrowserSort, onBrowserFilter, onBrowserSearch, onBacklogOnlyResolved, onBacklogNotAddedOnly, wishArtist, renderWanted, removeWish, sendWantedToSoulSync } from './arr.js';
 import { _syncDelPosterVisual, approveDelete, bulkDelete, toggleWhy, delClearSelection, delToggleAll, loadDeletions, loadMoreDeletions, onFixMatch, onReevaluateDeletion, rejectDelete, reloadDeletions, startArrPreEnrich, toggleDelSelect, toggleRecentOnly, updateDelBulkCount, onRecentOnlyChange, onDelCheckbox, blurOnCtrlEnter, deleteReturned, keepReturned, dismissReturned, onDelSortChange } from './deletions.js';
@@ -236,6 +236,7 @@ const actions = {
   loadEnrichStatus,
   loadHistoryStatus,
   loadIntegrations,
+  jumpIntegrationArea,
   loadKbAttention,
   loadKbItems,
   loadLibraryConfig,
@@ -402,6 +403,7 @@ const actions = {
   testArr,
   testConn,
   testIntegration,
+  switchIntegrationSetting,
   toggleDelSelect,
   toggleMenu,
   toggleMobileSidebar,

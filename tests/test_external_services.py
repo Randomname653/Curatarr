@@ -84,6 +84,9 @@ ids = [s["id"] for s in es.SERVICES]
 check("ids are unique", len(ids) == len(set(ids)), ids)
 check("every entry says what it is for and exactly what it sends, in its group",
       all(s["purpose"] and s["sends"] and s["group"] in es.GROUPS for s in es.SERVICES))
+check("...and has its place in Settings -> Integrations, where its switch and key are",
+      all(s.get("area") in es.AREAS for s in es.SERVICES),
+      [s["id"] for s in es.SERVICES if s.get("area") not in es.AREAS])
 links = [u for s in es.SERVICES for u in (s["site"], s.get("key_url"), s.get("terms_url"), s.get("support_url")) if u]
 check("every link is https", all(u.startswith("https://") for u in links), [u for u in links if not u.startswith("https://")])
 check("an entry with a key says where to get it", all(s.get("key_url") for s in es.SERVICES if s.get("key")))

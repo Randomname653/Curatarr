@@ -10,12 +10,14 @@ Fields per service:
   id, name, site            - who it is (``logo``: the setup_icons.SITES key)
   group                     - metadata | anime | music | subtitles | wrapup |
                               account | system
+  area                      - where Settings -> Integrations shows it, with its
+                              switch and its key: movies | anime | music | system
   purpose                   - what breaks without it
   sends                     - exactly what leaves this server (never the
                               household's people, never more than written)
   key / key_url             - the setting that holds a key, where to get one
   switch                    - the setting that turns it off: "DISABLED_SERVICES"
-                              (a tick in Settings -> Integrations), another
+                              (its switch in Settings -> Integrations), another
                               setting's name, or None (no switch: the
                               household's own accounts, the system)
   guard                     - what the switch blocks: hosts ("musicbrainz.org"
@@ -29,7 +31,7 @@ from __future__ import annotations
 
 SERVICES: list = [
     # ── metadata ────────────────────────────────────────────────────────────
-    {"id": "tmdb", "name": "TMDB", "site": "https://www.themoviedb.org", "logo": "tmdb", "group": "metadata",
+    {"id": "tmdb", "name": "TMDB", "site": "https://www.themoviedb.org", "logo": "tmdb", "group": "metadata", "area": "movies",
      "purpose": "Movie and series metadata, posters, credits, reviews; scene stills in the Wrap-Up.",
      "sends": "A title and its year when searching, otherwise the TMDB/TVDB/IMDb id; the API key.",
      "key": "TMDB_API_KEY", "key_url": "https://www.themoviedb.org/settings/api", "switch": "DISABLED_SERVICES",
@@ -37,7 +39,7 @@ SERVICES: list = [
      "hosts": ["api.themoviedb.org", "image.tmdb.org"],
      "retention": "Answers at most 6 months: refreshed before then, as TMDB's terms ask.",
      "terms_url": 'https://www.themoviedb.org/api-terms-of-use', "attribution": "This product uses the TMDB API but is not endorsed or certified by TMDB. (TMDB's terms ask for this notice and its logo, limit caching to 6 months, bar derivatives and AI use of TMDB content, and treat a chatbot over it as commercial: your own key, your own terms. Where OMDb has a plot, the curator reads that one.)", "support_url": None},
-    {"id": "omdb", "name": "OMDb", "site": "https://www.omdbapi.com", "logo": "omdb", "group": "metadata",
+    {"id": "omdb", "name": "OMDb", "site": "https://www.omdbapi.com", "logo": "omdb", "group": "metadata", "area": "movies",
      "purpose": "IMDb rating, awards, Rotten Tomatoes and Metascore; the plot the curator reads first.",
      "sends": "The IMDb id; the API key.",
      "key": "OMDB_API_KEY", "key_url": "https://www.omdbapi.com/apikey.aspx", "switch": "DISABLED_SERVICES",
@@ -45,7 +47,7 @@ SERVICES: list = [
      "retention": "Answers 90 days; the title's profile until its sources change.",
      "terms_url": 'https://www.omdbapi.com/legal.htm', "attribution": 'Content CC BY-NC 4.0 (credit OMDb, keep it non-commercial); not affiliated with IMDb.', "support_url": 'https://www.patreon.com/join/omdb'},
     {"id": "wikipedia", "name": "Wikipedia & Wikidata", "site": "https://www.wikipedia.org", "logo": "wikipedia",
-     "group": "metadata",
+     "group": "metadata", "area": "movies",
      "purpose": "What a title is known for (the curator's significance evidence); ids and studios.",
      "sends": "A title with its year as a search, or the IMDb id.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
@@ -53,7 +55,7 @@ SERVICES: list = [
      "hosts": ["en.wikipedia.org", "www.wikidata.org", "query-next.wikidata.org"],
      "terms_url": 'https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content', "attribution": 'Wikipedia text is CC BY-SA 4.0 (credit with a link to the article); Wikidata is CC0.', "support_url": 'https://donate.wikimedia.org/'},
     # ── anime ───────────────────────────────────────────────────────────────
-    {"id": "anilist", "name": "AniList", "site": "https://anilist.co", "logo": "anilist", "group": "anime",
+    {"id": "anilist", "name": "AniList", "site": "https://anilist.co", "logo": "anilist", "group": "anime", "area": "anime",
      "purpose": "Anime metadata and the anime id spine; characters in the Wrap-Up.",
      "sends": "An anime's title as a search, otherwise its AniList id.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
@@ -61,7 +63,7 @@ SERVICES: list = [
      "hosts": ["graphql.anilist.co", "s4.anilist.co"],
      "terms_url": 'https://docs.anilist.co/guide/terms-of-use', "attribution": 'No notice required; non-commercial use.', "support_url": None},
     {"id": "myanimelist", "name": "MyAnimeList", "site": "https://myanimelist.net", "logo": "myanimelist",
-     "group": "anime",
+     "group": "anime", "area": "anime",
      "purpose": "Scores, rank, popularity and the content rating; genres and studios where AniList has none; "
                 "the synopsis only when no other source has a text.",
      "sends": "An anime's title as a search, otherwise its MAL id; your own client id.",
@@ -70,14 +72,14 @@ SERVICES: list = [
      "retention": "Answers 90 days; scores in the title's profile until its sources change.",
      "terms_url": 'https://myanimelist.net/static/apiagreement.html', "attribution": "Its API agreement: one client id per application, never shared; no altering MyAnimeList's content (so its synopsis is a last resort); a privacy policy (docs/PRIVACY.md); tell MyAnimeList when you publish an application.", "support_url": None},
     {"id": "animethemes", "name": "AnimeThemes", "site": "https://animethemes.moe", "logo": "animethemes",
-     "group": "wrapup",
+     "group": "wrapup", "area": "anime",
      "purpose": "An anime's opening, played on its slide in the Wrap-Up story.",
      "sends": "The anime's AniList id; the video file's name to its CDN.",
      "key": None, "key_url": None, "switch": "WRAPUP_OPENINGS",
      "hosts": ["rs.animethemes.moe", "v.animethemes.moe"],
      "terms_url": 'https://animethemes.moe/about/terms-of-service', "attribution": "Its terms say nothing about apps streaming its videos (no commercial use); hence off by default.", "support_url": 'https://www.patreon.com/AnimeThemes'},
     {"id": "anime-lists", "name": "Anime-Lists & anime-offline-database", "site": "https://github.com/Anime-Lists/anime-lists",
-     "logo": "github", "group": "anime",
+     "logo": "github", "group": "anime", "area": "anime",
      "purpose": "Which TVDB, AniDB, AniList and MAL ids are the same anime.",
      "sends": "Nothing: both lists are downloaded whole.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
@@ -88,7 +90,7 @@ SERVICES: list = [
      "terms_url": None, "attribution": "Contains information from anime-offline-database (manami-project, continued by cedya77), made available under the ODbL 1.0; its contents under the DbCL 1.0.", "support_url": None},
     # ── music ───────────────────────────────────────────────────────────────
     {"id": "musicbrainz", "name": "MusicBrainz", "site": "https://musicbrainz.org", "logo": "musicbrainz",
-     "group": "music",
+     "group": "music", "area": "music",
      "purpose": "Music ids, genres and band members; album art (Cover Art Archive).",
      "sends": "An artist's or album's name as a search, otherwise its MusicBrainz id.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
@@ -96,12 +98,12 @@ SERVICES: list = [
      "hosts": ["musicbrainz.org", "coverartarchive.org"],
      "terms_url": 'https://musicbrainz.org/doc/About/Data_License', "attribution": 'Core data CC0; tags and ratings CC BY-NC-SA 3.0, credit MusicBrainz.', "support_url": 'https://metabrainz.org/donate'},
     {"id": "listenbrainz", "name": "ListenBrainz", "site": "https://listenbrainz.org", "logo": "listenbrainz",
-     "group": "music",
+     "group": "music", "area": "music",
      "purpose": "How widely an artist's albums are listened to (curator evidence).",
      "sends": "An artist's MusicBrainz id; your ListenBrainz token.",
      "key": "LISTENBRAINZ_TOKEN", "key_url": "https://listenbrainz.org/settings/", "switch": "DISABLED_SERVICES",
      "guard": ["api.listenbrainz.org"], "hosts": ["api.listenbrainz.org"], "terms_url": None, "attribution": None, "support_url": 'https://metabrainz.org/donate'},
-    {"id": "lastfm", "name": "Last.fm", "site": "https://www.last.fm", "logo": "lastfm", "group": "music",
+    {"id": "lastfm", "name": "Last.fm", "site": "https://www.last.fm", "logo": "lastfm", "group": "music", "area": "music",
      "purpose": "Off unless you switch it on: music tags and similar artists, and genres MusicBrainz has none for.",
      "sends": "Artist, album and track names - for tracks from an imported listening history too; the API key. "
               "Never who listened or when.",
@@ -109,7 +111,7 @@ SERVICES: list = [
      "guard": ["ws.audioscrobbler.com"], "hosts": ["ws.audioscrobbler.com"],
      "retention": "Answers temporarily; at most 2 requests a second and a monthly budget (LASTFM_MONTHLY_BUDGET).",
      "terms_url": 'https://www.last.fm/api/tos', "attribution": "Powered by AudioScrobbler and Last.fm (credit with a link back). Its terms (2026) need an active Last.fm Pro account, allow personal non-commercial use only, a temporary cache of at most 50 MB with no permanent copy, no images, at most 2 requests a second and 50,000 a month, no AI training, and deleting what was kept when you stop. Hence off by default.", "support_url": None},
-    {"id": "deezer", "name": "Deezer", "site": "https://www.deezer.com", "logo": "deezer", "group": "music",
+    {"id": "deezer", "name": "Deezer", "site": "https://www.deezer.com", "logo": "deezer", "group": "music", "area": "music",
      "purpose": "Artist pictures on cards, for artists your library has none for.",
      "sends": "An artist's name or Deezer id.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
@@ -117,14 +119,14 @@ SERVICES: list = [
      "retention": "Nothing: pictures pass through, never stored, not kept by the browser.",
      "terms_url": 'https://developers.deezer.com/termsofuse', "attribution": "Its terms (27 October 2026): private non-commercial use, no local copy of any content, no use with AI systems; Curatarr shows its pictures and never gives them to the curator.", "support_url": None},
     {"id": "discogs", "name": "Discogs data dump", "site": "https://data.discogs.com", "logo": "discogs",
-     "group": "music",
+     "group": "music", "area": "music",
      "purpose": "Music styles (sub-genres), looked up offline.",
      "sends": "Nothing: the dump is downloaded whole.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
      "guard": ["data.discogs.com"], "hosts": ["data.discogs.com"], "terms_url": None, "attribution": 'The data dumps are CC0.', "support_url": None},
     # ── subtitles ───────────────────────────────────────────────────────────
     {"id": "opensubtitles", "name": "OpenSubtitles", "site": "https://www.opensubtitles.com", "logo": "opensubtitles",
-     "group": "subtitles",
+     "group": "subtitles", "area": "movies",
      "purpose": "Dialogue lines for the curator when a title has no subtitle file.",
      "sends": "The IMDb id with season and episode, the languages; Curatarr's app key and your own OpenSubtitles login.",
      "key": "OPENSUBTITLES_USERNAME", "key_url": "https://www.opensubtitles.com", "switch": "DISABLED_SERVICES",
@@ -134,14 +136,14 @@ SERVICES: list = [
      "attribution": "Data sourced from OpenSubtitles.com — not affiliated with or endorsed by OpenSubtitles. One app key for Curatarr (their rule); each user signs in with their own account and downloads on its quota (20 a day free, more with VIP). Curatarr counts against OPENSUBTITLES_DAILY_BUDGET and stops first. No training on subtitles.",
      "support_url": "https://www.opensubtitles.com/en/vip"},
     {"id": "artwork", "name": "TheTVDB & fanart.tv artwork", "site": "https://fanart.tv", "logo": None,
-     "group": "metadata",
+     "group": "metadata", "area": "movies",
      "purpose": "Posters and pictures your Sonarr and Radarr point to, through Curatarr's image proxy.",
      "sends": "Nothing but the image's address, which Sonarr or Radarr gave.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
      "guard": ["artworks.thetvdb.com", "assets.fanart.tv"],
      "hosts": ["artworks.thetvdb.com", "assets.fanart.tv"],
      "terms_url": None, "attribution": None, "support_url": None},
-    {"id": "fanart", "name": "fanart.tv", "site": "https://fanart.tv", "logo": "fanart", "group": "wrapup",
+    {"id": "fanart", "name": "fanart.tv", "site": "https://fanart.tv", "logo": "fanart", "group": "wrapup", "area": "movies",
      "purpose": "The Wrap-Up's pictures: an artist's wide background and logo; a series' or film's logo and background; a series' characters as drawn.",
      "sends": "The artist's MusicBrainz id, a series' TheTVDB id or a film's TMDB id; your fanart.tv key (personal or project), in a header.",
      "key": "FANART_API_KEY", "key_url": "https://fanart.tv/get-an-api-key/", "switch": "DISABLED_SERVICES",
@@ -150,7 +152,7 @@ SERVICES: list = [
      "retention": "The image addresses a week, in memory; the pictures in the image cache like every poster.",
      "terms_url": None, "attribution": "Its terms ask no notice. The images' copyright stays with their owners: shown only on the household's own screens, never in a shared slide picture (those carry text only).", "support_url": None},
     # ── accounts and media ──────────────────────────────────────────────────
-    {"id": "plex", "name": "plex.tv", "site": "https://www.plex.tv", "logo": "plex", "group": "account",
+    {"id": "plex", "name": "plex.tv", "site": "https://www.plex.tv", "logo": "plex", "group": "account", "area": "system",
      "purpose": "Plex sign-in for every member, finding your server, adding to a member's watchlist; "
                 "trailers in the Wrap-Up (from Plex's trailer service).",
      "sends": "The member's plex.tv token; a title when searching the watchlist. Trailers: a range request "
@@ -161,18 +163,18 @@ SERVICES: list = [
      "terms_url": None, "attribution": None, "support_url": None},
     # ── system ──────────────────────────────────────────────────────────────
     {"id": "logos", "name": "Service logos (setup only)", "site": "https://github.com/Randomname653/curatarr",
-     "logo": None, "group": "system",
+     "logo": None, "group": "system", "area": "system",
      "purpose": "The logos in the setup wizard and on this page, fetched from each service's own website "
                 "(src/services/setup_icons.py); none ships with Curatarr.",
      "sends": "Nothing but the request for the page and its icon.",
      "key": None, "key_url": None, "switch": None, "hosts": [],
      "terms_url": None, "attribution": None, "support_url": None},
-    {"id": "github", "name": "GitHub", "site": "https://github.com", "logo": "github", "group": "system",
+    {"id": "github", "name": "GitHub", "site": "https://github.com", "logo": "github", "group": "system", "area": "system",
      "purpose": "Whether a newer Curatarr build exists (at most hourly).",
      "sends": "Nothing but the request itself.",
      "key": None, "key_url": None, "switch": "UPDATE_CHECK",
      "hosts": ["api.github.com"], "terms_url": None, "attribution": None, "support_url": None},
-    {"id": "ollama", "name": "Ollama registry", "site": "https://ollama.com", "logo": "ollama", "group": "system",
+    {"id": "ollama", "name": "Ollama registry", "site": "https://ollama.com", "logo": "ollama", "group": "system", "area": "system",
      "purpose": "Whether a model you run has new weights.",
      "sends": "The model's name (e.g. gemma4:31b).",
      "key": None, "key_url": None, "switch": None,
@@ -180,6 +182,7 @@ SERVICES: list = [
 ]
 
 GROUPS = ("metadata", "anime", "music", "subtitles", "wrapup", "account", "system")
+AREAS = ("movies", "anime", "music", "system")
 
 
 def by_id(service_id: str) -> dict | None:
@@ -187,7 +190,7 @@ def by_id(service_id: str) -> dict | None:
 
 
 def switchable() -> list:
-    """The ids a tick in Settings -> Integrations turns off."""
+    """The ids a switch in Settings -> Integrations turns off."""
     return [s["id"] for s in SERVICES if s.get("switch") == "DISABLED_SERVICES"]
 
 
@@ -195,7 +198,7 @@ def public() -> list:
     """The list as the setup wizard and Settings show it, with whether each
     switchable service is on now."""
     from src.config import settings
-    keep = ("id", "name", "site", "logo", "group", "purpose", "sends", "key", "key_url", "switch",
+    keep = ("id", "name", "site", "logo", "group", "area", "purpose", "sends", "key", "key_url", "switch",
             "retention", "terms_url", "attribution", "support_url")
     out = []
     for s in SERVICES:
@@ -301,7 +304,7 @@ def markdown() -> str:
             else:
                 out.append("- **Key:** none")
             sw = s.get("switch")
-            out.append("- **Off:** " + ("a tick in Settings → Integrations (`DISABLED_SERVICES`)"
+            out.append("- **Off:** " + ("its switch in Settings → Integrations (`DISABLED_SERVICES`)"
                                          + (", off until you switch it on" if s["id"] == "lastfm" else "")
                                          if sw == "DISABLED_SERVICES" else
                                          f"`{sw}=false`" if sw else "no switch"))

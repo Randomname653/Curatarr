@@ -13,7 +13,7 @@ import { serverLabel, state } from './state.js';
 import { loadUnreadMessages } from './notifications.js';
 import { loadNodes } from './nodes.js';
 import { loadMediaServer } from './media_switch.js';
-import { loadServicesNote } from './setup.js';
+import { fetchServices, hydratePics, logoImg } from './setup.js';
 import { loadHostAdvice } from './host_advice.js';
 import { loadShokoUnmatched } from './shoko.js';
 import { closeMsgPanel } from './notifications.js';
@@ -178,19 +178,20 @@ export async function loadDepsStatus(btn) {
 // Labels, titles and hints are i18n keys, read with t() when a card is drawn.
 const PROFILE_OPTIONS = [['large', 'set.int.profile_large'],
                          ['small', 'set.int.profile_small']];
-const INTEGRATION_CARDS = [
-  {key: 'plex', title: 'set.int.plex', test: 'plex', fields: [
+// The household's own programs: a block each, in the area it serves.
+const LOCAL_BLOCKS = {
+  plex: {key: 'plex', title: 'set.int.plex', logo: 'plex', test: 'plex', fields: [
     {id: 'plex_url', label: 'set.int.server_url', placeholder: 'http://192.168.1.100:32400'},
     {id: 'plex_token', label: 'set.int.auth_token', secret: true, required: true},
   ]},
-  {key: 'jellyfin', title: 'set.int.jellyfin', test: 'jellyfin',
+  jellyfin: {key: 'jellyfin', title: 'set.int.jellyfin', logo: 'jellyfin', test: 'jellyfin',
    hint: 'set.int.jellyfin_hint', fields: [
     {id: 'jellyfin_url', label: 'set.int.server_url', placeholder: 'http://192.168.1.100:8096'},
     {id: 'jellyfin_api_key', label: 'set.int.api_key', secret: true},
   ]},
   // advice: the host whose card the bench's advice is for (host_advice.js);
   // rec: the role whose catalog choices the field lists.
-  {key: 'models', title: 'set.int.models', test: 'ollama', advice: 'server', fields: [
+  models: {key: 'models', title: 'set.int.models', logo: 'ollama', test: 'ollama', advice: 'server', fields: [
     {id: 'ollama_endpoint', label: 'set.int.ollama_endpoint', placeholder: 'http://localhost:11434'},
     {id: 'base_curator_model', label: 'set.int.curator_model_main', rec: 'curator'},
     {id: 'base_summarizer_model', label: 'set.int.summarizer_model', rec: 'summarizer'},
@@ -203,7 +204,7 @@ const INTEGRATION_CARDS = [
   ]},
   // A split install's second machine (OLLAMA_PC_ENDPOINT): its bakes are
   // built from its own bases, with its own profile. Shown only with a node.
-  {key: 'node', title: 'set.int.node', node: true, advice: 'node',
+  node: {key: 'node', title: 'set.int.node', node: true, advice: 'node',
    hint: 'set.int.node_hint',
    fields: [
     {id: 'pc_base_curator_model', label: 'set.int.curator_model', rec: 'curator'},
@@ -213,7 +214,7 @@ const INTEGRATION_CARDS = [
     {id: 'pc_curator_num_ctx', label: 'set.int.num_ctx', number: true},
     {id: 'pc_curator_num_gpu', label: 'set.int.num_gpu', number: true},
   ]},
-  {key: 'gpu', title: 'set.int.gpu',
+  gpu: {key: 'gpu', title: 'set.int.gpu',
    hint: 'set.int.gpu_hint',
    fields: [
     {id: 'gpu_pressure_gate', label: 'set.int.gpu_gate', toggle: true},
@@ -221,77 +222,132 @@ const INTEGRATION_CARDS = [
     {id: 'llm_cpu_threads', label: 'set.int.cpu_threads', number: true},
     {id: 'llm_cpu_min_free_mb', label: 'set.int.cpu_min_free', number: true},
   ]},
-  {key: 'metadata', title: 'set.int.metadata', fields: [
-    {id: 'tmdb_api_key', label: 'set.int.tmdb_key', secret: true, test: 'tmdb'},
-    {id: 'omdb_api_key', label: 'set.int.omdb_key', secret: true},
-    {id: 'mal_client_id', label: 'set.int.mal_id', secret: true},
-    {id: 'wrapup_openings', label: 'set.int.wrapup_openings', toggle: true},
-    {id: 'wrapup_characters', label: 'set.int.wrapup_characters', toggle: true},
-    {id: 'fanart_api_key', label: 'set.int.fanart_key', secret: true},
-  ]},
-  {key: 'music', title: 'set.int.music', fields: [
-    {id: 'lastfm_api_key', label: 'set.int.lastfm_key', secret: true, test: 'lastfm'},
-    {id: 'listenbrainz_token', label: 'set.int.listenbrainz_token', secret: true},
-    {id: 'soulsync_url', label: 'set.int.soulsync_url', placeholder: 'http://192.168.1.100:12279'},
-    {id: 'soulsync_api_key', label: 'set.int.soulsync_key', secret: true},
-  ]},
-  {key: 'shoko', title: 'set.int.shoko', test: 'shoko',
+  shoko: {key: 'shoko', title: 'set.int.shoko', logo: 'shoko', test: 'shoko',
    hint: 'set.int.shoko_hint',
    fields: [
     {id: 'shoko_url', label: 'set.int.shoko_url', placeholder: 'http://192.168.1.100:8111'},
     {id: 'shoko_api_key', label: 'set.int.shoko_keys', secret: true},
   ]},
-  {key: 'subtitles', title: 'set.int.subtitles', hint: 'set.int.subtitles_hint', fields: [
+  soulsync: {key: 'soulsync', title: 'set.int.soulsync', logo: 'soulsync', fields: [
+    {id: 'soulsync_url', label: 'set.int.soulsync_url', placeholder: 'http://192.168.1.100:12279'},
+    {id: 'soulsync_api_key', label: 'set.int.soulsync_key', secret: true},
+  ]},
+};
+// An outside service's own settings, drawn in its block under what it is
+// for and what it sends (external_services.py: purpose, sends, key link,
+// terms). liveSwitch: the setting its on/off switch writes when it is not
+// DISABLED_SERVICES.
+const SERVICE_SETTINGS = {
+  tmdb: {test: 'tmdb', fields: [{id: 'tmdb_api_key', label: 'set.int.tmdb_key', secret: true}]},
+  omdb: {fields: [{id: 'omdb_api_key', label: 'set.int.omdb_key', secret: true}]},
+  opensubtitles: {hint: 'set.int.subtitles_hint', fields: [
     {id: 'opensubtitles_username', label: 'set.int.os_user'},
     {id: 'opensubtitles_password', label: 'set.int.os_password', secret: true},
     {id: 'opensubtitles_daily_budget', label: 'set.int.os_budget', number: true},
   ]},
+  fanart: {fields: [{id: 'fanart_api_key', label: 'set.int.fanart_key', secret: true}]},
+  anilist: {fields: [{id: 'wrapup_characters', label: 'set.int.wrapup_characters', toggle: true}]},
+  myanimelist: {fields: [{id: 'mal_client_id', label: 'set.int.mal_id', secret: true}]},
+  animethemes: {liveSwitch: 'wrapup_openings'},
+  listenbrainz: {fields: [{id: 'listenbrainz_token', label: 'set.int.listenbrainz_token', secret: true}]},
+  lastfm: {test: 'lastfm', fields: [{id: 'lastfm_api_key', label: 'set.int.lastfm_key', secret: true}]},
+};
+// The page: one section per area, its outside services (in the list's
+// order) and then the household's own programs that serve it.
+const INTEGRATION_AREAS = [
+  {key: 'core', title: 'set.int.area_core', hint: 'set.int.area_core_hint', local: ['plex', 'jellyfin', 'models', 'node', 'gpu']},
+  {key: 'movies', title: 'set.int.area_movies', hint: 'set.int.area_movies_hint', local: []},
+  {key: 'anime', title: 'set.int.area_anime', hint: 'set.int.area_anime_hint', local: ['shoko']},
+  {key: 'music', title: 'set.int.area_music', hint: 'set.int.area_music_hint', local: ['soulsync']},
+  {key: 'system', title: 'set.int.area_system', hint: 'set.int.area_system_hint', local: [], folded: true},
 ];
 
 let _integrationsCfg = null;
+// Every block drawn, by key (a program's key or a service's id): Save,
+// Test and Clear find their fields here.
+let _blocks = {};
 
 export async function loadIntegrations() {
   const shell = document.getElementById('integrations-shell');
   if (!shell) return;
   shell.innerHTML = loadingHtml(t('common.loading'));
   try {
-    const r = await api('/api/setup/integrations');
+    const [r, services] = await Promise.all([api('/api/setup/integrations'), fetchServices()]);
     _integrationsCfg = r.config || {};
     if (r.pitcher_enabled !== undefined) _integrationsCfg.enable_pitcher = !!r.pitcher_enabled;
-    shell.innerHTML = '';
-    for (const card of INTEGRATION_CARDS) {
-      if (card.node && !r.node) continue;
-      shell.appendChild(renderIntegrationCard(card, _integrationsCfg));
+    _blocks = {};
+    shell.innerHTML = `<p class="fs-12 t2 mb-12">${th('set.int.lead')}</p>
+      <nav class="toolbar" aria-label="${th('set.int.jump_aria')}">${INTEGRATION_AREAS.map(a =>
+        `<button type="button" class="chip" ${act('jumpIntegrationArea', a.key)}>${th(a.title)}</button>`).join('')}</nav>`;
+    for (const area of INTEGRATION_AREAS) {
+      const blocks = [
+        ...services.filter(sv => sv.area === area.key).map(sv => ({...(SERVICE_SETTINGS[sv.id] || {}), key: sv.id, service: sv})),
+        ...area.local.map(k => LOCAL_BLOCKS[k]).filter(b => !(b.node && !r.node)),
+      ];
+      const sec = document.createElement(area.folded ? 'details' : 'section');
+      sec.className = 'section';
+      sec.id = `int-area-${area.key}`;
+      const head = `<h3>${th(area.title)}</h3><span class="section-hint">${th(area.hint)}</span>`;
+      sec.innerHTML = `${area.folded ? `<summary class="section-head">${head}</summary>` : `<div class="section-head">${head}</div>`}
+        <div class="section-body"></div>`;
+      const body = sec.querySelector('.section-body');
+      for (const b of blocks) {
+        _blocks[b.key] = b;
+        body.appendChild(renderIntegrationCard(b, _integrationsCfg));
+      }
+      shell.appendChild(sec);
       // With Shoko set up, the plays its sync could not place sit right
-      // under its card, each with Link / Skip (shoko.js).
-      if (card.key === 'shoko' && _integrationsCfg.shoko_url) {
-        const sec = document.createElement('section');
-        sec.className = 'section';
-        sec.id = 'shoko-unmatched';
-        shell.appendChild(sec);
+      // under the anime area, each with Link / Skip (shoko.js).
+      if (area.key === 'anime' && _integrationsCfg.shoko_url) {
+        const un = document.createElement('section');
+        un.className = 'section';
+        un.id = 'shoko-unmatched';
+        shell.appendChild(un);
         loadShokoUnmatched();
       }
     }
-    // Where the data goes: every outside service, what it sends, its key,
-    // terms and how to support it (services/external_services).
-    const notes = document.createElement('details');
-    notes.className = 'section';
-    notes.innerHTML = `<summary class="section-head"><h3>${th('ext.heading')}</h3></summary>
-      <p class="fs-12 t2 mt-8">${th('ext.lead')}</p><div id="int-services-list" class="mt-8"></div>`;
-    shell.appendChild(notes);
-    loadServicesNote('int-services-list');
+    hydratePics(shell);
     loadHostAdvice();
   } catch (e) {
     shell.innerHTML = _errHtml(e, act('loadIntegrations'));
   }
 }
 
-// One .section per integration: the fields, then Save (enabled once a field
-// changed) · Test connection · Rebuild models, with the status beside them.
+export function jumpIntegrationArea(key) {
+  document.getElementById(`int-area-${key}`)?.scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+
+// The on/off switch in a block's head: DISABLED_SERVICES (toggleService,
+// saved at once) or the service's own setting (liveSwitch).
+function _blockSwitch(b, cfg) {
+  const sv = b.service;
+  if (!sv) return '';
+  const aria = esc(t('ext.switch_aria', {name: sv.name}));
+  if (b.liveSwitch) {
+    const on = !!cfg[b.liveSwitch];
+    return `<label class="row pointer"><span class="fs-12 t2">${th(on ? 'ext.on' : 'ext.off')}</span><input type="checkbox" class="switch" ${on ? 'checked' : ''} aria-label="${aria}" ${act('switchIntegrationSetting', b.key, EL)}></label>`;
+  }
+  if (!sv.switchable) return '';
+  return `<label class="row pointer"><span class="fs-12 t2">${th(sv.on ? 'ext.on' : 'ext.off')}</span><input type="checkbox" class="switch" ${sv.on ? 'checked' : ''} aria-label="${aria}" ${act('toggleService', sv.id, EL)}></label>`;
+}
+
+function _blockIsOff(b, cfg) {
+  if (!b.service) return false;
+  return b.liveSwitch ? !cfg[b.liveSwitch] : (b.service.switchable && !b.service.on);
+}
+
+// One .panel-item per program or service: logo, name and its switch; what
+// it is for and what it sends; the fields, then Save (enabled once a field
+// changed) · Test connection · Rebuild models, with the status beside them;
+// the key link, terms, support and its notice.
 export function renderIntegrationCard(card, cfg) {
-  const el = document.createElement('section');
-  el.className = 'section';
-  const rows = card.fields.map(f => {
+  const el = document.createElement('div');
+  el.className = 'panel-item int-block';
+  el.id = `int-block-${card.key}`;
+  el.classList.toggle('is-off', _blockIsOff(card, cfg));
+  const sv = card.service;
+  const fields = card.fields || [];
+  const rows = fields.map(f => {
     const cur = cfg[f.id];
     if (f.toggle) {
       return `<label class="pref-row" for="int-${f.id}"><span class="pref-text">${th(f.label)}</span><input type="checkbox" class="switch" id="int-${f.id}" ${cur ? 'checked' : ''}></label>`;
@@ -334,18 +390,65 @@ export function renderIntegrationCard(card, cfg) {
     ? `<button type="button" class="btn btn-secondary btn-sm" ${act('rebuildModels', card.key, card.key === 'node' ? 'pc' : 'main', EL)} title="${th('set.int.rebuild_title')}">${th('set.int.rebuild')}</button>`
     : card.key === 'jellyfin' && state.currentUser?.server === 'jellyfin'
       ? `<button type="button" class="btn btn-secondary btn-sm" ${act('showJellyfinWebhook')}>${th('set.int.webhook')}</button>` : '';
-  el.innerHTML = `
-    <div class="section-head"><h3>${th(card.title)}</h3>${card.hint ? `<span class="section-hint">${th(card.hint)}</span>` : ''}</div>
-    <div class="section-body">
-      ${advice}<div id="int-form-${card.key}">${rows}</div>
+  const logo = sv ? (sv.logo ? logoImg(sv.logo) : '') : (card.logo ? logoImg(card.logo) : '');
+  const name = sv
+    ? `<a class="t-amber" href="${esc(sv.site)}" target="_blank" rel="noopener noreferrer">${esc(sv.name)}</a>`
+    : th(card.title);
+  const about = sv ? `<p class="panel-item-sub">${esc(_svWord(sv, 'purpose'))}</p>
+      <p class="panel-item-meta mt-4">${th('ext.sends')} ${esc(_svWord(sv, 'sends'))}</p>` : '';
+  const hint = card.hint ? `<p class="panel-item-meta mt-4">${th(card.hint)}</p>` : '';
+  const form = fields.length ? `<div id="int-form-${card.key}">${rows}</div>
       <div class="row mt-8">
         <button type="button" class="btn btn-primary btn-sm" id="int-save-${card.key}" ${act('saveIntegrations', card.key, EL)}>${th('set.int.save')}</button>
         ${testBtn}${rebuild}
         <span id="int-msg-${card.key}" class="status"></span>
-      </div>
+      </div>` : '';
+  const links = sv ? [
+    sv.key_url ? `<a class="t-amber" href="${esc(sv.key_url)}" target="_blank" rel="noopener noreferrer">${th('ext.get_key')}</a>` : '',
+    sv.terms_url ? `<a href="${esc(sv.terms_url)}" target="_blank" rel="noopener noreferrer">${th('ext.terms')}</a>` : '',
+    sv.support_url ? `<a href="${esc(sv.support_url)}" target="_blank" rel="noopener noreferrer">${th('ext.support')}</a>` : '',
+  ].filter(Boolean).join(' · ') : '';
+  const notice = sv?.attribution ? `<details class="fs-12 t3 mt-4"><summary>${th('set.int.notice')}</summary><p class="mt-4">${esc(sv.attribution)}</p></details>` : '';
+  el.innerHTML = `
+    <div class="panel-item-head">
+      <div class="panel-item-title">${logo}${name}</div>
+      ${_blockSwitch(card, cfg)}
+    </div>
+    <div class="int-block-body">
+      ${about}${hint}${advice}${form}
+      ${links ? `<p class="fs-12 mt-8 ext-links">${links}</p>` : ''}${notice}
     </div>`;
-  trackDirty(el.querySelector(`#int-form-${card.key}`), el.querySelector(`#int-save-${card.key}`));
+  if (fields.length) trackDirty(el.querySelector(`#int-form-${card.key}`), el.querySelector(`#int-save-${card.key}`));
   return el;
+}
+
+// A service's purpose or what it sends, in the UI's language when the
+// i18n file has it (it does for every entry: test_external_services).
+function _svWord(sv, field) {
+  const k = `ext.${sv.id}.${field}`, v = t(k);
+  return v === k ? sv[field] : v;
+}
+
+// The head switch of a service whose switch is its own setting
+// (AnimeThemes: wrapup_openings): saved at once, like the others.
+export async function switchIntegrationSetting(key, box) {
+  const b = _blocks[key];
+  if (!b?.liveSwitch) return;
+  const on = !!box.checked;
+  const label = box.parentElement?.querySelector('span');
+  box.disabled = true;
+  try {
+    await api('/api/setup/reconfigure', 'POST', {[b.liveSwitch]: on});
+    _integrationsCfg[b.liveSwitch] = on;
+    if (label) label.textContent = t(on ? 'ext.on' : 'ext.off');
+    box.closest('.int-block')?.classList.toggle('is-off', !on);
+    toast(t(on ? 'ext.switched_on' : 'ext.switched_off', {name: b.service?.name || key}), 'success');
+  } catch (e) {
+    box.checked = !on;
+    toast(_errMsg(e), 'danger');
+  } finally {
+    box.disabled = false;
+  }
 }
 
 export function _integrationChanges(card) {
@@ -364,7 +467,8 @@ export function _integrationChanges(card) {
 }
 
 export async function saveIntegrations(cardKey, btn) {
-  const card = INTEGRATION_CARDS.find(c => c.key === cardKey);
+  const card = _blocks[cardKey];
+  if (!card) return;
   const msg = document.getElementById(`int-msg-${cardKey}`);
   const changes = _integrationChanges(card);
   if (!Object.keys(changes).length) { setStatus(msg, t('set.int.nothing_changed'), null); return; }
@@ -375,14 +479,19 @@ export async function saveIntegrations(cardKey, btn) {
     const note = t(r.models_changed ? 'set.int.saved_rebuild'
       : r.restart_recommended ? 'set.int.saved_restart' : 'set.int.saved_live');
     setStatus(msg, note, 'ok');
-    toast(`${t(card.title)}: ${note}`, 'success');
+    toast(`${card.service ? card.service.name : t(card.title)}: ${note}`, 'success');
     setTimeout(loadIntegrations, 1200);
   } catch (e) { setStatus(msg, _errMsg(e), 'err'); btnDone(btn); }
 }
 
 export async function clearIntegrationSecret(fieldId, cardKey, btn) {
+  // A service with a switch can be stopped without losing its key: say so
+  // before the key goes.
+  const sv = _blocks[cardKey]?.service;
+  const instead = sv && (sv.switchable || _blocks[cardKey].liveSwitch)
+    ? `<p class="mt-8">${th('set.int.clear_body_switch', {name: sv.name})}</p>` : '';
   const res = await confirmDialog({title: t('set.int.clear_key'), danger: true, confirmLabel: t('set.int.clear'),
-    body: `<p>${th('set.int.clear_body')}</p>`});
+    body: `<p>${th('set.int.clear_body')}</p>${instead}`});
   if (!res.ok) return;
   const msg = document.getElementById(`int-msg-${cardKey}`);
   btnBusy(btn);
@@ -424,12 +533,13 @@ export async function testIntegration(cardKey, btn) {
   // Blank secrets fall back to the stored ones server-side, so "Test" works
   // without re-typing a key that is already saved.
   let body;
-  if (cardKey === 'plex') body = {service: 'plex', url: val('plex_url'), token: val('plex_token')};
-  else if (cardKey === 'jellyfin') body = {service: 'jellyfin', url: val('jellyfin_url'), api_key: val('jellyfin_api_key')};
-  else if (cardKey === 'models') body = {service: 'ollama', url: val('ollama_endpoint')};
-  else if (cardKey === 'metadata') body = {service: 'tmdb', api_key: val('tmdb_api_key')};
-  else if (cardKey === 'shoko') body = {service: 'shoko', url: val('shoko_url'), api_key: val('shoko_api_key')};
-  else if (cardKey === 'music') body = {service: 'lastfm', api_key: val('lastfm_api_key')};
+  const test = _blocks[cardKey]?.test;
+  if (test === 'plex') body = {service: 'plex', url: val('plex_url'), token: val('plex_token')};
+  else if (test === 'jellyfin') body = {service: 'jellyfin', url: val('jellyfin_url'), api_key: val('jellyfin_api_key')};
+  else if (test === 'ollama') body = {service: 'ollama', url: val('ollama_endpoint')};
+  else if (test === 'tmdb') body = {service: 'tmdb', api_key: val('tmdb_api_key')};
+  else if (test === 'shoko') body = {service: 'shoko', url: val('shoko_url'), api_key: val('shoko_api_key')};
+  else if (test === 'lastfm') body = {service: 'lastfm', api_key: val('lastfm_api_key')};
   else return;
   btnBusy(btn, t('set.int.testing_btn'));
   setStatus(msg, t('set.int.testing'), 'busy');

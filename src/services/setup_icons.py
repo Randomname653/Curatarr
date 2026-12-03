@@ -44,6 +44,7 @@ SITES = {
     "sonarr": "https://sonarr.tv",
     "lidarr": "https://lidarr.audio",
     "soulsync": "https://github.com/Nezreka/SoulSync",
+    "shoko": "https://shokoanime.com",
     # the outside services' notes (services/external_services)
     "anilist": "https://anilist.co",
     "animethemes": "https://animethemes.moe",

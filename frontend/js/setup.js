@@ -21,7 +21,7 @@ function isJellyfin() { return state.setupData.media_server_type === 'jellyfin';
 // Curatarr; the CSP allows no outside images): <img data-logo="tmdb"> or
 // data-icon="zen.exe", filled after each render, hidden until they load.
 const _pics = new Map();
-function logoImg(key, lan = '') {
+export function logoImg(key, lan = '') {
   return `<img class="wiz-logo" alt="" hidden data-logo="${esc(key)}"${lan ? ` data-lan="${esc(lan)}"` : ''}>`;
 }
 async function _picUrl(path) {
@@ -37,7 +37,7 @@ async function _picUrl(path) {
   _pics.set(path, p);
   return p;
 }
-function hydratePics(root = document) {
+export function hydratePics(root = document) {
   for (const img of root.querySelectorAll('img[data-logo], img[data-icon]')) {
     const path = img.dataset.logo
       ? `/api/setup/logo/${encodeURIComponent(img.dataset.logo)}${img.dataset.lan ? `?lan=${encodeURIComponent(img.dataset.lan)}` : ''}`
@@ -466,6 +466,7 @@ export async function toggleService(id, box) {
     const r = await api(`/api/setup/services/${encodeURIComponent(id)}`, 'POST', {on});
     _services = r.services || _services;
     if (label) label.textContent = t(on ? 'ext.on' : 'ext.off');
+    box.closest('.int-block')?.classList.toggle('is-off', !on);
     toast(t(on ? 'ext.switched_on' : 'ext.switched_off', {name: sv ? sv.name : id}), 'success');
   } catch (e) {
     box.checked = !on;
@@ -473,6 +474,11 @@ export async function toggleService(id, box) {
   } finally {
     box.disabled = false;
   }
+}
+// The list fresh from the server (Settings draws each switch's state).
+export async function fetchServices() {
+  _services = (await api('/api/setup/services')).services || [];
+  return _services;
 }
 export async function loadServicesNote(listId) {
   const el = document.getElementById(listId);

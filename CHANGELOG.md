@@ -249,6 +249,10 @@ Condensed release history, newest first.
   in the bell, instead of keeping every artist waiting. When MusicBrainz is busy, a request is asked
   again after the short wait MusicBrainz names, so a few busy answers no longer stop the music part
   of a run.
+- **Fixed:** Settings → Integrations is sorted by area: Core, Movies & TV, Anime, Music and
+  System. Each outside service has its own block with its logo, its on/off switch, its key, what it
+  is for and exactly what it sends, so a service can be switched off where its key is. Clearing a
+  key now points to the switch, which keeps the key.
 
 ---
 
