@@ -208,10 +208,78 @@ check("an AI or machine translation is not read",
       and not ss._os_human({"attributes": {"machine_translated": True}})
       and ss._os_human({"attributes": {"ai_translated": False, "machine_translated": False}}))
 settings.OPENSUBTITLES_API_KEY = "os-test-key"
+settings.OPENSUBTITLES_USERNAME = "someone"
+settings.OPENSUBTITLES_PASSWORD = "not-a-real-password"
+settings.OPENSUBTITLES_DAILY_BUDGET = 0
+
+
+def os_session():
+    ss._os_token.update(jwt=None, at=None, base=None, failed_at=0.0)
+    ss._os_pause["until"] = 0.0
+    from src.services.app_state import set_state
+    set_state(ss._os_blocked_key(), "")
+
+
+def os_logged_in(then):
+    def h(req):
+        if req.url.path.endswith("/login"):
+            return httpx.Response(200, json={"token": "jwt-test", "base_url": "api.opensubtitles.com"})
+        return then(req)
+    return h
+
+# One key per application: without the user's own account nothing is asked.
+settings.OPENSUBTITLES_USERNAME = ""
 reset()
+os_session()
+check("no OpenSubtitles account -> None, and nobody is asked",
+      run(ss.fetch_opensubtitles("tt0000400")) is None and calls == [])
+settings.OPENSUBTITLES_USERNAME = "someone"
+
+# The login: a refused password blocks the day and tells the bell.
+reset()
+os_session()
+handler["fn"] = lambda req: httpx.Response(401, json={"message": "invalid credentials"})
+check("a refused login -> None", run(ss.fetch_opensubtitles("tt0000410")) is None)
+check("... the day is blocked and the bell says so",
+      ss._os_blocked_today() and notices() == ["OpenSubtitles refuses Curatarr's key"])
+calls.clear()
+run(ss.fetch_opensubtitles("tt0000411"))
+check("... and the next title does not log in again", calls == [])
+
+# A login that fails otherwise rests ten minutes instead of one try per title.
+reset()
+os_session()
+handler["fn"] = lambda req: httpx.Response(503, text="down")
+run(ss.fetch_opensubtitles("tt0000412"))
+n_first = len(calls)
+run(ss.fetch_opensubtitles("tt0000413"))
+check("a login that failed for another reason is not asked again per title",
+      n_first == 1 and len(calls) == 1 and not ss._os_blocked_today())
+
+# base_url: the account's host is followed, a foreign one never.
+reset()
+os_session()
+seen = []
+
+
+def vip(req):
+    seen.append((req.url.host, req.url.path, req.headers.get("user-agent"), list(req.url.params.keys())))
+    if req.url.path.endswith("/login"):
+        return httpx.Response(200, json={"token": "jwt-test", "base_url": "vip-api.opensubtitles.com"})
+    return httpx.Response(200, json={"data": []})
+handler["fn"] = vip
+check("a title with nothing on file -> ''", run(ss.fetch_opensubtitles("tt0000420")) == "")
+check("the search goes to the host the login named", seen[-1][0] == "vip-api.opensubtitles.com")
+check("its parameters are sorted, as their best practices ask", seen[-1][3] == sorted(seen[-1][3]))
+check("the User-Agent reads 'Curatarr vX.Y.Z'", (seen[-1][2] or "").startswith("Curatarr v"))
+check("a base_url outside opensubtitles.com is not followed",
+      (ss._os_token.update(base="api.example.test") or ss._os_api()) == ss._OS_BASE)
+
+reset()
+os_session()
 osub = {"code": 429}
-handler["fn"] = lambda req: httpx.Response(osub["code"], json={"message": "Throttle limit reached"},
-                                           headers={"Retry-After": "120"})
+handler["fn"] = os_logged_in(lambda req: httpx.Response(osub["code"], json={"message": "Throttle limit reached"},
+                                                        headers={"Retry-After": "120"}))
 ss._os_pause["until"] = 0.0
 check("OpenSubtitles 429 -> None", run(ss.fetch_opensubtitles("tt0000401")) is None)
 check("... and the pass rests for Retry-After", 110 < ss._os_pause["until"] - time.monotonic() <= 121)
@@ -224,9 +292,8 @@ check("... the bell says OpenSubtitles refuses the key", notices() == ["OpenSubt
 search = {"data": [
     {"attributes": {"language": "en", "ai_translated": True, "files": [{"file_id": 11}]}},
     {"attributes": {"language": "en", "machine_translated": True, "files": [{"file_id": 12}]}}]}
-from src.services.app_state import set_state as _ss  # noqa: E402
-_ss(ss._os_blocked_key(), "")
-handler["fn"] = lambda req: httpx.Response(200, json=search)
+os_session()
+handler["fn"] = os_logged_in(lambda req: httpx.Response(200, json=search))
 check("only machine translations on file -> '' (nothing a person wrote)",
       run(ss.fetch_opensubtitles("tt0000404")) == "")
 check("... and the answer cleared the notice", notices() == [])

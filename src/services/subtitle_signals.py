@@ -49,7 +49,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.database.runner import run_read, run_write  # noqa: E402
-from src.services.http_client import tls_context
+from src.services.http_client import APP_VERSION, tls_context
 
 # Bump when a formula below changes, so stamped rows re-offer themselves.
 METRICS_VERSION = "1"
@@ -657,8 +657,9 @@ def subtitle_facts(item: dict, media_type: str) -> str:
 # reported as TRANSIENT, never stamped, because it resolves itself tomorrow.
 
 _OS_BASE = "https://api.opensubtitles.com/api/v1"
-_OS_UA = "Curatarr/1.0"
-_os_token: dict = {"jwt": None, "at": None}
+_OS_UA = f"Curatarr v{APP_VERSION}"     # their format: "AppName vX.Y" (best practices)
+_os_token: dict = {"jwt": None, "at": None, "base": None, "failed_at": 0.0}
+_OS_LOGIN_REST_S = 600    # a login that failed for another reason: not again per title
 # Budget day on which a download could not be charged: this process stops
 # asking until that day ends, since the stored counter now undercounts.
 _os_uncharged: dict = {"day": None}
@@ -713,6 +714,7 @@ def _os_block_today(why: str) -> None:
     until tomorrow instead of stamping them "no subtitles"."""
     logger.warning("[subtitles] OpenSubtitles refused (%s) - paused until tomorrow", why)
     _os_token["jwt"] = None
+    _os_token["base"] = None
     try:
         from src.services import app_state
         app_state.set_state(_os_blocked_key(), "1")
@@ -732,26 +734,57 @@ def _os_charge() -> None:
                        "paused until tomorrow: %s", e)
 
 
+def _os_api() -> str:
+    """Where the signed-in account is served: the login answers with a
+    ``base_url`` (a VIP account gets its own host) and every later request
+    goes there. Only an opensubtitles.com host is followed - the API key and
+    the JWT go with each request."""
+    host = str(_os_token.get("base") or "").strip().lower()
+    host = host.removeprefix("https://").removeprefix("http://").split("/")[0]
+    if host == "opensubtitles.com" or host.endswith(".opensubtitles.com"):
+        return f"https://{host}/api/v1"
+    return _OS_BASE
+
+
 async def _os_login(client, api_key: str, user: str, pw: str):
-    """Trade credentials for a JWT — only needed to claim an account's larger
-    quota. Cached for the day; failure is not fatal, we fall back to the
-    anonymous tier."""
+    """Trade the user's own credentials for a JWT. Downloads need it: each
+    user downloads on their own account's quota (OpenSubtitles' terms for
+    integrators), so there is no anonymous fallback. Cached for 12 h.
+
+    Their login is limited to 1/s, 10/min, 30/h: a refused password blocks
+    the day and tells the bell, anything else rests ten minutes - it was
+    asked again for every title before (API audit review, 2026-12-03)."""
     import time
     if _os_token["jwt"] and _os_token["at"] and time.time() - _os_token["at"] < 43200:
         return _os_token["jwt"]
     if not (user and pw):
         return None
+    if _os_token["failed_at"] and time.monotonic() - _os_token["failed_at"] < _OS_LOGIN_REST_S:
+        return None
     try:
         r = await client.post(_OS_BASE + "/login",
                               headers={"Api-Key": api_key, "User-Agent": _OS_UA,
-                                       "Content-Type": "application/json"},
+                                       "Content-Type": "application/json", "Accept": "application/json"},
                               json={"username": user, "password": pw})
+        if r.status_code == 429:
+            _os_paused(r)
+            return None
+        if r.status_code in (400, 401, 403):
+            _os_token["failed_at"] = time.monotonic()
+            await run_write(_os_block_today, f"login HTTP {r.status_code}")
+            from src.services import key_health
+            await key_health.refused("opensubtitles", f"login refused (HTTP {r.status_code})")
+            return None
         r.raise_for_status()
-        tok = (r.json() or {}).get("token")
-        _os_token["jwt"], _os_token["at"] = tok, time.time()
+        body = r.json() or {}
+        tok = body.get("token")
+        if not tok:
+            _os_token["failed_at"] = time.monotonic()
+            return None
+        _os_token.update(jwt=tok, at=time.time(), base=body.get("base_url"), failed_at=0.0)
         return tok
     except Exception as e:
-        # Not fatal: the anonymous tier still answers.
+        _os_token["failed_at"] = time.monotonic()
         log_topup_failure(logger, "[subtitles] OpenSubtitles login", "account", e)
         return None
 
@@ -784,8 +817,8 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
     """
     import httpx
     api_key, user, pw, budget = _os_conf()
-    if not api_key:
-        return None                      # not configured — retry if it ever is
+    if not (api_key and user and pw):
+        return None                      # no account signed in — retry if one ever is
     if budget and await run_read(os_spent_today) >= budget:
         logger.info("[subtitles] OpenSubtitles daily budget (%d) reached", budget)
         return None                      # transient by design: tomorrow works
@@ -802,9 +835,10 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=25.0, follow_redirects=True) as c:
             jwt = await _os_login(c, api_key, user, pw)
-            if jwt:
-                head["Authorization"] = "Bearer " + jwt
-            params = {"languages": languages,
+            if not jwt:
+                return None              # no session: nothing may be downloaded
+            head["Authorization"] = "Bearer " + jwt
+            params = {"languages": languages.lower(),
                 # Let the service exclude what we would otherwise have to strip
                 # or refuse: sound-cue tracks and signage-only tracks.
                 "hearing_impaired": "exclude", "foreign_parts_only": "exclude",
@@ -817,7 +851,11 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
                 params["episode_number"] = int(episode_ref[1])
             else:
                 params["imdb_id"] = int(imdb)
-            r = await c.get(_OS_BASE + "/subtitles", headers=head,
+            # Alphabetical and lowercase, as their best practices ask: any
+            # other order is answered with a redirect to the sorted URL.
+            params = dict(sorted(params.items()))
+            api = _os_api()
+            r = await c.get(api + "/subtitles", headers=head,
                             params=params)
             if r.status_code == 429:
                 _os_paused(r)
@@ -838,7 +876,7 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
             if not file_id:
                 return ""                # nothing on file for this title
 
-            d = await c.post(_OS_BASE + "/download", headers={
+            d = await c.post(api + "/download", headers={
                 **head, "Content-Type": "application/json"},
                 json={"file_id": file_id})
             if d.status_code == 429:

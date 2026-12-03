@@ -12,6 +12,14 @@ from typing import Literal, Optional
 from src.paths import ROOT, ENV_FILE
 
 
+# OpenSubtitles: one API key per APPLICATION is their rule; an app that makes
+# its users create their own key gets banned (their getting-started page).
+# This is Curatarr's consumer key, shipped like any client app's; each user
+# signs in with their own OpenSubtitles account, and downloads count against
+# that account. OPENSUBTITLES_API_KEY in .env overrides it (development only).
+OPENSUBTITLES_APP_KEY = ""
+
+
 class Settings(BaseSettings):
     # ── App ──────────────────────────────────────────────────────────────────
     APP_NAME: str = "Curatarr"
@@ -485,7 +493,7 @@ class Settings(BaseSettings):
 
     @property
     def opensubtitles_key(self) -> str:
-        return self._key("opensubtitles", self.OPENSUBTITLES_API_KEY)
+        return self._key("opensubtitles", self.OPENSUBTITLES_API_KEY or OPENSUBTITLES_APP_KEY)
 
     @property
     def fanart_key(self) -> str:

@@ -1820,7 +1820,6 @@
  "set.int.ollama_endpoint": "Ollama-Endpunkt",
  "set.int.omdb_key": "OMDb-API-Schlüssel",
  "set.int.os_budget": "Tägliches Anfragebudget",
- "set.int.os_key": "OpenSubtitles-API-Schlüssel",
  "set.int.os_password": "OpenSubtitles-Passwort",
  "set.int.os_user": "OpenSubtitles-Benutzername",
  "set.int.plex": "Plex",
@@ -3023,7 +3022,7 @@
  "ext.discogs.purpose": "Musikstile (Untergenres), offline nachgeschlagen.",
  "ext.discogs.sends": "Nichts: Der Dump wird komplett heruntergeladen.",
  "ext.opensubtitles.purpose": "Dialogzeilen für den Kurator, wenn ein Titel keine Untertiteldatei hat.",
- "ext.opensubtitles.sends": "Die IMDb-ID mit Staffel und Folge, die Sprachen; den API-Schlüssel und, falls gesetzt, deinen Login.",
+ "ext.opensubtitles.sends": "Die IMDb-ID mit Staffel und Folge, die Sprachen; Curatarrs App-Schlüssel und dein eigenes OpenSubtitles-Login.",
  "ext.artwork.purpose": "Poster und Bilder, auf die dein Sonarr und Radarr verweisen, über Curatarrs Bild-Proxy.",
  "ext.artwork.sends": "Nur die Adresse des Bildes, die Sonarr oder Radarr geliefert hat.",
  "ext.plex.purpose": "Plex-Anmeldung jedes Mitglieds, Finden deines Servers, Hinzufügen zur Watchlist eines Mitglieds; Trailer im Wrap-Up (vom Trailer-Dienst von Plex).",
@@ -3051,5 +3050,7 @@
  "credits.lic.by_nc": "CC BY-NC 4.0",
  "setup.v2.fanart_why": "Mit Schlüssel zeigen die Musik-Folien im Wrap-Up den breiten Hintergrund und das Logo des Künstlers; Serien und Filme nehmen ihre ohne Schlüssel aus Sonarr und Radarr. Dein persönlicher Schlüssel (kostenlos, auf fanart.tv unter Personal API Keys) oder ein Projekt-Schlüssel.",
  "setup.v2.fanart_sends": "Sendet: die MusicBrainz-ID des Künstlers und den Schlüssel.",
- "set.int.fanart_key": "fanart.tv-Schlüssel (Künstler-Hintergründe im Wrap-Up)"
+ "set.int.fanart_key": "fanart.tv-Schlüssel (Künstler-Hintergründe im Wrap-Up)",
+ "set.int.subtitles_hint": "Mit deinem eigenen OpenSubtitles-Konto anmelden (kostenlos auf opensubtitles.com): Curatarr bringt seinen eigenen App-Schlüssel mit, die Downloads zählen auf dein Konto. Curatarr behält nur die Dialog-Kennzahlen, nicht die Dateien.",
+ "credits.opensubtitles": "Daten von OpenSubtitles.com — nicht mit OpenSubtitles verbunden und nicht von OpenSubtitles unterstützt."
 }

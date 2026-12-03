@@ -50,7 +50,7 @@ export function showUpdateInfo() {
 // The credits the data services' terms ask for, shown to every member (the
 // Settings and setup lists of the same services are admin-only): TMDB's
 // notice, Last.fm / MyAnimeList / AniList / MusicBrainz / OMDb as sources,
-// Wikipedia's CC BY-SA line. The wording sits in i18n (credits.*), the
+// Wikipedia's CC BY-SA line, OpenSubtitles' neutral line for a statistics use. The wording sits in i18n (credits.*), the
 // links are the services' own sites.
 const CREDITS = [
   ['tmdb', 'https://www.themoviedb.org'],
@@ -61,6 +61,7 @@ const CREDITS = [
   ['musicbrainz', 'https://musicbrainz.org', 'https://creativecommons.org/licenses/by-nc-sa/3.0/', 'credits.lic.by_nc_sa'],
   ['omdb', 'https://www.omdbapi.com', 'https://creativecommons.org/licenses/by-nc/4.0/', 'credits.lic.by_nc'],
   ['aod', 'https://github.com/cedya77/anime-offline-database', 'https://opendatacommons.org/licenses/odbl/1-0/', 'credits.lic.odbl'],
+  ['opensubtitles', 'https://www.opensubtitles.com'],
 ];
 
 export function showCredits() {
