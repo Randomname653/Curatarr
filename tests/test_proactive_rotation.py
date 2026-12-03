@@ -121,9 +121,12 @@ def test_deep_dive_excludes_covered_series():
 
 def test_deep_dive_returns_fresh_series():
     now = datetime(2026, 6, 1, 12, 0)
-    entries = [_ep("Old Anime", 1, 1, viewed=datetime(2025, 1, 1))]
+    # Three episodes then, none since: a stretch worth asking about (one is not)
+    entries = [_ep("Old Anime", 1, n, viewed=datetime(2025, 1, n)) for n in (3, 2, 1)]
+    assert detect_history_deep_dive(entries[:1], now, _empty_asked()) is None
     r = detect_history_deep_dive(entries, now, _empty_asked())
     assert r is not None and r["title"] == "Old Anime"
+    assert r["facts"][0] == "3 episodes between 2025-01-01 and 2025-01-03"
 
 
 # ── suppression helpers ─────────────────────────────────────────────────────

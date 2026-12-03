@@ -4,16 +4,18 @@ httpx, the config and the models for MagicMocks, under which an import-time
 or schema problem in proactive_messages could never surface."""
 import _harness  # noqa: F401  (first: temp stores, never the live data/)
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from src.services.proactive_messages import detect_night_owl, detect_series_completion
 
 def test_detect_night_owl_happy_path():
     now = datetime(2024, 1, 15, 12, 0)
-    # Entry at 3 AM within 7 days
+    # 3 AM on two nights within 7 days (one late play is no pattern), UTC clock
     entries = [
         {"title": "Late Night Show", "last_viewed_at": datetime(2024, 1, 14, 3, 0)},
+        {"title": "Late Night Show", "last_viewed_at": datetime(2024, 1, 13, 3, 0)},
     ]
-    result = detect_night_owl(entries, now)
+    assert detect_night_owl(entries[:1], now, zone=timezone.utc) is None
+    result = detect_night_owl(entries, now, zone=timezone.utc)
     assert result is not None
     assert result["trigger_type"] == "night_owl"
     assert result["media_title"] == "Late Night Show"
@@ -21,13 +23,14 @@ def test_detect_night_owl_happy_path():
 
 def test_detect_night_owl_outside_window_hour():
     now = datetime(2024, 1, 15, 12, 0)
-    # Entry at 1 AM (too early, window is 2-5)
-    # Entry at 6 AM (too late)
+    # Before 1 AM (too early, window is 1-5) and from 5 AM on (too late), two nights each
     entries = [
-        {"title": "Too Early", "last_viewed_at": datetime(2024, 1, 14, 1, 0)},
-        {"title": "Too Late", "last_viewed_at": datetime(2024, 1, 14, 6, 0)},
+        {"title": "Too Early", "last_viewed_at": datetime(2024, 1, 14, 0, 30)},
+        {"title": "Too Early", "last_viewed_at": datetime(2024, 1, 13, 0, 30)},
+        {"title": "Too Late", "last_viewed_at": datetime(2024, 1, 14, 5, 0)},
+        {"title": "Too Late", "last_viewed_at": datetime(2024, 1, 13, 6, 0)},
     ]
-    result = detect_night_owl(entries, now)
+    result = detect_night_owl(entries, now, zone=timezone.utc)
     assert result is None
 
 def test_detect_night_owl_outside_window_days():
@@ -41,12 +44,13 @@ def test_detect_night_owl_outside_window_days():
 
 def test_detect_night_owl_edge_hours():
     now = datetime(2024, 1, 15, 12, 0)
-    # 2 AM and 5 AM are inclusive in the current logic (2 <= hour <= 5)
-    entries_2am = [{"title": "Edge 2AM", "last_viewed_at": datetime(2024, 1, 14, 2, 0)}]
-    entries_5am = [{"title": "Edge 5AM", "last_viewed_at": datetime(2024, 1, 14, 5, 0)}]
+    # 1:00 and 4:59 are inside (1 <= hour < 5), 5:00 is morning
+    def two(title, h, m):
+        return [{"title": title, "last_viewed_at": datetime(2024, 1, d, h, m)} for d in (13, 14)]
 
-    assert detect_night_owl(entries_2am, now) is not None
-    assert detect_night_owl(entries_5am, now) is not None
+    assert detect_night_owl(two("Edge 1AM", 1, 0), now, zone=timezone.utc) is not None
+    assert detect_night_owl(two("Edge 459", 4, 59), now, zone=timezone.utc) is not None
+    assert detect_night_owl(two("Edge 5AM", 5, 0), now, zone=timezone.utc) is None
 
 def test_detect_night_owl_missing_timestamp():
     now = datetime(2024, 1, 15, 12, 0)

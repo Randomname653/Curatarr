@@ -74,32 +74,9 @@ def _unescape(b: bytes) -> str:
 # absorbed a Schlager/Disco act of the same name on the first full run) — a
 # master whose Discogs genre family contradicts what we KNOW the artist is
 # gets dropped. Unknown-family artists are matched unfiltered (no anchor).
-_GENRE_FAMILIES = {
-    "electronic": {"electronic", "electro", "techno", "house", "trance", "edm",
-                   "hardcore", "gabber", "frenchcore", "speedcore", "uptempo",
-                   "hardstyle", "rave", "tekno", "freetekno", "dubstep", "dnb",
-                   "drum", "bass", "industrial", "idm", "ambient", "synthwave",
-                   "eurodance", "dance"},
-    "rock": {"rock", "metal", "punk", "grunge", "metalcore", "hardrock",
-             "alternative", "indie", "emo", "post-rock"},
-    "hip hop": {"hip", "hop", "rap", "trap", "grime", "drill"},
-    "funk / soul": {"funk", "soul", "disco", "motown", "rnb", "r&b"},
-    "pop": {"pop", "schlager", "kpop", "jpop"},
-    "jazz": {"jazz", "swing", "bebop", "fusion"},
-    "classical": {"classical", "orchestral", "opera", "baroque", "symphony"},
-    "reggae": {"reggae", "dancehall", "dub", "ska"},
-    "folk, world, & country": {"folk", "country", "world", "celtic", "acoustic",
-                               "singer-songwriter"},
-    "blues": {"blues"},
-    "latin": {"latin", "salsa", "bossa", "cumbia", "reggaeton"},
-}
-
-
-def _families_for_tags(tags) -> set[str]:
-    toks = set()
-    for t in tags or []:
-        toks.update(re.split(r"[^a-z&]+", str(t).lower()))
-    return {fam for fam, keys in _GENRE_FAMILIES.items() if toks & keys}
+# The families live in services/genre_families (the curator's messages
+# compare genres by family too).
+from src.services.genre_families import families_for_tags as _families_for_tags  # noqa: E402
 
 
 def _library_artists() -> dict[str, tuple[set[str], set[str]]]:
