@@ -228,9 +228,16 @@ Condensed release history, newest first.
 - **Fixed:** A title no source knows is no longer retried every hour. The hourly upgrade pass now
   waits out its not-found backoff, as a normal run does, instead of rebuilding your taste each
   time. The slow-request log line shows how full the default thread pool is on Linux too (#422).
-- **Fixed:** Music profiles move again. Last.fm's "not found" was read as an outage, so most artists
-  stayed due for good, and a throttled answer was cached for a week as "not found". MusicBrainz's
-  "invalid id" is now a miss, and when MusicBrainz asks us to slow down, we wait (#423).
+- **Fixed:** Curatarr reads every outside service's answer for what it says (#423). Music profiles
+  move again: Last.fm's "not found" was read as an outage, and a throttled answer was kept for a
+  week as "not found". A refused key or token (TMDB, OMDb, Last.fm, MyAnimeList, fanart.tv,
+  OpenSubtitles, SoulSync, Shoko, Plex, Jellyfin) now shows in the bell instead of marking titles
+  "not found" or failing silently. A throttle or an outage (AniList, Wikipedia, Wikidata,
+  MusicBrainz, Deezer, Shoko, SoulSync) leaves the work due instead of recording a miss, and a chat
+  reply that broke off is no longer saved as a whole one. A Sonarr anime maps to its first season,
+  "Just arrived" reads the full 60 days, and adding a title the arr already has says so. Curatarr
+  names itself to the APIs, keeps the arr key out of URLs and fetches the weekly anime lists only
+  when they changed.
 
 ---
 
