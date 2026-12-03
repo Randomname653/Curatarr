@@ -50,7 +50,7 @@ SERVICES: list = [
      "sends": "A title with its year as a search, or the IMDb id.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
      "guard": ["wikipedia.org", "wikidata.org"],
-     "hosts": ["en.wikipedia.org", "www.wikidata.org", "query.wikidata.org"],
+     "hosts": ["en.wikipedia.org", "www.wikidata.org", "query-next.wikidata.org"],
      "terms_url": 'https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content', "attribution": 'Wikipedia text is CC BY-SA 4.0 (credit with a link to the article); Wikidata is CC0.', "support_url": 'https://donate.wikimedia.org/'},
     # ── anime ───────────────────────────────────────────────────────────────
     {"id": "anilist", "name": "AniList", "site": "https://anilist.co", "logo": "anilist", "group": "anime",
