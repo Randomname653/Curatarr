@@ -141,6 +141,24 @@ check("'Invalid mbid.' is a definitive miss, not an outage", got is None, got)
 got = asyncio.run(mm.fetch_musicbrainz_artist("Harbour Echo & Copper Lane"))
 check("a query MusicBrainz refuses is a miss too", got is None, got)
 
+mb_asked = []
+
+
+async def mb_invalid_counted(client, url, params):
+    mb_asked.append(url)
+    return httpx.Response(400, json={"error": "Invalid mbid."})
+
+mm._mb_request = mb_invalid_counted
+mbid = "00000000-0000-4000-8000-00000000abcd"
+check("the Deezer link of a refused MBID is None", asyncio.run(mm.fetch_deezer_id_via_mbid(mbid)) is None)
+asyncio.run(mm.fetch_deezer_id_via_mbid(mbid))
+check("... and that answer is kept: MusicBrainz is asked once", len(mb_asked) == 1, mb_asked)
+mb_asked.clear()
+check("the names of a refused MBID are [] (an answer)", asyncio.run(mm.artist_names(mbid)) == [])
+asyncio.run(mm.artist_names(mbid))
+check("... kept too", len(mb_asked) == 1, mb_asked)
+mm._mb_request = mb_invalid
+
 
 async def mb_busy(client, url, params):
     return httpx.Response(503, json={})

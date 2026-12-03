@@ -95,14 +95,15 @@ def _note_refused(msg: str) -> None:
     """The bell's "Last.fm refuses Curatarr's key" (key_health). ``read`` is
     sync and runs on the event loop: the note is written in the background."""
     from src.services import key_health
-    if key_health._mem.get("lastfm") == "refused":
+    if str(key_health._mem.get("lastfm") or "").startswith("refused"):
         return
     try:
-        loop = asyncio.get_running_loop()
+        asyncio.get_running_loop()
     except RuntimeError:
         key_health.refused_sync("lastfm", msg)
         return
-    loop.create_task(key_health.refused("lastfm", msg))
+    from src.services.bg_tasks import track_task     # kept until done: a bare task can be collected
+    track_task(key_health.refused("lastfm", msg), name="lastfm_key_refused")
 
 
 def note_accepted() -> None:
@@ -111,9 +112,12 @@ def note_accepted() -> None:
     if key_health._mem.get("lastfm") == "ok":
         return
     try:
-        asyncio.get_running_loop().create_task(key_health.accepted("lastfm"))
+        asyncio.get_running_loop()
     except RuntimeError:
         key_health.accepted_sync("lastfm")
+        return
+    from src.services.bg_tasks import track_task
+    track_task(key_health.accepted("lastfm"), name="lastfm_key_accepted")
 
 
 def as_list(value) -> list:

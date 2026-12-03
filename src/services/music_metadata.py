@@ -135,7 +135,9 @@ async def fetch_deezer_id_via_mbid(mbid: str) -> Optional[str]:
         logger.debug("MB→Deezer resolve failed for mbid %s: %s", mbid, e)
         return None            # transient — do not freeze a hiccup for 60 days
 
-    if r.status_code != 200:
+    if r.status_code in (400, 404):
+        deezer_id = None       # a malformed or unknown MBID: an answer, cached below
+    elif r.status_code != 200:
         return None            # transient — MB throttled or down
 
     # Cache the outcome — including a None result, so linkless artists
@@ -254,7 +256,7 @@ async def artist_names(mbid: str) -> Optional[list]:
     except httpx.HTTPError as e:
         logger.debug("MusicBrainz names of %s: %s", mbid, e)
         return None
-    if r.status_code == 404:
+    if r.status_code in (400, 404):      # malformed or unknown MBID: no names, for good
         names: list = []
     elif r.status_code != 200:
         return None

@@ -80,6 +80,21 @@ settings.DISABLED_SERVICES = _off
 settings.OMDB_API_KEY = None
 reset_keys()
 
+# The music matcher's Last.fm path reads through lastfm_budget too.
+from src.services import music_matcher  # noqa: E402
+settings.LASTFM_API_KEY = "lastfm-test-key"
+try:
+    music_matcher._lastfm_json(httpx.Response(403, json={"error": 10, "message": "Invalid API key"}))
+    said = "answer"
+except music_matcher._LastfmTransient:
+    said = "transient"
+check("matcher: a refused Last.fm key is no answer about the track", said == "transient")
+check("... and reaches the bell", [i["title"] for i in key_health.notice_items()] == ["Last.fm refuses Curatarr's key"])
+check("matcher: error 6 is an answer with nothing in it",
+      music_matcher._lastfm_json(httpx.Response(200, json={"error": 6, "message": "Track not found"})) == {})
+settings.LASTFM_API_KEY = None
+reset_keys()
+
 from src.services.notifications import PROVIDERS  # noqa: E402
 check("the bell has the key_refused provider", any(p.__name__ == "_key_refused_items" for p, _ in PROVIDERS))
 
