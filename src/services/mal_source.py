@@ -71,6 +71,16 @@ async def get(client: httpx.AsyncClient, path: str, params: dict) -> object:
         from src.services import key_health
         await key_health.accepted("mal")
         return r.json()
+    if r.status_code == 400 and "client id" in r.text.lower():
+        # A wrong or revoked MAL_CLIENT_ID answers 400 "Invalid client id",
+        # not 401: it was recorded as "no such anime" for every title
+        # (API audit review, 2026-12-03).
+        from src.services import key_health
+        await key_health.refused("mal", "HTTP 400: Invalid client id")
+        if 400 not in _warned:
+            _warned.add(400)
+            logger.warning("[mal] the MyAnimeList API refused the client id, check MAL_CLIENT_ID")
+        return UNAVAILABLE
     if r.status_code in (400, 404):
         return None
     if r.status_code == 401:            # 403 is MAL's "too many requests", not the id

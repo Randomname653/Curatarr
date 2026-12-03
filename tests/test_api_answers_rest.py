@@ -160,6 +160,14 @@ key_health._mem.clear()
 key_health._store({})
 check("MAL 403 (its throttle) -> UNAVAILABLE, no key notice",
       run(mal_get()) is mal_source.UNAVAILABLE and notices() == [])
+reset()
+handler["fn"] = lambda req: httpx.Response(400, json={"message": "Invalid client id", "error": "bad_request"})
+check("MAL 400 'Invalid client id' -> UNAVAILABLE, not 'no such anime'",
+      run(mal_get()) is mal_source.UNAVAILABLE)
+check("... and the bell says MyAnimeList refuses the key", notices() == ["MyAnimeList refuses Curatarr's key"])
+handler["fn"] = lambda req: httpx.Response(400, json={"message": "invalid q", "error": "bad_request"})
+check("MAL 400 for a bad query is still 'nothing there'", run(mal_get()) is None)
+handler["fn"] = lambda req: httpx.Response(mal["code"], json={"error": "invalid_token"} if mal["code"] != 200 else {"id": 5})
 mal["code"] = 200
 check("MAL 200 -> the record", run(mal_get()) == {"id": 5})
 
