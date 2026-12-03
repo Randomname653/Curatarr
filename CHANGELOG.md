@@ -212,7 +212,7 @@ Condensed release history, newest first.
   that most titles share counts for none of them. One you said once while discussing a single
   title stays with that title, unless you said it strongly or said it again. "Why?" says which,
   and the curator reads them when it judges (#418).
-- **Fixed:** "Something else" and "Not now" on the home page's Tonight and moment cards keep keyboard focus instead of dropping it to the top of the page (#PR).
+- **Fixed:** "Something else" and "Not now" on the home page's Tonight and moment cards keep keyboard focus instead of dropping it to the top of the page (#420).
 
 ---
 
