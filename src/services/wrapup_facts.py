@@ -97,7 +97,10 @@ class Period:
             return self.prev
         if self.key.startswith("year:"):
             y = self.start.year - 1
-            return datetime(y, 1, 1), self.end.replace(year=y)
+            try:
+                return datetime(y, 1, 1), self.end.replace(year=y)
+            except ValueError:              # 29 February: the year before has none
+                return datetime(y, 1, 1), self.end.replace(year=y, day=28)
         return self.start - (self.end - self.start), self.start
 
 
@@ -282,10 +285,22 @@ def _identities(db, titles: list) -> dict:
     from sqlalchemy import func
     from src.database.models import MediaIdentity as MI
     names = list({t["title"].lower() for t in titles if t.get("title")})
-    out = {}
+    # Two entries may share a title and a medium (a remake, a second
+    # adaptation): the one the plays' own TMDB id names, else the one whose
+    # item the plays are of (a film's), else the first. The first alone gave
+    # a remake the original's year, score and opening.
+    want = {(t["title"].lower(), t.get("media_type")): t.get("tmdb_id") for t in titles
+            if t.get("title") and t.get("tmdb_id")}
+    played = {(t["title"].lower(), t.get("media_type")): str(t.get("plex_item_id")) for t in titles
+              if t.get("title") and t.get("plex_item_id")}
+    out, rank = {}, {}
     for i in range(0, len(names), 500):
         for mi in db.query(MI).filter(func.lower(MI.title).in_(names[i:i + 500])):
-            out.setdefault(((mi.title or "").lower(), mi.media_type), mi)
+            key = ((mi.title or "").lower(), mi.media_type)
+            score = (bool(want.get(key)) and mi.tmdb_id == want.get(key),
+                     bool(played.get(key)) and str(mi.plex_rating_key) == played.get(key))
+            if key not in out or score > rank[key]:
+                out[key], rank[key] = mi, score
     return out
 
 
@@ -358,6 +373,11 @@ def build_wrapup_facts(user_id: int, scope: str, period_key: str,
 
     with get_db_session() as db:
         orphaned.include(db)        # plays of media gone from Plex count
+        # The newest play row the facts could see. A closed period's facts are
+        # kept for good - unless a play INSIDE it arrives later (an import of
+        # last year's listening, a phone that synced late): a row with a
+        # higher id in the window thaws them (routers/wrapup.late_plays).
+        out["watermark"] = db.query(func.max(W.id)).filter(W.user_id == user_id).scalar() or 0
         # The user's own clock, with the offset in force at each play
         # (services/user_time): night owl, peak hour, days and calendars.
         from src.services.user_time import local_sql, user_zone
@@ -508,7 +528,13 @@ def facts_hash(facts: dict) -> str:
     """The identity of the numbers: what a story was written for. Ignores the
     time of computation and anything decorative attached afterwards."""
     core = {k: v for k, v in facts.items()
-            if k not in ("generated_at", "facts_hash", "drift", "river", "posters", "extras")}
+            if k not in ("generated_at", "facts_hash", "drift", "river", "posters", "extras", "watermark")}
+    # The window's own clock readings are no number of the story: an open
+    # period ends "now", so they made every recompute a new hash - the page
+    # said "your numbers moved" for good and the nightly pass rewrote the
+    # story every night (audit 2026-12-03).
+    if isinstance(core.get("period"), dict):
+        core["period"] = {k: v for k, v in core["period"].items() if k not in ("start", "end")}
     return hashlib.sha1(json.dumps(core, sort_keys=True, default=str).encode(),
                         usedforsecurity=False).hexdigest()
 

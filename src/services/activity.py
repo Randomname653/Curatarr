@@ -55,7 +55,7 @@ JOB_AREA = {
     # taste, recommendations & curator
     "plex_followup": "taste", "custodian_taste": "taste", "custodian_recs": "taste",
     "taste_snapshots": "taste", "nanogenres": "taste", "nanogenre_names": "taste",
-    "debate_outcomes": "taste", "wrapup_pregen": "taste", "chat_starters": "taste",
+    "debate_outcomes": "taste", "wrapup_pregen": "taste", "wrapup_warm": "taste", "chat_starters": "taste",
     "memory_catchup": "taste", "proactive_messages": "taste", "milestones": "taste",
     # maintenance & backup
     "db_backup": "maintenance", "db_vacuum": "maintenance", "cache_prune": "maintenance",

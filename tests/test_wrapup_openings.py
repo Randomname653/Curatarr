@@ -61,7 +61,8 @@ client = httpx.AsyncClient(transport=httpx.MockTransport(fake))
 # ── which opening ───────────────────────────────────────────────────────────
 v = wo.pick_video(THEMES)
 check("the first opening, the clean 720p version (not the credits, not 1080p, never another host)",
-      v == {"link": "https://v.animethemes.moe/Starfall-OP1-NC.webm", "nc": True, "resolution": 720}, v)
+      v == {"link": "https://v.animethemes.moe/Starfall-OP1-NC.webm", "nc": True, "resolution": 720,
+            "sequence": 1}, v)
 check("no opening at all: none", wo.pick_video([THEMES[0]]) is None and wo.pick_video([]) is None)
 
 op = asyncio.run(wo.opening(21, client=client))

@@ -63,7 +63,9 @@ def render_fact_sheet(f: dict) -> tuple:
 
     def item(title: str, media_type: Optional[str] = None) -> str:
         for k, v in items.items():
-            if v["title"] == title:
+            # the same name in another medium is another title
+            if v["title"] == title and (not media_type or not v.get("media_type")
+                                        or v["media_type"] == media_type):
                 if media_type and not v.get("media_type"):
                     v["media_type"] = media_type
                 return k
@@ -400,7 +402,8 @@ def _voice(user_id: int, cards: list) -> tuple:
     return lang, quotes
 
 
-async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: bool, task) -> None:
+async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: bool, task,
+                          ahead: bool = False) -> None:
     """Facts → drift → artwork → story → checks → stored. Reports each phase
     to the task monitor (the page's ticker reads it)."""
     from src.database.runner import run_read, run_write
@@ -408,7 +411,7 @@ async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: b
     from src.services.task_monitor import task_monitor
     from src.services.wrapup_facts import build_wrapup_facts, taste_drift, taste_river
     from src.services.wrapup_insights import MAX_CARDS, mine
-    from src.services.wrapup_store import save_error, save_facts, save_story
+    from src.services.wrapup_store import load, save_error, save_facts, save_story
     from src.services.wrapup_writer import write
 
     def step(i):
@@ -420,6 +423,11 @@ async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: b
         step(1)
         if facts.get("empty") or not facts.get("eligible"):
             task_monitor.skip(task, "not enough played in this period yet")
+            return
+        if ahead and _unmoved(await run_read(load, user_id, scope, period_key), facts):
+            # written ahead (the nightly pass), and nothing was played since:
+            # the story the member knows stays - no curator call for it
+            task_monitor.skip(task, "the numbers did not move")
             return
         step(2)
         drift = await taste_drift(user_id, scope, period_key)
@@ -457,6 +465,15 @@ async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: b
         except Exception as e2:
             logger.warning("[wrapup] could not record the error: %s", e2)
         task_monitor.error(task, str(e)[:200])
+
+
+def _unmoved(row: Optional[dict], facts: dict) -> bool:
+    """Whether the stored story is the curator's own, in the current format,
+    and written for exactly these numbers. Pure."""
+    from src.services.wrapup_writer import STORY_FMT
+    story = (row or {}).get("story") or {}
+    return bool(story and row.get("story_source") != "fallback" and story.get("fmt", 1) >= STORY_FMT
+                and row.get("story_hash") == facts.get("facts_hash"))
 
 
 # ── "Ask your wrap-up": the chat thread's hidden context ───────────────────
@@ -541,7 +558,11 @@ def due_wrapups(row_for, now=None, local=None, zone=None) -> list:
             return True             # written before the renderings came as a choice
         if written_after is not None:
             return at < written_after or row.get("story_source") == "fallback"
-        return now - at > timedelta(days=_REFRESH_DAYS) or row.get("story_hash") != row.get("facts_hash")
+        # At most a week old - and no sooner. "Or the numbers moved" was here
+        # too: a rolling window's numbers move every day, so the weekly story
+        # was written every night (audit 2026-12-03). The pass itself leaves a
+        # story alone whose numbers did not move (generate_wrapup).
+        return now - at > timedelta(days=_REFRESH_DAYS)
 
     if stale(row_for("all", "30d")):
         out.append(("all", "30d"))
@@ -591,22 +612,53 @@ async def pregenerate_all(task=None) -> bool:
             sub = task_monitor.create(f"Wrap-up: {scope} · {period}", "wrapup",
                                       total=len(PHASES), task_id=tid)
             task_monitor.start(sub)
-            await generate_wrapup(uid, scope, period, admin, sub)
+            await generate_wrapup(uid, scope, period, admin, sub, ahead=_weekly(period))
             if sub.status.value == "error":
                 ok = False
-        await warm(uid, admin)
     return ok
+
+
+def _weekly(period: str) -> bool:
+    """The periods the pass refreshes week by week (the rolling month, the
+    year while it fills): only these may keep an unmoved story. A month or a
+    year just closed is written once more whatever its numbers. Pure."""
+    return period == "30d" or period.startswith("year:")
 
 
 WARM_SCOPES = ("all", "anime", "show", "movie", "music")
 
 
 def warm_periods(local) -> list:
-    """The periods a member opens most: this year, and the month just
-    ended (its card and the bell's "your month is ready"). Pure."""
+    """The periods a member opens most: the last 30 days (where the page
+    opens), this year, the month just ended (its card and the bell's "your
+    month is ready") - and in January the year just closed, which is the one
+    everybody opens then. Pure."""
     from datetime import timedelta
     prev = local.replace(day=1) - timedelta(days=1)
-    return [f"year:{local.year}", f"month:{prev.year}-{prev.month:02d}"]
+    out = ["30d", f"year:{local.year}", f"month:{prev.year}-{prev.month:02d}"]
+    if local.month == 1:
+        out.append(f"year:{local.year - 1}")
+    return out
+
+
+async def warm_all(task=None) -> bool:
+    """Custodian task: every active member's most opened periods made ready
+    (warm). No curator call - it runs while a game holds the card, which the
+    stories written ahead cannot."""
+    from src.database.connection import get_db_session
+    from src.database.models import User
+    from src.database.runner import run_read
+    from src.services.task_monitor import task_monitor
+
+    def _users():
+        with get_db_session() as db:
+            return [(u.id, bool(u.is_admin)) for u in db.query(User).filter(User.is_active == True).all()]  # noqa: E712
+    users = await run_read(_users)
+    for i, (uid, admin) in enumerate(users):
+        if task is not None:
+            task_monitor.update(task, processed=i, total=len(users))
+        await warm(uid, admin)
+    return True
 
 
 async def warm(uid: int, admin: bool) -> None:
@@ -626,8 +678,15 @@ async def warm(uid: int, admin: bool) -> None:
     except Exception:   # noqa: BLE001 - no zone: the server's clock
         local = datetime.now()
     who = SimpleNamespace(id=uid, is_admin=admin)
+    try:
+        from src.services.wrapup_facts import available
+        mine = set((await run_read(available, uid)).get("scopes") or WARM_SCOPES)
+    except Exception:   # noqa: BLE001 - not known: every medium
+        mine = set(WARM_SCOPES)
     for period in warm_periods(local):
         for scope in WARM_SCOPES:
+            if scope not in mine:
+                continue            # a medium the member never played has no tab
             try:
                 facts, _row = await current_facts(who, scope, period)
                 if facts and not facts.get("empty"):
@@ -652,7 +711,11 @@ def slice_story(story: dict | None, scope: str) -> dict | None:
     def ours(ref_ids):
         kinds = [(refs.get(r) or {}).get("media_type") for r in ref_ids or []]
         return bool(kinds) and any(k in types for k in kinds)
-    slides = [s for s in story.get("slides") or [] if ours(s.get("item_refs"))]
+    # A slide's own medium first (the card's: a ritual, a night series, a mood
+    # name no title the fact sheet numbered, and were in no medium's tab);
+    # the media of its titles for a slide written before it carried one.
+    slides = [s for s in story.get("slides") or []
+              if (s.get("media_type") in types if s.get("media_type") else ours(s.get("item_refs")))]
     if not slides:
         return None
     hook = story.get("look_ahead_hook")

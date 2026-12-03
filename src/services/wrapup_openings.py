@@ -52,33 +52,70 @@ def _keep(key, value):
     return value
 
 
-def pick_video(themes: list) -> Optional[dict]:
-    """The opening to play from animethemes' themes: the first opening
-    (sequence 1 or none), a clean one (nc) before one with credits, 720p
-    before larger and smaller. {"link", "nc", "resolution"} or None. Pure."""
+def covers(spec, episode: int) -> bool:
+    """Whether animethemes' episode list ("1-13", "14-25, 27", "5") holds
+    ``episode``. Pure."""
+    for part in str(spec or "").split(","):
+        m = re.fullmatch(r"\s*(\d+)\s*(?:-\s*(\d+))?\s*", part)
+        if m and int(m.group(1)) <= episode <= int(m.group(2) or m.group(1)):
+            return True
+    return False
+
+
+def pick_video(themes: list, episode: Optional[int] = None) -> Optional[dict]:
+    """The opening to play from animethemes' themes: the one that ran over
+    ``episode`` (where the member watched - a second cour has its own), else
+    the first (sequence 1 or none). Of its versions the first; never one
+    marked as a spoiler or as not safe for work (a later version often shows
+    what the story has not told yet, and the member may not be that far). A
+    clean video (nc) before one with credits, 720p before larger and
+    smaller. {"link", "nc", "resolution", "sequence"} or None. Pure."""
     ops = [t for t in themes or [] if t.get("type") == "OP"]
     ops.sort(key=lambda t: t.get("sequence") or 1)
-    for theme in ops[:1]:
-        videos = [v for e in theme.get("entries") or [] for v in ((e.get("videos") or {}).get("nodes") or [])
-                  if OPENING_URL.fullmatch(v.get("link") or "")]
-        if videos:
-            best = min(videos, key=lambda v: (not v.get("nc"), abs((v.get("resolution") or 720) - 720)))
-            return {"link": best["link"], "nc": bool(best.get("nc")), "resolution": best.get("resolution")}
+
+    def safe(theme):
+        return sorted((e for e in theme.get("entries") or [] if not e.get("nsfw") and not e.get("spoiler")),
+                      key=lambda e: e.get("version") or 1)
+    if episode:
+        ops.sort(key=lambda t: not any(covers(e.get("episodes"), episode) for e in safe(t)))   # stable
+    for theme in ops:
+        for entry in safe(theme):
+            videos = [v for v in ((entry.get("videos") or {}).get("nodes") or [])
+                      if OPENING_URL.fullmatch(v.get("link") or "")]
+            if videos:
+                best = min(videos, key=lambda v: (not v.get("nc"), abs((v.get("resolution") or 720) - 720)))
+                return {"link": best["link"], "nc": bool(best.get("nc")), "resolution": best.get("resolution"),
+                        "sequence": theme.get("sequence") or 1}
     return None
 
 
-async def opening(anilist_id: int, client: Optional[httpx.AsyncClient] = None) -> Optional[dict]:
-    """The anime's opening video, or None. Sends: the AniList id."""
+OPENING_KEY = re.compile(r"(\d{1,9})(?:e(\d{1,4}))?")
+
+
+def opening_key(anilist_id: int, episode: Optional[int] = None) -> str:
+    """What a signed opening link names: the AniList id, and the episode the
+    opening is picked by ("16498e20")."""
+    return f"{int(anilist_id)}e{int(episode)}" if episode else str(int(anilist_id))
+
+
+async def opening(anilist_id: int, client: Optional[httpx.AsyncClient] = None,
+                  episode: Optional[int] = None) -> Optional[dict]:
+    """The anime's opening video (pick_video, by ``episode`` when given), or
+    None. Sends: the AniList id. The anime's themes are kept, so another
+    episode asks nothing."""
     key = ("op", int(anilist_id))
     known, value = _kept(key)
     if known:
-        return value
+        return pick_video(value, episode)
+    # fields as animethemes' schema names them (introspected 2026-12-03)
     query = ("query ($id: [Int!]) { filterAnimeByExternalSite(site: ANILIST, id: $id) { themes { type sequence "
-             "entries { videos { nodes { link resolution nc } } } } } }")
+             "entries { version episodes nsfw spoiler videos { nodes { link resolution nc } } } } } }")
     try:
         r = await _post(client, ANIMETHEMES_API, {"query": query, "variables": {"id": [int(anilist_id)]}})
         anime = (((r or {}).get("data") or {}).get("filterAnimeByExternalSite") or [None])[0] or {}
-        return _keep(key, pick_video(anime.get("themes")))
+        themes = anime.get("themes") or []
+        # kept only when there is an opening to play: a miss is asked again sooner
+        return pick_video(_keep(key, themes if pick_video(themes) else None), episode)
     except Exception as e:   # noqa: BLE001 - away: no opening, the theme song plays
         logger.debug("[wrapup-openings] animethemes for %s: %s", anilist_id, e)
         return None
@@ -180,10 +217,14 @@ async def _get(client, url, params):
             await client.aclose()
 
 
-async def open_opening(anilist_id: int, range_header: Optional[str], client: Optional[httpx.AsyncClient] = None):
+async def open_opening(key, range_header: Optional[str], client: Optional[httpx.AsyncClient] = None):
     """(status, headers, body, close) of the anime's opening from
-    animethemes' CDN with the browser's range, or None."""
-    op = await opening(anilist_id, client=client)
+    animethemes' CDN with the browser's range, or None. ``key``: the AniList
+    id, or opening_key's "<id>e<episode>"."""
+    m = OPENING_KEY.fullmatch(str(key))
+    if not m:
+        return None
+    op = await opening(int(m.group(1)), client=client, episode=int(m.group(2)) if m.group(2) else None)
     if not op or not OPENING_URL.fullmatch(op["link"]):
         return None
     from src.services.http_client import tls_context
