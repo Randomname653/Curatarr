@@ -531,7 +531,7 @@ function _yearSlides(f) {
   const rows = (y.by_year || []).slice(-6);
   if (rows.length >= 2) {
     const max = Math.max(...rows.map(r => r.hours)) || 1, now = rows[rows.length - 1];
-    out.push({cls: 'years', title: now.top?.title, art: _pos(f, now.top?.title, now.top?.media_type),
+    out.push({cls: 'years', title: now.top?.title, mt: now.top?.media_type, art: _pos(f, now.top?.title, now.top?.media_type),
       share: rows.map(r => `${r.year}: ${_yearTops(r)}`).join(' · '),
       html: `<div class="wus-eyebrow">${th('story.years')}</div>
         <ol class="wus-years" aria-label="${th('story.years_aria')}">${rows.map(r => `<li class="${r === now ? 'is-now' : ''}">
@@ -543,7 +543,7 @@ function _yearSlides(f) {
   const pair = (a, b, cls) => {
     const cards = [a, b].filter(Boolean);
     if (!cards.length) return;
-    out.push({cls: `pair ${cls}`, title: cards[0].x.title, art: _pos(f, cards[0].x.title, cards[0].x.media_type),
+    out.push({cls: `pair ${cls}`, title: cards[0].x.title, mt: cards[0].x.media_type, art: _pos(f, cards[0].x.title, cards[0].x.media_type),
       share: cards.map(c => `${c.head}: ${c.x.title}`).join(' · '),
       html: cards.map(c => _vsCard(f, c.x, _s(c.head), c.line)).join('')});
   };
@@ -588,7 +588,7 @@ function _soundSlides(f) {
   if (s.character) {
     const lines = [s.loudest && t('story.sound_loudest', {track: s.loudest.track, artist: s.loudest.artist || ''}),
       s.widest && t('story.sound_widest', {track: s.widest.track, artist: s.widest.artist || ''})].filter(Boolean);
-    out.push({cls: 'sound', title: s.loudest?.artist, art: _pos(f, s.loudest?.artist, 'music'),
+    out.push({cls: 'sound', title: s.loudest?.artist, mt: 'music', art: _pos(f, s.loudest?.artist, 'music'),
       share: lines[0] || t('story.sound'),
       html: `<div class="wus-eyebrow">${th('story.sound')}</div>
         <h2 class="wus-h">${th(`story.sound_char.${s.character}`)}</h2>${field}
@@ -630,7 +630,7 @@ function build(d) {
   }
   if (top.length) {
     const x = top[0];
-    out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: _pos(f, x.title, x.media_type), title: x.title,
+    out.push({cls: 'reveal', share: `${x.title}: ${_hours(x.hours)}`, art: _pos(f, x.title, x.media_type), title: x.title, mt: x.media_type,
       html: `<div class="wus-eyebrow">${th('story.number_one')}</div>${_pos(f, x.title, x.media_type) ? _posterImg(_pos(f, x.title, x.media_type), 240, x.media_type === 'music' ? 240 : 360, x.media_type === 'music') : ''}
         <h2 class="wus-h">${_s(x.title)}</h2><div class="wus-big"><span class="wus-n" data-count="${Math.round(x.hours)}">${Math.round(x.hours)}</span><span class="wus-unit">${th('story.hours_unit', {n: Math.round(x.hours)})}</span></div>
         ${_rankLine(x, ex, f.period)}`});
@@ -664,7 +664,7 @@ function build(d) {
     const of = (tp.by_type || {})[mt];
     const place = [of > 0 ? t(`story.medium_share.${mt}`, {p: Math.max(1, _pct(one.hours / of))}) : '',
       one.overall > 1 ? t('story.rank_overall', {n: one.overall}) : ''].filter(Boolean).join(' · ');
-    out.push({cls: 'medium', title: lead.title, art: _pos(f, lead.title, mt), ..._spotOf(fresh.map(o => o.x)),
+    out.push({cls: 'medium', title: lead.title, mt, art: _pos(f, lead.title, mt), ..._spotOf(fresh.map(o => o.x)),
       spotRows: fresh.map(o => o.row), spotMt: mt,
       share: `${t(`story.medium_one.${mt}`)}: ${one.title}`,
       html: `<div class="wus-eyebrow">${th(`story.medium_one.${mt}`)}</div>
@@ -680,7 +680,7 @@ function build(d) {
   }
   const al = ex.top_album;
   if (al?.album) {
-    out.push({cls: 'album', share: `${al.album} — ${al.artist || ''}`, title: al.artist, art: (f.posters || {})[al.artist],
+    out.push({cls: 'album', share: `${al.album} — ${al.artist || ''}`, title: al.artist, mt: 'music', art: _pos(f, al.artist, 'music'),
       html: `<div class="wus-eyebrow">${th('story.top_album')}</div><h2 class="wus-h">${_s(al.album)}</h2>
         ${al.artist ? `<p class="wus-text">${_s(al.artist)}</p>` : ''}
         <div class="wus-big"><span class="wus-n" data-count="${al.plays}">${al.plays}</span><span class="wus-unit">${th('story.plays_unit', {n: al.plays})}</span></div>
@@ -728,7 +728,7 @@ function build(d) {
     else if (sl.beat === 'balance' && f.velocity) visual = balance(f.velocity);
     const ref = (sl.item_refs || []).map(r => s?.refs?.[r]).find(Boolean);
     out.push({cls: `beat beat-${esc(sl.beat || '')}`, share: sl.private ? '' : (sl.headline || (written ? '' : sl.text)),
-      art: ref && (ref.poster || (f.posters || {})[ref.title]), title: ref?.title,
+      art: ref && (ref.poster || _pos(f, ref.title, ref.media_type)), title: ref?.title, mt: ref?.media_type,
       html: `${sl.headline ? `<h2 class="wus-h">${_s(sl.headline)}</h2>` : ''}${_posters(f, sl.item_refs, s)}${visual}
         <p class="wus-text">${_s(sl.text)}</p>`});
   }
@@ -749,7 +749,7 @@ function build(d) {
   if (du) {
     const more = (f.consensus.yours_alone || []).filter(x => x !== f.consensus.duel.title);
     const also = f.consensus.duel.kind === 'yours' && more.length ? ` ${th('story.also_yours', {list: more.join(', ')})}` : '';
-    out.push({cls: 'consensus', share: du.share, art: (f.posters || {})[f.consensus.duel.title], title: f.consensus.duel.title,
+    out.push({cls: 'consensus', share: du.share, art: _pos(f, f.consensus.duel.title, f.consensus.duel.media_type), title: f.consensus.duel.title, mt: f.consensus.duel.media_type,
       html: `<div class="wus-eyebrow">${du.eyebrow}</div>${du.html}<p class="wus-text wus-duel-note">${_s(du.note)}${also}</p>`});
   }
   const rt = s?.roast_and_toast;
@@ -794,7 +794,9 @@ function build(d) {
       ${hook?.challenge ? `<div class="wus-eyebrow">${th('story.next_up')}</div><p class="wus-text">${_s(hook.challenge)}</p>` : ''}
       ${s?.share_line ? `<p class="wus-share">${th('story.quoted', {text: s.share_line})}</p>` : ''}
       <div class="wus-actions"><button type="button" class="btn btn-primary" ${act('shareWrapup')}>${th('story.share')}</button>
-        <button type="button" class="btn btn-secondary" ${act('closeWrapupStory')}>${th('story.explore')}</button></div>`});
+        <button type="button" class="btn btn-secondary" ${act('storyWrapupPlaylist')}>${th('story.playlist')}</button>
+        ${s ? `<button type="button" class="btn btn-secondary" ${act('storyWrapupAsk')}>${th('wrapup.ask')}</button>` : ''}
+        <button type="button" class="btn btn-ghost" ${act('closeWrapupStory')}>${th('story.explore')}</button></div>`});
   return out;
 }
 
@@ -901,7 +903,7 @@ function _spot(k) {
   slide.classList.add('is-spot');
   const title = sl.spot[k];
   const poster = _pos(st.data?.facts, title, Array.isArray(sl.spotMt) ? sl.spotMt[k] : sl.spotMt);
-  _paint(slide, poster || st.plan?.fanart?.[title]?.bg);
+  _paint(slide, poster || _fanart(title, _mtOf(sl, title)).bg);
   quietMusic(_backdrop(slide, sl, title, {video: k === 0}));
   _music(title);
   if (k + 1 < sl.spot.length) _preload(sl.spot[k + 1]);
@@ -913,7 +915,7 @@ function _spot(k) {
 // spotlight was already on the next one (owner, 2026-12-03).
 const _preloaded = new Set();
 function _preload(title) {
-  const fa = st.plan?.fanart?.[title] || {};
+  const fa = _fanart(title, _mtOf(st.slides[st.i], title) || _mtOf(st.slides[st.i + 1], title));
   const urls = [fa.bg, fa.logo, ...(fa.cutouts || []).slice(0, 3), ...(st.plan?.art?.[title] || []).slice(0, 5),
     (st.data?.facts?.posters || {})[title]].filter(Boolean);
   for (const u of urls) {
@@ -932,6 +934,15 @@ function _preload(title) {
 // five tilted cards, over its fanart (a wide background: Sonarr/Radarr, an
 // artist's from fanart.tv). Never a cast photo. Returns whether a video
 // carries the sound (the music steps aside).
+/** The medium of a title on a slide: its row's in a walk, else the slide's. */
+function _mtOf(sl, title) {
+  const k = sl?.spot && sl.spotMt ? sl.spot.indexOf(title) : -1;
+  if (k >= 0) return Array.isArray(sl.spotMt) ? sl.spotMt[k] : sl.spotMt;
+  return sl?.title === title ? sl.mt : undefined;
+}
+/** A title's wide picture and logo from the plan: an artist's by the
+ *  artist (``fanart_music``) - a series of the same name has its own. */
+const _fanart = (title, mt) => (mt === 'music' && st.plan?.fanart_music?.[title]) || st.plan?.fanart?.[title] || {};
 const VIDEO_WAIT_MS = 3000;
 /** Stop a video for good: paused, and its download let go (a removed
  *  element with a source goes on loading the file). */
@@ -960,8 +971,11 @@ function _backdrop(slide, sl, title = sl?.title, {video = true} = {}) {
   slide.classList.remove(..._BD_CLASSES);
   slide.dataset.backdrop = title;
   slide.dataset.opening = '';
-  const op = st.plan.openings?.[title], tr = st.plan.trailers?.[title], art = st.plan.art?.[title];
-  const fa = st.plan.fanart?.[title] || {};
+  // an artist has no opening, trailer or scenes: those of a series or a film
+  // of the same name are not the artist's
+  const mt = _mtOf(sl, title), seen = mt !== 'music';
+  const op = seen && st.plan.openings?.[title], tr = seen && st.plan.trailers?.[title], art = seen && st.plan.art?.[title];
+  const fa = _fanart(title, mt);
   const bd = document.createElement('div');
   bd.className = 'wus-bd';
   bd.setAttribute('aria-hidden', 'true');
@@ -1046,7 +1060,7 @@ function _logo(slide, title, url) {
 // when it changes to a song with a name.
 function _music(title) {
   const sl = st.slides[st.i];
-  const m = musicFor(title ? {...sl, title} : sl, st.i, st.plan, st.playing);
+  const m = musicFor(title ? {...sl, title, mt: _mtOf(sl, title)} : sl, st.i, st.plan, st.playing);
   if (!m) return;
   const changed = m.url !== st.playing?.url;
   st.playing = m;

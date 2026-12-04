@@ -157,8 +157,8 @@ asyncio.run(ws.resolve(picks, adapter=adapter))
 check("asked once: the answers are kept for hours", len(asked) == n_before)
 nobody = asyncio.run(ws.resolve(picks, adapter=SimpleNamespace(kind="plex", _client=lambda: (_ for _ in ()).throw(OSError("down")))))
 check("a server that is away: an empty plan, the story plays silent",
-      nobody == {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {}, "fanart": {},
-                 "complete": False}, nobody)
+      nobody == {"hero": None, "titles": {}, "music_titles": {}, "trailers": {}, "openings": {}, "art": {},
+                 "fanart_music": {}, "fanart": {}, "complete": False}, nobody)
 
 # A server that refuses (a token that went stale, 2026-12): said in the log,
 # and not kept - once the token is renewed the story has its music again.
