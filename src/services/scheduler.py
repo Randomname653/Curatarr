@@ -421,7 +421,7 @@ def start_scheduler():
         coalesce=True,
         misfire_grace_time=120,
     )
-    # A token counter holds ~60-80 MB (services/token_count): let go of it
+    # A token counter holds 35-60 MB (services/token_count): let go of it
     # after 30 minutes without a chat.
     from src.services.token_count import release_idle_job as release_token_counters
     scheduler.add_job(
