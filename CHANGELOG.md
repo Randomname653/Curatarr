@@ -19,7 +19,7 @@ Condensed release history, newest first.
   takes a wide scene from TMDB. A cover without colour left the big number white and every bar
   empty. One glass card for everything a slide shows as separate facts; milestones are badges
   with a medal, and several artists read "A, B". While you read one period, the ones you open
-  next are computed behind the page.
+  next are computed behind the page (#440).
 - **Fixed:** household members' plays are no longer lost when Plex fails to hand over their
   history: the sync keeps its place and asks again next time, as it already did for a library.
   A subtitle download link that answers with an error counts as "try again later" instead of
