@@ -52,7 +52,7 @@
   "test_entity_authority.py": 34,
   "test_evidence_guards.py": 102,
   "test_fail_closed_s2.py": 1,
-  "test_fail_closed_s2_g4.py": 13,
+  "test_fail_closed_s2_g4.py": 12,
   "test_feedback_semantics.py": 11,
   "test_foreign_keys.py": 1,
   "test_frontend_hygiene.py": 1,

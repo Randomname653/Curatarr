@@ -26,7 +26,6 @@ Read-only scan. The actual Sonarr write (PUT root/seriesType/qualityProfile +
 ``moveFiles``) lives in the router so the write path stays explicit + gated.
 """
 
-import asyncio
 import logging
 from typing import Optional
 

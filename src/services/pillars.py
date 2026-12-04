@@ -39,7 +39,6 @@ from pydantic import (BaseModel, BeforeValidator, ConfigDict, Field,
 
 from src.database.runner import run_read
 from src.services.llm_utils import curator_payload
-from src.services.http_client import tls_context
 from src.services.pc_guard import ollama_client
 from src.services.viewing_sessions import episode_id
 from src.services.ollama_hosts import host_for
@@ -1398,7 +1397,6 @@ async def write_monologue(evidence_facts: str, verdict: dict, *,
     adjudicate() overrides it with the neutral constitution. Same model
     within a run, two framings - and the same host (``host``, default
     ``host_for("judge")``)."""
-    import httpx
     from src.config import settings
     from src.services.llm_priority import curator_priority
     from src.services.llm_utils import clean_llm_text

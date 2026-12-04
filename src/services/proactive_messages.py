@@ -32,7 +32,6 @@ from datetime import datetime, timedelta, time as _time, tzinfo
 from collections import Counter
 from typing import Optional
 
-import httpx
 
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
@@ -42,7 +41,7 @@ from src.database.models import (
 from src.config import settings
 from src.services.ollama_hosts import host_for
 from src.services.pc_guard import ollama_client
-from src.services.llm_utils import strip_think_tags, ollama_options, curator_options, CURATOR_KEEP_ALIVE
+from src.services.llm_utils import strip_think_tags, curator_options, CURATOR_KEEP_ALIVE
 from src.services.series_progress import (
     compute_watch_progress,
     count_real_views,
@@ -54,7 +53,6 @@ from src.services.series_progress import (
 from src.services.viewing_sessions import episode_id, rhythm as _viewing_rhythm
 from src.services.genre_families import genre_keys
 from src.services.user_time import server_zone, to_local, to_utc, user_zone_by_id
-from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
 

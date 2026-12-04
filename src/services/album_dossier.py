@@ -256,7 +256,6 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
 
     # per-work Discogs styles from the offline snapshot
     def _styles_row():
-        import sqlite3
         from src.services.discogs_offline import STYLES_DB_PATH
         if not STYLES_DB_PATH.exists():
             return None

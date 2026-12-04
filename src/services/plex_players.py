@@ -10,7 +10,6 @@ holds. No model. (An artist's moods come from services/music_tags.)
 """
 import calendar
 import logging
-from datetime import datetime
 from typing import Optional
 
 from src.database.connection import get_db_session

@@ -39,7 +39,6 @@ import re
 from src.services.llm_utils import curator_payload
 from datetime import datetime
 
-import httpx
 
 from src.config import settings
 from src.services.ollama_hosts import host_for
@@ -48,7 +47,6 @@ from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.database.models import CuratorPrinciple
 from src.services.llm_utils import parse_llm_json
-from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
 

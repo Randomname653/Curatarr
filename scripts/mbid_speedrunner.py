@@ -88,7 +88,7 @@ def setup_logging(log_file: str | None) -> None:
 # ── coordination flag (mutex with other music runners only — Pass 97) ────────
 
 
-def acquire_lock() -> tuple[bool, "Optional[str]"]:
+def acquire_lock() -> tuple[bool, str | None]:
     """Take the cross-process music lease (src/services/state_lease.py).
 
     Returns ``(success, blocking_flag)`` — see music_enricher.py's

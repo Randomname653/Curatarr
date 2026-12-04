@@ -9,8 +9,6 @@ data: part 1 reads /proc of the app process (PID 1, uvicorn), part 2 runs a
 throw-away allocation in its own child process to show what glibc keeps after
 Python frees a big batch, and what malloc_trim(0) gives back on this libc.
 """
-import ctypes
-import ctypes.util
 import json
 import os
 import subprocess

@@ -20,7 +20,7 @@ import logging
 import re
 import time
 from datetime import datetime
-from typing import Optional, Any
+from typing import Optional
 
 import httpx
 
@@ -31,7 +31,7 @@ from src.cache.metadata_cache import MetadataCache, write_fields
 from src.database.runner import run_read, run_write
 from src.services.media_server.base import key_namespace
 from src.services.enrichment_state import (
-    TRANSIENT, CONTEXT_KEY as _CONTEXT_KEY, RESOLVING_SOURCE as _RESOLVING_SOURCE,
+    TRANSIENT, RESOLVING_SOURCE as _RESOLVING_SOURCE,
     parse_rejected_ids as _parse_rejected, resolve_match_basis as _resolve_match_basis,
     match_score as _match_score, match_decision as _match_decision,
 )

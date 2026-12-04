@@ -129,7 +129,7 @@ async def push_user_playlists(user, *, adapter=None) -> dict:
 async def push_user_music_playlist(user, *, adapter=None) -> dict:
     """One unheard album per recommended artist (an album id adds its tracks)."""
     from src.database.runner import run_read, run_write
-    from src.services.plex_playlists import (MUSIC_PLAYLIST_TITLE, _MAX_MUSIC_ARTISTS, _library_recs,
+    from src.services.plex_playlists import (_MAX_MUSIC_ARTISTS, _library_recs,
                                              _load_snapshot, _save_snapshot, _section_keys)
     who = await server_user(user.id)
     if who is None:

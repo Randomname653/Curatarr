@@ -38,13 +38,12 @@ from src.database.connection import get_db_session
 from src.services import embed_models
 from src.database.runner import run_read, run_write
 from src.services.household import is_admin_user
-from src.database.models import EpisodicMemory, EncryptedTasteVector
+from src.database.models import EpisodicMemory
 from src.services.taste_vectors import merge_feedback_into_vector
 from src.config import settings
 from src.services.ollama_hosts import host_for, ollama_for
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import clean_llm_text, parse_llm_json, strip_think_tags, ollama_options, SUMMARIZER_KEEP_ALIVE
-from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -3069,7 +3068,6 @@ async def update_taste_profile_from_memory(user_id: int, title: str, sentiment: 
     Updates the structured JSON Taste Vector with explicit user feedback.
     Currently operates on unencrypted JSON (Phase A).
     """
-    from src.services.taste_vectors import merge_feedback_into_vector
     import json
     
     feedback_data = {

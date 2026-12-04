@@ -1106,7 +1106,6 @@ from src.services.watch_status import (
     watched_lookup as _watched_lookup,
     watch_tag as _watch_tag,
 )
-from src.services.http_client import tls_context
 
 
 async def _get_rag_context(query: str, n_results: int = 5, domain: str = None,
@@ -2091,7 +2090,7 @@ async def _build_discuss_context_block(
         # live fetch — so a Level-2 self-check and any discussion reason from
         # FACTS instead of a synopsis stub or the model's own training memory.
         # Falls back to the proposal-row snapshot when nothing is cached.
-        from src.services.media_enricher import ensure_verified_data, format_verified_block
+        from src.services.media_enricher import format_verified_block
         # Pass the arr doc-id ("sonarr:3176") as the lookup key — the enrichment
         # pipeline keys every library item's profile under it, so this reaches
         # cached anime/show data a title-only lookup silently missed (the same
@@ -2390,8 +2389,7 @@ async def _build_discuss_context_block(
                 logger.warning("[chat] starter watch stats failed: %s", _e)
             _svd = None
             try:
-                from src.services.media_enricher import (ensure_verified_data,
-                                                         format_verified_block)
+                from src.services.media_enricher import format_verified_block
                 _svd = await _verified_for_chat(active_title, domain or "movie")
                 _vb = await run_read(format_verified_block, _svd)
                 if _vb:
@@ -2484,8 +2482,7 @@ async def _build_discuss_context_block(
 
         _vd_payload = None
         try:
-            from src.services.media_enricher import (ensure_verified_data,
-                                                     format_verified_block)
+            from src.services.media_enricher import format_verified_block
             _vd_payload = await _verified_for_chat(
                 series, domain or "movie", tmdb_id=row.tmdb_id)
             _vb = await run_read(format_verified_block, _vd_payload)
@@ -3264,7 +3261,6 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                         # the background once the user is quiet (_verified_for_chat).
                         verified_payload = None
                         try:
-                            from src.services.media_enricher import ensure_verified_data
                             verified_payload = await _verified_for_chat(
                                 active_title, matched_domain or "movie",
                                 tmdb_id=enrichment_data.get("tmdb_id"),

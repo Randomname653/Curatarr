@@ -24,13 +24,13 @@ from src.config import settings
 from src.services.ollama_hosts import host_for
 from src.services import judge_record
 from src.services.pc_guard import ollama_client
-from src.services.llm_utils import clean_llm_text, strip_think_tags, ollama_options, curator_options, CURATOR_KEEP_ALIVE, seasonal_context
+from src.services.llm_utils import clean_llm_text, strip_think_tags, curator_options, CURATOR_KEEP_ALIVE, seasonal_context
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.services.episodic_memory import retrieve_memories, format_memories_for_context
 from src.database.models import (
     TasteVectorEntry, User,
-    EncryptedTasteVector, ProtectedMedia, EpisodicMemory
+    EncryptedTasteVector, ProtectedMedia
 )
 from src.services.http_client import tls_context
 
@@ -1283,8 +1283,6 @@ async def generate_recommendations(
             continue
 
         top_genres = list((ts.get("genre_affinity") or {}).keys())[:6]
-        top_themes = list((ts.get("themes") or {}).keys())[:5]
-        top_moods = list((ts.get("moods") or {}).keys())[:4]
         top_titles = ts.get("top_titles", [])[:8]
         # One soft context line: current season + (if pronounced) viewing rhythm.
         context_line = " ".join(x for x in (seasonal_context(), _rhythm_line(ts)) if x)
@@ -2132,7 +2130,6 @@ async def generate_deletion_proposals(
     prelim: list[dict] = []                # all candidates, pre-calibration
     hard_protect_skipped: list[str] = []   # for the post-loop log line
     cosine_failures: list[str] = []        # one WARNING per run, after the loop
-    user_vector_n = _normalize_vec(user_vector)   # unit vector for cosine math
     # Centered comparison space (eval 2.4): text embeddings share a common
     # cone; subtracting the corpus mean widens the discriminative range and
     # makes drop repulsion real. A blob carrying corpus_mean guarantees its

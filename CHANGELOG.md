@@ -383,6 +383,8 @@ Condensed release history, newest first.
   next are computed behind the page (#440).
 - Removed 13 API routes that nothing called (no frontend, script or test caller and no hits
   in the access log), with the helpers only they used (#442).
+- Removed unused imports, variables, four JS symbols and about 25 CSS rules, and documented
+  `scripts/nas_rambench.py` among the command-line helpers (#443).
 
 ---
 

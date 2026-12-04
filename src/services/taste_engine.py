@@ -26,11 +26,10 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-import httpx
 
 from src.config import settings
 from src.database.connection import get_db_session
-from src.database.models import WatchHistoryEntry, TasteVectorEntry, User
+from src.database.models import WatchHistoryEntry, TasteVectorEntry
 from src.cache.metadata_cache import MetadataCache
 from src.database.runner import run_read, run_write
 

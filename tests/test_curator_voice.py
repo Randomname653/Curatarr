@@ -6,6 +6,7 @@ the Settings endpoint. The voices' wording was measured on replayed chats
 from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
+import httpx
 import random
 
 from fastapi import HTTPException
@@ -111,14 +112,14 @@ class _Client:
         return _Resp()
 
 
-orig = (cs.httpx.AsyncClient, cs.collect_facts)
-cs.httpx.AsyncClient = _Client
+orig = (httpx.AsyncClient, cs.collect_facts)
+httpx.AsyncClient = _Client
 cs.collect_facts = lambda uid, now=None: [{"kind": "stalled_series", "title": "Vinland Saga"},
                                            {"kind": "now", "weekday": "Monday", "daypart": "evening"}]
 try:
     asyncio.run(cs.generate_starters(2))
 finally:
-    cs.httpx.AsyncClient, cs.collect_facts = orig
+    httpx.AsyncClient, cs.collect_facts = orig
 msgs = _Client.sent[0]["messages"] if _Client.sent else []
 check("the starter request opens with the member's voice as its system prompt",
       len(msgs) == 2 and msgs[0]["role"] == "system" and msgs[0]["content"] == cv.persona("friendly"))

@@ -78,15 +78,17 @@ def test_old_mechanisms_only_go_down():
 
 def test_shared_helpers_exist_and_every_toast_call_resolves():
     _, js = _regions()
-    for needle in ("function toast(", "const showToast = toast", "function openModal(",
+    for needle in ("function toast(", "function openModal(",
                    "function closeModal(", "function confirmDialog(", "function menuHtml(",
                    "function pagerHtml(", "function btnBusy(", "function btnDone(",
                    "function setBadge(", "function emptyHtml(", "function _fmtRel("):
         assert needle in js, f"missing shared helper: {needle}"
     # showToast was called from the coverage banner for months without a
     # definition — a ReferenceError after the API call had already succeeded.
+    # The alias went unused once the call moved to toast(); a call without a
+    # definition must not come back.
     if "showToast(" in js:
-        assert "const showToast = toast" in js or "function showToast(" in js
+        assert "function showToast(" in js
     for gone in ("showDeleteConfirmModal", "showBulkDeleteConfirmModal", "_getOrCreateToastContainer",
                  "game-toast", "btn-yes-game"):
         assert gone not in js, f"retired mechanism is back: {gone}"

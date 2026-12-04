@@ -10,9 +10,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
 
-from src.database import get_db
 from src.database.connection import get_db_session
 from src.database.models import GameProcess
 from src.routers.auth import get_current_user

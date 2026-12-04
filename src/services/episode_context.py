@@ -13,10 +13,8 @@ discography line.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
-import sqlite3
 from typing import Optional
 
 import httpx

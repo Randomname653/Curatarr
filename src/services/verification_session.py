@@ -23,7 +23,7 @@ import httpx
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.database.models import (
-    User, WatchHistoryEntry, TasteVectorEntry,
+    WatchHistoryEntry, TasteVectorEntry,
     ProactiveMessage, EpisodicMemory
 )
 from src.config import settings
@@ -34,7 +34,6 @@ from src.services.llm_utils import (
     clean_llm_text, strip_think_tags, ollama_options, SUMMARIZER_KEEP_ALIVE,
     detect_user_language, language_directive,
 )
-from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
 

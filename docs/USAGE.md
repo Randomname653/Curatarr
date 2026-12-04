@@ -182,6 +182,7 @@ example `venv\Scripts\python update_db.py`.
 | `python benchmark.py` | Measure a candidate Ollama model's throughput |
 | `python tests/run_all.py` | Full test battery, what CI runs. **Stop Curatarr first**: the vector store admits one process at a time |
 | `python scripts/make_icon.py` | Re-render the app icons from `assets/brand/` |
+| `docker exec -i <container> python - < scripts/nas_rambench.py` | Read-only RAM snapshot of a running container (Linux): the server process's resident memory, and how much of a freed batch glibc keeps and `malloc_trim` gives back. Runs inside the container from the host shell, not from the Curatarr folder; it changes nothing |
 
 The standalone runners skip the daily batch limits and use the same
 locks as the in-app pipeline, so they cannot collide with it.

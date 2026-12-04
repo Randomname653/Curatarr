@@ -28,7 +28,6 @@ from collections import OrderedDict
 
 from src.database.runner import run_read
 from src.services.watch_status import watched_lookup, watch_tag
-from src.services.http_client import tls_context
 from src.services.pc_guard import ollama_client
 from src.services.ollama_hosts import ollama_for
 
