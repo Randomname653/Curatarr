@@ -217,7 +217,7 @@ check("the build runs without a model, the names on the summarizer after it",
 facts_src = (ROOT / "src/services/wrapup_facts.py").read_text(encoding="utf-8")
 from src.services import wrapup_facts as wf  # noqa: E402
 check("the facts carry it, a new generation",
-      'out["nanogenres"] = _sections.nanogenres(db, W, user_id, period, types)' in facts_src
+      'out["nanogenres"] = _sections.nanogenres(db, W, user_id, period, types, local)' in facts_src
       and wf.FACTS_VERSION >= 9)
 
 check.done()

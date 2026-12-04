@@ -75,6 +75,37 @@ def loudest_start(levels: list, duration_s: float, clip_s: float = CLIP_S) -> fl
     return round(min(at * step, max(0.0, duration_s - MIN_TAIL_S)), 1)
 
 
+STARTS = 3                          # places a song may be taken up at
+STARTS_APART_S = 30                 # ... this far from each other
+
+
+def loudest_starts(levels: list, duration_s: float, n: int = STARTS, clip_s: float = CLIP_S) -> list:
+    """Up to ``n`` places to take the song up at, the loudest first, each
+    STARTS_APART_S from the others: a song that comes back on a later slide
+    began at the same bar every time, which wore off (owner, 2026-12-04).
+    Pure."""
+    first = loudest_start(levels, duration_s, clip_s)
+    out = [first]
+    count = len(levels)
+    if not count or duration_s <= clip_s:
+        return out
+    step = duration_s / count
+    w = max(1, round(clip_s / step))
+    last = max(0.0, duration_s - MIN_TAIL_S)
+    sums, run = [], sum(levels[:w])
+    for i in range(0, count - w + 1):
+        if i:
+            run += levels[i + w - 1] - levels[i - 1]
+        sums.append((run, i))
+    for _v, i in sorted(sums, key=lambda x: -x[0]):
+        at = round(i * step, 1)
+        if len(out) >= n:
+            break
+        if at <= last and all(abs(at - o) >= STARTS_APART_S for o in out):
+            out.append(at)
+    return out
+
+
 def quarter_start(duration_s: float) -> float:
     """Without a curve: a quarter in, never more than a minute. Pure."""
     return round(min(max(duration_s, 0) / 4, 60.0), 1)
@@ -423,6 +454,8 @@ async def _resolve_one(adapter, client, kind: str, key: str, failed: Optional[li
             entry = raw and {"path": raw["path"],
                              "start": loudest_start(raw["levels"], raw["duration_s"]) if raw.get("levels")
                              else quarter_start(raw["duration_s"])}
+            if entry and raw.get("levels"):
+                entry["starts"] = loudest_starts(raw["levels"], raw["duration_s"])
         else:
             raw = await adapter.audio_theme(client, key)
             entry = raw and {"path": raw["path"], "start": 0.0}
@@ -465,6 +498,14 @@ async def _outside(picks: dict, out: dict) -> None:
                 pics = await wo.stills(ids["tmdb_id"], "movie" if ids["media_type"] == "movie" else "tv")
                 if pics:
                     out["art"][title] = pics
+            # A title the arrs gave no fanart for (not in the library any
+            # more, or under another name) stood on its cover blown up to
+            # the screen's width - a smear (owner, 2026-12-04): its best
+            # scene from TMDB, wide, is its background.
+            if want_art and ids.get("tmdb_id") and not (out["fanart"].get(title) or {}).get("bg"):
+                wide = await wo.stills(ids["tmdb_id"], "movie" if ids["media_type"] == "movie" else "tv")
+                if wide:
+                    out["fanart"].setdefault(title, {})["bg"] = wide[0].replace("/t/p/w780/", "/t/p/w1280/")
         except Exception as e:   # noqa: BLE001 - one title without extras
             logger.debug("[wrapup-sound] extras for %s: %s", title, e)
     await asyncio.gather(*(one(t, i) for t, i in (picks.get("ids") or {}).items()))
@@ -551,6 +592,8 @@ async def resolve(picks: dict, adapter=None) -> dict:
             return
         label = f"{t['title']} — {t['artist']}" if kind == "track" and t.get("artist") else t["title"]
         item = {"kind": kind, "key": t["key"], "start": entry["start"], "label": label}
+        if len(entry.get("starts") or []) > 1:
+            item["starts"] = entry["starts"]
         if role == "hero":
             out["hero"] = item
         elif role == "artist":
@@ -641,7 +684,7 @@ def public(user_id: int, sound: dict, now: Optional[float] = None) -> dict:
         return (f"/api/wrapup/audio/{item['kind']}/{item['key']}"
                 f"?u={int(user_id)}&exp={exp}&sig={sign(user_id, item['kind'], item['key'], exp)}")
     dress = lambda it: {"url": url(it), "start": it["start"], "label": it["label"],  # noqa: E731
-                        "kind": it["kind"]}
+                        "kind": it["kind"], **({"starts": it["starts"]} if it.get("starts") else {})}
     return {"hero": dress(sound["hero"]) if sound.get("hero") else None,
             "titles": {t: dress(it) for t, it in (sound.get("titles") or {}).items()},
             "music_titles": {t: dress(it) for t, it in (sound.get("music_titles") or {}).items()},

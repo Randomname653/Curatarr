@@ -274,17 +274,19 @@ _NANO_RIVER = 5            # nanogenres drawn in the river
 _NANO_MIN_SHARE = 0.25     # under this share of the hours mapped, say nothing
 
 
-def nanogenres(db, W, user_id: int, period, types: list) -> dict:
+def nanogenres(db, W, user_id: int, period, types: list, local=None) -> dict:
     """The period's played hours per named nanogenre (a title's nanogenre by
     its title and group), the biggest first, and the ones the user had never
-    played before the period."""
+    played before the period. ``local``: the play's time on the member's
+    clock (user_time.local_sql) - the months are theirs; counted in UTC a
+    year east of it began with an hour of the December before."""
     from sqlalchemy import func
     from src.database.models import Nanogenre as N, TitleNanogenre as T
     from src.services.nanogenres import group_of
     from src.services.wrapup_facts import a_play, played_ms_sql
     ms = played_ms_sql(W)
     key = func.coalesce(W.series_title, W.title)
-    month = func.strftime("%Y-%m", W.viewed_at)
+    month = func.strftime("%Y-%m", W.viewed_at if local is None else local)
     per_month = [(k, mt, m, float(v or 0)) for k, mt, m, v in
                  db.query(key, W.media_type, month, func.sum(ms)).filter(
                      W.user_id == user_id, W.media_type.in_(types), a_play(W), *_in(W.viewed_at, period))
@@ -348,6 +350,10 @@ _DUEL_MIN_GAP = 5          # places apart before "the crowd's, not yours" is wor
 _CONSENSUS_MAX = 40
 CONSENSUS_POOL = _CONSENSUS_MAX
 _CONSENSUS_VOTES = 200     # a community score below this mass is noise
+# "Yours alone" is said of a title the community is lukewarm on, not of one
+# that merely sits under the median of what was played: among well-loved
+# titles a film scored above 8 was called yours alone (owner, 2026-12-04).
+YOURS_ALONE_MAX = 7.0
 
 
 def consensus(db, user_id: int, titles: list, enriched: dict) -> dict:
@@ -384,7 +390,7 @@ def consensus(db, user_id: int, titles: list, enriched: dict) -> dict:
     yr = {p["title"]: i + 1 for i, p in enumerate(sorted(pts, key=lambda p: -p["hours"]))}
     cr = {p["title"]: i + 1 for i, p in enumerate(sorted(pts, key=lambda p: -p["community"]))}
     gap = {t: cr[t] - yr[t] for t in yr}           # > 0: you rank it higher than the crowd
-    yours = sorted((p["title"] for p in pts if p["hours"] > mid_h and p["community"] < mid_c),
+    yours = sorted((p["title"] for p in pts if p["hours"] > mid_h and p["community"] < min(mid_c, YOURS_ALONE_MAX)),
                    key=lambda t: -gap[t])
     theirs = sorted((p["title"] for p in pts if p["hours"] <= mid_h and p["community"] >= mid_c),
                     key=lambda t: gap[t])

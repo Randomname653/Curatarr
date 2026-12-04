@@ -8,7 +8,6 @@ was ever encrypted with it, so it only suggested a protection that did not
 exist while storing a hash a short PIN cannot survive offline.
 """
 
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -34,7 +33,6 @@ def list_users(
 ):
     users = db.query(User).offset(skip).limit(limit).all()
     return [UserResponse.from_orm(u) for u in users]
-
 
 
 @router.patch("/{user_id}", response_model=UserResponse)

@@ -213,8 +213,6 @@ async def recommend(req: RecommendRequest,
     return result
 
 
-
-
 class MinibenchRequest(BaseModel):
     ollama_endpoint: Optional[str] = None
     vram_gb: Optional[float] = None
