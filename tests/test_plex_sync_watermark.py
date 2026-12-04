@@ -296,6 +296,28 @@ run(force=True)
 check("the next sync asks it incrementally like the rest",
       all("lastViewedAt>>" in p for p in section_params if p["_sec"] == "3"))
 
+# ── a failed household-members fetch must not move the watermark past it ────
+# (the members' walk asks from the watermark: moving it lost their plays.)
+_real_members = ps._member_history_entries
+
+
+async def _members_down(*a, **kw):
+    raise RuntimeError("history of account 7: HTTP 500")
+
+ps._member_history_entries = _members_down
+stamp_before = state.get("last_sync_at")
+plays.append(("800", _ts(T0 + timedelta(hours=17))))
+clock["now"] = T0 + timedelta(hours=18)
+r8 = run(force=True)
+check("a failed members' fetch keeps the old watermark while the owner's plays land",
+      state.get("last_sync_at") == stamp_before and "800" in rows(), state.get("last_sync_at"))
+check("...and the result names it", r8.get("skipped_sections") == ["household members"], r8)
+ps._member_history_entries = _real_members
+clock["now"] = T0 + timedelta(hours=20)
+run(force=True)
+check("once the members answer, the watermark moves again",
+      state.get("last_sync_at") == T0 + timedelta(hours=20))
+
 src = (Path(__file__).resolve().parents[1] / "src/services/plex_sync.py").read_text(encoding="utf-8")
 check("busy skip is marked so the scheduler can tell it from the cooldown",
       '"busy": True' in src)

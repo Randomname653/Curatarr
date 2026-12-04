@@ -159,6 +159,24 @@ def release(key: str, db_path: Optional[str] = None) -> bool:
     return _transact(db_path, fn)
 
 
+async def release_from_loop(key: str, db_path: Optional[str] = None) -> Optional[bool]:
+    """``release`` from a coroutine's cleanup, never on the event loop.
+
+    Normally awaited on a worker thread (the result is known). While the
+    task is being cancelled that await is not safe: a second cancel (the
+    drain at shutdown) cancels the executor job before it starts and the
+    lease stays held. Then the release goes to a plain thread nothing can
+    cancel (non-daemon, so even interpreter exit waits for it); None."""
+    import asyncio
+    import threading
+    task = asyncio.current_task()
+    if task is not None and task.cancelling():
+        threading.Thread(target=release, args=(key, db_path),
+                         name=f"lease-release-{key}").start()
+        return None
+    return await asyncio.to_thread(release, key, db_path)
+
+
 def reclaim_if_stale(key: str, db_path: Optional[str] = None) -> bool:
     """Boot-time replacement for ``set_state(key, "0")``: clears the flag
     only when its holder is gone. True when the flag is free afterwards."""

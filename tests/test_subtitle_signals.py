@@ -716,3 +716,21 @@ def test_the_discussion_carries_the_measured_numbers_not_just_the_transcript():
     # and the judge's own path keeps it too
     assert "subtitle_facts(item, media_type)" in (
         _SRC / "services" / "pillars.py").read_text(encoding="utf-8")
+
+
+def test_a_refused_download_link_is_transient_not_a_crash():
+    """_bounded_text caught ``httpx.HTTPError`` in a module that never
+    imported httpx: a 404 or 5xx on the download link raised NameError
+    (swallowed upstream as a misleading "OpenSubtitles failed" warning)
+    instead of the documented None."""
+    import asyncio
+    import httpx
+    from src.services.subtitle_signals import _bounded_text
+
+    async def _go(status):
+        transport = httpx.MockTransport(lambda req: httpx.Response(status, request=req))
+        async with httpx.AsyncClient(transport=transport) as c:
+            return await _bounded_text(c, "https://cdn.example/x.srt", {})
+
+    assert asyncio.run(_go(404)) is None
+    assert asyncio.run(_go(503)) is None

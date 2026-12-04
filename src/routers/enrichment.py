@@ -4033,7 +4033,10 @@ def browse_profiles(
     from src.database.models import WatchHistoryEntry, EnrichmentStatus, ArrEnrichmentStatus
     from sqlalchemy import func as _func
 
-    cache = MetadataCache()
+    # Paged like /items and /findings: a negative offset or limit sliced
+    # the list into nonsense instead of a page.
+    limit = max(1, min(int(limit or 10), 100))
+    offset = max(0, int(offset or 0))
     # Each entry: (cache_key, title, enriched_at, profile_source_label)
     raw: list[tuple] = []
 
@@ -4106,6 +4109,17 @@ def browse_profiles(
     page  = merged[offset: offset + limit]
 
     profiles = []
+    # Opened for the page only and closed on every path: an error between
+    # open and close used to leak the cache connection.
+    cache = MetadataCache()
+    try:
+        _profile_rows(cache, page, profiles)
+    finally:
+        cache.close()
+    return {"profiles": profiles, "total": total, "category": category}
+
+
+def _profile_rows(cache, page, profiles: list) -> None:
     for cache_key, title, enriched_at, profile_source in page:
         cached  = cache.get_cache(cache_key)
         profile = cached["response"] if cached else None
@@ -4119,16 +4133,13 @@ def browse_profiles(
             "themes":           profile.get("themes", []) if profile else [],
             "mood":             profile.get("mood", []) if profile else [],
             "plot_summary":     (profile.get("plot_summary") or
-                                 profile.get("overview", "")[:300]) if profile else None,
+                                 (profile.get("overview") or "")[:300]) if profile else None,
             "embedding_text":   profile.get("embedding_text", "") if profile else None,
             "similar_to":       profile.get("similar_to",
                                             profile.get("similar_titles", []))[:5] if profile else [],
             "rating":           profile.get("rating") if profile else None,
             "source":           profile.get("source", "unknown") if profile else None,
         })
-
-    cache.close()
-    return {"profiles": profiles, "total": total, "category": category}
 
 
 @router.get("/mapping-coverage")

@@ -1798,6 +1798,9 @@ def spotify_backlog(
     # the top-100 listened artists include 60 already in Lidarr the user
     # would only see 40 cards). Fetch a multiplier from SQL so the filter
     # has room to operate, then truncate to ``limit`` at the end.
+    # Bounded like its siblings: -1 read every artist (then dropped the last)
+    # and the top-tracks IN() below took every name at once.
+    limit = max(1, min(int(limit or 100), 500))
     sql_fetch_limit = limit * 4 if not_added_only and in_lidarr else limit
 
     with get_db_session() as db:
