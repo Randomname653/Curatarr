@@ -381,6 +381,8 @@ Condensed release history, newest first.
   empty. One glass card for everything a slide shows as separate facts; milestones are badges
   with a medal, and several artists read "A, B". While you read one period, the ones you open
   next are computed behind the page (#440).
+- Removed 13 API routes that nothing called (no frontend, script or test caller and no hits
+  in the access log), with the helpers only they used (#442).
 
 ---
 

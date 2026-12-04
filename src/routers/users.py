@@ -8,8 +8,6 @@ was ever encrypted with it, so it only suggested a protection that did not
 exist while storing a hash a short PIN cannot survive offline.
 """
 
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -17,7 +15,7 @@ from sqlalchemy.orm import Session
 from src.database import get_db
 from src.database.models import User
 from src.routers.auth import get_current_user, require_admin
-from src.schemas.user import UserCreate, UserUpdate, UserResponse
+from src.schemas.user import UserUpdate, UserResponse
 
 router = APIRouter()
 
@@ -35,28 +33,6 @@ def list_users(
 ):
     users = db.query(User).offset(skip).limit(limit).all()
     return [UserResponse.from_orm(u) for u in users]
-
-
-@router.post("/", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def create_user(
-    user: UserCreate,
-    _admin: User = Depends(require_admin),
-    db: Session = Depends(get_db),
-):
-    # ⚡ Bolt: Fast existence check avoiding full ORM object instantiation
-    if db.query(User.id).filter(User.plex_user_id == user.plex_user_id).first() is not None:
-        raise HTTPException(status_code=400, detail="User already exists")
-    db_user = User(
-        plex_user_id=user.plex_user_id,
-        plex_username=user.plex_username,
-        is_admin=False,
-        is_active=True,
-        created_at=datetime.utcnow(),
-    )
-    db.add(db_user)
-    db.commit()
-    db.refresh(db_user)
-    return UserResponse.from_orm(db_user)
 
 
 @router.patch("/{user_id}", response_model=UserResponse)

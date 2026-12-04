@@ -228,9 +228,9 @@ try:
           len(v) == 1 and v[0]["resolution"] == "1080" and v[0]["size_gb"] > 6 and "/" not in v[0]["file"]
           and v[0]["file"])
     check("the redundancy report reads them on Jellyfin", "jf.versions(" in inspect.getsource(rec.get_redundancy))
-    from src.routers import library as library_router
-    check("the library breakdown counts Jellyfin's libraries",
-          "adapter.count_items(lib)" in inspect.getsource(library_router.library_breakdown))
+    from src.routers import libraries as libraries_router
+    check("the library mapping counts Jellyfin's libraries",
+          "adapter.count_items(lib)" in inspect.getsource(libraries_router._jellyfin_sections))
     from src.services import data_custodian
     labels = {t.job_id: t.label for t in data_custodian._registry()}
     check("Activity names the server", labels["plex_sync"] == "Jellyfin sync"

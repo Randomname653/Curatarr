@@ -90,10 +90,6 @@ async def spotify_upload(files: list[UploadFile] = File(...),
             "pending": await asyncio.to_thread(spotify_import.pending_files)}
 
 
-@router.delete("/spotify/files")
-def spotify_clear(_admin=Depends(require_admin)):
-    return {"removed": spotify_import.clear_pending()}
-
 
 @router.post("/spotify/run")
 async def spotify_run(payload: dict, _admin=Depends(require_admin)):

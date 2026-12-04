@@ -6,7 +6,6 @@ The server runs on one event loop. These paths still blocked it:
     (15-30 MB of JSON) on the loop and ran three Chroma id scans there; now
     each listing is parsed AND reduced to counts in a worker, and the ids
     are fetched once, on the Chroma thread
-  * library_breakdown's Chroma prefix count runs on the Chroma thread
   * the audit's zombie walk pages the whole collection on the Chroma thread
   * MediaService.request(parse_in_thread=True) decodes the listings
     (get_movies / get_series / get_artists) in a worker; _collect_arr_items
@@ -42,8 +41,7 @@ import httpx  # noqa: E402
 
 import src.database.connection as conn_mod  # noqa: E402
 from src.database.connection import get_db_session  # noqa: E402
-from src.database.models import (ArrEnrichmentStatus, Base, EnrichmentStatus,  # noqa: E402
-                                 LibraryConfig, User)
+from src.database.models import ArrEnrichmentStatus, Base, EnrichmentStatus, User  # noqa: E402
 from src.services import app_state  # noqa: E402
 
 app_db()
@@ -152,10 +150,6 @@ class _Chroma:
     def all_ids(self):
         self.calls.append(("all_ids", _on_loop()))
         return [d for d, _ in self.collection.docs]
-
-    def count_by_id_prefix(self, prefix):
-        self.calls.append(("count_by_id_prefix", _on_loop()))
-        return sum(1 for d, _ in self.collection.docs if d.startswith(prefix))
 
 
 DOCS = [("radarr:1", {}), ("radarr:2", {}), ("sonarr:10", {}), ("sonarr:11", {}),
@@ -328,27 +322,6 @@ check("the coverage numbers are unchanged",
       cov["total_anime"] == 2 and cov["covered"] == 1 and cov["missing"] == 1
       and cov["anilist_resolved"] == 1 and cov["covered_sample"][0]["anilist_id"] == 420)
 
-# ── 5. library_breakdown's Chroma count ─────────────────────────────────────
-print("library_breakdown")
-with get_db_session() as db:
-    db.add(LibraryConfig(plex_section_key="1", plex_section_title="Films",
-                         plex_section_type="movie", media_category="movie"))
-    db.commit()
-_U = User(id=1, plex_username="owner", is_admin=True)
-chroma = _Chroma(DOCS)
-_saved = (cw.get_chroma_db, settings.PLEX_TOKEN, settings.PLEX_AUTH_TOKEN)
-cw.get_chroma_db = lambda: chroma
-settings.PLEX_TOKEN, settings.PLEX_AUTH_TOKEN = None, ""
-try:
-    out = asyncio.run(lib.library_breakdown(user=_U, quick=True))
-finally:
-    cw.get_chroma_db, settings.PLEX_TOKEN, settings.PLEX_AUTH_TOKEN = _saved
-check(f"the prefix count runs off the loop ({chroma.calls})",
-      chroma.calls == [("count_by_id_prefix", False)])
-vs = out["libraries"][0]["vector_store"]
-check("the vector-store block is unchanged",
-      vs["indexed"] == 3 and "``radarr:``" in vs["basis"])
-
 # ── 6. _audit_enrichments' zombie walk ──────────────────────────────────────
 print("_audit_enrichments zombie walk")
 zdocs = [("radarr:1", {"domain": "movie", "title": "Heat"}),
@@ -469,6 +442,7 @@ def _write_env(cfg):
 lib.library_test = _ok
 sw.write_env, sw.current_env_config = _write_env, (lambda: {"plex_url": "http://p"})
 lib.settings = types.SimpleNamespace()     # settings.__init__() must not reload the real one
+_U = User(id=1, plex_username="owner", is_admin=True)
 try:
     done = asyncio.run(lib.library_configure(
         lib.ArrConfigureRequest(service="radarr", url="http://radarr.lan:7878", api_key="k2"),

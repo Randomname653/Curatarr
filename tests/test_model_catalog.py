@@ -273,8 +273,10 @@ check("the recommendation passes the GPU name through (bandwidth estimate)",
       "req.gpu_name" in _setup)
 check("a GPU probe route exists and is user-triggered, not automatic",
       '"/gpu"' in _setup and "detect_gpu" in _setup)
-check("a warm-up route exists for the post-bake reality check",
-      '"/warmup"' in _setup and "warmup_check" in _setup)
+_mb = (Path(__file__).resolve().parents[1]
+       / "src/services/setup_minibench.py").read_text(encoding="utf-8")
+check("the post-bake reality check runs the warm-up (via the minibench)",
+      '"/minibench"' in _setup and "warmup_check" in _mb)
 
 _wiz = (Path(__file__).resolve().parents[1]
         / "src/services/setup_wizard.py").read_text(encoding="utf-8")

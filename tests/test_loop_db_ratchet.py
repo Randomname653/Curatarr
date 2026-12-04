@@ -52,7 +52,7 @@ CHROMA_METHODS = {
     "facets_add", "facets_query", "facets_delete_by_parent", "facets_count",
     "add_documents", "upsert_documents", "query", "get_by_id", "get_by_ids",
     "delete_by_id", "update_metadata", "embeddings_for_domain", "get_count",
-    "count_by_id_prefix", "all_ids", "get_all",
+    "all_ids", "get_all",
 }
 # Sync functions that reach the database but never do so on the event loop,
 # so calls to them are not counted and do not make their callers count:

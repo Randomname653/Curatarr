@@ -2,7 +2,7 @@
 Curatarr — enrichment state: the ONE vocabulary for "how far is this item".
 
 Before this module three places classified an EnrichmentStatus row three
-different ways (a SQL CASE in /library/breakdown, an if-chain in
+different ways (a SQL CASE in the since-removed /library/breakdown, an if-chain in
 kb_overview, ad-hoc string tests in the producer) and none of them agreed:
 the KB tile reported a fresh not-found sentinel as "enriched" while its
 3-day cache entry was live, and 798 "Not found" rows as "retry queued".

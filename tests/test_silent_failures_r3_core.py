@@ -107,7 +107,7 @@ def test_setup_refuses_resolved_metadata():
           and "ollama_endpoint" in refused.detail)
     check("a LAN name passes", allowed)
     src = inspect.getsource(st)
-    for fn in ("complete_setup", "reconfigure", "warmup"):
+    for fn in ("complete_setup", "reconfigure", "minibench"):
         body = inspect.getsource(getattr(st, fn))
         check(f"/{fn} checks names before saving or connecting", "await _refuse_resolved(" in body)
     check("the checked fields cover every service URL",

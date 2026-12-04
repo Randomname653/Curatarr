@@ -1299,22 +1299,6 @@ class ChromaDBWrapper:
         """Get number of documents in collection."""
         return self.collection.count()
 
-    def count_by_id_prefix(self, prefix: str) -> int:
-        """Pass 65: count documents whose id starts with ``prefix``.
-
-        Used by the ARR status panel to report real per-service embedding
-        coverage (doc ids are written as "{service}:{arr_id}" by the
-        enrichment pipeline). ``include=[]`` fetches ONLY the id list — no
-        embeddings/documents/metadatas — so this stays cheap even on a
-        large collection.
-        """
-        try:
-            result = self.collection.get(include=[])
-            ids = result.get("ids") or []
-            return sum(1 for i in ids if str(i).startswith(prefix))
-        except Exception as e:
-            logger.warning("count_by_id_prefix(%r) failed: %s", prefix, e)
-            return 0
     
     def all_ids(self) -> List[str]:
         """Every document id, cheaply (include=[] skips embeddings/documents).

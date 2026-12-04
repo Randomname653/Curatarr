@@ -213,23 +213,6 @@ async def recommend(req: RecommendRequest,
     return result
 
 
-class WarmupRequest(BaseModel):
-    ollama_endpoint: Optional[str] = None
-    model: str
-
-    _url = field_validator("ollama_endpoint")(validate_service_url)
-
-
-@router.post("/warmup")
-async def warmup(req: WarmupRequest,
-                 _gate=Depends(require_admin_or_first_run)):
-    """Post-bake reality check: GPU residency + generation speed."""
-    from src.services.setup_wizard import warmup_check
-    endpoint = req.ollama_endpoint or settings.effective_ollama
-    await _refuse_resolved({"ollama_endpoint": endpoint})
-    return await warmup_check(endpoint, req.model)
-
-
 class MinibenchRequest(BaseModel):
     ollama_endpoint: Optional[str] = None
     vram_gb: Optional[float] = None

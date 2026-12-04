@@ -655,14 +655,6 @@ async def _get_arr_counts() -> dict:
 
 
 
-@router.post("/arr-refresh")
-async def refresh_arr_counts(user: User = Depends(get_current_user)):
-    """Force-refresh ARR library counts (bypass 5-min cache)."""
-    from src.services.app_state import set_state
-    await run_write(set_state, "arr_counts_ts", "")
-    counts = await _get_arr_counts()
-    return {"arr": counts}
-
 
 @router.post("/arr-pre-enrich")
 def start_arr_pre_enrich(
@@ -1781,19 +1773,6 @@ def _purge_and_requeue_item(service: str, arr_id: int, category: str) -> dict:
     return {"purged_cache_rows": purged, "status_rows_flipped": flipped}
 
 
-@router.get("/match-overrides")
-def list_match_overrides(user: User = Depends(require_admin)):
-    from src.database.models import MediaMatchOverride
-    with get_db_session() as db:
-        rows = db.query(MediaMatchOverride).order_by(
-            MediaMatchOverride.created_at.desc()).limit(200).all()
-        return {"overrides": [{
-            "service": r.service, "arr_id": r.arr_id, "category": r.category,
-            "title": r.title, "tmdb_id": r.tmdb_id, "anilist_id": r.anilist_id,
-            "imdb_id": r.imdb_id, "mbid": r.mbid, "note": r.note,
-            "created_at": r.created_at.isoformat() if r.created_at else None,
-        } for r in rows]}
-
 
 @router.post("/match-override")
 def apply_match_override(
@@ -2101,32 +2080,6 @@ async def enrichment_unmatched(
     }
 
 
-@router.get("/findings")
-def enrichment_findings(
-    status: str = "pending",
-    kind: Optional[str] = None,
-    offset: int = 0,
-    limit: int = 100,
-    user: User = Depends(get_current_user),
-):
-    """The findings inbox: the audit's persisted verdicts (wrong entity,
-    shared id, pin contradicted, no rating, malformed) with their lifecycle."""
-    from src.database.models import EnrichmentFinding as F
-    limit = max(1, min(int(limit or 100), 500))
-    offset = max(0, int(offset or 0))
-    with get_db_session() as db:
-        from sqlalchemy import func
-        q = db.query(F)
-        if status in ("pending", "resolved", "dismissed"):
-            q = q.filter(F.status == status)
-        if kind:
-            q = q.filter(F.kind.like(f"{kind}%"))
-        total = q.with_entities(func.count(F.id)).scalar()
-        rows = q.order_by(F.last_seen.desc()).offset(offset).limit(limit).all()
-        items = [_ES.finding_to_dict(r) for r in rows]
-    return {"total": total, "offset": offset, "limit": limit, "status": status,
-            "kinds": _ES.FINDING_KINDS, "items": items}
-
 
 @router.post("/findings/{finding_id}/dismiss")
 def dismiss_finding(finding_id: int, payload: Optional[dict] = None,
@@ -2143,19 +2096,6 @@ def dismiss_finding(finding_id: int, payload: Optional[dict] = None,
         db.commit()
     return {"success": True, "message": "Dismissed — this finding stays silent from now on."}
 
-
-@router.post("/findings/{finding_id}/reopen")
-def reopen_finding(finding_id: int, user: User = Depends(require_admin)):
-    """Reopen a dismissed or resolved finding (back to pending)."""
-    from src.database.models import EnrichmentFinding as F
-    with get_db_session() as db:
-        row = db.query(F).filter(F.id == finding_id).first()
-        if not row:
-            raise HTTPException(404, "no such finding")
-        row.status, row.resolved_at, row.dismissed_at, row.resolved_by = "pending", None, None, None
-        row.last_seen = datetime.utcnow()
-        db.commit()
-    return {"success": True, "message": "Reopened."}
 
 
 def _check_service(service: str) -> None:

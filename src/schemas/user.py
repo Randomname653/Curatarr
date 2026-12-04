@@ -8,10 +8,6 @@ class UserBase(BaseModel):
     plex_username: str
 
 
-class UserCreate(UserBase):
-    pass
-
-
 class UserUpdate(BaseModel):
     is_active: Optional[bool] = None
 

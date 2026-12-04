@@ -52,19 +52,6 @@ class PipelineRequest(BaseModel):
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
-@router.get("/ping")
-def pipeline_ping():
-    """
-    Auth-free endpoint — returns pipeline running state + progress only.
-    No user-specific data. Use this to check status from the browser without a token.
-    """
-    import json as _json
-    running  = get_state("music_pipeline_running") == "1"
-    raw_prog = get_state("music_pipeline_progress")
-    progress = _json.loads(raw_prog) if raw_prog else {}
-    last_run = get_state("music_pipeline_last_run")
-    return {"running": running, "progress": progress, "last_run": last_run}
-
 
 @router.post("/start")
 def start_pipeline(
