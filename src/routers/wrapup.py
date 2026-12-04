@@ -24,6 +24,7 @@ _FRESH = timedelta(minutes=15)
 # minutes on a busy server. Older than this they are computed first.
 _STALE_OK = timedelta(hours=36)
 _refreshing: set = set()
+_computing: dict = {}      # (user, scope, period) -> the one computation running for it
 _POSTER_MAX = 36           # the top five, each medium's five, the chapters' titles
 
 
@@ -323,6 +324,25 @@ def _warm_neighbours(user, scope: str, period: str, zone) -> None:
 
 
 async def _compute(user, scope: str, period: str) -> dict:
+    """The period's facts computed and saved, once at a time: a page open,
+    the computation behind an answer and the neighbours made ready all join
+    the one already running for the same member and period. After a restart
+    the click on "2026 in review" computed the year a second time beside the
+    one the page had started behind the month - each took the other's CPU,
+    and the year took over five minutes (owner, 2026-12-04). The computation
+    outlives a page that gave up (shielded), so whoever asks next finds it
+    done."""
+    from src.services.bg_tasks import track_task
+    key = (int(user.id), scope, period)
+    task = _computing.get(key)
+    if task is None or task.done():
+        task = track_task(_build(user, scope, period), name=f"wrapup-compute-{key[0]}-{scope}-{period}")
+        _computing[key] = task
+        task.add_done_callback(lambda t: _computing.pop(key, None) if _computing.get(key) is t else None)
+    return await asyncio.shield(task)
+
+
+async def _build(user, scope: str, period: str) -> dict:
     from src.database.runner import run_read, run_write
     from src.services.wrapup_facts import build_wrapup_facts
     from src.services.wrapup_store import save_facts
