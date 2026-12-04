@@ -1461,10 +1461,21 @@ def available(user_id: int) -> dict:
     from src.database.models import WatchHistoryEntry as W
     with get_db_session() as db:
         orphaned.include(db)        # plays of media gone from Plex count
-        types = [t for (t,) in db.query(W.media_type).filter(W.user_id == user_id)
-                 .distinct() if t in SCOPES]
-        years = sorted({int(y) for (y,) in db.query(func.strftime("%Y", W.viewed_at))
-                        .filter(W.user_id == user_id).distinct() if y}, reverse=True)
+        kinds = [t for (t,) in db.query(W.media_type).filter(W.user_id == user_id).distinct()]
+        types = [t for t in kinds if t in SCOPES]
+        # The years with plays, by probing each kind's own span through
+        # ix_wh_user_type_viewed: a DISTINCT strftime() read every play.
+        years = set()
+        for kind in kinds:
+            own = (W.user_id == user_id, W.media_type == kind if kind is not None else W.media_type.is_(None))
+            lo = db.query(W.viewed_at).filter(*own).order_by(W.viewed_at).first()
+            hi = db.query(W.viewed_at).filter(*own).order_by(W.viewed_at.desc()).first()
+            for y in range(lo[0].year, hi[0].year + 1) if lo and hi else ():
+                if y not in years and db.query(W.id).filter(
+                        *own, W.viewed_at >= datetime(y, 1, 1), W.viewed_at < datetime(y + 1, 1, 1)
+                ).first() is not None:
+                    years.add(y)
+        years = sorted(years, reverse=True)
         anime_months = [m for (m,) in db.query(func.strftime("%Y-%m", W.viewed_at))
                         .filter(W.user_id == user_id, W.media_type == "anime").distinct() if m]
     scopes = (["all"] if len(types) > 1 else []) + [s for s in SCOPES[1:] if s in types]

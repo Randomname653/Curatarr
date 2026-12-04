@@ -331,6 +331,7 @@ Condensed release history, newest first.
   open for hours gets fresh links; Ask on a media tab knows the chapters shown there. Every stored
   Wrap-Up is computed once more for this; a finished month or year may then say its numbers moved
   and offer a rewrite (#432).
+- The Wrap-Up page lists the years you have plays in by probing the history's index instead of reading every play (#PR).
 
 ---
 
