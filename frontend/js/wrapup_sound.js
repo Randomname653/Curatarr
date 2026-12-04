@@ -90,7 +90,7 @@ export function unlockSound() {
       const src = snd.ctx.createMediaElementSource(a);
       src.connect(g);
       g.connect(snd.master);
-      return {a, g, src, url: null, start: 0, fading: false};
+      return {a, g, src, url: null, start: 0, fading: false, live: false};
     });
     snd.ctx.resume?.().catch(() => { /* the next tap tries again */ });
     if (BEAT.cb) onBeat(BEAT.cb);   // asked for before there was sound
@@ -129,6 +129,7 @@ const _uses = new Map();
 function _load(deck, entry, start) {
   deck.url = entry.url;
   deck.start = start;
+  deck.live = false;
   deck.a.addEventListener('loadedmetadata', () => { try { deck.a.currentTime = start; } catch { /* not seekable yet */ } },
     {once: true});
   deck.a.src = `${entry.url}#t=${start}`;
@@ -138,6 +139,7 @@ function _load(deck, entry, start) {
 function _out(deck, s = FADE_OUT_S) {
   if (!deck || deck.fading) return;
   deck.fading = true;
+  deck.live = false;
   _ramp(deck.g, 0, s);
   setTimeout(() => {
     deck.fading = false;
@@ -167,7 +169,10 @@ function _switch(entry) {
   const uses = _uses.get(entry.url) || 0, start = startOf(entry, uses);
   let deck = snd.decks.find(d => d !== old && d.url === entry.url && d.start === start && !d.fading);
   if (!deck) {
-    deck = snd.decks.find(d => d !== old && !d.fading && d.a.paused) || snd.decks.find(d => d !== old) || snd.decks[0];
+    // a free one; tapping on fast, one that was asked for and never sounded;
+    // the one that is heard only when nothing else is left
+    deck = snd.decks.find(d => d !== old && !d.fading && d.a.paused)
+      || snd.decks.find(d => d !== old && !d.live) || snd.decks.find(d => d !== old) || snd.decks[0];
     deck.fading = false;
     _load(deck, entry, start);
   }
@@ -189,6 +194,7 @@ function _switch(entry) {
     if (crossed) return;
     crossed = true;
     if (snd.cur !== deck || snd.quiet) return;
+    deck.live = true;
     _ramp(deck.g, VOL, FADE_IN_S);
     for (const d of snd.decks) if (d !== deck && !d.a.paused) _out(d, CROSS_S);
   };

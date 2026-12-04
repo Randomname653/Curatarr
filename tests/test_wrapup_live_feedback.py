@@ -46,13 +46,20 @@ with conn.get_db_session() as db:
             db.add(WatchHistoryEntry(user_id=uid, plex_user_id="lf-1", plex_item_id=f"e{n}", title=f"Episode {k}",
                                      series_title=title, media_type="show", completed=True, duration_ms=H,
                                      viewed_at=datetime(year, 3, 1, 12) + timedelta(days=k)))
+    # half past midnight on New Year's Day in Berlin: 23:30 on 31 December in UTC
+    db.add(WatchHistoryEntry(user_id=uid, plex_user_id="lf-1", plex_item_id="ny", title="Episode NY",
+                             series_title="Starfall Archive", media_type="show", completed=True, duration_ms=H,
+                             viewed_at=datetime(2025, 12, 31, 23, 30)))
     db.commit()
 
 facts = build_wrapup_facts(uid, "all", "year:2026", datetime(2026, 12, 4, 12))
 rows = (facts.get("extras", {}).get("years") or {}).get("by_year") or []
 check("a member east of UTC: 'your years' ends with the year of the wrap-up, with its own number one",
       [r["year"] for r in rows] == [2024, 2025, 2026] and rows[-1]["top"]["title"] == "Starfall Archive"
-      and rows[-1]["hours"] == 35.0, rows)
+      and rows[-1]["hours"] == 36.0 and rows[-2]["hours"] == 60.0, rows)
+check("...and the hour after their midnight is this year's, in the years and in the months",
+      facts["tempo"]["hours"] == 36.0
+      and "2025-12" not in ((facts.get("nanogenres") or {}).get("by_month") or {}), facts["tempo"]["hours"])
 check("stored facts that carry the year before are given their own year again",
       rw._years_off({"extras": {"years": {"by_year": [{"year": 2025}]}}}, "year:2026")
       and rw._years_off({"extras": {}}, "year:2026")

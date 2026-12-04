@@ -274,17 +274,19 @@ _NANO_RIVER = 5            # nanogenres drawn in the river
 _NANO_MIN_SHARE = 0.25     # under this share of the hours mapped, say nothing
 
 
-def nanogenres(db, W, user_id: int, period, types: list) -> dict:
+def nanogenres(db, W, user_id: int, period, types: list, local=None) -> dict:
     """The period's played hours per named nanogenre (a title's nanogenre by
     its title and group), the biggest first, and the ones the user had never
-    played before the period."""
+    played before the period. ``local``: the play's time on the member's
+    clock (user_time.local_sql) - the months are theirs; counted in UTC a
+    year east of it began with an hour of the December before."""
     from sqlalchemy import func
     from src.database.models import Nanogenre as N, TitleNanogenre as T
     from src.services.nanogenres import group_of
     from src.services.wrapup_facts import a_play, played_ms_sql
     ms = played_ms_sql(W)
     key = func.coalesce(W.series_title, W.title)
-    month = func.strftime("%Y-%m", W.viewed_at)
+    month = func.strftime("%Y-%m", W.viewed_at if local is None else local)
     per_month = [(k, mt, m, float(v or 0)) for k, mt, m, v in
                  db.query(key, W.media_type, month, func.sum(ms)).filter(
                      W.user_id == user_id, W.media_type.in_(types), a_play(W), *_in(W.viewed_at, period))

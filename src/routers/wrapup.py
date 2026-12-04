@@ -286,7 +286,7 @@ def _warm_neighbours(user, scope: str, period: str, zone) -> None:
     are computed behind the page, one after another: after an update every
     stored wrap-up is rebuilt, and the click on "2026 in review" waited a
     second time (owner, 2026-12-04). Once per member and medium in half an
-    hour; facts still fresh are left alone."""
+    hour; facts the page would answer with at once are left alone."""
     from src.services.bg_tasks import track_task
     from src.services.wrapup_story import warm_periods
     key, now = (int(user.id), scope), datetime.utcnow()
@@ -304,9 +304,17 @@ def _warm_neighbours(user, scope: str, period: str, zone) -> None:
 
     async def run():
         from types import SimpleNamespace
+        from src.database.runner import run_read
+        from src.services.wrapup_facts import FACTS_VERSION
+        from src.services.wrapup_store import load
         who = SimpleNamespace(id=uid, is_admin=admin)
         for p in todo:
             try:
+                row = await run_read(load, uid, scope, p)
+                facts = row and row.get("facts")
+                if (facts and facts.get("facts_version") == FACTS_VERSION and row.get("facts_at")
+                        and datetime.utcnow() - row["facts_at"] < _STALE_OK):
+                    continue        # the page answers with these at once (stale_ok)
                 await current_facts(who, scope, p)
             except Exception as e:  # noqa: BLE001 - the member's own open computes it then
                 logger.debug("[wrapup] %s/%s not made ready: %s", scope, p, e)
@@ -424,7 +432,8 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
     from src.services.user_language import ui_language, user_language
 
     facts, row = await current_facts(user, scope, period, stale_ok=True)
-    _warm_neighbours(user, scope, period, await _zone(user))
+    zone = await _zone(user)
+    _warm_neighbours(user, scope, period, zone)
     story = row and row.get("story")
     # One medium without a story of its own: the all-media story's slides of
     # that medium (services/wrapup_story.slice_story) - written once, sliced.
@@ -445,7 +454,7 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
         # what is worth saying, ranked (services/wrapup_insights)
         "insights": mine(facts, lang=lang),
         "story": story,
-        "story_stale": bool(story) and story_moved(_period(scope, period, await _zone(user)), row, facts),
+        "story_stale": bool(story) and story_moved(_period(scope, period, zone), row, facts),
         # the language the story was written in, and the user's now: a
         # rewrite brings it into the new one
         "story_lang": (story or {}).get("lang"),

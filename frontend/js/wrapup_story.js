@@ -162,13 +162,18 @@ function _live(box, slide, url) {
     box.prepend(img);
     slide.classList.add('has-live');
   };
-  img.src = proxyImg(_wide(url));
+  // the large one not served (the proxy's size limit, a size TMDB does not
+  // cut for this picture): the phone's size rather than no picture
+  const big = _wide(url), small = _wide(url, 0);
+  img.onerror = () => { if (big !== small && !img.dataset.small) { img.dataset.small = '1'; img.src = proxyImg(small); } };
+  img.src = proxyImg(big);
 }
 /** A cover's address in the size a full slide needs: 780 wide on a phone,
- *  TMDB's original on a large screen - a 780 px poster across a desktop
- *  monitor was a smear (owner, 2026-12-04). Other hosts as they are. Pure. */
-export function _wide(url, px = (window.innerWidth || 0) * (window.devicePixelRatio || 1)) {
-  return String(url).replace(/\/t\/p\/w\d+\//, px > 1000 ? '/t/p/original/' : '/t/p/w780/');
+ *  1280 on a large screen - a 780 px poster across a desktop monitor was a
+ *  smear (owner, 2026-12-04). Not TMDB's original: several megabytes, past
+ *  what the image proxy passes. Other hosts as they are. Pure. */
+function _wide(url, px = (window.innerWidth || 0) * (window.devicePixelRatio || 1)) {
+  return String(url).replace(/\/t\/p\/w\d+\//, px > 1000 ? '/t/p/w1280/' : '/t/p/w780/');
 }
 
 // Computed values (a cover's colour, a stagger, the tap point) go the one

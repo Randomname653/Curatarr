@@ -54,10 +54,17 @@ def year_extras(db, W, ms, user_id: int, types, year: int, now: datetime) -> dic
     stands."""
     from sqlalchemy import func
     from src.services.wrapup_facts import a_play
+    from src.services.user_time import local_sql, to_utc, user_zone
     key = func.coalesce(W.series_title, W.title)
-    end = datetime(year + 1, 1, 1)
+    # Years, months and days on the member's own clock, as the wrap-up's own
+    # window is: counted in UTC, the hour before a Berlin New Year belonged
+    # to the old year here and to the new one on the page.
+    zone = user_zone(db, user_id)
+    end = to_utc(datetime(year + 1, 1, 1), zone)
+    first = db.query(func.min(W.viewed_at)).filter(W.user_id == user_id).scalar()
+    at = local_sql(W.viewed_at, zone, first, end) if first and first < end else W.viewed_at
     mine = (W.user_id == user_id, W.media_type.in_(types), a_play(W), W.viewed_at < end)
-    yr = func.strftime("%Y", W.viewed_at)
+    yr = func.strftime("%Y", at)
     per: dict = defaultdict(dict)                       # year -> {(title, medium): ms}
     for y, k, mt, v in db.query(yr, key, W.media_type, func.sum(ms)).filter(*mine).group_by(yr, key, W.media_type):
         if y and k and v:
@@ -100,9 +107,9 @@ def year_extras(db, W, ms, user_id: int, types, year: int, now: datetime) -> dic
     told = {(out["staying"]["title"], out["staying"]["media_type"])} if out.get("staying") else set()
 
     # ── inside the year: who was always there, what burned out ──────────────
-    start = datetime(year, 1, 1)
+    start = to_utc(datetime(year, 1, 1), zone)
     inside = (*mine, W.viewed_at >= start)
-    mo = func.strftime("%m", W.viewed_at)
+    mo = func.strftime("%m", at)
     months: dict = defaultdict(set)
     all_months = set()
     for m, k, mt in db.query(mo, key, W.media_type).filter(*inside).group_by(mo, key, W.media_type):
@@ -124,7 +131,7 @@ def year_extras(db, W, ms, user_id: int, types, year: int, now: datetime) -> dic
     pool = [kv for kv, v in ranked(year)[:OBSESSION_POOL] if _h(v) >= OBSESSION_MIN_HOURS and kv not in told]
     if pool:
         names = list({k for k, _mt in pool})
-        day = func.date(W.viewed_at)
+        day = func.date(at)
         days: dict = defaultdict(dict)
         for d, k, mt, v in (db.query(day, key, W.media_type, func.sum(ms))
                             .filter(*inside, W.series_title.in_(names) | (W.series_title.is_(None) & W.title.in_(names)))
