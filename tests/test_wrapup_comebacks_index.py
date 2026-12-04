@@ -35,10 +35,10 @@ with conn.get_db_session() as db:
              row(9007, "Regular", "movie", now - timedelta(days=40)),
              row(9008, "Regular", "movie", now - timedelta(days=2)),
              # just under / just over a year of silence before the week's first play
-             row(9009, "Edge Under", "movie", now - timedelta(days=364 + 2)),
-             row(9010, "Edge Under", "movie", now - timedelta(days=2)),
-             row(9011, "Edge Over", "movie", now - timedelta(days=366 + 2)),
-             row(9012, "Edge Over", "movie", now - timedelta(days=2)),
+             row(9009, "Edge Under", "anime", now - timedelta(days=364 + 2)),
+             row(9010, "Edge Under", "anime", now - timedelta(days=2)),
+             row(9011, "Edge Over", "anime", now - timedelta(days=366 + 2)),
+             row(9012, "Edge Over", "anime", now - timedelta(days=2)),
              # exactly a year: the latest first play of the week minus 365 days
              row(9013, "Edge Exact", "movie", now - timedelta(days=365 + 1)),
              row(9014, "Edge Exact", "movie", now - timedelta(days=1))]
@@ -62,6 +62,8 @@ check("a series comes back keyed by series_title", got.get("Old Show") == 899)
 check("a gap under a year is no comeback", "Recent Film" not in got)
 check("a title played the year before is no comeback", "Regular" not in got)
 check("364 days of silence is no comeback, 366 is", "Edge Under" not in got and got.get("Edge Over") == 366)
+check("one comeback per medium, the longest gap of each, what was watched first",
+      [(c["title"], c["media_type"]) for c in out] == [("Edge Over", "anime"), ("Old Show", "show"), ("Old Film", "movie")], out)
 
 stmt, params = next(s for s in statements if "max(watch_history.viewed_at)" in s[0])
 check("titles played within the year are not looked up at all",

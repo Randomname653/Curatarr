@@ -344,14 +344,22 @@ export function decades(e) {
   return `<svg class="wus-dec" viewBox="0 0 ${W} ${d.length * row}" role="img" aria-label="${th('story.decades_aria')}">${bars}</svg>`;
 }
 
-export function court(c) {
+export function court(c, gy = null) {
   if (!c) return '';
+  // what became of the decisions (services/wrapup_sections.aftermath): only
+  // what WAS played or came back - a keep that was not played is never said
+  const after = [
+    c.vindicated?.score != null ? th('story.court_vindicated', {title: c.vindicated.title, score: c.vindicated.score}) : '',
+    c.aftermath ? th('story.court_played', {n: c.aftermath.played, of: c.aftermath.kept}) : '',
+    gy?.returned >= 2 && gy?.deleted >= 5 ? th('story.court_returned', {n: gy.returned.toLocaleString(loc()), of: gy.deleted.toLocaleString(loc())}) : '',
+  ].filter(Boolean);
   const tot = Math.max(1, (c.won || 0) + (c.lost || 0));
   const bar = (n, cls, label) => `<div class="wus-ct-row"><span>${_s(label)}</span>
     <svg viewBox="0 0 100 8" class="wus-ct-bar" aria-hidden="true"><rect width="100" height="8" rx="4" class="wus-ct-bg"/>
     <rect width="${(100 * n / tot).toFixed(1)}" height="8" rx="4" class="${cls}"/></svg><b>${_s(n)}</b></div>`;
   return `<div class="wus-court">${bar(c.won || 0, 'wus-ct-you', t('story.court_won'))}${bar(c.lost || 0, 'wus-ct-cur', t('story.court_lost'))}
-    <div class="wus-ct-meta">${th('story.court_meta', {decided: c.decided ?? '', kept: c.kept ?? '', deleted: c.deleted ?? '', overrides: c.overrides ?? ''})}</div></div>`;
+    <div class="wus-ct-meta">${th('story.court_meta', {decided: c.decided ?? '', kept: c.kept ?? '', deleted: c.deleted ?? '', overrides: c.overrides ?? ''})}</div>
+    ${after.map(l => `<div class="wus-ct-meta">${l}</div>`).join('')}</div>`;
 }
 
 // Weekday names as the locale writes them, Monday = 0 (1 Jan 2024 was a Monday).
@@ -526,6 +534,32 @@ function _yearTops(r) {
   const names = [video?.title, tops.music?.title].filter(Boolean);
   return names.length ? names.join(' · ') : (r.top?.title || '');
 }
+/** One or two cards side by side as a slide (a contrast, or one fact alone);
+ *  null without a card. ``cards``: [{x: {title, media_type}, head, line}]. */
+function _vsSlide(f, cards, cls) {
+  cards = cards.filter(Boolean);
+  if (!cards.length) return null;
+  return {cls: `pair ${cls}`, title: cards[0].x.title, mt: cards[0].x.media_type,
+    art: _pos(f, cards[0].x.title, cards[0].x.media_type),
+    share: cards.map(c => `${c.head}: ${c.x.title}`).join(' · '),
+    html: cards.map(c => _vsCard(f, c.x, _s(c.head), c.line)).join('')};
+}
+// How two artists were listened to (facts music.depth): three songs over and
+// over against far into the catalogue. One alone where only one stands.
+function _depthSlide(f) {
+  const d = f.music?.depth || {};
+  const art = a => ({title: a.artist, media_type: 'music'});
+  return _vsSlide(f, [
+    d.loop && {x: art(d.loop), head: t('story.loop'), line: t('story.loop_line', {p: _pct(d.loop.loop_share), n: d.loop.listens})},
+    d.deep && {x: art(d.deep), head: t('story.deep'), line: t('story.deep_line', {n: d.deep.songs})}], 'depth');
+}
+// Back after a year or more (facts comebacks: one per medium, what was
+// watched first). Two at most: a slide, not a list.
+function _comebackSlide(f) {
+  const gap = days => (days >= 730 ? t('story.gap_years', {n: Math.floor(days / 365)}) : t('story.gap_year'));
+  return _vsSlide(f, (f.comebacks || []).filter(c => c.media_type).slice(0, 2).map(c => (
+    {x: {title: c.title, media_type: c.media_type}, head: t('story.comeback'), line: gap(c.gap_days)})), 'comeback');
+}
 function _yearSlides(f) {
   const y = f.extras?.years || {}, out = [];
   const rows = (y.by_year || []).slice(-6);
@@ -690,6 +724,7 @@ function build(d) {
   if (months) out.push(months);
   for (const sl of _yearSlides(f)) out.push(sl);
   for (const sl of _soundSlides(f)) out.push(sl);
+  for (const sl of [_depthSlide(f), _comebackSlide(f)]) if (sl) out.push(sl);
   if (tp.by_day_h && Object.keys(tp.by_day_h).length >= 5) {
     const bd = tp.biggest_day || {};
     out.push({cls: 'rhythm', share: t('story.rhythm_share', {n: tp.active_days, run: tp.longest_streak_days}),
@@ -723,7 +758,7 @@ function build(d) {
       private: !!c.private}));
   for (const sl of slides) {
     let visual = '';
-    if (sl.beat === 'court') visual = court(f.court);
+    if (sl.beat === 'court') visual = court(f.court, f.curatarr?.graveyard);
     else if (sl.beat === 'decades') visual = decades(f.eras);
     else if (sl.beat === 'balance' && f.velocity) visual = balance(f.velocity);
     const ref = (sl.item_refs || []).map(r => s?.refs?.[r]).find(Boolean);

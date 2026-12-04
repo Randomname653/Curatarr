@@ -93,9 +93,11 @@ def poster_wants(facts: dict) -> dict:
     d = cu.get("dust_collector") or {}
     add(d.get("title"), d.get("media_type"), d.get("tmdb_id"))
     for c in facts.get("comebacks") or []:
-        for t in facts.get("top") or []:
-            if t["title"] == c["title"]:
-                add(c["title"], t["media_type"], t.get("tmdb_id"))
+        add(c.get("title"), c.get("media_type"))
+    v = (facts.get("court") or {}).get("vindicated") or {}
+    add(v.get("title"), v.get("media_type"))
+    for x in ((facts.get("music") or {}).get("depth") or {}).values():
+        add(x.get("artist"), "music")
     return dict(list(want.items())[:_POSTER_MAX])
 
 

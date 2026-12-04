@@ -77,7 +77,9 @@ _ELIGIBLE_HOURS = 3
 #     series' own late plays, the comfort genre among what was watched. Every
 #     stored period is built once more, and from then on carries its watermark.
 # 21: a year and a season run from the member's own midnight, not UTC's.
-FACTS_VERSION = 21
+# 22: comebacks one per medium; the court's returned titles and what became of
+#     a keep; how an artist is listened to (deep cuts against loops).
+FACTS_VERSION = 22
 
 
 @dataclass(frozen=True)
@@ -752,14 +754,17 @@ def _discovery(db, W, user_id, period, types, titles) -> dict:
 def _comebacks(db, W, user_id, period, types) -> list:
     """Titles (artists, for music) back this period after at least a year of
     silence — Apple Replay's Comebacks. The gap runs from the last play before
-    the period to the first play inside it."""
+    the period to the first play inside it. One per medium, the longest gap
+    of each, what was watched before what was heard: by the gap alone the
+    three longest were always artists from a decade of imported listening,
+    and no film or series ever came back."""
     from sqlalchemy import func
     if period.key == "all":
         return []
     key = func.coalesce(W.series_title, W.title)
-    inside = {k: v for k, v in db.query(key, func.min(W.viewed_at)).filter(
+    inside = {(k, mt): v for k, mt, v in db.query(key, W.media_type, func.min(W.viewed_at)).filter(
         W.user_id == user_id, W.media_type.in_(types), a_play(W),
-        W.viewed_at >= period.start, W.viewed_at < period.end).group_by(key).all() if k}
+        W.viewed_at >= period.start, W.viewed_at < period.end).group_by(key, W.media_type).all() if k}
     if not inside:
         return []
     # A title played inside the year before the latest first play cannot have a
@@ -767,23 +772,26 @@ def _comebacks(db, W, user_id, period, types) -> list:
     # the max() look-up below only walks the history of the few that remain
     # (an artist the member plays all the time has thousands of earlier plays).
     cutoff = max(inside.values()) - timedelta(days=_COMEBACK_GAP_DAYS)
-    recent = {k for (k,) in db.query(key).filter(
+    recent = {(k, mt) for k, mt in db.query(key, W.media_type).filter(
         W.user_id == user_id, W.media_type.in_(types),
         # strictly after: a play exactly a year before is still a comeback
         W.viewed_at > cutoff, W.viewed_at < period.start).distinct()}
-    names = [k for k in inside if k not in recent]
-    out = []
+    names = sorted({k for (k, mt) in inside if (k, mt) not in recent})
+    best: dict = {}
     for i in range(0, len(names), 500):
-        for k, last in db.query(key, func.max(W.viewed_at)).filter(
+        for k, mt, last in db.query(key, W.media_type, func.max(W.viewed_at)).filter(
                 W.user_id == user_id, W.media_type.in_(types), W.viewed_at < period.start,
                 # Spelled out so ix_wh_series_title / ix_wh_title serve it:
                 # ``coalesce(...) IN`` walks every earlier play of the user.
                 W.series_title.in_(names[i:i + 500]) |
-                (W.series_title.is_(None) & W.title.in_(names[i:i + 500]))).group_by(key):
-            gap = (inside[k] - last).days
-            if gap >= _COMEBACK_GAP_DAYS:
-                out.append({"title": k, "gap_days": gap})
-    return sorted(out, key=lambda c: -c["gap_days"])[:3]
+                (W.series_title.is_(None) & W.title.in_(names[i:i + 500]))).group_by(key, W.media_type):
+            if (k, mt) not in inside or (k, mt) in recent:
+                continue
+            gap = (inside[(k, mt)] - last).days
+            if gap >= _COMEBACK_GAP_DAYS and gap > best.get(mt, ("", 0))[1]:
+                best[mt] = (k, gap)
+    order = [m for m in ("anime", "show", "movie", "music") if m in best]
+    return [{"title": best[m][0], "gap_days": best[m][1], "media_type": m} for m in order]
 
 
 def _video_rows(db, W, user_id, period, video_types) -> list:
@@ -1088,7 +1096,73 @@ def _music(db, W, ms, user_id, base, period, local=None) -> dict:
                             "plays": int(rep[3])}
     if fav and fav[0]:
         out["best_rated_artist"] = fav[0]
+    depth = _depth(db, W, mb)
+    if depth:
+        out["depth"] = depth
     return out
+
+
+# How an artist is listened to: three songs over and over, or far into the
+# catalogue. Said of two of the member's own artists side by side, never as a
+# label for the listener: over tens of thousands of plays every such share
+# drifts to the middle, and a household has nobody to compare a listener
+# with. The guard rails: an artist with few songs heard cannot "loop" (three
+# of five songs is arithmetic), the two must lie far apart, and one side
+# stands alone only where it is extreme. A listener who hears everybody
+# widely gets no loop - the thresholds are not lowered to find one.
+DEPTH_TOP = 10              # the most heard artists are looked at
+DEPTH_MIN_LISTENS = 40
+DEPTH_MIN_SONGS = 8
+LOOP_SHARE = 0.6            # of an artist's listens on their three most heard songs
+DEEP_SHARE = 0.25
+DEEP_MIN_SONGS = 25
+DEEP_ONE_SONG_MAX = 0.06    # no single song may carry a "deep" artist
+DEPTH_GAP = 0.35            # between the two, for the pair
+LOOP_ALONE = 0.8
+DEEP_ALONE_SONGS = 60
+_NO_ARTIST = {"various artists", "various", "va", "soundtrack", "original soundtrack", "unknown artist"}
+_SONG_VERSION = re.compile(
+    r"\s*[-(\[]\s*(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?\s*[)\]]?\s*$"
+    r"|\s*-\s*\d{4}\s+(?:mix|remaster|version)\s*$", re.I)
+
+
+def song_name(title: Optional[str]) -> str:
+    """A song by its name without a remaster's suffix ("- Remastered 2011",
+    "(2009 Remaster)"): the import and the files' tags write one song two
+    ways, which split its plays and counted it twice. A live take, an
+    acoustic one and a remix stay songs of their own. Pure."""
+    return _SONG_VERSION.sub("", title or "").strip().lower()
+
+
+def _depth(db, W, mb) -> dict:
+    """{"loop"?, "deep"?} as the note above says; {} where neither stands."""
+    from sqlalchemy import case, func
+    heard = func.sum(case((W.completed == True, 1), else_=0))      # noqa: E712
+    by: dict = defaultdict(Counter)
+    for artist, title, n in (db.query(W.series_title, W.title, heard)
+                             .filter(*mb, W.series_title.isnot(None))
+                             .group_by(W.series_title, W.title).having(heard > 0)):
+        if artist.strip().lower() not in _NO_ARTIST:
+            by[artist][song_name(title)] += int(n)
+    cands = []
+    for artist, songs in sorted(by.items(), key=lambda kv: -sum(kv[1].values()))[:DEPTH_TOP]:
+        listens, counts = sum(songs.values()), sorted(songs.values(), reverse=True)
+        if listens >= DEPTH_MIN_LISTENS and len(counts) >= DEPTH_MIN_SONGS:
+            cands.append({"artist": artist, "listens": listens, "songs": len(counts),
+                          "loop_share": round(sum(counts[:3]) / listens, 2), "one": counts[0] / listens})
+    loop = max((c for c in cands if c["loop_share"] >= LOOP_SHARE), key=lambda c: c["loop_share"], default=None)
+    deep = min((c for c in cands if c["loop_share"] <= DEEP_SHARE and c["songs"] >= DEEP_MIN_SONGS
+                and c["one"] <= DEEP_ONE_SONG_MAX), key=lambda c: (c["loop_share"], -c["songs"]), default=None)
+
+    def show(c):
+        return {k: v for k, v in c.items() if k != "one"}
+    if loop and deep and loop["loop_share"] - deep["loop_share"] >= DEPTH_GAP:
+        return {"loop": show(loop), "deep": show(deep)}
+    if loop and loop["loop_share"] >= LOOP_ALONE:
+        return {"loop": show(loop)}
+    if deep and deep["songs"] >= DEEP_ALONE_SONGS:
+        return {"deep": show(deep)}
+    return {}
 
 
 def _extras(db, W, ms, base, user_id: int, types, titles: list) -> dict:
@@ -1320,6 +1394,8 @@ def _curatarr_angle(db, user_id, period, scope, types, is_admin) -> dict:
         out["graveyard"] = {
             "deleted": len(dels),
             "gb_freed": round(sum(d.storage_mb or 0 for d in dels) / 1024, 1),
+            # deleted in the period and in the library again before its end
+            "returned": sum(1 for d in dels if d.returned_at and d.returned_at < period.end),
             "biggest": {"title": biggest.title, "gb": round((biggest.storage_mb or 0) / 1024, 1),
                         "media_type": biggest.category, "poster": biggest.poster_url},
         }
