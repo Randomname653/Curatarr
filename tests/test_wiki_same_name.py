@@ -127,4 +127,25 @@ check("a fragment in the article name itself works the same", "storm" in got and
 check("a fragment the article has no heading for keeps the whole article",
       "courier" in (run("Iron Lattice", "anime", imdb_id="tt0000003") or ""))
 
+# ...and the significance read hands its distiller the same section
+prompts = []
+
+
+class _Ollama:
+    def __init__(self, *a, **k): pass
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+
+    async def post(self, url, json=None):
+        prompts.append(json["messages"][0]["content"])
+        return _Resp({"message": {"content": "NONE"}})
+
+
+_Resp.status_code = 200
+me.ollama_client = _Ollama
+asyncio.run(me.fetch_significance("Copper Sky", "anime", imdb_id="tt0000001"))
+check("the significance distiller reads the series' section, not its siblings'",
+      len(prompts) == 1 and "courier finds a map" in prompts[0] and "storm" not in prompts[0],
+      prompts[-1][-300:] if prompts else prompts)
+
 check.done()
