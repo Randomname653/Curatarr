@@ -385,6 +385,12 @@ Condensed release history, newest first.
   in the access log), with the helpers only they used (#442).
 - Removed unused imports, variables, four JS symbols and about 25 CSS rules, and documented
   `scripts/nas_rambench.py` among the command-line helpers (#443).
+- **Fixed:** the Wrap-Up after a restart or an update. Its music, the media server's answers and
+  the openings are kept on disk instead of in memory only, so a story opens ready and with sound
+  instead of resolving its music while it plays. A click on a period that is already being
+  computed waits for that computation instead of starting a second one beside it, and an
+  artist's picture behind a slide is fetched large instead of as a blurred thumbnail. A music
+  library without a song index no longer looks for it once per song.
 
 ---
 

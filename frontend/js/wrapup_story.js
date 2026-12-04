@@ -171,9 +171,16 @@ function _live(box, slide, url) {
 /** A cover's address in the size a full slide needs: 780 wide on a phone,
  *  1280 on a large screen - a 780 px poster across a desktop monitor was a
  *  smear (owner, 2026-12-04). Not TMDB's original: several megabytes, past
- *  what the image proxy passes. Other hosts as they are. Pure. */
+ *  what the image proxy passes. An artist's Deezer picture comes as the
+ *  card's 250 px square (picture_medium) and was a blur behind a slide: 500
+ *  on a phone, 1000 (picture_xl) on a large screen. Other hosts as they
+ *  are. Pure. */
 function _wide(url, px = (window.innerWidth || 0) * (window.devicePixelRatio || 1)) {
-  return String(url).replace(/\/t\/p\/w\d+\//, px > 1000 ? '/t/p/w1280/' : '/t/p/w780/');
+  const u = String(url);
+  if (/^https:\/\/[a-z0-9-]+\.dzcdn\.net\//.test(u)) {
+    return u.replace(/\/\d+x\d+-/, px > 1000 ? '/1000x1000-' : '/500x500-');
+  }
+  return u.replace(/\/t\/p\/w\d+\//, px > 1000 ? '/t/p/w1280/' : '/t/p/w780/');
 }
 
 // Computed values (a cover's colour, a stagger, the tap point) go the one

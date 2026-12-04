@@ -13,8 +13,8 @@
 Only ids leave: the AniList id to animethemes and AniList, the TMDB id to
 TMDB, a file's name to animethemes' CDN. No title, no member, no history.
 Each is a switch (settings WRAPUP_OPENINGS, WRAPUP_CHARACTERS); off, nothing
-is asked. Answers are kept for a day (none for an hour), so a story opened
-again asks nothing. Never raises: a source that is away leaves the slide in
+is asked. Answers are kept for a week (none for an hour), across restarts
+(services/wrapup_kept), so a story opened again asks nothing. Never raises: a source that is away leaves the slide in
 its colours.
 """
 from __future__ import annotations
@@ -36,19 +36,26 @@ TMDB_API = "https://api.themoviedb.org/3"
 # The only addresses a stream or an image may come from.
 OPENING_URL = re.compile(r"https://v[.]animethemes[.]moe/[A-Za-z0-9_.-]+[.]webm")
 CHARACTER_IMG = re.compile(r"https://s4[.]anilist[.]co/file/anilistcdn/character/[a-z]+/[A-Za-z0-9_.-]+")
-_TTL_S, _MISS_TTL_S = 24 * 3600, 3600
+_TTL_S, _MISS_TTL_S = 7 * 86400, 3600
 _cache: dict = {}
 
 
-def _kept(key):
+async def _kept(key):
+    from src.services import wrapup_kept
     hit = _cache.get(key)
+    if hit is None:
+        disk = await wrapup_kept.load("openings", key)
+        if disk:
+            hit = _cache[key] = (time.monotonic() - disk[0], disk[1])
     if hit and time.monotonic() - hit[0] < (_TTL_S if hit[1] else _MISS_TTL_S):
         return True, hit[1]
     return False, None
 
 
-def _keep(key, value):
+async def _keep(key, value):
+    from src.services import wrapup_kept
     _cache[key] = (time.monotonic(), value)
+    await wrapup_kept.store("openings", key, value, _TTL_S if value else _MISS_TTL_S)
     return value
 
 
@@ -98,11 +105,11 @@ async def season_entry(anilist_id: int, season: int, client: Optional[httpx.Asyn
     first season's id the chain is walked ``season - 1`` steps over series
     (films and OVAs in between are no season). The id it reached - the
     first season's when the chain ends early or cannot be asked. Sends: the
-    AniList id. Kept a day."""
+    AniList id. Kept a week."""
     aid = int(anilist_id)
     for _ in range(max(0, int(season or 1) - 1)):
         key = ("sequel", aid)
-        known, nxt = _kept(key)
+        known, nxt = await _kept(key)
         if not known:
             query = ("query ($id: Int) { Media(id: $id) { relations { edges { relationType(version: 2) "
                      "node { id type format } } } } }")       # fields checked live, 2026-12-04
@@ -115,7 +122,7 @@ async def season_entry(anilist_id: int, season: int, client: Optional[httpx.Asyn
                 nxt = next((int(e["node"]["id"]) for e in edges
                             if e.get("relationType") == "SEQUEL" and (e.get("node") or {}).get("type") == "ANIME"
                             and (e.get("node") or {}).get("format") in SEASON_FORMATS), None)
-                _keep(key, nxt)
+                await _keep(key, nxt)
             except Exception as e:   # noqa: BLE001 - AniList is away: the first season's opening
                 logger.debug("[wrapup-openings] AniList sequel of %s: %s", aid, e)
                 return int(anilist_id)
@@ -140,7 +147,7 @@ async def opening(anilist_id: int, client: Optional[httpx.AsyncClient] = None,
     None. Sends: the AniList id. The anime's themes are kept, so another
     episode asks nothing."""
     key = ("op", int(anilist_id))
-    known, value = _kept(key)
+    known, value = await _kept(key)
     if known:
         return pick_video(value, episode)
     # fields as animethemes' schema names them (introspected 2026-12-03)
@@ -151,7 +158,7 @@ async def opening(anilist_id: int, client: Optional[httpx.AsyncClient] = None,
         anime = (((r or {}).get("data") or {}).get("filterAnimeByExternalSite") or [None])[0] or {}
         themes = anime.get("themes") or []
         # kept only when there is an opening to play: a miss is asked again sooner
-        return pick_video(_keep(key, themes if pick_video(themes) else None), episode)
+        return pick_video(await _keep(key, themes if pick_video(themes) else None), episode)
     except Exception as e:   # noqa: BLE001 - away: no opening, the theme song plays
         logger.debug("[wrapup-openings] animethemes for %s: %s", anilist_id, e)
         return None
@@ -161,7 +168,7 @@ async def characters(anilist_id: int, n: int = 5, client: Optional[httpx.AsyncCl
     """The anime's main characters, most loved first, as AniList draws them:
     [{"name", "image"}]. Sends: the AniList id."""
     key = ("chars", int(anilist_id))
-    known, value = _kept(key)
+    known, value = await _kept(key)
     if known:
         return value or []
     query = ("query ($id: Int) { Media(id: $id) { characters(role: MAIN, sort: FAVOURITES_DESC, perPage: 8) "
@@ -175,7 +182,7 @@ async def characters(anilist_id: int, n: int = 5, client: Optional[httpx.AsyncCl
         out = [{"name": (nd.get("name") or {}).get("full") or "", "image": (nd.get("image") or {}).get("large")}
                for nd in nodes if CHARACTER_IMG.fullmatch((nd.get("image") or {}).get("large") or "")
                and "default" not in ((nd.get("image") or {}).get("large") or "")][:n]
-        return _keep(key, out)
+        return await _keep(key, out)
     except Exception as e:   # noqa: BLE001 - no characters: the slide keeps its colours
         logger.debug("[wrapup-openings] AniList characters for %s: %s", anilist_id, e)
         return []
@@ -189,7 +196,7 @@ async def stills(tmdb_id: int, kind: str, n: int = 5, client: Optional[httpx.Asy
     if not key_ or kind not in ("movie", "tv"):
         return []
     key = ("stills", kind, int(tmdb_id))
-    known, value = _kept(key)
+    known, value = await _kept(key)
     if known:
         return value or []
     try:
@@ -198,7 +205,7 @@ async def stills(tmdb_id: int, kind: str, n: int = 5, client: Optional[httpx.Asy
         rows = sorted((r or {}).get("backdrops") or [], key=lambda b: -(b.get("vote_average") or 0))
         out = [f"https://image.tmdb.org/t/p/w780{b['file_path']}" for b in rows
                if re.fullmatch(r"/[A-Za-z0-9]+[.](jpg|png)", b.get("file_path") or "")][:n]
-        return _keep(key, out)
+        return await _keep(key, out)
     except Exception as e:   # noqa: BLE001 - no stills: the slide keeps its colours
         logger.debug("[wrapup-openings] TMDB stills for %s/%s: %s", kind, tmdb_id, e)
         return []

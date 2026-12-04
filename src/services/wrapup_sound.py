@@ -40,7 +40,10 @@ logger = logging.getLogger(__name__)
 CLIP_S = 20                         # the window searched for the loudest part
 MIN_TAIL_S = 45                     # what is left of the song from where it starts, at least
 LINK_TTL_S = 2 * 3600
-_RESOLVED_TTL_S = 6 * 3600
+# A day and a bit: the nightly pass asks the server again for what it
+# resolved the night before. Kept on disk too (services/wrapup_kept), so a
+# restart does not leave every slide to ask while it plays.
+_RESOLVED_TTL_S = 26 * 3600
 _MAX_TRACKS = 40
 _MAX_SHOWS = 12
 _MAX_FILMS = 8
@@ -154,7 +157,9 @@ def library_songs() -> dict:
     most played songs point to ids the server no longer has, even by
     their newest play. The index
     names the id of today. {} without an index. Kept ten minutes. Blocking."""
-    if _library["songs"] and time.monotonic() - _library["at"] < _LIBRARY_TTL_S:
+    # {} (no index: Jellyfin, a fresh install) is kept as well: asked again
+    # for every song, a year's music opened the index 27,834 times (~50 s)
+    if _library["at"] and time.monotonic() - _library["at"] < _LIBRARY_TTL_S:
         return _library["songs"]
     songs: dict = {}
     try:
@@ -441,9 +446,15 @@ def _profile_ids(db, items: list) -> dict:
 async def _resolve_one(adapter, client, kind: str, key: str, failed: Optional[list] = None) -> Optional[dict]:
     """{"path", "start"} for one item, kept for hours, or None. A request
     that failed is told in ``failed`` and not kept."""
-    hit = _resolved.get((adapter.kind, kind, key))
+    from src.services import wrapup_kept
+    mem = (adapter.kind, kind, key)
+    hit = _resolved.get(mem)
     if hit and time.monotonic() - hit[0] < _RESOLVED_TTL_S:
         return hit[1]
+    kept = await wrapup_kept.load("resolved", mem)
+    if kept and kept[0] < _RESOLVED_TTL_S:
+        _resolved[mem] = (time.monotonic() - kept[0], kept[1])
+        return kept[1]
     try:
         if kind == "trailer":
             raw = await adapter.video_trailer(client, key)
@@ -466,7 +477,8 @@ async def _resolve_one(adapter, client, kind: str, key: str, failed: Optional[li
         if failed is not None:
             failed.append(f"{type(e).__name__}: {e}"[:200])
         return None
-    _resolved[(adapter.kind, kind, key)] = (time.monotonic(), entry or None)
+    _resolved[mem] = (time.monotonic(), entry or None)
+    await wrapup_kept.store("resolved", mem, entry or None, _RESOLVED_TTL_S)
     return entry or None
 
 
@@ -629,21 +641,30 @@ async def resolve(picks: dict, adapter=None) -> dict:
 # custodian's nightly pass (wrapup_story.pregenerate_all -> warm) resolves
 # the ones a member is likely to open, so the first tap finds it ready. A
 # plan with a failed request is not kept: a fixed server or key shows at
-# the next open.
-PLAN_TTL_S = 26 * 3600         # the nightly pass refreshes it
+# the next open. Kept on disk too (services/wrapup_kept): in memory only, a
+# restart or deploy dropped every plan until the next nightly pass, and the
+# story resolved its music while it played (owner, 2026-12-04).
+PLAN_TTL_S = 3 * 86400         # the nightly pass replaces it; a night missed still opens ready
 _plans: dict = {}
 
 
 async def plan_for(user_id: int, scope: str, period: str, fresh: bool = False) -> dict:
     """The resolved soundtrack (resolve) of one member's period, kept."""
     from src.database.runner import run_read
+    from src.services import wrapup_kept
     key = (int(user_id), scope, period)
-    hit = _plans.get(key)
-    if hit and not fresh and time.monotonic() - hit[0] < PLAN_TTL_S:
-        return hit[1]
+    if not fresh:
+        hit = _plans.get(key)
+        if hit and time.monotonic() - hit[0] < PLAN_TTL_S:
+            return hit[1]
+        kept = await wrapup_kept.load("plan", key)
+        if kept and kept[0] < PLAN_TTL_S and isinstance(kept[1], dict):
+            _plans[key] = (time.monotonic() - kept[0], kept[1])
+            return kept[1]
     sound = await resolve(await run_read(pick, user_id, scope, period))
     if sound.get("complete"):
         _plans[key] = (time.monotonic(), sound)
+        await wrapup_kept.store("plan", key, sound, PLAN_TTL_S)
     return sound
 
 
