@@ -13,6 +13,7 @@ itself failed. Each check fails on the code before this change:
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
+import httpx
 import sys
 from pathlib import Path
 
@@ -70,7 +71,7 @@ finally:
 # ── 2. curator principles: a broken yield gate skips the call ───────────────
 print("curator principles yield gate")
 _orig_wait = llm_priority.curator_start
-_orig_cp_client = cp.httpx.AsyncClient
+_orig_cp_client = httpx.AsyncClient
 posted = []
 
 
@@ -86,7 +87,7 @@ class _Recorder:
 
 try:
     llm_priority.curator_start = _broken_wait
-    cp.httpx.AsyncClient = _Recorder
+    httpx.AsyncClient = _Recorder
     err = None
     try:
         asyncio.run(cp._curator_json("sys", "user", {"type": "object"}))
@@ -97,7 +98,7 @@ try:
           isinstance(err, RuntimeError))
 finally:
     llm_priority.curator_start = _orig_wait
-    cp.httpx.AsyncClient = _orig_cp_client
+    httpx.AsyncClient = _orig_cp_client
 
 
 check.done()

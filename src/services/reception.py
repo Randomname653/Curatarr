@@ -650,7 +650,7 @@ async def run_reception_backfill(limit: int = 40, task=None) -> dict:
     ``task`` = the custodian's Activity card; per-title progress goes there."""
     import json as _json
     from datetime import datetime
-    from src.cache.metadata_cache import MetadataCache, write_fields
+    from src.cache.metadata_cache import MetadataCache
     from src.services.llm_priority import make_room_for_summarizer
 
     def _gaming() -> bool:

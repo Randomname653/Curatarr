@@ -133,8 +133,6 @@ const STREAM_IDLE_MS = 45_000;
 const STREAM_HEADERS_MS = 300_000;
 let _stream = null;                       // { ctrl, threadId }
 
-export const isStreaming = () => !!_stream;
-
 // The thread the next turn (or the running one) lives on. The server names
 // it in each stream's first frame; between streams it is derived from the
 // discuss context exactly as chat.py's _thread_id_for does.

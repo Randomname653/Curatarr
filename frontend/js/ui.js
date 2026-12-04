@@ -7,7 +7,6 @@ export const API = '';
 // Moved state.pendingDiscussContext to state
 // Moved state.currentUser to state
 // Moved state.pollInterval to state
-let lastJobId = null;
 // Moved state.libraryCfg to state
 // Moved setupData to state
 // Moved state.setupStep to state
@@ -243,7 +242,6 @@ export function toast(text, kind = 'info', opts = {}) {
   stack.appendChild(el);
   return el;
 }
-const showToast = toast;
 
 // openModal({title, body, foot, size: 'narrow'|'wide', danger, onClose}) → {el, close}
 // One layer: opening a second modal replaces the first. Escape, the backdrop

@@ -19,7 +19,6 @@ is the population every one of these sources actually applies to.
 import asyncio
 import json
 import logging
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402

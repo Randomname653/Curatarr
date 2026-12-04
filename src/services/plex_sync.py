@@ -10,7 +10,7 @@ import asyncio
 import calendar
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Optional
 
 import httpx
@@ -42,8 +42,7 @@ _WRITE_BATCH = 2000
 from src.services.task_monitor import task_monitor, TaskStatus
 from src.services.episodic_memory import retrieve_memories, format_memories_for_context
 from src.services.llm_utils import (
-    strip_think_tags, ollama_options, curator_options,
-    detect_user_language, language_directive,
+    strip_think_tags, detect_user_language, language_directive,
 )
 from src.services.http_client import tls_context
 from src.services.library_ledger import note_arrival, persist_ledger
@@ -748,7 +747,6 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
             # Resolve name strings in local_account_map to actual User objects
             # accountID=1 is always the local server owner → map to admin
             admin_user = next((u for u in users if u.is_admin), users[0] if users else None)
-            single_user = users[0] if len(users) == 1 else None
             resolved_account_map: dict = {}
             for local_id, name in local_account_map.items():
                 if local_id == "1":
@@ -2404,8 +2402,6 @@ async def _generate_taste_summary(
     themes_str = ", ".join(themes or [])
     moods_str  = ", ".join(moods or [])
     type_label = TYPE_LABELS.get(media_type, media_type)
-
-    noun = "tracks/artists" if media_type == "music" else "titles/series" if media_type in ("show","anime") else "films"
 
     # Build aversion context strings
     aversion_str = ", ".join(list((genre_aversion or {}).keys())[:8]) or "None detected"

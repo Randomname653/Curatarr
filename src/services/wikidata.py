@@ -25,7 +25,6 @@ User-Agent and we send one.
 """
 import asyncio
 import hashlib
-import json
 import logging
 import re
 import urllib.parse

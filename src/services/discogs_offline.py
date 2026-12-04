@@ -17,7 +17,6 @@ clients, so this module never retries aggressively.
 from __future__ import annotations
 
 import asyncio
-import gzip
 import json
 import logging
 import re

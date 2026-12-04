@@ -869,7 +869,6 @@ _PROFILE_SCHEMA = {
 
 
 async def _call_summarizer(prompt: str) -> Optional[dict]:
-    import httpx
     from src.services.llm_utils import ollama_options, parse_llm_json
     model = getattr(settings, "SUMMARIZER_MODEL", None) or settings.BASE_SUMMARIZER_MODEL
     try:

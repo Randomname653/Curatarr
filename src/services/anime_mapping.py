@@ -18,7 +18,6 @@ import logging
 import sqlite3
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Optional
 
 import httpx

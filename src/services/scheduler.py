@@ -484,8 +484,6 @@ async def _startup_check():
         from src.database.connection import get_db_session
         from src.database.models import User, CachedRecommendation
         from src.database.runner import run_read
-        from src.services.app_state import get_state
-        from datetime import datetime, timedelta
 
         def _admin_recs():
             with get_db_session() as db:
@@ -1200,7 +1198,6 @@ async def job_source_upgrade():
     """
     logger.info("[scheduler] Starting source-upgrade pass (Phase 2 #41)")
     from src.services.task_monitor import task_monitor
-    from src.services.app_state import get_state
     from src.services.process_monitor import is_game_running
 
     task = task_monitor.create(name="Source Upgrade", category="enrichment")
@@ -1397,7 +1394,6 @@ _VACUUM_BUSY_FLAGS = ("enrichment_running", "music_pipeline_running",
 
 def _free_page_ratio(path: str) -> float:
     """freelist_count / page_count of one SQLite file (read-only)."""
-    import sqlite3
     conn = sqlite_connect(f"file:{path}?mode=ro", uri=True, timeout=10)
     try:
         pages = conn.execute("PRAGMA page_count").fetchone()[0] or 0
@@ -1533,7 +1529,6 @@ def _snapshot_sqlite(db_path: str, dest: str) -> bool:
     """Blocking online backup of *db_path* into *dest*, then a quick_check of
     the copy. True when the snapshot is sound. Runs in a worker thread —
     ``backup()`` in one step copies every page before returning."""
-    import sqlite3
     # Online backup: page-by-page snapshot of the live DB (handles WAL).
     src = sqlite_connect(db_path, timeout=60)
     dst = sqlite_connect(dest)
@@ -1820,7 +1815,7 @@ async def _cache_recommendations(user_id: int):
         )
         from src.routers.recommendations import _fetch_arr_unwatched, fetch_rec_art
         from src.database.connection import get_db_session
-        from src.database.models import CachedRecommendation, User
+        from src.database.models import User
         from src.services.app_state import set_state
         from src.services.task_monitor import task_monitor
         from src.database.runner import run_read, run_write

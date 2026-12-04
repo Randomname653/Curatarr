@@ -12,6 +12,7 @@ import _harness  # noqa: F401,I001 - first: temp stores
 
 
 import asyncio
+import httpx
 import datetime as dt
 import pathlib
 
@@ -112,9 +113,9 @@ def test_the_gate_drops_duplicate_forms_missing_facts_and_repeated_openings():
     _FakeClient.payload = _json.dumps(batch)
     _FakeSession.added = []
 
-    orig_client, orig_session = cs.httpx.AsyncClient, cs.get_db_session
+    orig_client, orig_session = httpx.AsyncClient, cs.get_db_session
     orig_facts = cs.collect_facts
-    cs.httpx.AsyncClient = _FakeClient
+    httpx.AsyncClient = _FakeClient
     cs.get_db_session = lambda: _FakeSession(rows=[])
     cs.collect_facts = lambda uid, now=None, zone=None: [
         {"kind": "stalled_series", "title": "Vinland Saga"},
@@ -122,7 +123,7 @@ def test_the_gate_drops_duplicate_forms_missing_facts_and_repeated_openings():
     try:
         inserted = asyncio.run(cs.generate_starters(1))
     finally:
-        cs.httpx.AsyncClient = orig_client
+        httpx.AsyncClient = orig_client
         cs.get_db_session = orig_session
         cs.collect_facts = orig_facts
 
@@ -137,9 +138,9 @@ def test_the_gate_drops_duplicate_forms_missing_facts_and_repeated_openings():
 def test_an_unparseable_batch_inserts_nothing():
     _FakeClient.payload = "I would rather chat about this in prose."
     _FakeSession.added = []
-    orig_client, orig_session = cs.httpx.AsyncClient, cs.get_db_session
+    orig_client, orig_session = httpx.AsyncClient, cs.get_db_session
     orig_facts = cs.collect_facts
-    cs.httpx.AsyncClient = _FakeClient
+    httpx.AsyncClient = _FakeClient
     cs.get_db_session = lambda: _FakeSession(rows=[])
     cs.collect_facts = lambda uid, now=None, zone=None: [
         {"kind": "last_watched", "title": "X"}, {"kind": "now"}]
@@ -147,7 +148,7 @@ def test_an_unparseable_batch_inserts_nothing():
         assert asyncio.run(cs.generate_starters(1)) == 0
         assert _FakeSession.added == []
     finally:
-        cs.httpx.AsyncClient = orig_client
+        httpx.AsyncClient = orig_client
         cs.get_db_session = orig_session
         cs.collect_facts = orig_facts
 
@@ -186,9 +187,9 @@ def test_the_gate_scopes_day_named_openers_to_their_day():
     ]
     _FakeClient.payload = _json.dumps(batch)
     _FakeSession.added = []
-    orig_client, orig_session = cs.httpx.AsyncClient, cs.get_db_session
+    orig_client, orig_session = httpx.AsyncClient, cs.get_db_session
     orig_facts = cs.collect_facts
-    cs.httpx.AsyncClient = _FakeClient
+    httpx.AsyncClient = _FakeClient
     cs.get_db_session = lambda: _FakeSession(rows=[])
     cs.collect_facts = lambda uid, now=None, zone=None: [
         {"kind": "stalled_series", "title": "X"},
@@ -196,7 +197,7 @@ def test_the_gate_scopes_day_named_openers_to_their_day():
     try:
         inserted = asyncio.run(cs.generate_starters(1))
     finally:
-        cs.httpx.AsyncClient = orig_client
+        httpx.AsyncClient = orig_client
         cs.get_db_session = orig_session
         cs.collect_facts = orig_facts
 
@@ -295,16 +296,16 @@ def test_anchors_survive_the_gate_and_bad_ones_are_dropped():
     ]
     _FakeClient.payload = _json.dumps(batch)
     _FakeSession.added = []
-    orig_client, orig_session = cs.httpx.AsyncClient, cs.get_db_session
+    orig_client, orig_session = httpx.AsyncClient, cs.get_db_session
     orig_facts = cs.collect_facts
-    cs.httpx.AsyncClient = _FakeClient
+    httpx.AsyncClient = _FakeClient
     cs.get_db_session = lambda: _FakeSession(rows=[])
     cs.collect_facts = lambda uid, now=None, zone=None: [
         {"kind": "stalled_series", "title": "Psycho-Pass"}, {"kind": "now"}]
     try:
         assert asyncio.run(cs.generate_starters(1)) == 2
     finally:
-        cs.httpx.AsyncClient = orig_client
+        httpx.AsyncClient = orig_client
         cs.get_db_session = orig_session
         cs.collect_facts = orig_facts
     by_title = {r.anchor_title: r for r in _FakeSession.added}
@@ -479,15 +480,15 @@ def test_an_accepted_batch_survives_its_own_commit_and_takes_its_milestone():
     _FakeClient.payload = _json.dumps([
         {"text": "That was your 100th film watched. Which one opened the door?",
          "form": "question", "daypart": "any", "fact": "milestone 100th film watched"}])
-    orig_client, orig_facts = cs.httpx.AsyncClient, cs.collect_facts
-    cs.httpx.AsyncClient = _FakeClient
+    orig_client, orig_facts = httpx.AsyncClient, cs.collect_facts
+    httpx.AsyncClient = _FakeClient
     cs.collect_facts = lambda uid, now=None, zone=None: [
         {"kind": "milestone", "text": "100th film watched"},
         {"kind": "now", "weekday": "Monday", "daypart": "evening"}]
     try:
         inserted = asyncio.run(cs.generate_starters(31))
     finally:
-        cs.httpx.AsyncClient, cs.collect_facts = orig_client, orig_facts
+        httpx.AsyncClient, cs.collect_facts = orig_client, orig_facts
     assert inserted == 1, inserted
     with conn.get_db_session() as db:
         assert db.query(ChatStarter).filter(ChatStarter.user_id == 31).count() == 1

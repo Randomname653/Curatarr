@@ -18,7 +18,6 @@ section is then left out.
 """
 import statistics
 from collections import Counter, defaultdict
-from datetime import datetime
 from typing import Optional
 
 _DEFIANT_SCORE = 80        # the judge was this sure, and the title stayed anyway

@@ -32,7 +32,6 @@ import logging
 import os
 import time
 from datetime import datetime
-from pathlib import Path
 
 from src.database.runner import run_read
 from src.paths import DATA_DIR
@@ -403,7 +402,6 @@ async def build_overview() -> dict:
     # needs_attention counts exactly what the Needs-attention page lists —
     # the same attention_reasons() call, pending findings included — so the
     # sidebar badge and the page never disagree.
-    from src.database.connection import get_db_session
     from src.services.enrichment_state import attention_reasons, finding_to_dict, pending_findings
     def _pending():
         with get_db_session() as db:

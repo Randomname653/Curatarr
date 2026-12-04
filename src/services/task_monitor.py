@@ -286,8 +286,6 @@ class TaskMonitor:
         """Context manager: every task created inside belongs to ``parent``
         (one recompute's four per-category taste vectors become one run with
         four sub-steps instead of four rows in the history)."""
-        monitor = self
-
         class _Group:
             def __enter__(self_inner):
                 self_inner.token = _parent_var.set(parent.id if parent else None)

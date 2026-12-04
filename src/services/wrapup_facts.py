@@ -733,11 +733,9 @@ def _title_rollup(db, W, ms, base) -> list:
 def _discovery(db, W, user_id, period, types, titles) -> dict:
     """Scout vs Loyalist: the share of this period's time on titles (artists,
     for music) never played before the period began."""
-    from sqlalchemy import func
     if period.key == "all" or not titles:
         return {}
     keys = [t["title"] for t in titles]
-    key = func.coalesce(W.series_title, W.title)
     # One index probe per title that stops at its first earlier play: a regular
     # artist has thousands, and DISTINCT over them all was the cost.
     known = set()

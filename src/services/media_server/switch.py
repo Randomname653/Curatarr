@@ -225,7 +225,7 @@ async def start_switch(target: str, options: Optional[dict] = None) -> dict:
 
 async def _switch(target: str, opts: dict, task) -> None:
     global _plan
-    from src.database.runner import run_read, run_write
+    from src.database.runner import run_write
     from src.services.task_monitor import task_monitor
     async with _lock:
         try:

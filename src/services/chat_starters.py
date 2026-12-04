@@ -46,7 +46,6 @@ import re
 from datetime import datetime, timedelta, tzinfo
 from typing import Optional
 
-import httpx
 
 from src.config import settings
 from src.services.ollama_hosts import host_for
@@ -56,7 +55,6 @@ from src.database.runner import run_read, run_write
 from src.database.models import ChatStarter, WatchHistoryEntry
 from src.services.llm_utils import strip_think_tags, curator_options, CURATOR_KEEP_ALIVE
 from src.services.viewing_sessions import rhythm as _viewing_rhythm, sittings as _sittings
-from src.services.http_client import tls_context
 from src.services.user_time import to_local, to_utc, user_zone_by_id
 
 logger = logging.getLogger(__name__)

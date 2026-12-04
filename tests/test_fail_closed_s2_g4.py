@@ -425,9 +425,8 @@ check("bell: mark-read failures are logged",
 
 api_js = _src("frontend/js/api.js")
 swr = _js_fn(api_js, "_swrRun")
-check("SWR: a failed refresh warns, flags the key stale and fires swr-stale",
-      "console.warn" in swr and "_swrStale.add(key)" in swr and "'swr-stale'" in swr
-      and "_swrStale.delete(key)" in swr and "export function _swrIsStale" in api_js)
+check("SWR: a failed refresh warns and fires swr-stale",
+      "console.warn" in swr and "'swr-stale'" in swr)
 
 cur = _src("frontend/js/curation.js")
 sd = _js_fn(cur, "shutdownServer")

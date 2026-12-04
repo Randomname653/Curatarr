@@ -359,7 +359,6 @@ async def _startup_sync_if_needed():
                        "the schedule covers it: %s", e)
         return
     try:
-        from pathlib import Path
         from src.database.connection import get_db_session
         from src.database.models import User
         from src.database.runner import run_read
@@ -394,7 +393,6 @@ async def _startup_sync_if_needed():
 async def _startup_sync():
     """Run Plex sync, write marker, check proactive messages."""
     try:
-        from pathlib import Path
         from src.database.connection import get_db_session
         from src.database.models import User
         from src.database.runner import run_read

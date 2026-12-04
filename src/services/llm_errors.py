@@ -21,7 +21,6 @@ from __future__ import annotations
 import enum
 
 import httpx
-from src.services.http_client import tls_context
 from src.services.pc_guard import ollama_client
 
 

@@ -17,7 +17,6 @@ import logging
 import os
 import secrets
 import tempfile
-from pathlib import Path
 from typing import Optional
 
 import httpx
@@ -756,7 +755,6 @@ async def detect_gpu() -> dict:
     models actually get, so the wizard names it instead of recommending a
     model that will only fit once that program is gone.
     """
-    import asyncio
     import subprocess
     from src.winproc import NO_WINDOW
     try:

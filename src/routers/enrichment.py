@@ -449,7 +449,7 @@ async def _get_arr_counts() -> dict:
     import json as _json
     import httpx as _httpx
     from src.config import settings
-    from src.services.app_state import get_state, set_state
+    from src.services.app_state import get_state
     from datetime import datetime, timedelta
 
     cached_raw = await run_read(get_state, "arr_counts_cache")
@@ -2162,7 +2162,6 @@ def cache_inventory(user: User = Depends(get_current_user)):
     OMDb-Einträge sind gecached und wie viele davon alt?'). One SQL pass:
     per-class rows/live/expired/MB plus field-level coverage (Wikipedia
     significance, OMDb writer/awards, reception) inside the raw layer."""
-    import json as _json
     from src.cache.metadata_cache import MetadataCache
 
     def _cls(key: str) -> str:

@@ -158,7 +158,6 @@ def _startup_quick_check() -> None:
         return
     _quick_checked = True
     try:
-        import sqlite3
         from pathlib import Path
         db_file = Path(str(settings.CHROMADB_PATH)) / "chroma.sqlite3"
         if not db_file.exists():
