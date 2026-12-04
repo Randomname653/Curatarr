@@ -344,6 +344,8 @@ Condensed release history, newest first.
   their own slide, one per medium, so a film is no longer buried under artists. And how you
   listen to an artist: three songs over and over, or far into the catalogue. Each only appears
   where your own history really shows it - a title you kept and never played is never named (#437).
+- **Fixed:** the Wrap-Up page opens faster: the years you have plays in come from the history's
+  index instead of a read of every play (#434).
 - **Fixed:** Health's "orphan sections" no longer comes back after you dealt with it. It counts
   only plays Curatarr is missing (most plays of a deleted library were stored long ago), a section
   you leave out stays out, a library Plex still has is mapped like any other, and a deleted
