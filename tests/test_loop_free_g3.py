@@ -231,7 +231,7 @@ with conn_mod.get_db_session() as _db:
             for h in _db.query(WatchHistoryEntry).all()]
 check("no statement on the loop", sites == [])
 check("the mapped section's play is imported once, under the admin",
-      out == {"saved": 1, "synced": 1} and hist == [("55", "show", "Show", 1)])
+      (out.get("saved"), out.get("synced")) == (1, 1) and hist == [("55", "show", "Show", 1)], out)
 
 # ── 6. model_updates.check_updates ──────────────────────────────────────────
 print("model_updates.check_updates")

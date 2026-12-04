@@ -227,9 +227,9 @@ ORPHAN_STATE_KEY = "orphan_sections"
 
 
 def _orphan_section_items() -> list[dict]:
-    """Plays from Plex libraries no longer mapped to a category (the weekly
-    orphan check writes what it found; it clears with the next check that
-    finds none). Was a "message from the curator" in the bell: a library
+    """Plays Curatarr is missing from Plex libraries it has no category for
+    (the weekly orphan check, and the repair right after the owner's choice,
+    write what is left; it clears with a check that finds none). Was a "message from the curator" in the bell: a library
     setting, worded as a chat line, and asked again every week."""
     import json
     from src.services.app_state import get_state

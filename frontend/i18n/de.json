@@ -1253,6 +1253,8 @@
   "other": "{entries} Einträge aus {n} entfernten Bibliotheken gefunden. Weise jeder eine Kategorie zu, um sie in dein Geschmacksprofil zu übernehmen."
  },
  "lib.orphans_import": "Fehlende Einträge übernehmen",
+ "lib.orphans_unresolved": "{n} Wiedergaben verweisen auf nichts, was Plex oder Curatarr noch kennt, und wurden ausgelassen.",
+ "lib.orphan_gone": "nicht mehr in Plex",
  "lib.orphans_importing": "Einträge werden übernommen… das kann einen Moment dauern.",
  "lib.orphans_looking": "Suche nach Verlauf aus entfernten Bibliotheken…",
  "lib.orphans_none": "Kein Verlauf aus entfernten Bibliotheken.",

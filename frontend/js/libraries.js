@@ -14,6 +14,7 @@ import { serverLabel, state } from './state.js';
 import { EL, SVG_CHECK, SVG_WARN, _errHtml, _errMsg, _fmtRel, act, btnBusy, btnDone, emptyHtml, esc, escAttr, loc, toast, loadingHtml, skeletonHtml } from './ui.js';
 import { _swrCache, _swrInvalidate, _swrRun, api } from './api.js';
 import { t, th } from './i18n.js';
+import { loadUnreadMessages } from './notifications.js';
 // Plex unreachable is not "no libraries": the saved mapping is shown read-only
 // under a banner, with nothing to Save (an empty section list would post an
 // empty mapping).
@@ -140,7 +141,7 @@ export async function checkOrphans(btn) {
           <thead><tr><th>${th('lib.col_section')}</th><th>${th('lib.col_entries')}</th><th>${th('lib.col_samples')}</th><th>${th('lib.col_assign')}</th></tr></thead>
           <tbody>
           ${sections.map(s=>`<tr>
-            <td class="cell-primary mono t3">${esc(s.section_id)}</td>
+            <td class="cell-primary"><span class="mono t3">${esc(s.section_id)}</span>${s.live ? (s.title ? ` ${esc(s.title)}` : '') : ` <span class="fs-12 t3">${th('lib.orphan_gone')}</span>`}</td>
             <td>${s.count}</td>
             <td class="fs-12 t2">${s.sample_titles.slice(0,4).map(esc).join(' · ')}</td>
             <td><select id="orphan-cat-${s.section_id}" class="input" aria-label="${th('lib.orphan_cat_aria')}">
@@ -169,10 +170,12 @@ export async function applyOrphanRepair(sections) {
   el.innerHTML = loadingHtml(t('lib.orphans_importing'));
   try {
     const r = await api('/api/libraries/repair-orphans', 'POST', {mappings});
-    el.innerHTML = `<div class="banner ok"><span class="banner-icon">${SVG_CHECK}</span><div class="banner-text">${th('lib.orphans_done', {saved: r.saved, synced: r.synced})}</div></div>`;
+    const extra = r.unresolved ? ' ' + th('lib.orphans_unresolved', {n: r.unresolved}) : '';
+    el.innerHTML = `<div class="banner ok"><span class="banner-icon">${SVG_CHECK}</span><div class="banner-text">${th('lib.orphans_done', {saved: r.saved, synced: r.synced})}${extra}</div></div>`;
     toast(t('lib.orphans_done_toast', {n: r.synced}), 'success');
     _swrInvalidate('libraries');
     _swrInvalidate('history-stats');
+    loadUnreadMessages();            // the Health item goes with the check the repair re-ran
   } catch(e) {
     el.innerHTML = _errHtml(e);
   }

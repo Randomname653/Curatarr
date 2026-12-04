@@ -346,6 +346,12 @@ Condensed release history, newest first.
   where your own history really shows it - a title you kept and never played is never named (#437).
 - **Fixed:** the Wrap-Up page opens faster: the years you have plays in come from the history's
   index instead of a read of every play (#434).
+- **Fixed:** Health's "orphan sections" no longer comes back after you dealt with it. It counts
+  only plays Curatarr is missing (most plays of a deleted library were stored long ago), a section
+  you leave out stays out, a library Plex still has is mapped like any other, and a deleted
+  library's plays come in even when Plex lists them without an item id: songs are matched through
+  the track index, everything else through the plays already stored. The item clears right after
+  the repair, not a week later (#436).
 
 ---
 

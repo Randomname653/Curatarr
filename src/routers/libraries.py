@@ -317,7 +317,8 @@ async def repair_orphans(
     background_tasks: BackgroundTasks,
     user: User = Depends(require_admin),
 ):
-    """Apply mappings for orphaned sections and import missing entries."""
+    """Apply the owner's choices for orphaned sections: left out for good,
+    mapped (a section Plex still has), or read in once (one it no longer has)."""
     from src.services.orphan_repair import apply_orphan_mapping
     result = await apply_orphan_mapping([m.dict() for m in req.mappings])
     return result
