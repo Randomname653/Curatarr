@@ -390,7 +390,7 @@ Condensed release history, newest first.
   instead of resolving its music while it plays. A click on a period that is already being
   computed waits for that computation instead of starting a second one beside it, and an
   artist's picture behind a slide is fetched large instead of as a blurred thumbnail. A music
-  library without a song index no longer looks for it once per song.
+  library without a song index no longer looks for it once per song (#444).
 
 ---
 
