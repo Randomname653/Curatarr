@@ -191,7 +191,6 @@ RATCHET = {
     "src/routers/libraries.py": 2,
     "src/routers/library.py": 2,
     "src/routers/recommendations.py": 3,
-    "src/services/arr_client.py": 4,
     "src/services/limbo_reconcile.py": 1,
     "src/services/lyrics.py": 5,
     "src/services/music_matcher.py": 1,

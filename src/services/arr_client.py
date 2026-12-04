@@ -365,60 +365,6 @@ class MediaService(ABC):
         self._cache[key] = (value, expiry)
 
 
-class PlexClient(MediaService):
-    """Plex API client."""
-
-    def __init__(self, base_url: str, token: str):
-        super().__init__(
-            base_url=base_url,
-            api_key=token,
-            service_type=ServiceType.PLEX,
-            rate_limit_rpm=10
-        )
-        self.token = token
-
-    def _get_headers(self) -> Dict:
-        headers = super()._get_headers()
-        headers["X-Plex-Token"] = self.token
-        return headers
-
-    async def get_libraries(self) -> List[Dict]:
-        """Fetch all libraries."""
-        result = await self.request(
-            "GET",
-            "/library/sections",
-            use_cache=True,
-            cache_key="plex_libraries"
-        )
-        return result.get("MediaContainer", {}).get("Directory", [])
-
-    async def get_library_items(self, section_id: str) -> List[Dict]:
-        """Fetch all items in a library section."""
-        result = await self.request(
-            "GET",
-            f"/library/sections/{section_id}/all",
-            use_cache=True,
-            cache_key=f"plex_library_{section_id}"
-        )
-        return result.get("MediaContainer", {}).get("Metadata", [])
-
-    async def get_watchlist(self) -> List[Dict]:
-        """Fetch user's watchlist (GraphQL as fallback)."""
-        # Try REST API first (may be deprecated)
-        try:
-            result = await self.request(
-                "GET",
-                "/library/watchlist",
-                use_cache=True,
-                cache_key="plex_watchlist"
-            )
-            return result.get("MediaContainer", {}).get("Metadata", [])
-        except Exception:
-            logger.warning("REST watchlist endpoint failed, trying GraphQL")
-            # Fallback to GraphQL (not fully implemented)
-            return []
-
-
 class RadarrClient(MediaService):
     """Radarr (Movies) API client."""
 
@@ -461,15 +407,6 @@ class RadarrClient(MediaService):
         )
         return result
 
-    async def delete_movie(self, movie_id: int, delete_files: bool = True) -> Dict:
-        """Delete movie and optionally remove files."""
-        params = f"?deleteFiles={str(delete_files).lower()}"
-        result = await self.request(
-            "DELETE",
-            f"/api/v3/movie/{movie_id}{params}",
-            use_cache=False
-        )
-        return result
 
     # ── Pass 16a: Library-Add extensions ─────────────────────────────────
     async def lookup_movie(self, term: str) -> List[Dict]:
@@ -607,23 +544,6 @@ class SonarrClient(MediaService):
             "GET", f"/api/v3/release?seriesId={series_id}&seasonNumber={season_number}",
             max_retries=1)
 
-    async def delete_series(
-        self,
-        series_id: int,
-        delete_files: bool = True,
-        ignore_monitored_status: bool = False
-    ) -> Dict:
-        """Delete series and optionally remove files."""
-        params = f"?deleteFiles={str(delete_files).lower()}"
-        if ignore_monitored_status:
-            params += "&ignoreMissingArticles=true"
-
-        result = await self.request(
-            "DELETE",
-            f"/api/v3/series/{series_id}{params}",
-            use_cache=False
-        )
-        return result
 
     # ── Pass 16a: Library-Add extensions ─────────────────────────────────
     async def lookup_series(self, term: str) -> List[Dict]:
@@ -645,15 +565,6 @@ class SonarrClient(MediaService):
             use_cache=True, cache_key="sonarr_quality_profiles",
         )
 
-    async def list_language_profiles(self) -> List[Dict]:
-        """v3 may or may not expose this depending on Sonarr version."""
-        try:
-            return await self.request(
-                "GET", "/api/v3/languageprofile",
-                use_cache=True, cache_key="sonarr_language_profiles",
-            )
-        except Exception:  # noqa: BLE001 - Sonarr v4 dropped this endpoint; [] = no language profiles, nothing calls it
-            return []
 
     async def list_tags(self) -> List[Dict]:
         return await self.request(
@@ -855,21 +766,6 @@ class LidarrClient(MediaService):
             use_cache=False,
         )
 
-    async def get_command(self, command_id: int) -> Dict:
-        """Poll a queued Lidarr command (status: queued/started/completed)."""
-        return await self.request(
-            "GET", f"/api/v1/command/{command_id}", use_cache=False,
-        )
-
-    async def get_trackfiles(self, artist_id: int) -> List[Dict]:
-        """Per-file truth (path + size in bytes) for one artist. Unlike the
-        aggregated statistics.sizeOnDisk this cannot lie about stale
-        state after a refresh — the freshness guard reads THIS before any
-        delete."""
-        return await self.request(
-            "GET", "/api/v1/trackfile",
-            params={"artistId": artist_id}, use_cache=False,
-        )
 
     async def test_connection(self) -> Dict:
         return await self.request(
@@ -897,35 +793,3 @@ async def ensure_curatarr_tag(client) -> Optional[int]:
         logger.warning("ensure_curatarr_tag failed for %s: %s",
                        client.service_type, e)
         return None
-
-
-# Factory for creating clients
-async def create_clients(config: Dict) -> Dict[str, MediaService]:
-    """Create all configured API clients."""
-    clients = {}
-
-    if "plex" in config:
-        clients["plex"] = PlexClient(
-            config["plex"]["url"],
-            config["plex"]["token"]
-        )
-
-    if "radarr" in config:
-        clients["radarr"] = RadarrClient(
-            config["radarr"]["url"],
-            config["radarr"]["api_key"]
-        )
-
-    if "sonarr" in config:
-        clients["sonarr"] = SonarrClient(
-            config["sonarr"]["url"],
-            config["sonarr"]["api_key"]
-        )
-
-    if "lidarr" in config:
-        clients["lidarr"] = LidarrClient(
-            config["lidarr"]["url"],
-            config["lidarr"]["api_key"]
-        )
-
-    return clients

@@ -228,9 +228,6 @@ def disabled_value(on: dict) -> str:
 # what tests/test_service_switches.py proves: no request leaves for a
 # service that is off.
 
-class ServiceOff(Exception):
-    """A request to a service the owner switched off was stopped."""
-
 
 def blocked_by(url) -> str | None:
     """The id of the switched-off service ``url`` belongs to, or None."""

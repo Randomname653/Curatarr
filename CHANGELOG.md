@@ -6,19 +6,6 @@ Condensed release history, newest first.
 
 ## Unreleased
 
-- **Fixed:** game mode holds when the lane reading for the status badge fails: the flag every
-  model job checks is written anyway. Proactive messages reach every member when one member's
-  check fails, and a run skipped for a game is tried again instead of counted as done. A long
-  chat reply or recommendation refresh no longer lets a third run start beside the second.
-  Saving a Radarr, Sonarr or Lidarr address with an empty key keeps the saved key instead of
-  erasing it. Scheduled jobs running at shutdown are stopped and finish their cleanup before
-  the database is closed (#439).
-- **Fixed:** household members' plays are no longer lost when Plex fails to hand over their
-  history: the sync keeps its place and asks again next time, as it already did for a library.
-  A subtitle download link that answers with an error counts as "try again later" instead of
-  failing with an internal error. The music pipeline is no longer blocked until a restart when
-  it fails just as it starts. History, chat, Spotify backlog and profile pages refuse or bound a
-  negative page size instead of returning everything (#438).
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
   (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
   other slides play your own songs, a song starts again from its start point, and a film's trailer
@@ -365,6 +352,21 @@ Condensed release history, newest first.
   library's plays come in even when Plex lists them without an item id: songs are matched through
   the track index, everything else through the plays already stored. The item clears right after
   the repair, not a week later (#436).
+- **Fixed:** household members' plays are no longer lost when Plex fails to hand over their
+  history: the sync keeps its place and asks again next time, as it already did for a library.
+  A subtitle download link that answers with an error counts as "try again later" instead of
+  failing with an internal error. The music pipeline is no longer blocked until a restart when
+  it fails just as it starts. History, chat, Spotify backlog and profile pages refuse or bound a
+  negative page size instead of returning everything (#438).
+- **Fixed:** game mode holds when the lane reading for the status badge fails: the flag every
+  model job checks is written anyway. Proactive messages reach every member when one member's
+  check fails, and a run skipped for a game is tried again instead of counted as done. A long
+  chat reply or recommendation refresh no longer lets a third run start beside the second.
+  Saving a Radarr, Sonarr or Lidarr address with an empty key keeps the saved key instead of
+  erasing it. Scheduled jobs running at shutdown are stopped and finish their cleanup before
+  the database is closed (#439).
+- Removed dead code the reliability audit found: an unused Plex client and Radarr/Sonarr/Lidarr
+  helpers, a superseded embedding-text builder and a few unused helpers (#441).
 
 ---
 
