@@ -393,8 +393,10 @@ Condensed release history, newest first.
   library without a song index no longer looks for it once per song (#444).
 - Fixed: the curator sees its own last answer again. A follow-up in a long
   discussion (a deletion talk above all) was answered without any earlier
-  turn when the context did not fit; now the library matches and then the
-  memories go first, and an answer too long for what is left goes in cut.
+  turn: the chat now counts its prompt with the model's own vocabulary
+  instead of a rough estimate (gemma and qwen bakes; others keep the
+  estimate), and when a turn really does not fit, the library matches and
+  then the memories go before the last answer does.
 
 ---
 

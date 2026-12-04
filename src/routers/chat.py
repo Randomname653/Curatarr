@@ -3525,10 +3525,14 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     # Ollama truncates from the front, which is the system prompt. The model
     # must see its own last answer, so the background goes before that does -
     # the library items, then the memories; older turns go oldest-first.
+    # Counted with the model's own vocabulary when it can be (services/
+    # token_count); the 3.2-chars estimate dropped history that fit.
     from src.services.prompt_budget import budget_for, fit_chat
+    from src.services.token_count import counter as _token_counter
+    _count = await _token_counter(chat_host.url, settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL)
     messages, _dropped, _left_out = fit_chat(
         _system, conversation, message.message, budget_for(chat_host.num_ctx, chat_predict),
-        sheds=({"rag_context": ""}, {"rag_context": "", "memory_context": ""}))
+        sheds=({"rag_context": ""}, {"rag_context": "", "memory_context": ""}), count=_count)
     if _left_out:
         logger.info("[chat] left out %s to keep the last answer in the %d-token window",
                     " and ".join(sorted(_left_out)), chat_host.num_ctx)

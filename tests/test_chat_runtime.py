@@ -489,6 +489,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     import src.routers.chat as chat
     import src.services.episodic_memory as em
     from src.services import rate_limit as rl
+    from src.services import token_count as tc
 
     engine = memory_engine()
     Base.metadata.create_all(engine)
@@ -567,6 +568,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
         (chat, "_persist_turn", persist),
         (chat, "_schedule_post_turn", lambda *a: events.append("post_turn")),
         (em, "retrieve_memories", empty),
+        (tc, "counter", lambda *a: none()),     # the estimate: no /api/show in the stream's request log
         (lp, "curator_start", curator_start),
         (lp, "curator_done", lambda **k: events.append("curator_done")),
         (lp, "curator_busy", lambda: False),
