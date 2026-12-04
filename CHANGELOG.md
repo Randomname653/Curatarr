@@ -6,6 +6,13 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **Fixed:** game mode holds when the lane reading for the status badge fails: the flag every
+  model job checks is written anyway. Proactive messages reach every member when one member's
+  check fails, and a run skipped for a game is tried again instead of counted as done. A long
+  chat reply or recommendation refresh no longer lets a third run start beside the second.
+  Saving a Radarr, Sonarr or Lidarr address with an empty key keeps the saved key instead of
+  erasing it. Scheduled jobs running at shutdown are stopped and finish their cleanup before
+  the database is closed.
 - **Fixed:** household members' plays are no longer lost when Plex fails to hand over their
   history: the sync keeps its place and asks again next time, as it already did for a library.
   A subtitle download link that answers with an error counts as "try again later" instead of

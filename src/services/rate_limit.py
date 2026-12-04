@@ -22,6 +22,7 @@ out of their own server) and forget keys once their window expires.
 """
 from __future__ import annotations
 
+import itertools
 import logging
 import threading
 import time
@@ -113,36 +114,50 @@ class InFlight:
 
     Entries expire after ``ttl_s`` on their own: a streaming generator that
     is never iterated (client gone before the first chunk) would otherwise
-    hold the key for ever and lock that user out with 409s until a restart."""
+    hold the key for ever and lock that user out with 409s until a restart.
+
+    Entering hands out a token; ``leave(key, token)`` clears the entry only
+    while it is still that caller's. Without it, a job that outlived the TTL
+    cleared the entry of the run let in after it, and a third ran beside
+    the second. ``leave(key)`` with no token clears whatever holds the key."""
 
     def __init__(self, name: str, ttl_s: float = 900.0):
         self.name = name
         self.ttl_s = ttl_s
-        self._active: dict[str, float] = {}
+        self._active: dict[str, tuple[float, int]] = {}   # key -> (entered at, token)
         self._lock = threading.Lock()
+        self._tokens = itertools.count(1)
 
-    def try_enter(self, key: Hashable) -> bool:
+    def try_enter(self, key: Hashable) -> Optional[int]:
+        """The caller's token (truthy), or None while the key is busy."""
         with self._lock:
             k = str(key)
             now = time.time()
-            if k in self._active and now - self._active[k] < self.ttl_s:
-                return False
-            self._active[k] = now
-            return True
+            held = self._active.get(k)
+            if held is not None and now - held[0] < self.ttl_s:
+                return None
+            token = next(self._tokens)
+            self._active[k] = (now, token)
+            return token
 
-    def leave(self, key: Hashable) -> None:
+    def leave(self, key: Hashable, token: Optional[int] = None) -> None:
         with self._lock:
-            self._active.pop(str(key), None)
+            k = str(key)
+            held = self._active.get(k)
+            if held is not None and (token is None or held[1] == token):
+                del self._active[k]
 
     def busy(self, key: Hashable) -> bool:
-        ts = self._active.get(str(key))
-        return ts is not None and time.time() - ts < self.ttl_s
+        held = self._active.get(str(key))
+        return held is not None and time.time() - held[0] < self.ttl_s
 
-    def enter_or_409(self, key: Hashable, detail: Optional[str] = None) -> None:
-        if not self.try_enter(key):
+    def enter_or_409(self, key: Hashable, detail: Optional[str] = None) -> int:
+        token = self.try_enter(key)
+        if not token:
             raise HTTPException(
                 status_code=409,
                 detail=detail or f"{self.name} is already running for you — wait for it to finish")
+        return token
 
 
 # Shared guards (module singletons; one process, one loop).

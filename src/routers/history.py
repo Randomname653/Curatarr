@@ -388,18 +388,18 @@ def recompute_taste(
     from src.services import rate_limit as _rl
     _rl.enforce("taste-recompute", user.id, _rl.TASTE_RECOMPUTES_PER_10MIN, 600,
                 "Your taste profile was recomputed recently — try again in a few minutes")
-    _rl.TASTE_RECOMPUTE_IN_FLIGHT.enter_or_409(user.id)
-    background_tasks.add_task(_run_taste_bg, user.id)
+    token = _rl.TASTE_RECOMPUTE_IN_FLIGHT.enter_or_409(user.id)
+    background_tasks.add_task(_run_taste_bg, user.id, token)
     return {"status": "started"}
 
 
-async def _run_taste_bg(user_id: int):
+async def _run_taste_bg(user_id: int, token: int | None = None):
     from src.services.taste_engine import compute_all_taste_vectors
     from src.services import rate_limit as _rl
     try:
         await compute_all_taste_vectors(user_id)
     finally:
-        _rl.TASTE_RECOMPUTE_IN_FLIGHT.leave(user_id)
+        _rl.TASTE_RECOMPUTE_IN_FLIGHT.leave(user_id, token)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

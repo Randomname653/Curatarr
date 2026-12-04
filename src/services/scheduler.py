@@ -106,6 +106,15 @@ def _watched(job_id: str):
         @functools.wraps(fn)
         async def wrapped(*args, **kwargs):
             import time as _time
+            # Known to bg_tasks.drain() while it runs: the scheduler's
+            # shutdown(wait=False) only cancels a running job and never
+            # awaits it, so its finally (lock release, result write) ran
+            # after the DB writer had stopped and started a new one.
+            me = asyncio.current_task()
+            mine = me is not None and me not in _background_tasks
+            if mine:
+                _background_tasks.add(me)
+                me.add_done_callback(_background_tasks.discard)
             activity.job_started(job_id)
             t0 = _time.time()
             result, summary = "error", ""
@@ -235,28 +244,37 @@ async def job_game_watcher():
                             pc_host.status().get("busy_reason"), ", ".join(unloaded))
         except Exception as e:
             logger.warning("[game watcher] PC VRAM eviction failed: %s", e)
+    # The lane is a switch, so it gets watched like the game flag: one
+    # reading per tick, persisted for the UI and logged on every change,
+    # so the log tells the story afterwards instead of only the moment.
+    # Its probe is for the UI only: a failing one must not hold back the
+    # game_active write below (every LLM job checks that flag; it kept its
+    # old value while the probe failed - a stale "1" skipped every job).
+    values = {"game_active": "1" if running else "0"}
+    mode = None
     try:
-        # The lane is a switch, so it gets watched like the game flag: one
-        # reading per tick, persisted for the UI and logged on every change,
-        # so the log tells the story afterwards instead of only the moment.
         st = await asyncio.to_thread(lane_status)
         if st["gpu_pressed"]:
             mode = "game" if st["game"] else ("cpu" if st["summarizer"] == "cpu" else "paused")
         else:
             mode = "game" if running else "free"
         # The reason carries live numbers, so it moves while the card is
-        # held and settles to "" once it is free. All three keys go in ONE
-        # transaction on the DB writer thread, and only the ones whose value
-        # changed are written: game_active used to be written every tick,
-        # 2,880 write transactions a day into an idle row.
-        changed = await run_write(set_states_if_changed, {
-            "game_active": "1" if running else "0",
+        # held and settles to "" once it is free.
+        values.update({
             "llm_lane": mode,
             "llm_lane_reason": st["reason"] or "",
         })
+    except Exception as e:
+        logger.warning("[game watcher] lane probe failed: %s", e, exc_info=True)
+    try:
+        # All keys go in ONE transaction on the DB writer thread, and only
+        # the ones whose value changed are written: game_active used to be
+        # written every tick, 2,880 write transactions a day into an idle row.
+        changed = await run_write(set_states_if_changed, values)
         if "llm_lane" in changed:   # logged on transition, not every 30 s
+            reason = values.get("llm_lane_reason")
             logger.info("[lane] %s -> %s%s", changed["llm_lane"] or "unknown", mode,
-                        f" ({st['reason']})" if st["reason"] else "")
+                        f" ({reason})" if reason else "")
     except Exception as e:
         # game_active is what every LLM job checks: a write that keeps
         # failing must be visible.
@@ -948,7 +966,7 @@ async def job_proactive_messages():
     from src.database.runner import run_read
     if await run_read(_gaming):
         task_monitor.skip(task, "Game running — skipping to leave VRAM for the game")
-        return
+        return False   # skipped, not done: None was stamped as a completed run
     try:
         from src.database.connection import get_db_session
         from src.database.models import User
@@ -961,10 +979,19 @@ async def job_proactive_messages():
         users = await run_read(_active_users)
 
         task_monitor.update(task, total=len(users))
+        failed = 0
         for i, u in enumerate(users):
-            await check_and_generate_messages(u["id"])
+            try:
+                await check_and_generate_messages(u["id"])
+            except Exception as e:  # noqa: BLE001 - one member's failure must not skip the rest; counted below
+                failed += 1
+                logger.error("[scheduler] Proactive messages failed for user %s: %s",
+                             u["id"], e, exc_info=True)
             task_monitor.update(task, processed=i + 1)
 
+        if failed:
+            task_monitor.error(task, f"{failed} of {len(users)} user(s) failed")
+            return False   # not stamped: the startup catch-up gets another go
         task_monitor.done(task, f"Checked {len(users)} user(s)")
         logger.info("[scheduler] Proactive messages checked for %d users", len(users))
     except Exception as e:

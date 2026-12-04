@@ -277,6 +277,33 @@ def test_the_small_gates_are_in_place():
     assert "current_env_config()" in lib and "settings.JWT_SECRET," not in lib
 
 
+def test_a_blank_arr_key_keeps_the_saved_one():
+    """POST /library/configure with api_key "" passed its connection test on
+    the SAVED key (it is lent to the saved address), then wrote the blank
+    over it and answered ok."""
+    import src.routers.library as lib
+    import src.services.setup_wizard as sw
+    from src.routers.library import ArrConfigureRequest
+    written = []
+
+    async def _ok(req, _user=None):
+        return {"ok": True, "version": "5"}
+
+    orig = lib.library_test, sw.current_env_config, sw.write_env
+    lib.library_test = _ok
+    sw.current_env_config = lambda: {"radarr_url": "http://radarr:7878",
+                                     "radarr_api_key": "saved-key"}
+    sw.write_env = lambda cfg: written.append(dict(cfg))
+    try:
+        for typed, kept in (("", "saved-key"), ("   ", "saved-key"), ("new-key", "new-key")):
+            written.clear()
+            asyncio.run(lib.library_configure(ArrConfigureRequest(
+                service="radarr", url="http://radarr:7878", api_key=typed), _user=None))
+            assert written and written[0]["radarr_api_key"] == kept, (typed, written)
+    finally:
+        lib.library_test, sw.current_env_config, sw.write_env = orig
+
+
 def test_blank_url_values_in_env_do_not_brick_startup():
     """An older wizard wrote PLEX_URL= for blank fields; Settings() then died
     on HttpUrl parsing before the app could even show the wizard again."""
