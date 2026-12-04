@@ -26,7 +26,8 @@ export function soundOn() {
 /** The songs that may play under any slide: the hero, then each artist's
  *  track (a theme belongs to its title). Pure. */
 export function bedOf(plan) {
-  const songs = [plan?.hero, ...Object.values(plan?.titles || {}).filter(e => (e.kind || 'track') === 'track')];
+  const songs = [plan?.hero, ...Object.values(plan?.music_titles || {}),
+    ...Object.values(plan?.titles || {}).filter(e => (e.kind || 'track') === 'track')];
   return songs.filter((e, k) => e?.url && songs.findIndex(x => x?.url === e.url) === k);
 }
 
@@ -36,7 +37,8 @@ export function bedOf(plan) {
  *  theme or nothing plays. ``playing``: the entry now playing. Pure. */
 export function musicFor(slide, i, plan, playing = null) {
   if (!plan || !slide) return null;
-  const own = slide.title && plan.titles?.[slide.title];
+  // an artist's song by the artist: a series of the same name has its theme under ``titles``
+  const own = slide.title && ((slide.mt === 'music' && plan.music_titles?.[slide.title]) || plan.titles?.[slide.title]);
   if (own) return own;
   if (i === 0 || slide.cls === 'identity' || slide.cls === 'end') return plan.hero || null;
   const bed = bedOf(plan);
@@ -61,9 +63,10 @@ export function unlockSound() {
       a.preload = 'auto';
       const g = snd.ctx.createGain();
       g.gain.value = 0;
-      snd.ctx.createMediaElementSource(a).connect(g);
+      const src = snd.ctx.createMediaElementSource(a);
+      src.connect(g);
       g.connect(snd.master);
-      return {a, g, url: null};
+      return {a, g, src, url: null};
     });
     snd.ctx.resume?.().catch(() => { /* the next tap tries again */ });
     if (BEAT.cb) onBeat(BEAT.cb);   // asked for before there was sound
@@ -193,7 +196,9 @@ export function onBeat(cb) {
       snd.analyser = snd.ctx.createAnalyser();
       snd.analyser.fftSize = 2048;
       snd.analyser.smoothingTimeConstant = 0.5;
-      snd.master.connect(snd.analyser);
+      // the decks' own sound, before their faders: read after them, every
+      // fade-in rose past the running average and counted as beats
+      for (const d of snd.decks) d.src.connect(snd.analyser);
       BEAT.data = new Uint8Array(snd.analyser.frequencyBinCount);
     } catch { snd.analyser = null; return; }
   }

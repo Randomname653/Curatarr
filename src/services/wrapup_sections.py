@@ -73,6 +73,75 @@ def court_record(db, user_id: int, period, scope: str) -> dict:
         out["talked_out_of"] = {"title": w.title, "media_type": w.category,
                                 "score": round(w.score) if w.score is not None else None,
                                 "turns": w.user_turns or 0}
+    out.update(aftermath(db, user_id, period, kept))
+    return out
+
+
+# What became of a keep. The court's other facts end with the decision; this
+# one follows it: a title the judge was sure should go, kept, and then really
+# played. Guard rails, each from a real history where NONE of eighty such
+# keeps was played afterwards:
+# * only a title is named that was played for real after the keep (per
+#   medium: a film once, a series four episodes on two days, an artist
+#   twenty-five listens on three days) and was not simply mid-watch;
+# * the other direction - kept and never played - is never named and never
+#   counted alone: a keep for the archive, for someone else in the house or
+#   for later is not a promise to play it, and "83 of 87 unplayed" is a
+#   reproach, not an insight. The count is said only where a real part of the
+#   keeps was played, and then as what WAS played.
+VINDICATED_SCORE = 60           # the judge's certainty that it should go, or its verdict CUT
+VINDICATED_ROOM_DAYS = 21       # between the keep and the period's end: time to play it
+AFTERMATH_ROOM_DAYS = 60
+AFTERMATH_MIN = 4               # keeps with that room, before a count says anything
+AFTERMATH_SHARE = 0.3           # of them played since, before the count is said at all
+BEFORE_DAYS = 60                # plays this long before the keep: was it mid-watch?
+PLAYED = {"movie": (1, 1), "show": (4, 2), "anime": (4, 2), "music": (25, 3)}   # completed plays, days
+
+
+def aftermath(db, user_id: int, period, kept: list) -> dict:
+    """{"vindicated"?, "aftermath"?} for the period's keeps (CuratorResolutionLog
+    rows), as the note above says. Titles are matched by their normalised
+    name inside their medium: a play of a series carries no id of it."""
+    from collections import defaultdict
+    from datetime import timedelta
+    from sqlalchemy import case, func
+    from src.database.models import WatchHistoryEntry as W
+    from src.services.library_memory import normalize_title
+    from src.services.wrapup_facts import a_play
+    flagged = [r for r in kept if r.title and r.category in PLAYED and r.created_at
+               and ((r.score or 0) >= VINDICATED_SCORE or (r.verdict or "").upper() == "CUT")
+               and r.created_at <= period.end - timedelta(days=VINDICATED_ROOM_DAYS)]
+    if not flagged:
+        return {}
+    first = min(r.created_at for r in flagged) - timedelta(days=BEFORE_DAYS)
+    key = func.coalesce(W.series_title, W.title)
+    heard = func.sum(case((W.completed == True, 1), else_=0))      # noqa: E712
+    plays: dict = defaultdict(list)
+    for k, mt, at, n in (db.query(key, W.media_type, func.min(W.viewed_at), heard)
+                         .filter(W.user_id == user_id, a_play(W), W.viewed_at >= first, W.viewed_at < period.end)
+                         .group_by(key, W.media_type, func.date(W.viewed_at))):
+        if k and n:
+            plays[(normalize_title(k), mt)].append((at, int(n)))
+    best, roomy, played = None, 0, 0
+    for r in flagged:
+        days = plays.get((normalize_title(r.title), r.category), [])
+        after = [n for at, n in days if at >= r.created_at]
+        before = sum(n for at, n in days if at < r.created_at)
+        if r.created_at <= period.end - timedelta(days=AFTERMATH_ROOM_DAYS):
+            roomy += 1
+            played += bool(after)
+        need, need_days = PLAYED[r.category]
+        if sum(after) >= need and len(after) >= need_days and before * 2 <= sum(after):
+            rank = (r.score or 0, sum(after))
+            if best is None or rank > best[0]:
+                best = (rank, r, sum(after), len(after))
+    out: dict = {}
+    if best:
+        _rank, r, n, n_days = best
+        out["vindicated"] = {"title": r.title, "media_type": r.category, "plays": n, "days": n_days,
+                             "score": round(r.score) if r.score is not None else None}
+    if roomy >= AFTERMATH_MIN and played / roomy >= AFTERMATH_SHARE:
+        out["aftermath"] = {"kept": roomy, "played": played}
     return out
 
 

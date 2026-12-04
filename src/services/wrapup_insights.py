@@ -322,7 +322,8 @@ def _court(f) -> list:
     if not c:
         return out
     bk = c.get("boldest_keep")
-    if bk:
+    # the keep that was played afterwards tells this one too, and better
+    if bk and bk["title"] != (c.get("vindicated") or {}).get("title"):
         out.append(_card("court", "court", 0.55 + _clamp((bk["score"] - 80) / 20) * 0.35,
                          "court_keep", {"score": bk["score"], "title": bk["title"]},
                          "you overruled the curator where it was surest",
@@ -585,6 +586,80 @@ def _years(f) -> list:
     return out
 
 
+_VINDICATED = {"movie": "court_vindicated_film", "show": "court_vindicated_series",
+               "anime": "court_vindicated_series", "music": "court_vindicated_music"}
+
+
+def _aftermath(f) -> list:
+    """What became of the court's decisions (wrapup_sections.aftermath, the
+    graveyard's returns): a keep that was played, how many keeps were, how
+    many deleted titles came back. Never a keep that was not played."""
+    c, out = f.get("court") or {}, []
+    v = c.get("vindicated") or {}
+    if v and v.get("score") is not None and v.get("media_type") in _VINDICATED:
+        out.append(_card("court", "court", 0.6 + _clamp((v["score"] - 60) / 40) * 0.3,
+                         _VINDICATED[v["media_type"]], {"title": v["title"], "score": v["score"], "plays": v["plays"]},
+                         "the curator was sure, you kept it - and then it was played",
+                         {"score": v["score"], "plays": v["plays"]},
+                         {"score": [f"{v['score']}{' %' if _de() else '%'}"], "plays": say_count(v["plays"], "times")},
+                         [v["title"]], v["media_type"]))
+    a = c.get("aftermath") or {}
+    if a:
+        out.append(_card("court", "court", 0.4 + _clamp(a["played"] / max(1, a["kept"])) * 0.3,
+                         "court_aftermath", {"kept": a["kept"], "played": a["played"]},
+                         "the keeps were not just kept", {"kept": a["kept"], "played": a["played"]},
+                         {"kept": say_count(a["kept"]), "played": say_count(a["played"])}))
+    g = (f.get("curatarr") or {}).get("graveyard") or {}
+    if (g.get("returned") or 0) >= RETURNED_MIN and (g.get("deleted") or 0) >= RETURNED_OF_MIN:
+        out.append(_card("court", "court", 0.4 + _clamp(g["returned"] / g["deleted"] * 4) * 0.3,
+                         "court_returns", {"returned": g["returned"], "deleted": g["deleted"]},
+                         "deleted is not always gone", {"returned": g["returned"], "deleted": g["deleted"]},
+                         {"returned": say_count(g["returned"]), "deleted": say_count(g["deleted"])}))
+    return out
+
+
+RETURNED_MIN, RETURNED_OF_MIN = 2, 5        # returns worth a line, among at least this many deleted
+
+
+def _comeback(f) -> list:
+    """The title that came back after a year or more (wrapup_facts._comebacks,
+    one per medium): what was watched before what was heard."""
+    cb = (f.get("comebacks") or [None])[0]
+    if not cb:
+        return []
+    return [_card("moment", "moment", 0.35 + _clamp(cb["gap_days"] / 1500) * 0.4,
+                  "comeback", {"title": cb["title"], "days": cb["gap_days"]},
+                  "gone for a year or more, and back", {"days": cb["gap_days"]},
+                  {"days": say_days(cb["gap_days"])}, [cb["title"]], cb.get("media_type"))]
+
+
+def _depth(f) -> list:
+    """How two artists were listened to (wrapup_facts._depth): three songs
+    over and over against far into the catalogue; one alone only where it is
+    extreme."""
+    d = (f.get("music") or {}).get("depth") or {}
+    lo, de_ = d.get("loop"), d.get("deep")
+    if lo and de_:
+        return [_card("contrast", "music", 0.45 + _clamp(lo["loop_share"] - de_["loop_share"]) * 0.4,
+                      "music_depth", {"loop_artist": lo["artist"], "loop_share": lo["loop_share"],
+                                      "deep_artist": de_["artist"], "deep_songs": de_["songs"]},
+                      "two artists, two ways of listening",
+                      {"loop_share": lo["loop_share"], "deep_songs": de_["songs"]},
+                      {"loop_share": say_share(lo["loop_share"]), "deep_songs": say_count(de_["songs"])},
+                      [lo["artist"], de_["artist"]], "music")]
+    if lo:
+        return [_card("confession", "music", 0.4 + _clamp(lo["loop_share"] - 0.6) * 0.6,
+                      "music_loop", {"artist": lo["artist"], "share": lo["loop_share"]},
+                      "one artist, three songs", {"share": lo["loop_share"]},
+                      {"share": say_share(lo["loop_share"])}, [lo["artist"]], "music")]
+    if de_:
+        return [_card("identity", "music", 0.35 + _clamp(de_["songs"] / 200) * 0.4,
+                      "music_deep", {"artist": de_["artist"], "songs": de_["songs"]},
+                      "far past the hits", {"songs": de_["songs"]},
+                      {"songs": say_count(de_["songs"])}, [de_["artist"]], "music")]
+    return []
+
+
 def _sound(f) -> list:
     """What the music sounded like (services/wrapup_sonic, in the facts'
     extras): quieter at one time of day than another, and the year of the
@@ -608,7 +683,7 @@ def _sound(f) -> list:
 
 
 _MINERS = (_tempo, _top, _binge, _contrasts, _court, _balance, _identity, _decades, _music, _moods,
-           _devices, _narrative, _years, _sound)
+           _devices, _narrative, _years, _sound, _aftermath, _comeback, _depth)
 
 
 def mine(facts: dict, floor: float = FLOOR, limit: int = MAX_CARDS, lang: str = "en") -> list:

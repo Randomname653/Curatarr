@@ -331,6 +331,19 @@ Condensed release history, newest first.
   open for hours gets fresh links; Ask on a media tab knows the chapters shown there. Every stored
   Wrap-Up is computed once more for this; a finished month or year may then say its numbers moved
   and offer a rewrite (#432).
+- **New:** Wrap-Up: the story ends with Make it a playlist and Ask about it next to Share. An
+  anime's opening is the one of the season you watched. A year and an anime season now run from
+  your own midnight (they were UTC's), and the Wrap-Up playlist is named in your language - the
+  one with the English name is replaced (#435).
+- **Fixed:** Wrap-Up: an artist and a series of the same name no longer share a theme song or a
+  background; lifetime milestones no longer count episodes that were only marked as played, and
+  their hours match the Wrap-Up's; the story's pulse no longer fires while a song fades in. Every
+  stored Wrap-Up is computed once more for the new year boundaries (#435).
+- **New:** Wrap-Up: what became of your decisions - a title the curator was sure should go, that you
+  kept and then really played; how many deleted titles came back to the library. Comebacks get
+  their own slide, one per medium, so a film is no longer buried under artists. And how you
+  listen to an artist: three songs over and over, or far into the catalogue. Each only appears
+  where your own history really shows it - a title you kept and never played is never named (#437).
 - **Fixed:** Health's "orphan sections" no longer comes back after you dealt with it. It counts
   only plays Curatarr is missing (most plays of a deleted library were stored long ago), a section
   you leave out stays out, a library Plex still has is mapped like any other, and a deleted

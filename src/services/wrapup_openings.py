@@ -89,6 +89,42 @@ def pick_video(themes: list, episode: Optional[int] = None) -> Optional[dict]:
     return None
 
 
+SEASON_FORMATS = ("TV", "TV_SHORT", "ONA")
+
+
+async def season_entry(anilist_id: int, season: int, client: Optional[httpx.AsyncClient] = None) -> int:
+    """The AniList id of an anime's ``season``: AniList keeps every season
+    as an entry of its own, linked to the one before as its SEQUEL. From the
+    first season's id the chain is walked ``season - 1`` steps over series
+    (films and OVAs in between are no season). The id it reached - the
+    first season's when the chain ends early or cannot be asked. Sends: the
+    AniList id. Kept a day."""
+    aid = int(anilist_id)
+    for _ in range(max(0, int(season or 1) - 1)):
+        key = ("sequel", aid)
+        known, nxt = _kept(key)
+        if not known:
+            query = ("query ($id: Int) { Media(id: $id) { relations { edges { relationType(version: 2) "
+                     "node { id type format } } } } }")       # fields checked live, 2026-12-04
+            try:
+                from src.services.media_enricher import _anilist_note, _anilist_set_backoff, _anilist_wait
+                await _anilist_wait()
+                r = await _post(client, ANILIST_API, {"query": query, "variables": {"id": aid}},
+                                on_429=_anilist_set_backoff, on_headers=_anilist_note)
+                edges = ((((r or {}).get("data") or {}).get("Media") or {}).get("relations") or {}).get("edges") or []
+                nxt = next((int(e["node"]["id"]) for e in edges
+                            if e.get("relationType") == "SEQUEL" and (e.get("node") or {}).get("type") == "ANIME"
+                            and (e.get("node") or {}).get("format") in SEASON_FORMATS), None)
+                _keep(key, nxt)
+            except Exception as e:   # noqa: BLE001 - AniList is away: the first season's opening
+                logger.debug("[wrapup-openings] AniList sequel of %s: %s", aid, e)
+                return int(anilist_id)
+        if not nxt:
+            return int(anilist_id)
+        aid = nxt
+    return aid
+
+
 OPENING_KEY = re.compile(r"(\d{1,9})(?:e(\d{1,4}))?")
 
 
