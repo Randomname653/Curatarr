@@ -4006,6 +4006,7 @@ def get_chat_history(
     ``deletion_proposal:<id>`` or ``proactive_message:<id>`` to read a
     specific discussion thread.
     """
+    limit = max(1, min(int(limit or 50), 500))   # a negative LIMIT is none in SQLite
     q = db.query(ConversationMessage).filter(ConversationMessage.user_id == user.id)
     if thread_id == "general":
         q = q.filter(

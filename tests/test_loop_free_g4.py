@@ -129,7 +129,10 @@ ROUTES.update({
 res, err, sites = run_guarded(lambda: ps.sync_plex_history(force=True))
 check("the sync runs with no statement on the loop", ok(res, err, sites))
 check("...and returns its usual nothing-new answer with the 404 section skipped",
-      (res or {}).get("synced") == 0 and (res or {}).get("skipped_sections") == ["Old Films"])
+      # The partner's history answers 404 here too: a failed members' fetch
+      # is a skipped section (it keeps the watermark), so it is named as well.
+      (res or {}).get("synced") == 0
+      and (res or {}).get("skipped_sections") == ["Old Films", "household members"])
 check("the lock is released", app_state.get_state("plex_sync_running") == "0")
 check("an answering section ends its 404 streak",
       app_state.get_state("plex_section_missing:1") == "0")

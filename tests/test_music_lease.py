@@ -134,7 +134,7 @@ check("boot resume takes the lease before running",
 cust = src("src/services/data_custodian.py")
 check("custodian acquires and releases the lease",
       'state_lease.acquire, "music_pipeline_running"' in cust
-      and 'state_lease.release("music_pipeline_running")' in cust
+      and 'state_lease.release_from_loop("music_pipeline_running")' in cust
       and 'acquire_state_lock("music_pipeline_running")' not in cust)
 script = src("scripts/music_enricher.py")
 check("enricher script: lease, not get-then-set",

@@ -534,12 +534,20 @@ async def _resume_music_pipeline_if_needed(user_id: int):
             logger.info("[startup] Music pipeline held by another runner — not resuming")
             return
 
-        await run_write(set_state, "music_pipeline_stop_requested", "0")
-        await run_write(set_state, "music_pipeline_owner", str(user_id))
-        _track_task(asyncio.create_task(
-            _run_music_pipeline_bg(user_id),
-            name=f"music_pipeline_resume_user_{user_id}",
-        ))
+        # Until the task exists, the lease is ours to give back: a failed
+        # write here left it held under this live process (custodian and
+        # /music/start refused until a restart). From then on
+        # _run_music_pipeline releases it in its finally.
+        try:
+            await run_write(set_state, "music_pipeline_stop_requested", "0")
+            await run_write(set_state, "music_pipeline_owner", str(user_id))
+            _track_task(asyncio.create_task(
+                _run_music_pipeline_bg(user_id),
+                name=f"music_pipeline_resume_user_{user_id}",
+            ))
+        except BaseException:
+            await state_lease.release_from_loop("music_pipeline_running")
+            raise
     except Exception as e:
         logger.warning("[startup] Music pipeline resume check failed: %s", e, exc_info=True)
 

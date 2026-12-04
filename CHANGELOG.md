@@ -20,6 +20,12 @@ Condensed release history, newest first.
   empty. One glass card for everything a slide shows as separate facts; milestones are badges
   with a medal, and several artists read "A, B". While you read one period, the ones you open
   next are computed behind the page.
+- **Fixed:** household members' plays are no longer lost when Plex fails to hand over their
+  history: the sync keeps its place and asks again next time, as it already did for a library.
+  A subtitle download link that answers with an error counts as "try again later" instead of
+  failing with an internal error. The music pipeline is no longer blocked until a restart when
+  it fails just as it starts. History, chat, Spotify backlog and profile pages refuse or bound a
+  negative page size instead of returning everything (#438).
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
   (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
   other slides play your own songs, a song starts again from its start point, and a film's trailer

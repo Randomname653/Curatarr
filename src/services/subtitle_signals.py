@@ -46,6 +46,8 @@ import re
 import unicodedata
 from typing import Optional
 
+import httpx
+
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.database.runner import run_read, run_write  # noqa: E402

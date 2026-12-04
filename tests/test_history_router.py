@@ -182,6 +182,11 @@ def test_recent_history_invalid_limit():
     try:
         response = client.get("/api/history/recent?limit=501")
         assert response.status_code == 422
+        # SQLite reads a negative LIMIT as none: -1 returned the whole history
+        # and fetched a poster per title (it also passed the poster-page check).
+        for bad in ("-1", "0"):
+            response = client.get(f"/api/history/recent?limit={bad}")
+            assert response.status_code == 422, bad
     finally:
         app.dependency_overrides.clear()
 
