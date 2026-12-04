@@ -198,7 +198,7 @@ async def refresh_orphan_state(fetched: tuple = None) -> list:
     (services/notifications._orphan_section_items); "" when nothing."""
     from src.services.app_state import set_state
     from src.services.notifications import ORPHAN_STATE_KEY
-    orphans = await detect_orphaned_sections(fetched)
+    orphans = await (detect_orphaned_sections(fetched) if fetched else detect_orphaned_sections())
     found = [{"section_id": o.get("section_id"), "count": o.get("count")} for o in orphans or []]
     await run_write(set_state, ORPHAN_STATE_KEY, json.dumps(found) if found else "")
     return found
