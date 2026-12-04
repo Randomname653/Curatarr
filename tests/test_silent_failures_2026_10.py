@@ -209,6 +209,20 @@ def test_game_guards_fail_closed():
         pm.is_game_running, pm.unload_llm_models, llm_lane.status = saved
     check("game watcher evicts VRAM even when the lane probe fails", evicted == [1])
 
+    # ...and still writes game_active, the flag every LLM job checks: it sat
+    # behind the UI-only lane probe and kept its old value while that failed.
+    for game_on, expect in ((True, "1"), (False, "0")):
+        app_state.set_state("game_active", "0" if game_on else "1")
+        pm.is_game_running = lambda on=game_on: on
+        pm.unload_llm_models = _unload
+        llm_lane.status = _lane_boom
+        try:
+            asyncio.run(sched.job_game_watcher())
+        finally:
+            pm.is_game_running, pm.unload_llm_models, llm_lane.status = saved
+        check(f"a failing lane probe still writes game_active={expect}",
+              app_state.get_state("game_active") == expect)
+
 
 # ── service URL policy ──────────────────────────────────────────────────────
 

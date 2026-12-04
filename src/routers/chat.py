@@ -3034,17 +3034,19 @@ async def send_message(
     # message twice and paid for two context builds before the second one
     # got its 409. From here the stream generator's finally owns the
     # release; every exit before it is handed over releases here.
-    _rl.CHAT_IN_FLIGHT.enter_or_409(
+    guard_token = _rl.CHAT_IN_FLIGHT.enter_or_409(
         user.id, "Your previous reply is still streaming — wait for it to finish")
     try:
-        return await _send_message_guarded(message, user, _rl, thread_id)
+        return await _send_message_guarded(message, user, _rl, thread_id,
+                                           guard_token=guard_token)
     except BaseException:
-        _rl.CHAT_IN_FLIGHT.leave(user.id)
+        _rl.CHAT_IN_FLIGHT.leave(user.id, guard_token)
         raise
 
 
 async def _send_message_guarded(message: ChatMessage, user: User,
-                                _rl, thread_id: str) -> StreamingResponse:
+                                _rl, thread_id: str, *,
+                                guard_token: int | None = None) -> StreamingResponse:
     """send_message body, run while CHAT_IN_FLIGHT is held for the user.
     Returns a response whose generator releases the guard when it ends."""
     # The evening question the UI starts - the "tonight" chips, the Tonight
@@ -3879,7 +3881,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                     logger.warning("[chat] title actions unavailable: %s", _ae)
             yield f"data: {json.dumps({'done': True})}\n\n"
         finally:
-            _rl.CHAT_IN_FLIGHT.leave(_uid)
+            _rl.CHAT_IN_FLIGHT.leave(_uid, guard_token)
 
     # The generator's finally releases the in-flight guard — but only once
     # it has started. A client gone before the first chunk leaves the
@@ -3888,13 +3890,13 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     # gated on "never started" so a late GC can't drop a NEWER turn's entry.
     stream = generate()
     weakref.finalize(stream, _release_unstarted_chat, _rl.CHAT_IN_FLIGHT,
-                     _uid, stream_state)
+                     _uid, stream_state, guard_token)
     return StreamingResponse(stream, media_type="text/event-stream", headers=_SSE_HEADERS)
 
 
-def _release_unstarted_chat(guard, user_id, stream_state: dict) -> None:
+def _release_unstarted_chat(guard, user_id, stream_state: dict, guard_token=None) -> None:
     if not stream_state["started"]:
-        guard.leave(user_id)
+        guard.leave(user_id, guard_token)
 
 
 class CorrectAnchorRequest(BaseModel):

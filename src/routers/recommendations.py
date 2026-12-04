@@ -98,11 +98,11 @@ async def get_recommendations(
     from src.services import rate_limit as _rl
     _rl.enforce("recs-refresh", user.id, _rl.RECS_REFRESH_PER_10MIN, 600,
                 "Recommendations were generated recently — try again in a few minutes")
-    _rl.RECS_REFRESH_IN_FLIGHT.enter_or_409(user.id)
+    token = _rl.RECS_REFRESH_IN_FLIGHT.enter_or_409(user.id)
     try:
         return await _get_recommendations_impl(category, limit, refresh, source, lane, user)
     finally:
-        _rl.RECS_REFRESH_IN_FLIGHT.leave(user.id)
+        _rl.RECS_REFRESH_IN_FLIGHT.leave(user.id, token)
 
 
 async def _get_recommendations_impl(category, limit, refresh, source, lane, user,
@@ -218,18 +218,18 @@ def refresh_recommendation_cache(
     from src.services import rate_limit as _rl
     _rl.enforce("recs-refresh", user.id, _rl.RECS_REFRESH_PER_10MIN, 600,
                 "Recommendations were refreshed recently — try again in a few minutes")
-    _rl.RECS_REFRESH_IN_FLIGHT.enter_or_409(user.id)
-    background_tasks.add_task(_run_cache_refresh, user.id)
+    token = _rl.RECS_REFRESH_IN_FLIGHT.enter_or_409(user.id)
+    background_tasks.add_task(_run_cache_refresh, user.id, token)
     return {"status": "started", "message": "Generating recommendations in background…"}
 
 
-async def _run_cache_refresh(user_id: int):
+async def _run_cache_refresh(user_id: int, token: int | None = None):
     from src.services.scheduler import _cache_recommendations
     from src.services import rate_limit as _rl
     try:
         await _cache_recommendations(user_id)
     finally:
-        _rl.RECS_REFRESH_IN_FLIGHT.leave(user_id)
+        _rl.RECS_REFRESH_IN_FLIGHT.leave(user_id, token)
 
 
 # ── POSTER / SYNOPSIS FETCHING ───────────────────────────────────────────────

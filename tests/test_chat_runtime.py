@@ -181,7 +181,7 @@ def test_a_second_submit_gets_409_before_any_work():
     from src.services import rate_limit as rl
     calls = []
 
-    async def guarded(message, user, _rl, thread_id):
+    async def guarded(message, user, _rl, thread_id, **kw):
         calls.append(message.message)          # would save + build the context
         return "response"
 
@@ -204,7 +204,7 @@ def test_a_second_submit_gets_409_before_any_work():
 def test_a_failure_before_the_stream_releases_the_guard():
     from src.services import rate_limit as rl
 
-    async def guarded(message, user, _rl, thread_id):
+    async def guarded(message, user, _rl, thread_id, **kw):
         raise RuntimeError("RAG exploded")
 
     rl.CHAT_IN_FLIGHT.leave(424242)

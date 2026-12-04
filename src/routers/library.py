@@ -310,7 +310,11 @@ async def library_configure(
     cfg = current_env_config()
     # Override the changed service
     cfg[f"{req.service}_url"]     = req.url
-    cfg[f"{req.service}_api_key"] = req.api_key
+    # A blank key keeps the saved one: the test above already ran with it
+    # (it only lends the saved key to the saved address). Writing the blank
+    # erased the key while the answer said ok.
+    if req.api_key.strip():
+        cfg[f"{req.service}_api_key"] = req.api_key
 
     try:
         # write_env runs icacls twice on Windows: a subprocess, off the loop.
