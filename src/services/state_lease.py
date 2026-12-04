@@ -8,7 +8,7 @@ at every boot and shutdown, in the in-app runner's ``finally`` and nowhere
 checked whose it was — a live enricher in another OS process lost its lock
 and the custodian started a second pass beside it.
 
-The lease keeps ``<key>`` as "0"/"1", so every reader (/music/ping, /status,
+The lease keeps ``<key>`` as "0"/"1", so every reader (/status,
 /stop, the scheduler) is unchanged. The OWNER lives next to it in
 ``<key>_holder`` as ``host|pid|create_time|heartbeat_epoch``. Acquire,
 heartbeat, release and reclaim are each ONE ``BEGIN IMMEDIATE`` transaction

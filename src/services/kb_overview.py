@@ -4,7 +4,7 @@ the data collection".
 
 Replaces three display sources that each counted DIFFERENT sets against
 DIFFERENT denominators (/enrichment/status watch-history rows, the ARR-status
-rows, /library/breakdown pipeline states) — which produced "1.089 of 628
+rows, the since-removed /library/breakdown pipeline states) — which produced "1.089 of 628
 tracked" and "Indexed 792/628 (100%)" style nonsense.
 
 The three rules every number here obeys:
@@ -47,7 +47,7 @@ _ITEMS: dict = {"at": 0.0, "items": None}
 _CACHE_TTL = 60.0
 
 # The state vocabulary lives in services/enrichment_state.py (one classifier
-# for the KB tile, /library/breakdown and the producer). Re-exported here for
+# for the KB tile and the producer). Re-exported here for
 # the invariant test and older callers.
 _STATES = STATES
 

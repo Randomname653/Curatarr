@@ -13,7 +13,7 @@ the rows / flags / response came out as before.
     the cached read serves them
   * the music pipeline: progress, interrupted flag and lease written
   * chat: a verification claim (and its revert) and a history clear
-  * library breakdown (quick) and the daily deleted-items-returned check
+  * the daily deleted-items-returned check
 
 External services (arrs, Ollama, SoulSync, Chroma) are stubbed.
 
@@ -36,7 +36,7 @@ from _checks import loop_guarded  # noqa: E402
 import src.database.connection as conn_mod  # noqa: E402
 from src.database import loop_guard  # noqa: E402
 from src.database.models import (  # noqa: E402
-    Base, ConversationMessage, CuratorResolutionLog, DeletionProposal, LibraryConfig,
+    Base, ConversationMessage, CuratorResolutionLog, DeletionProposal,
     ProactiveMessage, ProtectedMedia,
 )
 from src.services import app_state  # noqa: E402
@@ -250,33 +250,9 @@ left = read(lambda db: [m.thread_id for m in db.query(ConversationMessage).filte
 check("...only that thread is gone", out and out["deleted"] == 2
       and left == ["deletion_proposal:9"])
 
-# ── 6. library breakdown (quick) + the daily returns check ──────────────────
-print("library breakdown / deletion returns")
+# ── 6. the daily returns check ──────────────────────────────────────────────
+print("deletion returns")
 import src.routers.library as lib  # noqa: E402
-import src.vector_store.chromadb_wrapper as cw  # noqa: E402
-from src.config import settings  # noqa: E402
-
-seed(LibraryConfig(plex_section_key="1", plex_section_title="Films",
-                   plex_section_type="movie", media_category="movie"))
-
-
-class _Chroma:
-    def count_by_id_prefix(self, prefix):
-        return 0
-
-
-_saved = (cw.get_chroma_db, settings.PLEX_TOKEN, settings.PLEX_AUTH_TOKEN)
-cw.get_chroma_db = lambda: _Chroma()
-settings.PLEX_TOKEN, settings.PLEX_AUTH_TOKEN = None, ""   # no Plex token: no section calls
-try:
-    out, err, sites = guarded(lambda: lib.library_breakdown(user=_U, quick=True))
-finally:
-    cw.get_chroma_db, settings.PLEX_TOKEN, settings.PLEX_AUTH_TOKEN = _saved
-check(f"the breakdown runs no statement on the loop ({err!r}, {sites})", err is None and not sites)
-libs = (out or {}).get("libraries") or []
-check("...and lists the configured library",
-      [(x["category"], x["inventory"]["plex_section"]["title"]) for x in libs]
-      == [("movie", "Films")])
 
 import src.services.deletion_returns as dr  # noqa: E402
 import src.services.soulsync_client as ss  # noqa: E402

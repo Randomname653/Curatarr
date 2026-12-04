@@ -82,39 +82,6 @@ def classify_process(
     return {"ok": True, "name": name_lower, "is_game": req.is_game}
 
 
-@router.get("/list")
-def list_classified(_user: User = Depends(get_current_user)):
-    """Return all user-classified processes (for settings UI)."""
-    with get_db_session() as db:
-        rows = db.query(GameProcess).order_by(GameProcess.added_at.desc()).all()
-        return {
-            "processes": [
-                {
-                    "name": r.process_name,
-                    "is_game": r.is_game,
-                    "added_at": r.added_at.isoformat() if r.added_at else None,
-                }
-                for r in rows
-            ]
-        }
-
-
-@router.delete("/{process_name}")
-def delete_classification(
-    process_name: str,
-    _user: User = Depends(get_current_user),
-):
-    """Remove a classification so the process may be prompted again."""
-    name_lower = process_name.strip().lower()
-    with get_db_session() as db:
-        deleted = db.query(GameProcess).filter(
-            GameProcess.process_name == name_lower
-        ).delete()
-        db.commit()
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Not found")
-    _forget_process_views()
-    return {"ok": True}
 
 
 @router.get("/status")

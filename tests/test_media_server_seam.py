@@ -189,7 +189,6 @@ _URL = re.compile(r"/library/|/status/sessions|X-Plex-Token|^/Items\b|/Items[/?]
 RATCHET = {
     "src/routers/auth.py": 3,
     "src/routers/libraries.py": 2,
-    "src/routers/library.py": 2,
     "src/routers/recommendations.py": 3,
     "src/services/limbo_reconcile.py": 1,
     "src/services/lyrics.py": 5,

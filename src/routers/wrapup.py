@@ -587,17 +587,6 @@ def status(task_id: str, user: User = Depends(get_current_user)):
             "message": logs[-1]["msg"] if logs else None, "error": t["error"]}
 
 
-@router.get("/prefs")
-async def get_prefs(user: User = Depends(get_current_user)):
-    """The user's wrap-up choices: may the curator quote their own debate
-    messages back to them (opt-out — a quote only reaches its author), and
-    may they be compared with the household (opt-in — that reaches others)."""
-    from src.database.runner import run_read
-    from src.services.household_compare import consented
-    from src.services.wrapup_writer import quotes_allowed
-    return {"quotes": await run_read(quotes_allowed, user.id),
-            "household": await run_read(consented, user.id)}
-
 
 @router.post("/prefs")
 async def set_prefs(body: dict, user: User = Depends(get_current_user)):
