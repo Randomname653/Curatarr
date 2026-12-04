@@ -1253,6 +1253,8 @@
   "other": "Found {entries} entries from {n} removed libraries. Assign each to a category to import them into your taste profile."
  },
  "lib.orphans_import": "Import missing entries",
+ "lib.orphans_unresolved": "{n} plays name nothing Plex or Curatarr still has and were left out.",
+ "lib.orphan_gone": "no longer in Plex",
  "lib.orphans_importing": "Importing entries… this may take a moment.",
  "lib.orphans_looking": "Looking for history from removed libraries…",
  "lib.orphans_none": "No history from removed libraries.",

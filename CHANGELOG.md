@@ -331,6 +331,12 @@ Condensed release history, newest first.
   open for hours gets fresh links; Ask on a media tab knows the chapters shown there. Every stored
   Wrap-Up is computed once more for this; a finished month or year may then say its numbers moved
   and offer a rewrite (#432).
+- **Fixed:** Health's "orphan sections" no longer comes back after you dealt with it. It counts
+  only plays Curatarr is missing (most plays of a deleted library were stored long ago), a section
+  you leave out stays out, a library Plex still has is mapped like any other, and a deleted
+  library's plays come in even when Plex lists them without an item id: songs are matched through
+  the track index, everything else through the plays already stored. The item clears right after
+  the repair, not a week later.
 
 ---
 

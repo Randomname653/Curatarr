@@ -177,6 +177,8 @@ pages = []
 
 
 def history(request):
+    if request.url.path == "/library/sections":
+        return httpx.Response(200, json={"MediaContainer": {"Directory": []}})
     start = int(request.headers["x-plex-container-start"])
     size = int(request.headers["x-plex-container-size"])
     pages.append(start)

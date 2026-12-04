@@ -1019,14 +1019,8 @@ async def job_orphan_check():
     task = task_monitor.create(name="Orphan Check", category="orphan_check")
     task_monitor.start(task)
     try:
-        from src.services.orphan_repair import detect_orphaned_sections
-        orphans = await detect_orphaned_sections()
-        import json
-        from src.database.runner import run_write
-        from src.services.app_state import set_state
-        from src.services.notifications import ORPHAN_STATE_KEY
-        found = [{"section_id": o.get("section_id"), "count": o.get("count")} for o in orphans or []]
-        await run_write(set_state, ORPHAN_STATE_KEY, json.dumps(found) if found else "")
+        from src.services.orphan_repair import refresh_orphan_state
+        found = await refresh_orphan_state()
         if not found:
             task_monitor.done(task, "No orphaned sections")
             logger.info("[scheduler] No orphaned sections found")
