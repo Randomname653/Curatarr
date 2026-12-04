@@ -153,6 +153,44 @@ def fit_messages(messages: list[dict], budget_tokens: int) -> tuple[list[dict], 
     return out, dropped
 
 
+def fit_chat(build_system, history: list[dict], user_text: str, budget_tokens: int,
+             sheds: tuple = ()) -> tuple[list[dict], int, tuple]:
+    """A chat turn that fits and still shows the model its own last answer.
+
+    ``fit_messages`` drops the oldest turns, and with a big system prompt it
+    dropped ALL of them: a deletion talk's follow-up was answered by a model
+    that had not seen what it said a turn ago, so it argued twice after the
+    owner said "I kinda like it" and walked back what it had just conceded
+    (owner's NAS log, 2026-12-04: 2-6 messages dropped on most follow-ups).
+
+    ``build_system(**overrides)`` returns the system text; ``sheds`` are the
+    overrides to try in order, each leaving out more background (library
+    items, then memories). The first one that keeps the last answer wins; the
+    turns older than that still go oldest-first. When even the leanest system
+    text leaves no room for the whole answer, its head goes in, cut to fit -
+    where a reply states its position. Returns (messages, dropped, the names
+    left out)."""
+    at = next((i for i in range(len(history) - 1, -1, -1)
+               if history[i].get("role") == "assistant"), None)
+    last = history[at] if at is not None else None
+    tried = ({},) + tuple(sheds)
+    for i, shed in enumerate(tried):
+        system = {"role": "system", "content": build_system(**shed)}
+        msgs = [system, *history, {"role": "user", "content": user_text}]
+        fitted, dropped = fit_messages(msgs, budget_tokens)
+        if last is None or any(m is last for m in fitted):
+            return fitted, dropped, tuple(shed)
+    question = history[at - 1:at] if at and history[at - 1].get("role") == "user" else []
+    now = {"role": "user", "content": user_text}
+    room = budget_tokens - sum(est_tokens(m.get("content") or "") + 4
+                               for m in (system, now, *question)) - 4
+    if room < 80:
+        return fitted, dropped, tuple(shed)
+    head = _trim(last.get("content") or "", int(room * CHARS_PER_TOKEN))
+    return ([system, *question, {**last, "content": head}, now],
+            len(history) - len(question) - 1, tuple(shed))
+
+
 def keep_tail(text: str, budget_tokens: int, marker: str = "[earlier turns omitted]\n\n") -> str:
     """The newest part of a transcript that fits: what was said last is what
     a debate settled on."""

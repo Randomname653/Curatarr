@@ -3512,23 +3512,26 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     voice = await run_read(curator_voice.voice_for, user.id, user.is_admin)
     # user_lang: the answer's language (this message); ui_lang: the language
     # of the UI the curator points to (the setting) - they can differ.
-    system_prompt = build_system_prompt(
-        voice=voice, user_lang=user_lang, ui_lang=_ui, taste_context=taste_context,
-        memory_context=memory_context, rag_context=rag_context,
-        discuss_block=discuss_block, active_title=active_title,
-        pillar_framework=pillar_framework,
-        hidden_metadata_context=hidden_metadata_context,
-        tonight_context=tonight_context)
+    def _system(**leave_out) -> str:
+        blocks = {"memory_context": memory_context, "rag_context": rag_context, **leave_out}
+        return build_system_prompt(
+            voice=voice, user_lang=user_lang, ui_lang=_ui, taste_context=taste_context,
+            discuss_block=discuss_block, active_title=active_title,
+            pillar_framework=pillar_framework,
+            hidden_metadata_context=hidden_metadata_context,
+            tonight_context=tonight_context, **blocks)
 
-    # 3. Build message list with history
-    messages = [{"role": "system", "content": system_prompt}]
-    messages.extend(conversation)
-    messages.append({"role": "user", "content": message.message})
-    # Fit the window HERE rather than let Ollama do it: Ollama truncates from
-    # the front, which is the system prompt. The oldest turns go first; the
-    # system prompt and this message always stay.
-    from src.services.prompt_budget import budget_for, fit_messages
-    messages, _dropped = fit_messages(messages, budget_for(chat_host.num_ctx, chat_predict))
+    # 3. Build message list with history, fitted HERE rather than by Ollama:
+    # Ollama truncates from the front, which is the system prompt. The model
+    # must see its own last answer, so the background goes before that does -
+    # the library items, then the memories; older turns go oldest-first.
+    from src.services.prompt_budget import budget_for, fit_chat
+    messages, _dropped, _left_out = fit_chat(
+        _system, conversation, message.message, budget_for(chat_host.num_ctx, chat_predict),
+        sheds=({"rag_context": ""}, {"rag_context": "", "memory_context": ""}))
+    if _left_out:
+        logger.info("[chat] left out %s to keep the last answer in the %d-token window",
+                    " and ".join(sorted(_left_out)), chat_host.num_ctx)
     if _dropped:
         logger.info("[chat] dropped the %d oldest history message(s) to fit the "
                     "%d-token window", _dropped, chat_host.num_ctx)

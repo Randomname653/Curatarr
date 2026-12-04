@@ -41,7 +41,7 @@ import _harness  # noqa: E402,F401  (first: temp stores and .env, never the live
 from src.config import settings
 from src.services import llm_utils, pillars
 from src.services import prompt_budget as pb
-from src.services.prompt_budget import Section, est_tokens, fit, fit_messages, keep_tail
+from src.services.prompt_budget import Section, est_tokens, fit, fit_chat, fit_messages, keep_tail
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -117,6 +117,45 @@ out, _ = fit_messages(mid, 50)
 check("nothing is reordered: a mid-history system message keeps its place",
       [m["role"] for m in out] == ["system", "system", "user"]
       and out[1]["content"] == "context for the next turn")
+
+# ── fit_chat: the model sees its own last answer ────────────────────────────
+# A deletion talk on the owner's NAS (2026-12-04): a system prompt of ~38k
+# chars left no room for any history, so every follow-up was answered by a
+# model that had not seen its own last answer - it argued twice after "I
+# kinda like it" and walked back what it had just conceded.
+
+
+def _sys(memory_context="M" * 1200, rag_context="R" * 1200):
+    return "RULES " + "x" * 2400 + memory_context + rag_context
+
+
+talk = [{"role": "user", "content": "Run a scan."},
+        {"role": "assistant", "content": "I concede the premise fits you. " + "a" * 1400}]
+sheds = ({"rag_context": ""}, {"rag_context": "", "memory_context": ""})
+out, dropped, left = fit_chat(_sys, talk, "hmm I kinda like it", 1700, sheds)
+check("the library items go before the last answer does",
+      left == ("rag_context",) and dropped == 0 and out[2] is talk[1] and "R" * 50 not in out[0]["content"],
+      (left, dropped))
+out, dropped, left = fit_chat(_sys, talk, "hmm I kinda like it", 1400, sheds)
+check("...then the memories", set(left) == {"rag_context", "memory_context"} and out[2] is talk[1],
+      (left, dropped))
+out, dropped, left = fit_chat(_sys, talk, "hmm", 100000, sheds)
+check("a turn that fits keeps every block", left == () and dropped == 0 and "R" * 50 in out[0]["content"])
+out, dropped, left = fit_chat(_sys, [], "first question", 1400, sheds)
+check("a first turn has no answer to keep: nothing is left out", left == () and len(out) == 2)
+long = [{"role": r, "content": f"{r} {i} " + "w" * 1200} for i in range(4) for r in ("user", "assistant")]
+out, dropped, left = fit_chat(_sys, long, "now", 1700, sheds)
+check("older turns still go oldest-first once the last answer is safe",
+      out[-2] is long[-1] and dropped > 0 and out[1]["role"] == "user", (left, dropped))
+
+out, dropped, left = fit_chat(_sys, talk, "hmm I kinda like it", 1150, sheds)
+check("with no room for the whole answer its head goes in, cut, with the question it answered",
+      [m["role"] for m in out] == ["system", "user", "assistant", "user"]
+      and out[2]["content"].startswith("I concede the premise fits you.")
+      and out[2]["content"].endswith("[trimmed]") and est_tokens(out[2]["content"]) < est_tokens(talk[1]["content"]),
+      [m["content"][:40] for m in out])
+out, dropped, left = fit_chat(_sys, talk, "hmm", 700, sheds)
+check("...and with no room at all the turn goes out as before", len(out) == 2 and dropped == 2, dropped)
 
 # ── keep_tail: the end of a debate is what it settled on ────────────────────
 
@@ -317,7 +356,7 @@ check("build_models --check prints the warning", "curator_fit_warning()" in bm)
 
 chat = (ROOT / "src/routers/chat.py").read_text(encoding="utf-8")
 check("the chat fits its messages before streaming",
-      chat.index("fit_messages(messages, budget_for(chat_host.num_ctx, chat_predict))")
+      chat.index("messages, _dropped, _left_out = fit_chat(")
       < re.search(r'"messages": _msgs,\n\s*"stream": True', chat).start())
 check("the answer's room shrinks with the window of the host the turn goes to",
       "return min(4096, host.num_ctx // 4)" in chat

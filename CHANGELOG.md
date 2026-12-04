@@ -391,6 +391,10 @@ Condensed release history, newest first.
   computed waits for that computation instead of starting a second one beside it, and an
   artist's picture behind a slide is fetched large instead of as a blurred thumbnail. A music
   library without a song index no longer looks for it once per song (#444).
+- Fixed: the curator sees its own last answer again. A follow-up in a long
+  discussion (a deletion talk above all) was answered without any earlier
+  turn when the context did not fit; now the library matches and then the
+  memories go first, and an answer too long for what is left goes in cut.
 
 ---
 
