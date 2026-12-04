@@ -45,6 +45,18 @@ async def _zone(user):
     return await run_read(user_zone_by_id, user.id)
 
 
+def period_label(p, lang: str = "en") -> str:
+    """A period's name in ``lang`` (the page's own words, frontend/i18n
+    "wrapup.period.*"); the English label where there is none. Pure."""
+    from src.services.i18n import t
+    key = str(p.key)
+    if key.startswith("year:"):
+        return t("wrapup.period.year", lang, y=key[5:])
+    if key in ("30d", "6m", "all"):
+        return t(f"wrapup.period.{key}", lang)
+    return p.label
+
+
 def poster_wants(facts: dict) -> dict:
     """{(title, media_type): tmdb_id} for every title a tile or chapter may
     show artwork for, most important first. By title AND medium: a film and
@@ -643,6 +655,16 @@ async def push_playlist(body: dict, user: User = Depends(get_current_user)):
     if slot:
         name = playlist_name(slot, await run_read(user_language, user.id))
         aliases = tuple(sorted(playlist_names(slot) - {name}))
+    if not slot:
+        # "Curatarr Wrap-Up · 2026 in review" was English for everybody. In
+        # the member's language now; the name in the other languages is
+        # replaced with it, so nobody is left with two.
+        from src.services.i18n import LANGUAGES
+        from src.services.plex_playlists import WRAPUP_PLAYLIST_PREFIX
+        lang = await run_read(user_language, user.id)
+        name = WRAPUP_PLAYLIST_PREFIX + period_label(p, lang)
+        aliases = tuple(sorted(({WRAPUP_PLAYLIST_PREFIX + period_label(p, x) for x in LANGUAGES}
+                                | {WRAPUP_PLAYLIST_PREFIX + p.label}) - {name}))
     try:
         out = await push_wrapup_playlist(user, p.label, videos, tracks, name=name, aliases=aliases)
     except Exception as e:

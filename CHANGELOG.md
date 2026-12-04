@@ -331,6 +331,14 @@ Condensed release history, newest first.
   open for hours gets fresh links; Ask on a media tab knows the chapters shown there. Every stored
   Wrap-Up is computed once more for this; a finished month or year may then say its numbers moved
   and offer a rewrite (#432).
+- **New:** Wrap-Up: the story ends with Make it a playlist and Ask about it next to Share. An
+  anime's opening is the one of the season you watched. A year and an anime season now run from
+  your own midnight (they were UTC's), and the Wrap-Up playlist is named in your language - the
+  one with the English name is replaced (#435).
+- **Fixed:** Wrap-Up: an artist and a series of the same name no longer share a theme song or a
+  background; lifetime milestones no longer count episodes that were only marked as played, and
+  their hours match the Wrap-Up's; the story's pulse no longer fires while a song fades in. Every
+  stored Wrap-Up is computed once more for the new year boundaries (#435).
 
 ---
 

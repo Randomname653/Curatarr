@@ -76,7 +76,8 @@ _ELIGIBLE_HOURS = 3
 #     own day, the top album by name and artist, the night series among the
 #     series' own late plays, the comfort genre among what was watched. Every
 #     stored period is built once more, and from then on carries its watermark.
-FACTS_VERSION = 20
+# 21: a year and a season run from the member's own midnight, not UTC's.
+FACTS_VERSION = 21
 
 
 @dataclass(frozen=True)
@@ -138,6 +139,11 @@ def _local_window(start_local: datetime, end_local: datetime, zone) -> tuple:
     return to_utc(start_local, zone), to_utc(end_local, zone)
 
 
+def _to_local(at: datetime, zone) -> datetime:
+    from src.services.user_time import to_local
+    return to_local(at, zone)
+
+
 def resolve_period(key: str, now: Optional[datetime] = None, zone=None) -> Period:
     """``key`` -> its window in naive UTC. ``week:YYYY-Www`` (ISO) and
     ``month:YYYY-MM`` run midnight to midnight on the member's clock
@@ -167,11 +173,17 @@ def resolve_period(key: str, now: Optional[datetime] = None, zone=None) -> Perio
         ps, _ = _local_window(p_local, s_local, zone)
         if start <= now:
             return Period(key, start, min(end, now), f"{_MONTHS[m - 1]} {y}", end <= now, (ps, start))
+    # A year and a season begin at the member's own midnight where their zone
+    # is known (they were UTC's: an hour east of it, the first hour of New
+    # Year's Day belonged to the old year). Without a zone, UTC as before.
+    this_year = (now if zone is None else _to_local(now, zone)).year
     sm = re.fullmatch(r"season:(\d{4})-(winter|spring|summer|fall)", key or "")
-    if sm and 2000 <= int(sm.group(1)) <= now.year:
+    if sm and 2000 <= int(sm.group(1)) <= this_year:
         y, m = int(sm.group(1)), SEASONS[sm.group(2)]
         start = datetime(y, m, 1)
         end = datetime(y + 1, 1, 1) if m == 10 else datetime(y, m + 3, 1)
+        if zone is not None:
+            start, end = _local_window(start, end, zone)
         if start <= now:
             return Period(key, start, min(end, now), f"{sm.group(2).capitalize()} {y} season", end <= now)
     if key == "30d":
@@ -181,10 +193,21 @@ def resolve_period(key: str, now: Optional[datetime] = None, zone=None) -> Perio
     if key == "all":
         return Period(key, datetime(1970, 1, 1), now, "All time", False)
     m = re.fullmatch(r"year:(\d{4})", key or "")
-    if m and 2000 <= int(m.group(1)) <= now.year:
+    if m and 2000 <= int(m.group(1)) <= this_year:
         y = int(m.group(1))
         end = datetime(y + 1, 1, 1)
-        return Period(key, datetime(y, 1, 1), min(end, now), f"{y} in review", end <= now)
+        if zone is None:
+            return Period(key, datetime(y, 1, 1), min(end, now), f"{y} in review", end <= now)
+        from src.services.user_time import to_utc
+        start, end = _local_window(datetime(y, 1, 1), end, zone)
+        # the same span a year earlier, on the same clock
+        upto = _to_local(min(end, now), zone)
+        try:
+            before = upto.replace(year=upto.year - 1)
+        except ValueError:                  # 29 February
+            before = upto.replace(year=upto.year - 1, day=28)
+        return Period(key, start, min(end, now), f"{y} in review", end <= now,
+                      (to_utc(datetime(y - 1, 1, 1), zone), to_utc(before, zone)))
     raise ValueError(f"unknown period {key!r}")
 
 
@@ -198,7 +221,9 @@ def period_days(period: Period, zone=None) -> tuple:
     closed year began on 2 January and ended on an empty 1 January."""
     from src.services.user_time import to_local
     last = period.end - timedelta(seconds=1)
-    if period.key.startswith(("week:", "month:")):
+    own = period.key.startswith(("week:", "month:")) or (
+        zone is not None and period.key.startswith(("year:", "season:")))
+    if own:                                 # windows cut at the member's own midnight
         return to_local(period.start, zone).date().isoformat(), to_local(last, zone).date().isoformat()
     return (period.start.date().isoformat(),
             (last if period.closed else to_local(last, zone)).date().isoformat())
@@ -279,6 +304,8 @@ def _verified_lookup(items: list) -> dict:
         return out
     with MetadataCache() as cache:
         for it in items:
+            if it["title"] in out:
+                continue                # a second title of this name (another medium): the first, most played, stays
             try:
                 vd = build_verified_data(
                     it["title"], it["media_type"],

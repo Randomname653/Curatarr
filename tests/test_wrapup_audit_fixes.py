@@ -449,4 +449,149 @@ block = st.wrapup_discussion_block({"period": {"label": "x"}}, {"version": 2, "s
 check("\"Ask\" on a medium's tab knows the borrowed slides it shows",
       'Chapter "A ritual": Sunday evenings were Starfall Archive.' in block and "archetype" not in block, block[-300:])
 
+# ── the loose ends ──────────────────────────────────────────────────────────
+import re  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+# a year and a season on the member's clock
+y26 = resolve_period("year:2026", datetime(2027, 3, 1), berlin)
+check("a member's year begins at their own midnight: an hour before UTC's in Berlin",
+      (y26.start, y26.end, y26.closed) == (datetime(2025, 12, 31, 23), datetime(2026, 12, 31, 23), True), y26)
+check("...and is compared with the same span a year earlier, on the same clock",
+      y26.previous == (datetime(2024, 12, 31, 23), datetime(2025, 12, 31, 23)), y26.previous)
+run26 = resolve_period("year:2026", datetime(2026, 7, 1, 12), berlin)
+check("...a running year with the span up to the same day last year",
+      run26.previous == (datetime(2024, 12, 31, 23), datetime(2025, 7, 1, 12)), run26.previous)
+check("the new year opens at the member's midnight, not an hour later",
+      resolve_period("year:2027", datetime(2026, 12, 31, 23, 30), berlin).start == datetime(2026, 12, 31, 23))
+check("without a zone a year is UTC's, as it always was",
+      resolve_period("year:2026", datetime(2027, 3, 1)).start == datetime(2026, 1, 1))
+fall = resolve_period("season:2026-fall", datetime(2027, 3, 1), berlin)
+check("a season likewise (summer time at its start, winter time at its end)",
+      (fall.start, fall.end) == (datetime(2026, 9, 30, 22), datetime(2026, 12, 31, 23)), fall)
+
+# the playlist's name in the member's language
+p30 = resolve_period("30d", datetime(2026, 12, 4), berlin)
+check("a period's name as the page says it, in English and German",
+      (wr.period_label(y26, "en"), wr.period_label(y26, "de"), wr.period_label(p30, "de"))
+      == ("2026 in review", "2026 im Rückblick", "Letzte 30 Tage"),
+      (wr.period_label(y26, "de"), wr.period_label(p30, "de")))
+
+# lifetime milestones: no marked rows, hours as the Wrap-Up counts them
+from src.services import milestones as mls  # noqa: E402
+with conn.get_db_session() as db:
+    m = User(plex_user_id="ms-1", plex_username="Marker", timezone="UTC")
+    db.add(m)
+    db.commit()
+    MID = m.id
+    for k in range(120):        # a whole series marked as played in one evening
+        db.add(WatchHistoryEntry(user_id=MID, plex_user_id="ms-1", plex_item_id=str(8000 + k), title=f"E{k}",
+                                 series_title="Harbour Lights", media_type="show", season=1, episode=k + 1,
+                                 duration_ms=H, completed=True, source="marked", viewed_at=datetime(2026, 5, 1, 20, 0, k % 60)))
+    for k in range(101):        # really watched, written without a length (a history import)
+        db.add(WatchHistoryEntry(user_id=MID, plex_user_id="ms-1", plex_item_id=str(9000 + k), title=f"X{k}",
+                                 series_title="Tide Diaries", media_type="show", season=1, episode=k + 1,
+                                 completed=True, viewed_at=datetime(2026, 6, 1) + timedelta(hours=k)))
+    db.commit()
+got = mls.compute(MID, now=datetime(2026, 12, 4))
+eps = [x for x in got if x["kind"] == "episodes"]
+check("an evening of \"mark as played\" crosses no milestone: the 100th episode is the 100th one watched",
+      [x["value"] for x in eps] == [100] and eps[0]["title"] == "Tide Diaries"
+      and eps[0]["reached_at"] > datetime(2026, 6, 1), eps)
+with conn.get_db_session() as db:
+    for k in range(45):         # 146 episodes at the estimate of 42 minutes: past a hundred hours
+        db.add(WatchHistoryEntry(user_id=MID, plex_user_id="ms-1", plex_item_id=str(9500 + k), title=f"Y{k}",
+                                 series_title="Tide Diaries", media_type="show", season=2, episode=k + 1,
+                                 completed=True, viewed_at=datetime(2026, 7, 1) + timedelta(hours=k)))
+    db.commit()
+check("hours are the Wrap-Up's: a finished play without a length counts its estimate (it counted nothing), "
+      "a marked one nothing",
+      [x["value"] for x in mls.compute(MID, now=datetime(2026, 12, 4)) if x["kind"] == "hours"] == [100])
+
+# the opening of the season that was watched
+from src.services import wrapup_openings as wop  # noqa: E402
+CHAIN = {100: [("SEQUEL", 200, "ANIME", "TV"), ("SIDE_STORY", 150, "ANIME", "OVA")],
+         200: [("PREQUEL", 100, "ANIME", "TV"), ("SEQUEL", 250, "ANIME", "MOVIE"), ("SEQUEL", 300, "ANIME", "TV")],
+         300: []}
+seen_ids = []
+
+
+def _anilist(request):
+    import json as _json
+    aid = _json.loads(request.content)["variables"]["id"]
+    seen_ids.append(aid)
+    edges = [{"relationType": r, "node": {"id": i, "type": t, "format": f}} for r, i, t, f in CHAIN.get(aid, [])]
+    return httpx.Response(200, json={"data": {"Media": {"relations": {"edges": edges}}}})
+
+
+async def _season(aid, season):
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_anilist)) as client:
+        return await wop.season_entry(aid, season, client=client)
+import src.services.media_enricher as _me  # noqa: E402
+
+
+async def _no_wait():
+    return None
+_me._anilist_wait = _no_wait
+check("the second season is the first one's sequel, the third the second's - a film in between is no season",
+      [asyncio.run(_season(100, n)) for n in (1, 2, 3)] == [100, 200, 300])
+check("...asked once and kept; a chain that ends early gives the first season's",
+      seen_ids == [100, 200] and asyncio.run(_season(100, 5)) == 100, seen_ids)
+with conn.get_db_session() as db:
+    for s_, e_ in [(1, 1), (2, 3), (2, 4), (2, 5), (0, 1)]:
+        db.add(WatchHistoryEntry(user_id=UID, plex_user_id="aud-1", plex_item_id="6001", title="E",
+                                 series_title="Glass Garden", media_type="anime", season=s_, episode=e_,
+                                 duration_ms=H // 3, view_offset_ms=H // 3, completed=True,
+                                 viewed_at=datetime(2026, 9, 1, 20, s_ * 10 + e_)))
+    db.commit()
+    from src.database.models import WatchHistoryEntry as W2  # noqa: E402
+    eps2 = ws._anime_episodes(db, W2, (W2.user_id == UID,), ["Glass Garden"])
+check("the season watched most, and its middle episode; specials are no season",
+      eps2 == {"Glass Garden": (2, 4)}, eps2)
+
+# an artist and a series of one name: two entries of the plan
+from contextlib import asynccontextmanager  # noqa: E402
+
+
+class _Srv:
+    kind = "plex"
+
+    @asynccontextmanager
+    async def _client(self):
+        yield None
+
+    async def audio_track(self, client, key):
+        return {"path": "/library/parts/1/file.flac", "duration_s": 200.0, "levels": []}
+
+    async def audio_theme(self, client, key):
+        return {"path": "/library/metadata/5/theme/1"}
+
+    async def video_trailer(self, client, key):
+        return None
+plan = asyncio.run(ws.resolve({"hero": None, "artists": {"Ghost Light": {"key": "71", "title": "Song", "artist": "Ghost Light"},
+                                                         "Mira Vale": {"key": "72", "title": "Other", "artist": "Mira Vale"}},
+                               "shows": {"Ghost Light": "81"}, "films": {}, "ids": {}, "mbids": {}, "fanart": {}},
+                              adapter=_Srv()))
+check("a series and an artist of one name: the series keeps its theme, the artist their song",
+      plan["titles"]["Ghost Light"]["kind"] == "theme" and plan["music_titles"]["Ghost Light"]["kind"] == "track"
+      and plan["titles"]["Mira Vale"]["kind"] == "track", {k: v["kind"] for k, v in plan["titles"].items()})
+node = shutil.which("node")
+if node:
+    js = (Path(__file__).resolve().parents[1] / "frontend/js/wrapup_sound.js").read_text(encoding="utf-8")
+    body = re.sub(r"^import .*$", "", js, flags=re.M).replace("export function", "function")
+    script = "const localStorage = {getItem: () => null};\n" + body + """
+const plan = {hero: {url: 'H'}, titles: {'Ghost Light': {url: 'THEME', kind: 'theme'}},
+              music_titles: {'Ghost Light': {url: 'SONG', kind: 'track'}}};
+console.log(JSON.stringify([musicFor({cls: 'medium', title: 'Ghost Light', mt: 'music'}, 3, plan).url,
+                            musicFor({cls: 'medium', title: 'Ghost Light', mt: 'show'}, 3, plan).url,
+                            musicFor({cls: 'beat', title: 'Ghost Light'}, 3, plan).url,
+                            bedOf(plan).map(e => e.url)]));
+"""
+    r = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8")
+    check("...and the story plays each on its own slide; the theme is no song of the bed",
+          r.returncode == 0 and r.stdout.strip().splitlines()[-1] == '["SONG","THEME","THEME",["H","SONG"]]',
+          (r.stdout[-200:], r.stderr[-300:]))
+
 check.done()

@@ -127,7 +127,8 @@ check("a week's playlist from a tap, before the page was opened: the rolling nam
 check("the answer plays it: a link to the playlist on the member's server, no key",
       week["pushed"] == [{"title": "Curatarr · Deine Woche", "items": 1,
                           "link": server_links.PLEX_PLAYLIST.format(mid="MACHINE", key="777")}], week)
-check("other periods keep the Wrap-Up's own name", pushed[1][1] is None and pushed[1][0] == "Last 30 days", pushed)
+check("other periods carry the Wrap-Up's name in the member's language, and replace the one in the others",
+      pushed[1][1] == "Curatarr Wrap-Up · Letzte 30 Tage" and pushed[1][2] == ("Curatarr Wrap-Up · Last 30 days",), pushed)
 
 
 async def _no_access(user, label, videos, tracks, name=None, aliases=()):
