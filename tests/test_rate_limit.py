@@ -71,6 +71,22 @@ def test_in_flight_guard():
     assert not short.busy(1) and short.try_enter(1)
 
 
+def test_a_late_leave_does_not_free_the_run_let_in_after_it():
+    """A job past the TTL lets a second one in; the first one's leave used
+    to pop the SECOND entry, so a third ran beside the second."""
+    g = rl.InFlight("A job", ttl_s=0.01)
+    first = g.try_enter(1)
+    rl.time.sleep(0.02)
+    second = g.try_enter(1)
+    assert first and second and first != second
+    g.leave(1, first)                       # the long first run finally ends
+    assert g.busy(1) and not g.try_enter(1), "the second run still holds the key"
+    g.leave(1, second)
+    assert not g.busy(1) and g.try_enter(1)
+    g.leave(1)                              # no token: clears whatever holds it
+    assert not g.busy(1)
+
+
 def test_fails_open_on_internal_error():
     rl.reset()
     real = rl._BUCKETS

@@ -184,11 +184,6 @@ def _fits(entry: dict, vram_gb: float, role: str = "curator", matrix: dict | Non
     return vram_gb >= need_gb(entry, role, matrix)[0]
 
 
-def _tight(entry: dict, vram_gb: float, role: str = "curator", matrix: dict | None = None) -> bool:
-    """Fits, but with less than 2 GB to spare."""
-    return _fits(entry, vram_gb, role, matrix) and vram_gb < need_gb(entry, role, matrix)[0] + 2.0
-
-
 def recommend_models(vram_gb: float | None,
                      installed: set[str] | None = None,
                      gpu_name: str | None = None,

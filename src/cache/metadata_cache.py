@@ -8,7 +8,7 @@ import os
 import sqlite3
 import json
 import threading
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 from datetime import datetime, timedelta
 from pathlib import Path
 import logging
@@ -532,16 +532,8 @@ async def acache_get(cache_key: str) -> Optional[Dict[str, Any]]:
     return await asyncio.to_thread(_with_cache, "get_cache", cache_key)
 
 
-async def acache_get_many(cache_keys) -> Dict[str, Dict[str, Any]]:
-    import asyncio
-    return await asyncio.to_thread(_with_cache, "get_cache_many", list(cache_keys))
-
-
 async def acache_set(cache_key: str, response: Dict[str, Any], days: int = 7):
     import asyncio
     return await asyncio.to_thread(_with_cache, "set_cache", cache_key, response, days)
 
 
-async def acache_patch(cache_key: str, updates: Dict[str, Any], **kwargs):
-    import asyncio
-    return await asyncio.to_thread(_with_cache, "patch_cache", cache_key, updates, **kwargs)

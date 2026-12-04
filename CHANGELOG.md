@@ -6,26 +6,6 @@ Condensed release history, newest first.
 
 ## Unreleased
 
-- **Fixed:** the Wrap-Up after its first evening on real data. "Your years" and the cards under it
-  read the year before for a member east of UTC (2026 in review showed 2025); its years and the
-  genre months are now counted on the member's clock like the rest. A story rewritten
-  a minute ago no longer says "numbers moved": a running period's story stands for a week, a
-  closed one's for exactly its numbers. "Yours alone" needs a title the community is lukewarm on
-  (under 7 of 10). Music: nothing from your music library starts under an anime, a series or a
-  film (its theme, its opening's sound, or what plays), the song before fades when the next one
-  sounds instead of leaving a gap, a song that comes back starts at another of its loud places,
-  and the next slide's song and video load while the slide before is read. Backgrounds: a cover
-  across a large screen is fetched larger, and a title without fanart from Sonarr/Radarr
-  takes a wide scene from TMDB. A cover without colour left the big number white and every bar
-  empty. One glass card for everything a slide shows as separate facts; milestones are badges
-  with a medal, and several artists read "A, B". While you read one period, the ones you open
-  next are computed behind the page (#440).
-- **Fixed:** household members' plays are no longer lost when Plex fails to hand over their
-  history: the sync keeps its place and asks again next time, as it already did for a library.
-  A subtitle download link that answers with an error counts as "try again later" instead of
-  failing with an internal error. The music pipeline is no longer blocked until a restart when
-  it fails just as it starts. History, chat, Spotify backlog and profile pages refuse or bound a
-  negative page size instead of returning everything (#438).
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
   (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
   other slides play your own songs, a song starts again from its start point, and a film's trailer
@@ -372,6 +352,35 @@ Condensed release history, newest first.
   library's plays come in even when Plex lists them without an item id: songs are matched through
   the track index, everything else through the plays already stored. The item clears right after
   the repair, not a week later (#436).
+- **Fixed:** household members' plays are no longer lost when Plex fails to hand over their
+  history: the sync keeps its place and asks again next time, as it already did for a library.
+  A subtitle download link that answers with an error counts as "try again later" instead of
+  failing with an internal error. The music pipeline is no longer blocked until a restart when
+  it fails just as it starts. History, chat, Spotify backlog and profile pages refuse or bound a
+  negative page size instead of returning everything (#438).
+- **Fixed:** game mode holds when the lane reading for the status badge fails: the flag every
+  model job checks is written anyway. Proactive messages reach every member when one member's
+  check fails, and a run skipped for a game is tried again instead of counted as done. A long
+  chat reply or recommendation refresh no longer lets a third run start beside the second.
+  Saving a Radarr, Sonarr or Lidarr address with an empty key keeps the saved key instead of
+  erasing it. Scheduled jobs running at shutdown are stopped and finish their cleanup before
+  the database is closed (#439).
+- Removed dead code the reliability audit found: an unused Plex client and Radarr/Sonarr/Lidarr
+  helpers, a superseded embedding-text builder and a few unused helpers (#441).
+- **Fixed:** the Wrap-Up after its first evening on real data. "Your years" and the cards under it
+  read the year before for a member east of UTC (2026 in review showed 2025); its years and the
+  genre months are now counted on the member's clock like the rest. A story rewritten
+  a minute ago no longer says "numbers moved": a running period's story stands for a week, a
+  closed one's for exactly its numbers. "Yours alone" needs a title the community is lukewarm on
+  (under 7 of 10). Music: nothing from your music library starts under an anime, a series or a
+  film (its theme, its opening's sound, or what plays), the song before fades when the next one
+  sounds instead of leaving a gap, a song that comes back starts at another of its loud places,
+  and the next slide's song and video load while the slide before is read. Backgrounds: a cover
+  across a large screen is fetched larger, and a title without fanart from Sonarr/Radarr
+  takes a wide scene from TMDB. A cover without colour left the big number white and every bar
+  empty. One glass card for everything a slide shows as separate facts; milestones are badges
+  with a medal, and several artists read "A, B". While you read one period, the ones you open
+  next are computed behind the page (#440).
 
 ---
 

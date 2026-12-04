@@ -78,11 +78,6 @@ def track_task(coro: Coroutine[Any, Any, Any], *, name: str | None = None) -> as
     return task
 
 
-def active_count() -> int:
-    """Diagnostic helper — how many bg tasks are currently being tracked."""
-    return len(_BG_TASKS)
-
-
 async def drain(timeout: float = 15.0) -> None:
     """Shutdown: cancel every tracked background task — this module's and the
     scheduler's — and wait, bounded, for them to finish.

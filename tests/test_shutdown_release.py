@@ -66,6 +66,52 @@ check("a task that swallows the cancel cannot hold the exit past the timeout",
       not s_done and waited < 1.0)
 check("drain with nothing tracked is a no-op", asyncio.run(bg_tasks.drain(timeout=0.1)) is None)
 
+
+# ── a running scheduler job is drained too ──────────────────────────────────
+# APScheduler's shutdown(wait=False) cancels a running job's task and never
+# awaits it: its finally ran after the DB writer had stopped (and started a
+# new one). _watched registers the job's task, so drain() awaits it.
+async def job_case():
+    cleaned = []
+    started = asyncio.Event()
+
+    async def long_job():
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            await asyncio.sleep(0)          # an await in its cleanup, like run_write
+            cleaned.append("job")
+
+    job = asyncio.get_running_loop().create_task(
+        sched._watched("x_test_job")(long_job)())   # how the executor runs it
+    await started.wait()
+    tracked = job in sched._background_tasks
+    await bg_tasks.drain(timeout=2)
+    return tracked, cleaned, job.done(), job in sched._background_tasks
+
+
+tracked, cleaned, done, still = asyncio.run(job_case())
+check("a running scheduler job is known to drain", tracked)
+check("...drain cancels it and returns only after its finally ran", cleaned == ["job"] and done)
+check("...and a finished job is no longer tracked", not still)
+
+
+async def nested_case():
+    # A _watched job awaited inside a task that is already tracked must not
+    # untrack that outer task when it ends.
+    async def quick():
+        return "ok"
+
+    async def outer():
+        await sched._watched("x_nested_job")(quick)()
+        return asyncio.current_task() in sched._background_tasks
+
+    return await sched._track_task(asyncio.get_running_loop().create_task(outer()))
+
+
+check("a nested job leaves its tracked caller tracked", asyncio.run(nested_case()))
+
 # ── checkpoint_and_dispose(): WAL folded into the main file and truncated ──
 with conn_mod.engine.begin() as c:
     c.execute(text("CREATE TABLE t (k INTEGER PRIMARY KEY, v TEXT)"))
