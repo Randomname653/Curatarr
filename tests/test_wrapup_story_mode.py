@@ -167,7 +167,11 @@ console.log(JSON.stringify({
           and (okl(dark.get("accent")) or (0, 0, 0))[2] < 45, dark)
     check("...a grey cover a calm light one with dark ink and amber; a transparent one none",
           (okl(grey.get("bg")) or (0,))[0] >= 86 and grey.get("ink") == "var(--wus-ink-dark)"
-          and grey.get("accent") == "var(--amber)" and res.get("clear") is None, (grey, res.get("clear")))
+          # an amber of its own, dark enough for the light ground - never
+          # "var(--amber)", which a slide points at its own accent (the bars
+          # and the big number came out empty, 2026-12-04)
+          and (okl(grey.get("accent")) or (99, 0, 0))[0] <= 50 and (okl(grey.get("accent")) or (0, 0, 0))[2] == 70
+          and res.get("clear") is None, (grey, res.get("clear")))
     mixed = res.get("mixed") or {}
     mb, ma = okl(mixed.get("bg")), okl(mixed.get("accent"))
     check("two colours: the bigger one (blue) is the background, the other (yellow) the accent",

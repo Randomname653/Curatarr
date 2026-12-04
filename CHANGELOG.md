@@ -367,6 +367,20 @@ Condensed release history, newest first.
   the database is closed (#439).
 - Removed dead code the reliability audit found: an unused Plex client and Radarr/Sonarr/Lidarr
   helpers, a superseded embedding-text builder and a few unused helpers (#441).
+- **Fixed:** the Wrap-Up after its first evening on real data. "Your years" and the cards under it
+  read the year before for a member east of UTC (2026 in review showed 2025); its years and the
+  genre months are now counted on the member's clock like the rest. A story rewritten
+  a minute ago no longer says "numbers moved": a running period's story stands for a week, a
+  closed one's for exactly its numbers. "Yours alone" needs a title the community is lukewarm on
+  (under 7 of 10). Music: nothing from your music library starts under an anime, a series or a
+  film (its theme, its opening's sound, or what plays), the song before fades when the next one
+  sounds instead of leaving a gap, a song that comes back starts at another of its loud places,
+  and the next slide's song and video load while the slide before is read. Backgrounds: a cover
+  across a large screen is fetched larger, and a title without fanart from Sonarr/Radarr
+  takes a wide scene from TMDB. A cover without colour left the big number white and every bar
+  empty. One glass card for everything a slide shows as separate facts; milestones are badges
+  with a medal, and several artists read "A, B". While you read one period, the ones you open
+  next are computed behind the page (#440).
 
 ---
 

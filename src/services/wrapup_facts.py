@@ -518,7 +518,7 @@ def build_wrapup_facts(user_id: int, scope: str, period_key: str,
         out["curatarr"] = _curatarr_angle(db, user_id, period, scope, types, is_admin)
         out["court"] = _sections.court_record(db, user_id, period, scope)
         out["time_to_watch"] = _sections.time_to_watch(db, W, user_id, period, types)
-        out["nanogenres"] = _sections.nanogenres(db, W, user_id, period, types)
+        out["nanogenres"] = _sections.nanogenres(db, W, user_id, period, types, local)
         if is_admin:
             # the server is the owner's to fill and to prune
             out["velocity"] = _sections.library_velocity(db, period, types)
@@ -538,7 +538,10 @@ def build_wrapup_facts(user_id: int, scope: str, period_key: str,
         if period.key.startswith("year:"):
             # the year against the years before it (services/wrapup_years)
             from src.services.wrapup_years import year_extras
-            out["extras"]["years"] = year_extras(db, W, ms, user_id, types, period.start.year, now)
+            # the year the key names: on a member's clock east of UTC the year
+            # starts on 31 December in UTC, and "2026 in review" was read as
+            # 2025 against the years before it (owner, 2026-12-04)
+            out["extras"]["years"] = year_extras(db, W, ms, user_id, types, int(period.key[5:]), now)
 
     if period.key.startswith("season:") and "anime" in types:
         with get_db_session() as db:
@@ -921,11 +924,14 @@ def _eras(titles, enriched, period) -> dict:
             break
     total = sum(h for _, h, _ in pts) or 1
     dec, split = Counter(), Counter()
+    # a year's wrap-up: the year its key names (its window ends in the next
+    # year in UTC for a member west of it)
+    ref = int(period.key[5:]) if period.key.startswith("year:") else period.end.year
     tops: dict = {}
     for y, h, title in pts:
         dec[f"{y // 10 * 10}s"] += h
         tops.setdefault(f"{y // 10 * 10}s", []).append((h, title))
-        age = period.end.year - y
+        age = ref - y
         split["fresh" if age <= 1 else "recent" if age <= 7 else "catalogue"] += h
     out = {"viewing_age_year": median,
            "oldest": {"title": pts[0][2], "year": pts[0][0]},
