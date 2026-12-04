@@ -343,7 +343,7 @@ Condensed release history, newest first.
   kept and then really played; how many deleted titles came back to the library. Comebacks get
   their own slide, one per medium, so a film is no longer buried under artists. And how you
   listen to an artist: three songs over and over, or far into the catalogue. Each only appears
-  where your own history really shows it - a title you kept and never played is never named.
+  where your own history really shows it - a title you kept and never played is never named (#437).
 
 ---
 
