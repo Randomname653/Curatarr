@@ -399,7 +399,9 @@ Condensed release history, newest first.
   then the memories go before the last answer does. A title whose Wikipedia
   entry is one section of a collection article (an anthology's single
   series) now reads that section and the article's opening, not the other
-  entries' plots and casts.
+  entries' plots and casts, in the discussion and in the significance facts.
+  A new custodian task finds the significance facts already read from a
+  whole collection article and has them read again.
 
 ---
 

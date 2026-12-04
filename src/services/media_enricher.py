@@ -1353,6 +1353,9 @@ async def topup_significance(
                 # good as the prompt behind it, and "checked" used to mean
                 # "never again".
                 "significance_v": _SIG_PROMPT_VERSION,
+                # read with the section cut: the re-check walker
+                # (significance_sections) has nothing to look at here
+                "sig_sections": 1,
             }
             drop = ()
             if sig:

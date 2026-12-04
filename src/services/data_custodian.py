@@ -195,6 +195,23 @@ async def _run_significance(deep: bool = False, task=None) -> bool:
     return r.get("remaining", 0) == 0
 
 
+async def _run_signif_sections(deep: bool = False, task=None) -> bool:
+    """Significance answers read from a whole collection article, handed back
+    for a new read (services/significance_sections). No model."""
+    from src.config import settings
+    if not settings.service_on("wikipedia"):
+        _report(task, "Wikipedia & Wikidata are switched off", noop=True)
+        return True
+    from src.services.significance_sections import run_section_recheck
+    r = await run_section_recheck(limit=10000 if deep else 3000, task=task)
+    _report(task, f"{r['checked']:,} checked, {r['affected']:,} to read again, "
+                  f"{r['remaining']:,} left" if r["checked"]
+            else "No significance answers left to re-check", noop=not r["affected"])
+    logger.info("[custodian] significance sections: %d checked, %d to read again, %d remaining",
+                r["checked"], r["affected"], r["remaining"])
+    return r["remaining"] == 0
+
+
 async def _run_reread_spotify_history(deep: bool = False, task=None) -> bool:
     from src.services.app_state import get_state
     from src.services.spotify_import import REREAD_KEY, reread_imported
@@ -998,6 +1015,10 @@ def _registry() -> list[Task]:
              takes_deep=True, takes_task=True),
         Task("custodian_signif", "Wikipedia significance", 24.0, _run_significance,
              needs_llm=True, takes_deep=True, takes_task=True, llm_role="summarizer"),
+        # The answers the significance read took from a whole collection
+        # article, found and handed back to the task above. No model.
+        Task("signif_sections",  "Wikipedia section re-check", 24.0, _run_signif_sections,
+             takes_deep=True, takes_task=True),
         Task("custodian_recept", "Community reception",  24.0,  _run_reception,
              needs_llm=True, takes_deep=True, takes_task=True, llm_role="summarizer"),
         Task("custodian_wikidata", "On-record facts",    24.0,  _run_wikidata,

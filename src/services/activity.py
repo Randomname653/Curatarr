@@ -44,7 +44,7 @@ JOB_AREA = {
     "music_pipeline": "sync", "spotify_reread": "sync",
     # enrichment
     "arr_pre_enrich": "enrichment", "custodian_enrich": "enrichment",
-    "custodian_omdb": "enrichment", "custodian_signif": "enrichment",
+    "custodian_omdb": "enrichment", "custodian_signif": "enrichment", "signif_sections": "enrichment",
     "custodian_recept": "enrichment", "custodian_wikidata": "enrichment",
     "source_upgrade": "enrichment", "raw_refresh": "enrichment", "tmdb_freshness": "enrichment",
     "discogs_styles": "enrichment", "wikidata_artists": "enrichment", "credits_index": "enrichment",
