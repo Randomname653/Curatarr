@@ -87,4 +87,44 @@ check("an IMDb id resolves the article by identity, no search at all",
 check("an id Wikidata does not know falls back to the search",
       run("Teacher's Pet", imdb_id="tt9999999", year=2004) is not None and _Client.searched != [])
 
+# ── a redirect onto one section of a collection article ─────────────────────
+# The id of one series of an anthology resolved to a redirect onto the
+# anthology's section for it; the whole article put three other series'
+# plots and casts into that series' deletion talk (2026-12-04).
+ANTHOLOGY = ("Lantern Tales is an anthology of four animated series made for television. " * 3
+             + "\n\n\n== Production ==\nThe studio made all four at once.\n\n\n"
+             "== Copper Sky ==\nCopper Sky follows a courier across a drowned city.\n\n"
+             "=== Plot ===\nThe courier finds a map.\n\n=== Cast ===\nA. Person as the courier.\n\n\n"
+             "== Glass Harbor ==\nGlass Harbor follows a lighthouse keeper.\n\n=== Plot ===\nA storm comes.\n")
+EXTRACTS["Lantern Tales"] = ANTHOLOGY
+_real_get = _Client.get
+
+
+async def _get(self, url, params=None):
+    if params.get("titles") == "Lantern Tales: Copper Sky":
+        return _Resp({"query": {"redirects": [{"from": "Lantern Tales: Copper Sky", "to": "Lantern Tales",
+                                               "tofragment": "Copper Sky"}],
+                                "pages": {"1": {"extract": ANTHOLOGY}}}})
+    return await _real_get(self, url, params)
+
+_Client.get = _get
+
+
+async def _redirect_id(imdb_id, **k):
+    return {"tt0000001": "Lantern Tales: Copper Sky", "tt0000002": "Lantern Tales#Glass Harbor",
+            "tt0000003": "Lantern Tales#Iron Lattice"}.get(imdb_id, "")
+
+wikidata.resolve_enwiki_article = _redirect_id
+got = run("Copper Sky", "anime", imdb_id="tt0000001") or ""
+check("a redirect onto a section keeps the lead and that section, plot and cast included",
+      got.startswith("Lantern Tales is an anthology") and "courier finds a map" in got
+      and "A. Person" in got, got[-200:])
+check("...and none of the other series", "Glass Harbor" not in got and "Production" not in got
+      and "storm" not in got, got[-200:])
+got = run("Glass Harbor", "anime", imdb_id="tt0000002") or ""
+check("a fragment in the article name itself works the same", "storm" in got and "courier" not in got,
+      got[-200:])
+check("a fragment the article has no heading for keeps the whole article",
+      "courier" in (run("Iron Lattice", "anime", imdb_id="tt0000003") or ""))
+
 check.done()

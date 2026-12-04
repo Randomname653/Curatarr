@@ -1094,6 +1094,25 @@ def _lead_names_year(extract: str, year: int) -> bool:
     return any(str(y) in extract[:600] for y in (year, year + 1, year - 1))
 
 
+def _fragment_section(extract: str, fragment: str) -> str:
+    """The lead plus the one section a redirect points at ("An Anthology:
+    Part Two" -> "An Anthology#Part Two"). The whole collection article put
+    the plots and casts of three other series into one series' deletion talk
+    (2026-12-04). The section runs to the next heading of its own level; an
+    article without that heading comes back whole."""
+    import re as _re
+    want = " ".join(fragment.replace("_", " ").split()).casefold()
+    heads = list(_re.finditer(r"(?m)^(={2,6})\s*(.+?)\s*\1\s*$", extract))
+    hit = next((h for h in heads if " ".join(h.group(2).split()).casefold() == want), None)
+    if hit is None:
+        return extract
+    level = len(hit.group(1))
+    end = next((h.start() for h in heads if h.start() > hit.start() and len(h.group(1)) <= level),
+               len(extract))
+    lead = extract[:heads[0].start()].rstrip() if heads else ""
+    return (lead + "\n\n" + extract[hit.start():end].strip()).strip()
+
+
 async def fetch_wikipedia_summary(
     title: str, media_type: str = "movie", *, max_chars: int = 6000,
     imdb_id: Optional[str] = None, year: Optional[int] = None,
@@ -1142,14 +1161,21 @@ async def fetch_wikipedia_summary(
                 named.sort(key=lambda p: _year_fits(p, year) is not True)
                 pages_to_try = [(p, _year_fits(p, year) is True) for p in named[:2]]
             for page, year_settled in pages_to_try:
+                page, _, fragment = page.partition("#")
                 ex = await _wiki_get(client, {
                     "action": "query", "prop": "extracts",
                     "explaintext": 1, "redirects": 1, "titles": page, "format": "json",
                 })
-                pages = (ex.json().get("query", {}).get("pages", {})
+                query = (ex.json().get("query", {})
                          if ex is not None and ex.status_code == 200 else {})
+                pages = query.get("pages", {})
+                # a redirect onto one section of a collection article
+                fragment = fragment or next((r.get("tofragment") for r in query.get("redirects") or []
+                                             if r.get("tofragment")), "")
                 for _pid, pdata in pages.items():
                     extract = (pdata.get("extract") or "").strip()
+                    if fragment:
+                        extract = _fragment_section(extract, fragment)
                     if len(extract) < 120:
                         continue
                     # Films only: a series' opening often names its network

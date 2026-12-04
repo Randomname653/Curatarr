@@ -396,7 +396,10 @@ Condensed release history, newest first.
   turn: the chat now counts its prompt with the model's own vocabulary
   instead of a rough estimate (gemma and qwen bakes; others keep the
   estimate), and when a turn really does not fit, the library matches and
-  then the memories go before the last answer does.
+  then the memories go before the last answer does. A title whose Wikipedia
+  entry is one section of a collection article (an anthology's single
+  series) now reads that section and the article's opening, not the other
+  entries' plots and casts.
 
 ---
 
