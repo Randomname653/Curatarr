@@ -348,6 +348,10 @@ _DUEL_MIN_GAP = 5          # places apart before "the crowd's, not yours" is wor
 _CONSENSUS_MAX = 40
 CONSENSUS_POOL = _CONSENSUS_MAX
 _CONSENSUS_VOTES = 200     # a community score below this mass is noise
+# "Yours alone" is said of a title the community is lukewarm on, not of one
+# that merely sits under the median of what was played: among well-loved
+# titles a film scored above 8 was called yours alone (owner, 2026-12-04).
+YOURS_ALONE_MAX = 7.0
 
 
 def consensus(db, user_id: int, titles: list, enriched: dict) -> dict:
@@ -384,7 +388,7 @@ def consensus(db, user_id: int, titles: list, enriched: dict) -> dict:
     yr = {p["title"]: i + 1 for i, p in enumerate(sorted(pts, key=lambda p: -p["hours"]))}
     cr = {p["title"]: i + 1 for i, p in enumerate(sorted(pts, key=lambda p: -p["community"]))}
     gap = {t: cr[t] - yr[t] for t in yr}           # > 0: you rank it higher than the crowd
-    yours = sorted((p["title"] for p in pts if p["hours"] > mid_h and p["community"] < mid_c),
+    yours = sorted((p["title"] for p in pts if p["hours"] > mid_h and p["community"] < min(mid_c, YOURS_ALONE_MAX)),
                    key=lambda t: -gap[t])
     theirs = sorted((p["title"] for p in pts if p["hours"] <= mid_h and p["community"] >= mid_c),
                     key=lambda t: gap[t])

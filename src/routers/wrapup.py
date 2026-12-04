@@ -230,6 +230,37 @@ def _sound_due(scope: str, facts: dict) -> bool:
         return True
 
 
+def _years_off(facts: dict, period: str) -> bool:
+    """Whether a year's stored facts lack "your years", or carry another
+    year's (its last row is not this year). Pure."""
+    ex = facts.get("extras") or {}
+    if "years" not in ex:
+        return True
+    rows = (ex["years"] or {}).get("by_year") or []
+    return bool(rows) and str(rows[-1].get("year")) != period[5:]
+
+
+_STORY_KEEPS = timedelta(days=7)
+
+
+def story_moved(p, row, facts: dict, now=None) -> bool:
+    """Whether the page says "numbers moved" over a story. A closed period's
+    story is for exactly its numbers. A period still running moves with
+    every play and every day (a rolling window, "days on the server"): its
+    story stands for a week, as the nightly pass keeps it (wrapup_story
+    _REFRESH_DAYS) - a story rewritten a minute ago said "numbers moved"
+    again (owner, 2026-12-04). Pure."""
+    if not (row or {}).get("story") or row.get("story_hash") == facts.get("facts_hash"):
+        return False
+    if p.closed:
+        return True
+    try:
+        at = row["story_at"] if isinstance(row["story_at"], datetime) else datetime.fromisoformat(row["story_at"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return (now or datetime.utcnow()) - at > _STORY_KEEPS
+
+
 def refreshing(user_id: int, scope: str, period: str) -> bool:
     """Whether this wrap-up's facts are being made new behind the answer."""
     return (int(user_id), scope, period) in _refreshing
@@ -243,6 +274,44 @@ async def _refresh_behind(user_id: int, is_admin: bool, scope: str, period: str)
         logger.info("[wrapup] facts of %s/%s not refreshed: %s", scope, period, e)
     finally:
         _refreshing.discard((int(user_id), scope, period))
+
+
+_NEIGHBOURS_EVERY = timedelta(minutes=30)
+_neighbours_at: dict = {}
+
+
+def _warm_neighbours(user, scope: str, period: str, zone) -> None:
+    """While the member reads this period, the others they open next (the
+    year, the last 30 days, the month just ended - wrapup_story.warm_periods)
+    are computed behind the page, one after another: after an update every
+    stored wrap-up is rebuilt, and the click on "2026 in review" waited a
+    second time (owner, 2026-12-04). Once per member and medium in half an
+    hour; facts still fresh are left alone."""
+    from src.services.bg_tasks import track_task
+    from src.services.wrapup_story import warm_periods
+    key, now = (int(user.id), scope), datetime.utcnow()
+    if now - _neighbours_at.get(key, datetime.min) < _NEIGHBOURS_EVERY:
+        return
+    _neighbours_at[key] = now
+    local = now
+    try:
+        from datetime import timezone
+        local = now.replace(tzinfo=timezone.utc).astimezone(zone).replace(tzinfo=None) if zone else now
+    except Exception:  # noqa: BLE001 - an unknown zone: the server's day decides which periods
+        local = now
+    todo = [p for p in warm_periods(local) if p != period]
+    uid, admin = int(user.id), bool(user.is_admin)
+
+    async def run():
+        from types import SimpleNamespace
+        who = SimpleNamespace(id=uid, is_admin=admin)
+        for p in todo:
+            try:
+                await current_facts(who, scope, p)
+            except Exception as e:  # noqa: BLE001 - the member's own open computes it then
+                logger.debug("[wrapup] %s/%s not made ready: %s", scope, p, e)
+    if todo:
+        track_task(run(), name=f"wrapup-neighbours-{uid}-{scope}")
 
 
 async def _compute(user, scope: str, period: str) -> dict:
@@ -280,10 +349,10 @@ async def current_facts(user: User, scope: str, period: str, stale_ok: bool = Fa
     if final and await run_read(late_plays, user.id, p, facts):
         final, facts = False, None      # plays arrived inside a closed period: it thaws
     age = facts and row.get("facts_at") and datetime.utcnow() - row["facts_at"]
-    if (facts and not facts.get("empty") and period.startswith("year:")
-            and "years" not in (facts.get("extras") or {})):
-        # stored before the year was read against the years before it: added,
-        # not rebuilt (a closed year's numbers and its story stay as they are)
+    if facts and not facts.get("empty") and period.startswith("year:") and _years_off(facts, period):
+        # stored before the year was read against the years before it, or
+        # read as the year before (a member east of UTC): added, not rebuilt
+        # (a closed year's numbers and its story stay as they are)
         from src.services.wrapup_years import year_extras_for
         try:
             facts.setdefault("extras", {})["years"] = await run_read(year_extras_for, user.id, scope, period)
@@ -355,6 +424,7 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
     from src.services.user_language import ui_language, user_language
 
     facts, row = await current_facts(user, scope, period, stale_ok=True)
+    _warm_neighbours(user, scope, period, await _zone(user))
     story = row and row.get("story")
     # One medium without a story of its own: the all-media story's slides of
     # that medium (services/wrapup_story.slice_story) - written once, sliced.
@@ -375,7 +445,7 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
         # what is worth saying, ranked (services/wrapup_insights)
         "insights": mine(facts, lang=lang),
         "story": story,
-        "story_stale": bool(story) and row.get("story_hash") != facts.get("facts_hash"),
+        "story_stale": bool(story) and story_moved(_period(scope, period, await _zone(user)), row, facts),
         # the language the story was written in, and the user's now: a
         # rewrite brings it into the new one
         "story_lang": (story or {}).get("lang"),

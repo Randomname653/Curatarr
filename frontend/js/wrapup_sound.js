@@ -7,8 +7,9 @@
 // playing, but a title's theme stays on its title's slide: an anime's theme
 // ran on under a series and a curator's chapter (owner, 2026-12-03).
 //
-// Two decks cross-fade through Web Audio gains: iOS ignores audio.volume, so
-// a fade written there is a cut on an iPhone. A switch waits a moment
+// Three decks cross-fade through Web Audio gains (the one that plays, the
+// one going out, and one the next slide's song is loaded on ahead): iOS
+// ignores audio.volume, so a fade written there is a cut on an iPhone. A switch waits a moment
 // (SETTLE_MS), so tapping through slides does not flick between songs. The
 // context is made inside the tap that opened the story - the only moment a
 // browser lets sound start; when it still says no, the next tap tries again.
@@ -16,7 +17,7 @@
 import { api } from './api.js';
 
 const SOUND_KEY = 'curatarr_story_sound';
-const VOL = 0.7, FADE_IN_S = 1.5, FADE_OUT_S = 0.5, SETTLE_MS = 300;
+const VOL = 0.7, FADE_IN_S = 1.2, FADE_OUT_S = 0.5, CROSS_S = 1.2, SETTLE_MS = 300;
 const snd = {ctx: null, master: null, decks: [], cur: null, wanted: null, settle: null, plan: null};
 
 export function soundOn() {
@@ -31,20 +32,43 @@ export function bedOf(plan) {
   return songs.filter((e, k) => e?.url && songs.findIndex(x => x?.url === e.url) === k);
 }
 
+/** What was watched: a slide about one of these never starts a song of the
+ *  member's music library under it. */
+const SEEN = new Set(['anime', 'show', 'movie']);
+
 /** The music a slide plays: its title's; the hero on the opening, "who you
  *  were" and the end; otherwise a song of the bed - null (go on) while one
  *  of those plays, a different one by the slide's place when a title's
- *  theme or nothing plays. ``playing``: the entry now playing. Pure. */
+ *  theme or nothing plays. Something watched without a theme of its own
+ *  takes its opening's sound, else a theme of the same slide (an anime's
+ *  list went on under a pop song - owner, 2026-12-04), else what plays,
+ *  else the hero.
+ *  ``playing``: the entry now playing. Pure. */
 export function musicFor(slide, i, plan, playing = null) {
   if (!plan || !slide) return null;
   // an artist's song by the artist: a series of the same name has its theme under ``titles``
   const own = slide.title && ((slide.mt === 'music' && plan.music_titles?.[slide.title]) || plan.titles?.[slide.title]);
   if (own) return own;
   if (i === 0 || slide.cls === 'identity' || slide.cls === 'end') return plan.hero || null;
+  if (slide.title && SEEN.has(slide.mt)) {
+    const op = plan.openings?.[slide.title];
+    if (op?.url) return op;
+    const themes = (slide.spot || []).map(x => plan.titles?.[x]).filter(e => e?.url && e.kind === 'theme');
+    if (themes.length) return playing && themes.some(e => e.url === playing.url) ? null : themes[0];
+    if (playing) return null;
+    if (plan.hero) return plan.hero;
+  }
   const bed = bedOf(plan);
   if (!bed.length) return null;
   if (playing && bed.some(e => e.url === playing.url)) return null;
   return bed[i % bed.length];
+}
+
+/** Where a song is taken up: the plan's places in turn (``starts``, the
+ *  loudest first), one further each time the song comes back. Pure. */
+export function startOf(entry, uses = 0) {
+  const starts = Array.isArray(entry?.starts) && entry.starts.length ? entry.starts : [entry?.start];
+  return Math.max(0, +starts[uses % starts.length] || 0);
 }
 
 /** In the tap that opens the story: the audio context and both decks. */
@@ -58,7 +82,7 @@ export function unlockSound() {
     snd.ctx = new AC();
     snd.master = snd.ctx.createGain();
     snd.master.connect(snd.ctx.destination);
-    snd.decks = [0, 1].map(() => {
+    snd.decks = [0, 1, 2].map(() => {
       const a = new Audio();
       a.preload = 'auto';
       const g = snd.ctx.createGain();
@@ -66,7 +90,7 @@ export function unlockSound() {
       const src = snd.ctx.createMediaElementSource(a);
       src.connect(g);
       g.connect(snd.master);
-      return {a, g, src, url: null};
+      return {a, g, src, url: null, start: 0, fading: false};
     });
     snd.ctx.resume?.().catch(() => { /* the next tap tries again */ });
     if (BEAT.cb) onBeat(BEAT.cb);   // asked for before there was sound
@@ -96,19 +120,58 @@ function _ramp(g, to, s) {
   g.gain.linearRampToValueAtTime(to, now + s);
 }
 
+// How often each song was taken up in this story: the next time it starts
+// at another of its places (startOf).
+const _uses = new Map();
+
+/** A deck made ready for a song: its source, and the seek to its start once
+ *  the file says how long it is (the fragment is the hint, the seek the rule). */
+function _load(deck, entry, start) {
+  deck.url = entry.url;
+  deck.start = start;
+  deck.a.addEventListener('loadedmetadata', () => { try { deck.a.currentTime = start; } catch { /* not seekable yet */ } },
+    {once: true});
+  deck.a.src = `${entry.url}#t=${start}`;
+  deck.g.gain.value = 0;
+}
+
+function _out(deck, s = FADE_OUT_S) {
+  if (!deck || deck.fading) return;
+  deck.fading = true;
+  _ramp(deck.g, 0, s);
+  setTimeout(() => {
+    deck.fading = false;
+    if (snd.cur !== deck) { deck.a.pause(); deck.url = null; }
+  }, s * 1000 + 50);
+}
+
+/** The next slide's song, loaded on a free deck before its turn: the switch
+ *  then starts at once - it waited for the file's first bytes while the
+ *  slide was already up (owner, 2026-12-04). */
+export function prepSound(entry) {
+  if (!snd.ctx || !soundOn() || !entry?.url || snd.cur?.url === entry.url) return;
+  if (snd.decks.some(d => d.url === entry.url)) return;
+  const deck = snd.decks.find(d => d !== snd.cur && !d.fading && d.a.paused);
+  if (!deck) return;
+  deck.a.onended = null;
+  _load(deck, entry, startOf(entry, _uses.get(entry.url) || 0));
+}
+
 function _switch(entry) {
   if (!snd.ctx || !soundOn() || snd.quiet) return;
   if (snd.cur?.url === entry.url && !snd.cur.a.paused) return;
   snd.ctx.resume?.().catch(() => {});
   const old = snd.cur;
-  const deck = snd.decks.find(d => d !== old) || snd.decks[0];
-  deck.url = entry.url;
-  // From its start point every time: a song taken up again went on from
-  // where it had stopped, which felt cut (owner, 2026-12-03). The fragment
-  // is the hint, the seek after the metadata the rule.
-  const start = Math.max(0, +entry.start || 0);
-  deck.a.addEventListener('loadedmetadata', () => { try { deck.a.currentTime = start; } catch { /* not seekable yet */ } },
-    {once: true});
+  // Each time at another of its places: from where it had stopped felt cut
+  // (owner, 2026-12-03), always from the same bar wore off (2026-12-04).
+  const uses = _uses.get(entry.url) || 0, start = startOf(entry, uses);
+  let deck = snd.decks.find(d => d !== old && d.url === entry.url && d.start === start && !d.fading);
+  if (!deck) {
+    deck = snd.decks.find(d => d !== old && !d.fading && d.a.paused) || snd.decks.find(d => d !== old) || snd.decks[0];
+    deck.fading = false;
+    _load(deck, entry, start);
+  }
+  _uses.set(entry.url, uses + 1);
   // A song that runs out starts again from its start point: the clip often
   // begins at the last chorus, and the slides after it had no music at all
   // (they keep "what plays", and nothing did).
@@ -117,14 +180,20 @@ function _switch(entry) {
     try { deck.a.currentTime = start; } catch { /* not seekable */ }
     deck.a.play().catch(() => { /* the next tap tries again */ });
   };
-  deck.a.src = `${entry.url}#t=${start}`;
   deck.g.gain.value = 0;
-  deck.a.play().then(() => _ramp(deck.g, VOL, FADE_IN_S)).catch(() => { /* blocked: retrySound() on the next tap */ });
   snd.cur = deck;
-  if (old && old !== deck) {
-    _ramp(old.g, 0, FADE_OUT_S);
-    setTimeout(() => { if (snd.cur !== old) old.a.pause(); }, FADE_OUT_S * 1000 + 50);
-  }
+  // The song before goes when this one sounds, not when it was asked for:
+  // between the two lay the wait for the file, in silence.
+  let crossed = false;
+  const cross = () => {
+    if (crossed) return;
+    crossed = true;
+    if (snd.cur !== deck || snd.quiet) return;
+    _ramp(deck.g, VOL, FADE_IN_S);
+    for (const d of snd.decks) if (d !== deck && !d.a.paused) _out(d, CROSS_S);
+  };
+  deck.a.addEventListener('playing', cross, {once: true});
+  deck.a.play().then(cross).catch(() => { /* blocked: retrySound() on the next tap */ });
 }
 
 /** This slide's music (null: keep what plays). */
@@ -163,12 +232,17 @@ export function quietMusic(on) {
   if (on && !snd.quiet) {
     snd.quiet = true;
     clearTimeout(snd.settle);
-    const d = snd.cur;
-    if (d) { _ramp(d.g, 0, FADE_OUT_S); setTimeout(() => { if (snd.quiet) d.a.pause(); }, FADE_OUT_S * 1000 + 50); }
+    for (const d of snd.decks) {
+      if (d.a.paused) continue;
+      _ramp(d.g, 0, FADE_OUT_S);
+      setTimeout(() => { if (snd.quiet) d.a.pause(); }, FADE_OUT_S * 1000 + 50);
+    }
   } else if (!on && snd.quiet) {
     snd.quiet = false;
     if (snd.cur) snd.cur.url = null;   // start it again
-    if (snd.wanted && soundOn()) _switch(snd.wanted);
+    // after a moment (cueSound): the slide that ends the quiet names its own
+    // music right after, and the song before must not start for that moment
+    if (snd.wanted && soundOn()) cueSound(snd.wanted);
   }
 }
 
@@ -232,6 +306,7 @@ export function stopSound() {
     for (const d of decks) { d.a.pause(); d.a.removeAttribute('src'); }
     ctx?.close?.().catch(() => {});
   }, FADE_OUT_S * 1000 + 80);
+  _uses.clear();
   Object.assign(snd, {ctx: null, master: null, analyser: null, decks: [], cur: null, wanted: null, plan: null, quiet: false});
 }
 

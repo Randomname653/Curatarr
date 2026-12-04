@@ -538,7 +538,10 @@ def build_wrapup_facts(user_id: int, scope: str, period_key: str,
         if period.key.startswith("year:"):
             # the year against the years before it (services/wrapup_years)
             from src.services.wrapup_years import year_extras
-            out["extras"]["years"] = year_extras(db, W, ms, user_id, types, period.start.year, now)
+            # the year the key names: on a member's clock east of UTC the year
+            # starts on 31 December in UTC, and "2026 in review" was read as
+            # 2025 against the years before it (owner, 2026-12-04)
+            out["extras"]["years"] = year_extras(db, W, ms, user_id, types, int(period.key[5:]), now)
 
     if period.key.startswith("season:") and "anime" in types:
         with get_db_session() as db:

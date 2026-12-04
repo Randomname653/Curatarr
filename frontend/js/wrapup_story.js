@@ -11,7 +11,7 @@
 import { _posterImg, act, countTo, esc, haptic, hydrateStyles, loc, proxyImg } from './ui.js';
 import { brandMark } from './brand.js';
 import { t, th } from './i18n.js';
-import { cueSound, holdSound, loadSoundPlan, musicFor, onBeat, quietMusic, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
+import { cueSound, holdSound, loadSoundPlan, musicFor, onBeat, prepSound, quietMusic, retrySound, setSoundOn, soundOn, stopSound, unlockSound, whoosh } from './wrapup_sound.js';
 
 // How long a slide stays: long enough to read it. A fixed 7 s cut the
 // curator's longer slides off mid-sentence (2026-10-25). About three words a
@@ -67,7 +67,11 @@ function _muted(cands, total) {
   const spark = cands.filter(c => c.C > 0.04 && c.n >= total * 0.01).sort((a, b) => b.C - a.C)[0];
   const dark = L < 0.55;
   const bg = _ok(dark ? _clamp(L, 0.17, 0.27) : _clamp(L, 0.86, 0.93), Math.min(0.035, lead.C), lead.H);
-  const accent = spark ? _ok(dark ? 0.8 : 0.38, _clamp(spark.C, 0.1, 0.18), spark.H) : 'var(--amber)';
+  // no colour in it at all: the app's amber - by its own token, since a
+  // slide points --amber at its accent and "var(--amber)" here named itself
+  // (the big number came out white and every bar empty - owner, 2026-12-04)
+  const accent = spark ? _ok(dark ? 0.8 : 0.38, _clamp(spark.C, 0.1, 0.18), spark.H)
+    : dark ? 'var(--wus-p0-acc)' : _ok(0.42, 0.11, 70);
   return {bg, accent, ink: dark ? 'var(--wus-ink-light)' : 'var(--wus-ink-dark)'};
 }
 
@@ -158,7 +162,13 @@ function _live(box, slide, url) {
     box.prepend(img);
     slide.classList.add('has-live');
   };
-  img.src = proxyImg(String(url).replace(/\/w\d+\//, '/w780/'));
+  img.src = proxyImg(_wide(url));
+}
+/** A cover's address in the size a full slide needs: 780 wide on a phone,
+ *  TMDB's original on a large screen - a 780 px poster across a desktop
+ *  monitor was a smear (owner, 2026-12-04). Other hosts as they are. Pure. */
+export function _wide(url, px = (window.innerWidth || 0) * (window.devicePixelRatio || 1)) {
+  return String(url).replace(/\/t\/p\/w\d+\//, px > 1000 ? '/t/p/original/' : '/t/p/w780/');
 }
 
 // Computed values (a cover's colour, a stagger, the tap point) go the one
@@ -216,6 +226,10 @@ const _utc = iso => new Date(/(Z|[+-]\d\d:?\d\d)$/.test(String(iso || '')) ? iso
  *  artist of one name are two pictures - ``posters_mt``), else by its name. */
 const _pos = (f, title, mt) => (mt && (f?.posters_mt || {})[`${mt}:${title}`]) || (f?.posters || {})[title] || null;
 const _pct = v => Math.round(100 * (v || 0));
+/** "25K" for a medal: a number short enough to stand in a circle. */
+const _compact = n => { try { return new Intl.NumberFormat(loc(), {notation: 'compact', maximumFractionDigits: 1}).format(+n || 0); } catch { return String(n ?? ''); } };
+/** Several artists of one song as the media server joins them ("A;B"): "A, B". */
+const _names = v => String(v ?? '').split(';').map(x => x.trim()).filter(Boolean).join(', ');
 const _fmt = n => (Math.round((n || 0) * 10) / 10).toLocaleString(loc());
 // "12.5 hours": the plural by the number, the number as the locale writes it
 const _hours = n => t('story.hours', {n: Math.round((n || 0) * 10) / 10, h: _fmt(n)});
@@ -357,7 +371,7 @@ export function court(c, gy = null) {
   const bar = (n, cls, label) => `<div class="wus-ct-row"><span>${_s(label)}</span>
     <svg viewBox="0 0 100 8" class="wus-ct-bar" aria-hidden="true"><rect width="100" height="8" rx="4" class="wus-ct-bg"/>
     <rect width="${(100 * n / tot).toFixed(1)}" height="8" rx="4" class="${cls}"/></svg><b>${_s(n)}</b></div>`;
-  return `<div class="wus-court">${bar(c.won || 0, 'wus-ct-you', t('story.court_won'))}${bar(c.lost || 0, 'wus-ct-cur', t('story.court_lost'))}
+  return `<div class="wus-glass wus-court">${bar(c.won || 0, 'wus-ct-you', t('story.court_won'))}${bar(c.lost || 0, 'wus-ct-cur', t('story.court_lost'))}
     <div class="wus-ct-meta">${th('story.court_meta', {decided: c.decided ?? '', kept: c.kept ?? '', deleted: c.deleted ?? '', overrides: c.overrides ?? ''})}</div>
     ${after.map(l => `<div class="wus-ct-meta">${l}</div>`).join('')}</div>`;
 }
@@ -434,7 +448,7 @@ export function duel(d, posters) {
   if (!d || !d.title) return null;
   const yours = d.kind === 'yours';
   const poster = (posters || {})[d.title];
-  const side = (lead, label, rank, sub) => `<div class="wus-duel-side${lead ? ' lead' : ''}">
+  const side = (lead, label, rank, sub) => `<div class="wus-glass wus-duel-side${lead ? ' lead' : ''}">
       <span class="wus-duel-lbl">${label}</span><span class="wus-duel-n">#${rank}</span><span class="wus-duel-sub">${sub}</span></div>`;
   return {
     eyebrow: th(yours ? 'story.duel_yours' : 'story.duel_crowd'),
@@ -510,7 +524,7 @@ function _months(f) {
   });
   return {cls: 'months', share: items.map(i => `${i.month}: ${i.title}`).join(' · '),
     html: `<div class="wus-eyebrow">${th('story.months')}</div>
-      <ul class="wus-months">${items.map(i => `<li><span class="wus-months-m">${_s(i.month)}</span><span class="wus-months-t">${_s(i.title)}</span>${
+      <ul class="wus-glass wus-months">${items.map(i => `<li><span class="wus-months-m">${_s(i.month)}</span><span class="wus-months-t">${_s(i.title)}</span>${
         i.phase ? `<span class="wus-months-p">${th('story.phase', {name: i.phase})}</span>` : ''}</li>`).join('')}</ul>`};
 }
 
@@ -521,7 +535,7 @@ function _months(f) {
 // stands. Only a year's wrap-up has them.
 function _vsCard(f, x, eyebrow, line) {
   const cover = _pos(f, x.title, x.media_type);
-  return `<div class="wus-roast"><div class="wus-eyebrow">${eyebrow}</div>
+  return `<div class="wus-glass"><div class="wus-eyebrow">${eyebrow}</div>
     <div class="wus-vs">${cover ? _posterImg(cover, 66, x.media_type === 'music' ? 66 : 99, x.media_type === 'music') : ''}
       <div><div class="wus-vs-t">${_s(x.title)}</div><p class="wus-text wus-quiet">${_s(line)}</p></div></div></div>`;
 }
@@ -568,7 +582,7 @@ function _yearSlides(f) {
     out.push({cls: 'years', title: now.top?.title, mt: now.top?.media_type, art: _pos(f, now.top?.title, now.top?.media_type),
       share: rows.map(r => `${r.year}: ${_yearTops(r)}`).join(' · '),
       html: `<div class="wus-eyebrow">${th('story.years')}</div>
-        <ol class="wus-years" aria-label="${th('story.years_aria')}">${rows.map(r => `<li class="${r === now ? 'is-now' : ''}">
+        <ol class="wus-glass wus-years" aria-label="${th('story.years_aria')}">${rows.map(r => `<li class="${r === now ? 'is-now' : ''}">
           <span class="wus-years-y">${_s(r.year)}</span>
           <span class="wus-split-b"><i data-w="${Math.max(2, Math.round(100 * r.hours / max))}"></i></span>
           <span class="wus-years-h">${_s(_hours(r.hours))}</span>
@@ -792,8 +806,8 @@ function build(d) {
     // no share line: the toast is the story's body text, which may quote the
     // member's own words or name what the household named (the rule above)
     out.push({cls: 'pair', pal: 'amber', share: '',
-      html: `<div class="wus-roast"><div class="wus-eyebrow">${th('story.roast')}</div><p class="wus-text">${_s(rt.roast)}</p></div>
-        <div class="wus-toast"><div class="wus-eyebrow">${th('story.toast')}</div><p class="wus-text">${_s(rt.toast)}</p></div>`});
+      html: `<div class="wus-glass wus-roast"><div class="wus-eyebrow">${th('story.roast')}</div><p class="wus-text">${_s(rt.roast)}</p></div>
+        <div class="wus-glass wus-toast"><div class="wus-eyebrow">${th('story.toast')}</div><p class="wus-text">${_s(rt.toast)}</p></div>`});
   }
   const title = s?.archetype_title;
   if (title) {
@@ -817,10 +831,19 @@ function build(d) {
   if (ms.length) {
     const lead = ms[ms.length - 1];
     const cap = x => String(x || '').replace(/^./, c => c.toUpperCase());
-    out.push({cls: 'milestone', share: `${cap(lead.phrase)}${lead.title ? `: ${lead.title}` : ''}`,
+    // One line of small grey text per milestone could not be read (owner,
+    // 2026-12-04): each is a badge - its number as a medal, what it was, and
+    // who was playing when it fell, with their picture where the page has one.
+    const badge = x => {
+      const who = _names(x.title), pic = x.title && _pos(f, x.title);
+      return `<li class="wus-glass wus-badge"><span class="wus-medal" aria-hidden="true">${_s(_compact(x.value))}</span>
+        <span class="wus-badge-b"><span class="wus-badge-t">${_s(cap(x.phrase))}</span>${who ? `<span class="wus-badge-w">${_s(who)}</span>` : ''}</span>
+        ${pic ? _posterImg(pic, 44, 44, true) : ''}</li>`;
+    };
+    out.push({cls: 'milestone', share: `${cap(lead.phrase)}${lead.title ? `: ${_names(lead.title)}` : ''}`,
       html: `<div class="wus-eyebrow">${th('story.milestones', {n: ms.length})}</div>
-        <h2 class="wus-h">${_s(cap(lead.phrase))}</h2>${lead.title ? `<p class="wus-text">${_s(lead.title)}</p>` : ''}
-        ${ms.length > 1 ? `<ul class="wus-ms">${ms.slice(0, -1).reverse().slice(0, 4).map(x => `<li>${_s(x.phrase)}${x.title ? ` · ${_s(x.title)}` : ''}</li>`).join('')}</ul>` : ''}`});
+        <h2 class="wus-h">${_s(cap(lead.phrase))}</h2>${lead.title ? `<p class="wus-text">${_s(_names(lead.title))}</p>` : ''}
+        ${ms.length > 1 ? `<ul class="wus-badges">${ms.slice(0, -1).reverse().slice(0, 6).map(badge).join('')}</ul>` : ''}`});
   }
   const hook = s?.look_ahead_hook;
   const pick = hook?.item_ref && s?.refs?.[hook.item_ref];
@@ -893,12 +916,21 @@ function _show(dir) {
   if (dir) whoosh();
   clearTimeout(st.spotTimer);
   st.spotK = -1;
+  if (sl.spot && !REDUCED.matches) _spot(0);
+  else {
+    if (sl.art && !sl.title) _live(slide.querySelector('.wus-deco'), slide, sl.art);
+    quietMusic(_backdrop(slide, sl));
+    _music();
+  }
+  // what comes next, loading while this slide is read - after this slide
+  // took its own video (the one loaded ahead of it)
   const next = st.slides[st.i + 1];
-  if (next?.title) _preload(next.spot?.[0] || next.title);
-  if (sl.spot && !REDUCED.matches) { _spot(0); return; }
-  if (sl.art && !sl.title) _live(slide.querySelector('.wus-deco'), slide, sl.art);
-  quietMusic(_backdrop(slide, sl));
-  _music();
+  if (next?.title) {
+    const first = next.spot?.[0] || next.title;
+    _preload(first);
+    _prepVideo(first, _mtOf(next, first));
+    if (!sl.spot || REDUCED.matches) _prepMusic(next, st.i + 1, next.spot ? first : null);
+  }
 }
 
 // A beat in the music (wrapup_sound.onBeat): the slide's rings, dots, cover
@@ -941,7 +973,12 @@ function _spot(k) {
   _paint(slide, poster || _fanart(title, _mtOf(sl, title)).bg);
   quietMusic(_backdrop(slide, sl, title, {video: k === 0}));
   _music(title);
-  if (k + 1 < sl.spot.length) _preload(sl.spot[k + 1]);
+  if (k + 1 < sl.spot.length) { _preload(sl.spot[k + 1]); _prepMusic(sl, st.i, sl.spot[k + 1]); }
+  else {
+    // the walk's last row: the next slide's song
+    const next = st.slides[st.i + 1];
+    if (next) _prepMusic(next, st.i + 1, next.spot ? next.spot[0] : null);
+  }
   clearTimeout(st.spotTimer);
   if (k + 1 < sl.spot.length && !st.paused) st.spotTimer = setTimeout(() => _spot(k + 1), k === 0 ? SPOT_FIRST_MS : SPOT_MS);
 }
@@ -949,6 +986,33 @@ function _spot(k) {
 // A title's pictures, fetched before its turn: they arrived while the
 // spotlight was already on the next one (owner, 2026-12-03).
 const _preloaded = new Set();
+const _vids = new Map();          // title -> its video, loading before its slide
+/** The opening or trailer of the title that comes next, loading while the
+ *  slide before it is read: it began to load when its slide was already up,
+ *  and hung on its first seconds (owner, 2026-12-04). One ahead at a time. */
+function _prepVideo(title, mt) {
+  const src = mt !== 'music' && (st.plan?.openings?.[title] || st.plan?.trailers?.[title]);
+  if (!src || REDUCED.matches || _vids.has(title)) return;
+  _dropPrepared();
+  const v = document.createElement('video');
+  v.preload = 'auto'; v.muted = true; v.playsInline = true; v.loop = true;
+  v.src = `${src.url}#t=${Math.max(0, +src.start || 0)}`;
+  _vids.set(title, v);
+}
+function _dropPrepared() {
+  for (const v of _vids.values()) _dropVideo(v);
+  _vids.clear();
+}
+/** The song the title that comes next will play, loaded on a free deck a
+ *  moment after this slide's own music has changed over. */
+function _prepMusic(sl, i, title) {
+  clearTimeout(st.prepTimer);
+  st.prepTimer = setTimeout(() => {
+    if (!st.el || !st.plan || !sl) return;
+    const m = musicFor(title ? {...sl, title, mt: _mtOf(sl, title)} : sl, i, st.plan, st.playing);
+    if (m && m.url !== st.playing?.url) prepSound(m);
+  }, 1500);
+}
 function _preload(title) {
   const fa = _fanart(title, _mtOf(st.slides[st.i], title) || _mtOf(st.slides[st.i + 1], title));
   const urls = [fa.bg, fa.logo, ...(fa.cutouts || []).slice(0, 3), ...(st.plan?.art?.[title] || []).slice(0, 5),
@@ -1028,12 +1092,15 @@ function _backdrop(slide, sl, title = sl?.title, {video = true} = {}) {
     }
   }
   if ((op || tr) && video && !REDUCED.matches) {
-    const v = document.createElement('video');
+    // the one loaded ahead (_prepVideo), else a new one
+    const ready = _vids.get(title);
+    _vids.delete(title);
+    const v = ready || document.createElement('video');
     v.className = 'wus-bgvid is-wait';
     v.loop = true; v.playsInline = true; v.preload = 'auto';
     // a film's trailer speaks too: its slide had no music at all (owner, 2026-12-03)
     v.muted = !soundOn();
-    v.src = `${(op || tr).url}#t=${Math.max(0, +(op || tr).start || 0)}`;
+    if (!ready) v.src = `${(op || tr).url}#t=${Math.max(0, +(op || tr).start || 0)}`;
     v.addEventListener('playing', () => v.classList.remove('is-wait'), {once: true});
     slide.classList.add('has-video', op ? 'is-opening-video' : 'is-trailer');
     bd.appendChild(v);
@@ -1539,6 +1606,8 @@ export function closeWrapupStory() {
   document.removeEventListener('keydown', _key);
   document.removeEventListener('visibilitychange', _visibility);
   if (st.el) stopSound();
+  clearTimeout(st.prepTimer);
+  _dropPrepared();
   st.el?.querySelectorAll('video').forEach(_dropVideo);
   clearTimeout(st.npTimer);
   st.el?.remove();
