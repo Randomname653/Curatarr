@@ -368,7 +368,7 @@ Condensed release history, newest first.
 - Removed dead code the reliability audit found: an unused Plex client and Radarr/Sonarr/Lidarr
   helpers, a superseded embedding-text builder and a few unused helpers (#441).
 - Removed 13 API routes that nothing called (no frontend, script or test caller and no hits
-  in the access log), with the helpers only they used.
+  in the access log), with the helpers only they used (#442).
 
 ---
 
