@@ -204,6 +204,44 @@ TEXTS = {
                                 "centre on {video_year}.", "Two timelines, one taste."),
         "de": ("Zwei Kalender", "Die Hälfte deines Hörens ist Musik ab {music_year}; deine Filme und Serien liegen "
                                 "um {video_year}.", "Zwei Zeitachsen, ein Geschmack.")},
+    "court_vindicated_film": {
+        "en": ("The curator was wrong", "The curator was {score}% sure {title} should go. You kept it and watched it "
+                                      "{plays:x} since.", "Good call."),
+        "de": ("Der Curator lag falsch", "Der Curator war sich zu {score} % sicher, dass {title} gehen sollte. Du "
+                                         "hast es behalten und seitdem {plays:x} gesehen.", "Gut entschieden.")},
+    "court_vindicated_series": {
+        "en": ("The curator was wrong", "The curator was {score}% sure {title} should go. You kept it and watched "
+                                      "{plays} episodes since.", "Good call."),
+        "de": ("Der Curator lag falsch", "Der Curator war sich zu {score} % sicher, dass {title} gehen sollte. Du "
+                                         "hast es behalten und seitdem {plays} Folgen gesehen.", "Gut entschieden.")},
+    "court_vindicated_music": {
+        "en": ("The curator was wrong", "The curator was {score}% sure {title} should go. You kept it and listened "
+                                      "{plays:x} since.", "Good call."),
+        "de": ("Der Curator lag falsch", "Der Curator war sich zu {score} % sicher, dass {title} gehen sollte. Du "
+                                         "hast es behalten und seitdem {plays:x} gehört.", "Gut entschieden.")},
+    "court_aftermath": {
+        "en": ("After the verdict", "Of the {kept} titles you kept over the curator's objection, {played} have been played "
+                                    "since.", None),
+        "de": ("Nach dem Urteil", "Von {kept} Titeln, die du gegen den Einwand des Curators behalten hast, liefen {played} "
+                                  "seitdem.", None)},
+    "court_returns": {
+        "en": ("Deleted, not gone", "{returned:n} of the {deleted:n} titles deleted came back to the library.", None),
+        "de": ("Gelöscht, nicht weg", "{returned:n} von {deleted:n} gelöschten Titeln kamen zurück in die "
+                                      "Bibliothek.", None)},
+    "comeback": {
+        "en": ("Back again", "{title} came back after {days:n} days away.", "Good to have it back."),
+        "de": ("Zurück", "{title} kam nach {days:n} Tagen Pause zurück.", "Schön, dass es wieder da ist.")},
+    "music_depth": {
+        "en": ("Three songs, or all of them", "{loop_share:p} of your {loop_artist} listens were three songs; with "
+                                              "{deep_artist} you heard {deep_songs} different songs.", None),
+        "de": ("Drei Songs oder alle", "{loop_share:p} deiner Plays von {loop_artist} waren drei Songs; von "
+                                       "{deep_artist} hast du {deep_songs} verschiedene Songs gehört.", None)},
+    "music_loop": {
+        "en": ("Three songs", "{share:p} of your {artist} listens were three songs.", None),
+        "de": ("Drei Songs", "{share:p} deiner Plays von {artist} waren drei Songs.", None)},
+    "music_deep": {
+        "en": ("Deep in the catalogue", "With {artist} you heard {songs} different songs.", "All the way in."),
+        "de": ("Tief im Katalog", "Von {artist} hast du {songs} verschiedene Songs gehört.", "Ganz tief drin.")},
     "returning_title": {
         "en": ("Kept coming back", "{title} was played in {months} of {of_months} months.", None),
         "de": ("Kam immer wieder", "{title} lief in {months} von {of_months} Monaten.", None)},
@@ -258,6 +296,11 @@ class _Formatter(string.Formatter):
         lang = self.lang
         if spec == "n":
             return num(value, lang)
+        if spec == "x":                 # how often: once, twice, 14 times / einmal, zweimal, 14-mal
+            n = int(value or 0)
+            if lang == "de":
+                return {1: "einmal", 2: "zweimal"}.get(n, f"{num(n, lang)}-mal")
+            return {1: "once", 2: "twice"}.get(n, f"{num(n, lang)} times")
         if spec == "p":
             return pct(value, lang)
         if spec == "l":
@@ -359,6 +402,15 @@ WHY_DE = {
     "years_newcomer": "vor diesem Jahr nie gelaufen, und es bekam richtig Zeit",
     "loyal_title": "in fast jedem Monat dabei: Gesellschaft, kein Besuch",
     "returning_title": "keine Phase und keine Gewohnheit: es kam immer wieder",
+    "court_vindicated_film": "der Curator war sich sicher, du hast es behalten - und dann lief es",
+    "court_vindicated_series": "der Curator war sich sicher, du hast es behalten - und dann lief es",
+    "court_vindicated_music": "der Curator war sich sicher, du hast es behalten - und dann lief es",
+    "court_aftermath": "die behaltenen Titel wurden nicht nur behalten",
+    "court_returns": "gelöscht heißt nicht immer weg",
+    "comeback": "ein Jahr oder länger weg, und wieder da",
+    "music_depth": "zwei Künstler, zwei Arten zu hören",
+    "music_loop": "ein Künstler, drei Songs",
+    "music_deep": "weit hinter den Hits",
     "obsession_title": "fast alles in drei Wochen, und dann war es vorbei",
     "sound_daypart": "dieselbe Person, an einem Ende des Tages leiser gedreht",
     "music_age": "Ohren und Augen leben in verschiedenen Jahren",

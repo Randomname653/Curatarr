@@ -8,7 +8,7 @@ import { serverLabel, state } from './state.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { _repBar as _bar, renderLedger } from './report.js';
 import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, escAttr, haptic, loc, toast } from './ui.js';
-import { asOf, periodLabel, playStory, seasonLabel, shareWrapupSummary } from './wrapup_story.js';
+import { asOf, closeWrapupStory, periodLabel, playStory, seasonLabel, shareWrapupSummary } from './wrapup_story.js';
 import { t, th } from './i18n.js';
 import { brandMarkHtml } from './brand.js';
 
@@ -621,6 +621,16 @@ async function _openThread(message) {
   }
 }
 export function askWrapup() { haptic('light'); _openThread(''); }
+// From the end of the story: the same two actions the page has, one tap away.
+// The story closes first - the playlist's card and the chat belong to the page.
+export function storyWrapupAsk() { closeWrapupStory(); askWrapup(); }
+export function storyWrapupPlaylist() {
+  closeWrapupStory();
+  const btn = document.querySelector('#wrapup-content [data-action="pushWrapupPlaylist"]');
+  if (!btn) return;
+  btn.scrollIntoView({block: 'center'});
+  pushWrapupPlaylist(btn);
+}
 export function discussWrapupChapter(i) {
   const c = wu.data?.story?.era_chapters?.[i];
   if (!c) return;

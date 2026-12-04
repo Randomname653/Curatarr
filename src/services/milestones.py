@@ -58,11 +58,15 @@ def compute(user_id: int, sonarr_index: Optional[dict] = None,
     from src.database.connection import get_db_session
     from src.database.models import WatchHistoryEntry as W
     from src.services.library_memory import normalize_title
+    from src.services.wrapup_facts import a_play, played_ms
     now = now or datetime.utcnow()
     with get_db_session() as db:
+        # A row Plex wrote for "mark as played" says the title was seen, not
+        # when: a hundred episodes marked in one evening crossed "the 1,000th
+        # episode" that evening. They stay out, as in the Wrap-Up (a_play).
         rows = (db.query(W.viewed_at, W.media_type, W.title, W.series_title, W.completed,
-                         W.duration_ms, W.view_offset_ms, W.season, W.episode)
-                .filter(W.user_id == user_id, W.viewed_at.isnot(None))
+                         W.duration_ms, W.view_offset_ms, W.season, W.episode, W.source, W.listened_ms)
+                .filter(W.user_id == user_id, W.viewed_at.isnot(None), a_play(W))
                 .order_by(W.viewed_at).all())
     if not rows:
         return []
@@ -71,8 +75,11 @@ def compute(user_id: int, sonarr_index: Optional[dict] = None,
     eps_of: dict = {}            # (category, series) -> {(season, episode)}
     finished: list = []          # (when, series, category)
     done_series = set()
-    for at, cat, title, series, completed, dur, off, season, ep in rows:
-        ms = (dur if completed and dur else off) or 0
+    for at, cat, title, series, completed, dur, off, season, ep, source, listened in rows:
+        # hours as the Wrap-Up counts them (played time, an estimate for a
+        # finished play without a length): the page showed two different totals
+        ms, _est = played_ms({"source": source, "listened_ms": listened, "completed": completed,
+                              "duration_ms": dur, "view_offset_ms": off, "media_type": cat})
         if ms > 0:
             hours.append((at, series if cat in ("show", "anime", "music") and series else title, ms / 3_600_000))
         if cat == "movie" and completed:

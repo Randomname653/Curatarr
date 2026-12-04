@@ -277,28 +277,33 @@ def pick(user_id: int, scope: str, period_key: str, now=None) -> dict:
                     out["ids"][it["title"]] = {"media_type": it["media_type"], "anilist_id": anilist,
                                                "tmdb_id": tmdb, "tvdb_id": tvdb if svc == "sonarr" else None}
                     if watched.get(it["title"]):
-                        out["ids"][it["title"]]["episode"] = watched[it["title"]]
+                        season, episode = watched[it["title"]]
+                        out["ids"][it["title"]]["episode"] = episode
+                        if season > 1:
+                            out["ids"][it["title"]]["season"] = season
             out["fanart"] = _arr_fanart(items, out["ids"], arr)
     return out
 
 
 def _anime_episodes(db, W, base, titles: list) -> dict:
-    """{anime: the middle episode the member watched of it in the period} -
-    the opening is picked by it (a second cour has its own). Only where the
-    plays are of the first season: the AniList id Curatarr holds is the
-    first season's, and a later season's episode 3 is not its episode 3."""
+    """{anime: (season, middle episode)} of the season the member watched
+    most of it in the period: the opening is picked by both (a later season
+    is its own AniList entry - wrapup_openings.season_entry - and a second
+    cour has its own opening). Specials (season 0) are no season."""
     if not titles:
         return {}
     eps: dict = {}
-    later: dict = {}
     for name, season, ep in (db.query(W.series_title, W.season, W.episode)
                              .filter(*base, W.media_type == "anime", W.series_title.in_(titles),
                                      W.episode.isnot(None))):
-        if (season or 1) == 1:
-            eps.setdefault(name, []).append(int(ep))
-        else:
-            later[name] = later.get(name, 0) + 1
-    return {name: sorted(v)[len(v) // 2] for name, v in eps.items() if len(v) > later.get(name, 0)}
+        if season is None or season >= 1:
+            eps.setdefault(name, {}).setdefault(int(season or 1), []).append(int(ep))
+    out = {}
+    for name, seasons in eps.items():
+        season = max(seasons, key=lambda s: (len(seasons[s]), s))
+        got = sorted(seasons[season])
+        out[name] = (season, got[len(got) // 2])
+    return out
 
 
 # The arrs' artwork hosts (TheTVDB for Sonarr, TMDB for Radarr, fanart.tv):
@@ -446,9 +451,11 @@ async def _outside(picks: dict, out: dict) -> None:
     async def one(title, ids):
         try:
             if ids["media_type"] == "anime" and ids.get("anilist_id"):
-                if want_op and await wo.opening(ids["anilist_id"], episode=ids.get("episode")):
-                    out["openings"][title] = {"kind": "opening",
-                                              "key": wo.opening_key(ids["anilist_id"], ids.get("episode")),
+                # the season that was watched has its own entry and its own opening
+                aid = (await wo.season_entry(ids["anilist_id"], ids["season"]) if (ids.get("season") or 1) > 1
+                       else ids["anilist_id"])
+                if want_op and await wo.opening(aid, episode=ids.get("episode")):
+                    out["openings"][title] = {"kind": "opening", "key": wo.opening_key(aid, ids.get("episode")),
                                               "start": 0.0, "label": title}
                 if want_art:
                     chars = await wo.characters(ids["anilist_id"])
@@ -484,9 +491,15 @@ async def _fanart_tv(picks: dict, out: dict) -> None:
         for k, v in got.items():
             have.setdefault(k, v)
 
+    video_names = set(picks.get("ids") or {}) | set(picks.get("shows") or {}) | set(picks.get("films") or {})
+
     async def artist(name, mbid):
         async with sem:
-            merge(name, await fanart_tv.artist(mbid))
+            got = await fanart_tv.artist(mbid)
+        if got:
+            out.setdefault("fanart_music", {})[name] = dict(got)
+        if name not in video_names:
+            merge(name, got)
 
     async def title(name, ids):
         kind, id_ = (("movies", ids.get("tmdb_id")) if ids.get("media_type") == "movie"
@@ -506,7 +519,11 @@ async def resolve(picks: dict, adapter=None) -> dict:
     {"kind", "key", "start", "label"}; what the server has no audio for is
     left out. Never raises."""
     import asyncio
-    out: dict = {"hero": None, "titles": {}, "trailers": {}, "openings": {}, "art": {},
+    # ``music_titles`` / ``fanart_music``: an artist's song and pictures by
+    # the artist's name, apart from a series or a film of the same name -
+    # one map for both gave one of them the other's theme and background.
+    out: dict = {"hero": None, "titles": {}, "music_titles": {}, "trailers": {}, "openings": {}, "art": {},
+                 "fanart_music": {},
                  "fanart": {t: dict(v) for t, v in (picks.get("fanart") or {}).items()}}
     await _outside(picks, out)
     try:
@@ -519,7 +536,8 @@ async def resolve(picks: dict, adapter=None) -> dict:
     jobs = []
     if picks.get("hero"):
         jobs.append(("hero", None, "track", picks["hero"]))
-    jobs += [("title", artist, "track", t) for artist, t in (picks.get("artists") or {}).items()]
+    jobs += [("artist", artist, "track", t) for artist, t in (picks.get("artists") or {}).items()]
+    video_names = set(picks.get("shows") or {}) | set(picks.get("films") or {}) | set(picks.get("ids") or {})
     jobs += [("title", title, "theme", {"key": key, "title": title}) for title, key in (picks.get("shows") or {}).items()]
     jobs += [("trailer", title, "trailer", {"key": key, "title": title}) for title, key in (picks.get("films") or {}).items()]
     sem = asyncio.Semaphore(4)
@@ -535,6 +553,10 @@ async def resolve(picks: dict, adapter=None) -> dict:
         item = {"kind": kind, "key": t["key"], "start": entry["start"], "label": label}
         if role == "hero":
             out["hero"] = item
+        elif role == "artist":
+            out["music_titles"][title] = item
+            if title not in video_names:
+                out["titles"][title] = item     # as before, for a name only an artist has
         elif role == "trailer":
             out["trailers"][title] = item
         else:
@@ -622,6 +644,8 @@ def public(user_id: int, sound: dict, now: Optional[float] = None) -> dict:
                         "kind": it["kind"]}
     return {"hero": dress(sound["hero"]) if sound.get("hero") else None,
             "titles": {t: dress(it) for t, it in (sound.get("titles") or {}).items()},
+            "music_titles": {t: dress(it) for t, it in (sound.get("music_titles") or {}).items()},
+            "fanart_music": dict(sound.get("fanart_music") or {}),
             "trailers": {t: dress(it) for t, it in (sound.get("trailers") or {}).items()},
             "openings": {t: dress(it) for t, it in (sound.get("openings") or {}).items()},
             "art": dict(sound.get("art") or {}),
