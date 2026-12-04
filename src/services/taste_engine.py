@@ -671,7 +671,9 @@ def _cluster_centroids(pos_titled: list, max_k: int = 5,
 # ── BUILD TEXT REPRESENTATION ─────────────────────────────────────────────────
 
 def build_item_text_dict(entry: dict, enriched: Optional[dict]) -> str:
-    """Dict version of build_item_text for use outside SQLAlchemy sessions."""
+    """The text a watch-history play is embedded from: its enriched metadata
+    where there is some, the server's own fields otherwise. Takes plain
+    dicts, so it runs outside any SQLAlchemy session."""
     media_type = entry.get("media_type", "")
     title = entry.get("title", "")
     series_title = entry.get("series_title")
@@ -708,60 +710,6 @@ def build_item_text_dict(entry: dict, enriched: Optional[dict]) -> str:
         if eb: parts.append(eb[:150])
     elif genres:
         parts.append(f"Genres: {genres}")
-
-    return " | ".join(p for p in parts if p)
-
-
-def build_item_text(entry: WatchHistoryEntry, enriched: Optional[dict]) -> str:
-    """
-    Build a rich text representation of a watch history item for embedding.
-    Uses enriched metadata if available, falls back to Plex data.
-    """
-    parts = []
-
-    # Title
-    if entry.get('media_type') == "music":
-        title_part = entry.get('title')
-        if entry.get('series_title'):
-            title_part = f"{entry.get('series_title')} - {entry.get('title')}"
-    elif entry.get('series_title'):
-        title_part = f"{entry.get('series_title')}: {entry.get('title')}"
-    else:
-        title_part = entry.get('title')
-    parts.append(title_part)
-
-    if enriched:
-        # Rich metadata available
-        genres = enriched.get("genres", [])
-        themes = enriched.get("themes", [])
-        mood = enriched.get("mood", [])
-        tags = enriched.get("tags", enriched.get("keywords", []))
-        similar = enriched.get("similar_to", enriched.get("similar_artists", []))
-        overview = enriched.get("plot_summary") or enriched.get("overview", "")
-        bio = enriched.get("bio", "")
-
-        if genres:
-            parts.append(f"Genres: {', '.join(genres[:6])}")
-        if themes:
-            parts.append(f"Themes: {', '.join(themes[:6])}")
-        if mood:
-            parts.append(f"Mood: {', '.join(mood[:4])}")
-        if tags:
-            parts.append(f"Tags: {', '.join(tags[:8])}")
-        if similar:
-            parts.append(f"Similar to: {', '.join(similar[:4])}")
-        # Prefer dense LLM summary over raw TMDB overview slice
-        llm_summary = enriched.get("embedding_text") or enriched.get("summary") or ""
-        if llm_summary:
-            parts.append(llm_summary[:300])
-        elif overview:
-            parts.append(overview[:200])
-        if bio:
-            parts.append(bio[:150])
-    else:
-        # Fallback to Plex genres
-        if entry.get('genres'):
-            parts.append(f"Genres: {entry.get('genres')}")
 
     return " | ".join(p for p in parts if p)
 

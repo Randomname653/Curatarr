@@ -95,16 +95,6 @@ async def aset_states_if_changed(values: dict) -> dict:
     return await run_write(set_states_if_changed, values)
 
 
-async def aget_datetime(key: str) -> Optional[datetime]:
-    from src.database.runner import run_read
-    return await run_read(get_datetime, key)
-
-
-async def aset_datetime(key: str, dt: datetime) -> None:
-    from src.database.runner import run_write
-    await run_write(set_datetime, key, dt)
-
-
 async def aacquire_state_lock(key: str, value: str = "1") -> bool:
     """``acquire_state_lock`` on the DB writer thread. Same atomic result."""
     from src.database.runner import run_write

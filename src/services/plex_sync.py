@@ -2375,30 +2375,6 @@ MEDIA_TYPE_GROUPS = {
     "anime":  {"anime"},
 }
 
-def _classify_type(media_type: str, library_type: str = "", library_title: str = "") -> str:
-    """Classify a Plex entry into music/movie/show/anime using library type first."""
-    lib = library_type.lower()
-    title = library_title.lower()
-    mt = (media_type or "").lower()
-
-    # Library type is most reliable
-    if lib == "artist" or mt == "track":
-        return "music"
-    if lib == "movie" or mt == "movie":
-        return "movie"
-    if lib == "show":
-        # Anime libraries often have 'anime' in the title
-        if "anime" in title:
-            return "anime"
-        return "show"
-
-    # Fallback on media_type alone
-    if mt == "track":
-        return "music"
-    if mt in ("episode", "season"):
-        return "show"
-    return "other"
-
 
 TYPE_LABELS = {
     "music": "music (artists, albums, tracks)",

@@ -230,10 +230,3 @@ def narrative(db, W, ms, base, local, period, comfort: Optional[dict]) -> dict:
     return {k: v for k, v in out.items() if v}
 
 
-def first_line(first: Optional[dict]) -> Optional[dict]:
-    """The title a period started with, as the card wants it. No date: the
-    stored moment is UTC, and a date off by one on the member's clock is a
-    wrong fact."""
-    if not first or not first.get("title"):
-        return None
-    return {"title": first["title"], "media_type": first.get("media_type")}

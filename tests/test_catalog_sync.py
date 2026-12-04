@@ -209,9 +209,8 @@ recs.get_db_session = _real_session
 
 root = Path(__file__).resolve().parents[1]
 ac = (root / "src/services/arr_client.py").read_text(encoding="utf-8")
-check("lidarr client gained refresh/command/trackfiles helpers",
-      "def refresh_artist" in ac and "def get_trackfiles" in ac
-      and "monitor_new_items" in ac)
+check("lidarr client has the refresh helper the catalog sync uses",
+      "def refresh_artist" in ac and "monitor_new_items" in ac)
 rec_src = (root / "src/routers/recommendations.py").read_text(encoding="utf-8")
 check("single-approve response reports guard-limbo",
       '"limbo": p.status == "limbo"' in rec_src)
