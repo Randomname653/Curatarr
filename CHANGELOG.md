@@ -12,7 +12,7 @@ Condensed release history, newest first.
   chat reply or recommendation refresh no longer lets a third run start beside the second.
   Saving a Radarr, Sonarr or Lidarr address with an empty key keeps the saved key instead of
   erasing it. Scheduled jobs running at shutdown are stopped and finish their cleanup before
-  the database is closed.
+  the database is closed (#439).
 - **Fixed:** household members' plays are no longer lost when Plex fails to hand over their
   history: the sync keeps its place and asks again next time, as it already did for a library.
   A subtitle download link that answers with an error counts as "try again later" instead of
