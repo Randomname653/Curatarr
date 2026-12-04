@@ -542,6 +542,9 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
         all_entries.extend(_member_entries)
     except Exception as e:
         member_backfill = False
+        # Counted as a failed section: the members' walk asks from the
+        # watermark, so moving it past a failed fetch lost those plays for good.
+        failed_sections.append("household members")
         logger.warning("Plex sync: household members' plays not fetched (%s) - "
                        "retried next sync", e)
 

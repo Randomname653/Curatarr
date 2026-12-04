@@ -264,7 +264,9 @@ def _plex_ids(keys: list) -> dict:
 
 @router.get("/recent")
 async def recent_history(
-    limit: int = Query(default=100, le=500),
+    # ge=1: SQLite reads a negative LIMIT as none, and -1 also passed the
+    # poster page check below (one TMDB lookup per title ever watched).
+    limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     category: str = None,
     user: User = Depends(get_current_user),
