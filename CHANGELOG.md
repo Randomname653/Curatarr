@@ -339,6 +339,11 @@ Condensed release history, newest first.
   background; lifetime milestones no longer count episodes that were only marked as played, and
   their hours match the Wrap-Up's; the story's pulse no longer fires while a song fades in. Every
   stored Wrap-Up is computed once more for the new year boundaries (#435).
+- **New:** Wrap-Up: what became of your decisions - a title the curator was sure should go, that you
+  kept and then really played; how many deleted titles came back to the library. Comebacks get
+  their own slide, one per medium, so a film is no longer buried under artists. And how you
+  listen to an artist: three songs over and over, or far into the catalogue. Each only appears
+  where your own history really shows it - a title you kept and never played is never named.
 
 ---
 
