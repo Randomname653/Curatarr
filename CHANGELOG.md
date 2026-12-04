@@ -336,7 +336,7 @@ Condensed release history, newest first.
   you leave out stays out, a library Plex still has is mapped like any other, and a deleted
   library's plays come in even when Plex lists them without an item id: songs are matched through
   the track index, everything else through the plays already stored. The item clears right after
-  the repair, not a week later.
+  the repair, not a week later (#436).
 
 ---
 
