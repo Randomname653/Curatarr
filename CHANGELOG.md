@@ -413,6 +413,11 @@ Condensed release history, newest first.
   marked as played after watching no longer counts every episode twice, and
   the curator now sees whether a series is finished: "all 12 episodes
   played, series ended" or "7 of 12 episodes in the library played" (#445).
+- Fixed: saying "nicht löschen, das bleibt" in a deletion talk keeps the
+  title again. The check that stops a keep when you actually agreed to delete
+  read "löschen" in "nicht löschen" as agreement and threw the keep away; a
+  negated word ("nicht löschen", "lösch das bloß nicht", "don't get rid of
+  it") no longer counts as a yes to the deletion.
 
 ---
 
