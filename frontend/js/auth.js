@@ -12,6 +12,7 @@ import { startTaskStream, stopTaskStream } from './activity.js';
 import { startProcessMonitor } from './game.js';
 import { routeFromHash } from './nav.js';
 import { loadVersion } from './version.js';
+import { gateReclassify } from './reclassify.js';
 
 
 // The poll used to ignore every answer but ok / 429 / 403: a plex.tv outage
@@ -265,6 +266,8 @@ export function setUser(u) {
     document.querySelectorAll('.admin-action-row').forEach(el => el.hidden = false);
     // ...and what a member gets in their place (the phone tab bar's History)
     document.querySelectorAll('.member-only-row').forEach(el => el.hidden = true);
+    // ...except Reclassify where Sonarr has nothing to sort (reclassify.js).
+    gateReclassify();
   }
   document.getElementById('auth-overlay').classList.add('hidden');
   loadUnreadMessages();

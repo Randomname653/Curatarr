@@ -6,6 +6,10 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **Fixed:** Reclassify only shows up where it has something to sort: anime in a Sonarr root
+  folder of its own, or an anime quality profile. With anime and TV in one root it no longer
+  asks TMDB about every series and only fixes series type and quality profile, and two roots
+  without any anime are no longer mistaken for an anime library.
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
   (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
   other slides play your own songs, a song starts again from its start point, and a film's trailer
