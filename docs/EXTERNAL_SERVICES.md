@@ -184,7 +184,7 @@ SoulSync) are not listed: they are yours.
 - **For:** Whether a newer Curatarr build exists (at most hourly).
 - **Sends:** Nothing but the request itself.
 - **Key:** none
-- **Off:** `UPDATE_CHECK=false`
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`), or `UPDATE_CHECK=false`
 
 ### [Ollama registry](https://ollama.com)
 

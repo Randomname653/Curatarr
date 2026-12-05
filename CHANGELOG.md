@@ -6,6 +6,9 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **New:** the update check has its own switch in Settings → Integrations (GitHub, under System), like
+  every other outside service; switched off, it asks GitHub nothing and the sidebar shows no update
+  hint. `UPDATE_CHECK=false` still works.
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
   (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
   other slides play your own songs, a song starts again from its start point, and a film's trailer

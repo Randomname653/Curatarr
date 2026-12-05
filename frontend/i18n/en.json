@@ -3111,7 +3111,7 @@
  "set.int.area_music": "Music",
  "set.int.area_music_hint": "Artist and album data, tags, pictures and SoulSync.",
  "set.int.area_system": "System",
- "set.int.area_system_hint": "Calls with no switch here: sign-in, the update check, model updates, logos.",
+ "set.int.area_system_hint": "Sign-in, model updates and logos have no switch; the update check has one.",
  "set.int.soulsync": "SoulSync",
  "set.int.notice": "Notice",
  "set.int.clear_body_switch": "To stop using {name} and keep the key, switch it off at the top of its block instead.",
