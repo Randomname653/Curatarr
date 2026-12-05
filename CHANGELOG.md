@@ -413,7 +413,7 @@ Condensed release history, newest first.
   marked as played after watching no longer counts every episode twice, and
   the curator now sees whether a series is finished: "all 12 episodes
   played, series ended" or "7 of 12 episodes in the library played" (#445).
-- **Fixed:** the Wrap-Up keeps keyboard focus on the chip, tab or button you pressed when the page repaints (#PR).
+- **Fixed:** the Wrap-Up keeps keyboard focus on the chip, tab or button you pressed when the page repaints (#446).
 
 ---
 
