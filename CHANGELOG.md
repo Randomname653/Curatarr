@@ -6,6 +6,10 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **New:** Settings → Users → **Delete data** deletes everything Curatarr stored about a
+  member: history, ratings, taste, chats, memories, picks and protections. The account stays
+  switched off and starts from nothing if it's switched on again. **Disable** still keeps the
+  data. Not for admins (#N).
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
   (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
   other slides play your own songs, a song starts again from its start point, and a film's trailer

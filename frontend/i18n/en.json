@@ -3123,5 +3123,9 @@
   "one": "{n} thing to fix or update in Health",
   "other": "{n} things to fix or update in Health"
  },
- "bell.open_health": "Open Health"
+ "bell.open_health": "Open Health",
+ "admin.delete_data": "Delete data",
+ "admin.delete_data_title": "Delete everything about {name}",
+ "admin.delete_data_body": "Their watch and listening history, ratings, taste, chats, memories, picks and protections are deleted for good, and the account is switched off. Switched on again, it starts from nothing (Plex or Jellyfin hand back their plays with the next sync). Playlists in their own media-server account stay there. This can't be undone.",
+ "admin.delete_data_toast": "Everything about {name} is deleted"
 }
