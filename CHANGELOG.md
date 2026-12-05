@@ -404,7 +404,7 @@ Condensed release history, newest first.
   whole collection article and has them read again. A library title typed
   with one letter wrong is still found, and "What should I watch tonight?"
   also offers a series you stopped in weeks ago with episodes left, in the
-  chat and on the Tonight card.
+  chat and on the Tonight card (#445).
 - Fixed: a play is stored once again. Since the reused-key repair of
   2026-12-03 every Plex sync filed some older episode plays a second time,
   up to 16 copies of one viewing, and the curator read them as replays
@@ -412,7 +412,7 @@ Condensed release history, newest first.
   already moved, and the copies are deleted on the next sync. A series
   marked as played after watching no longer counts every episode twice, and
   the curator now sees whether a series is finished: "all 12 episodes
-  played, series ended" or "7 of 12 episodes in the library played".
+  played, series ended" or "7 of 12 episodes in the library played" (#445).
 
 ---
 
