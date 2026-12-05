@@ -114,6 +114,9 @@ class ArrDefaultsRequest(BaseModel):
     metadata_profile_id: Optional[int] = None     # Lidarr only
     monitor_option: Optional[str] = None           # mostly Lidarr-relevant
     series_type: Optional[str] = None              # Sonarr only — "standard|anime|daily"
+    # Sonarr only: where anime goes. "" / 0 = same as TV; never saved = guessed
+    anime_root_folder_path: Optional[str] = None
+    anime_quality_profile_id: Optional[int] = None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -125,6 +128,8 @@ _DEFAULT_KEYS = (
     "metadata_profile_id",
     "monitor_option",
     "series_type",
+    "anime_root_folder_path",
+    "anime_quality_profile_id",
 )
 
 
@@ -1611,6 +1616,34 @@ class LibraryAddRequest(BaseModel):
     series_type: Optional[str] = None         # Sonarr only — overrides default
 
 
+async def _on_anidb(tvdb_id: int) -> bool:
+    """The title is anime by the AniDB mapping (the same test Reclassify
+    trusts first). No mapping to hand: not anime, the add goes as before."""
+    from src.services.anime_mapping import get_anime_mapping
+    try:
+        return tvdb_id in (await get_anime_mapping()).tvdb_to_anidb
+    except Exception as e:  # noqa: BLE001 - the add still works, as a TV show
+        logger.warning("[library] anime mapping unavailable for the add: %s", e)
+        return False
+
+
+async def _anime_target(defaults: dict, root_folder: str, quality_id: int) -> tuple[str, int]:
+    """Root folder + quality profile for an anime add. The saved anime
+    choice first ("" / 0 = same as TV). Never saved: what Reclassify
+    reads off Sonarr (an anime root of its own, a profile named anime),
+    else the TV defaults."""
+    a_root = defaults.get("anime_root_folder_path")
+    a_qp = defaults.get("anime_quality_profile_id")
+    if "anime_root_folder_path" not in defaults or "anime_quality_profile_id" not in defaults:
+        from src.services.library_sorting import reclassify_layout
+        guess = await reclassify_layout()
+        if "anime_root_folder_path" not in defaults:
+            a_root = guess.get("anime_root")
+        if "anime_quality_profile_id" not in defaults:
+            a_qp = guess.get("anime_profile_id")
+    return a_root or root_folder, a_qp or quality_id
+
+
 @router.post("/add")
 async def library_add(
     req: LibraryAddRequest,
@@ -1651,7 +1684,12 @@ async def library_add(
             if req.service == "sonarr":
                 if not req.tvdb_id:
                     raise HTTPException(400, "tvdb_id required for Sonarr add")
-                series_type = req.series_type or defaults.get("series_type") or "standard"
+                is_anime = req.series_type == "anime" or (
+                    req.series_type is None and await _on_anidb(req.tvdb_id))
+                series_type = ("anime" if is_anime else
+                               req.series_type or defaults.get("series_type") or "standard")
+                if is_anime:
+                    root_folder, quality_id = await _anime_target(defaults, root_folder, quality_id)
                 result = await client.add_series(
                     tvdb_id=req.tvdb_id,
                     title=req.title,

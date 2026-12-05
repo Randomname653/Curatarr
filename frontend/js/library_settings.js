@@ -94,9 +94,11 @@ export async function loadArrProfiles(svc, btn) {
   btnBusy(btn, t('common.loading'));
   target.innerHTML = loadingHtml(t('libset.loading_profiles'));
   try {
-    const [profiles, defaults] = await Promise.all([
+    const [profiles, defaults, shape] = await Promise.all([
       api(`/api/library/profiles/${encodeURIComponent(svc)}`),
       api('/api/library/defaults'),
+      // where anime goes today (saved, else read off Sonarr); a failed read shows the fields
+      svc === 'sonarr' ? api('/api/library/reclassify/applicable').catch(() => ({})) : null,
     ]);
     const cur = (defaults || {})[svc] || {};
     // A failed read comes back as [] plus "<field>_error": say so and keep
@@ -126,6 +128,27 @@ export async function loadArrProfiles(svc, btn) {
           <option value="daily" ${cur.series_type === 'daily' ? 'selected' : ''}>${th('libset.type_daily')}</option>
         </select>
       `;
+      // Anime gets its own root folder + profile, like Overseerr's. Only where
+      // this Sonarr holds anime at all, or a choice was saved before.
+      const savedAnime = cur.anime_root_folder_path != null || cur.anime_quality_profile_id != null;
+      if (shape?.has_anime !== false || savedAnime) {
+        const aRoot = shape?.anime_root || '';
+        const aQp = shape?.anime_profile_id || 0;
+        const same = `<option value="">${th('libset.same_as_tv')}</option>`;
+        extra += `
+          <label for="arr-anime-root-${svc}" class="t3">${th('libset.anime_root_folder')}</label>
+          <select id="arr-anime-root-${svc}" class="input" ${dis('root_folders')}>
+            ${readErr('root_folders') ? errOption('root_folders') : same + (profiles.root_folders || []).map(rf =>
+              `<option value="${esc(rf.path)}" ${aRoot === rf.path ? 'selected' : ''}>${esc(rf.path)}</option>`).join('')}
+          </select>
+          <label for="arr-anime-quality-${svc}" class="t3">${th('libset.anime_quality_profile')}</label>
+          <select id="arr-anime-quality-${svc}" class="input" ${dis('quality_profiles')}>
+            ${readErr('quality_profiles') ? errOption('quality_profiles') : same + (profiles.quality_profiles || []).map(q =>
+              `<option value="${q.id}" ${aQp === q.id ? 'selected' : ''}>${esc(q.name)}</option>`).join('')}
+          </select>
+          <span></span><span class="fs-11 t3">${th('libset.anime_hint')}</span>
+        `;
+      }
     }
     if (svc === 'lidarr' && profiles.metadata_profiles) {
       extra += `
@@ -177,6 +200,11 @@ export async function saveArrDefaults(svc, btn) {
   if (root) body.root_folder_path = root;
   if (qual) body.quality_profile_id = qual;
   if (svc === 'sonarr' && stype) body.series_type = stype;
+  // "" / 0 = same as TV shows; only sent when the fields are there (and readable)
+  const aRoot = document.getElementById(`arr-anime-root-${svc}`);
+  const aQual = document.getElementById(`arr-anime-quality-${svc}`);
+  if (aRoot && !aRoot.disabled) body.anime_root_folder_path = aRoot.value;
+  if (aQual && !aQual.disabled) body.anime_quality_profile_id = parseInt(aQual.value || '0', 10);
   if (svc === 'lidarr' && meta) body.metadata_profile_id = meta;
   if (mon) body.monitor_option = mon;
   try {
@@ -184,6 +212,8 @@ export async function saveArrDefaults(svc, btn) {
     setStatus(msg, t('libset.saved'), 'ok');
     toast(t('libset.defaults_saved', {app: ARR_LABELS[svc]}), 'success');
     btnDone(btn, null, {keepDisabled: true});
+    // the anime choice decides whether Reclassify has anything to sort
+    if (svc === 'sonarr') import('./reclassify.js').then(m => m.gateReclassify()).catch(() => {});
   } catch (e) { setStatus(msg, _errMsg(e), 'err'); btnDone(btn); }
 }
 

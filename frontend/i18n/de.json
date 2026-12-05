@@ -3124,5 +3124,9 @@
   "one": "{n} Sache zum Beheben oder Aktualisieren unter Systemzustand",
   "other": "{n} Sachen zum Beheben oder Aktualisieren unter Systemzustand"
  },
- "bell.open_health": "Systemzustand öffnen"
+ "bell.open_health": "Systemzustand öffnen",
+ "libset.anime_root_folder": "Stammordner für Anime",
+ "libset.anime_quality_profile": "Qualitätsprofil für Anime",
+ "libset.same_as_tv": "Wie bei Serien",
+ "libset.anime_hint": "Anime, die Curatarr hinzufügt, landen hier. Reclassify sortiert nach derselben Wahl."
 }
