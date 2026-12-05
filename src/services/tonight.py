@@ -29,6 +29,12 @@ from typing import Optional
 from src.database.connection import get_db_session
 
 MAX_SERIES = 2
+# A series left lying: three or more plays, the last 3 weeks to a year ago,
+# and episodes that have aired past where the member stopped (Sonarr's count -
+# without one nothing is claimed). "Any open ends?" was answered from this
+# week's series only, and the Tonight card never offered one (2026-12-05).
+MAX_LEFT_OFF = 2
+LEFT_OFF_DAYS = (21, 365)
 MAX_LANE = 4
 MAX_WANTS = 2
 _REASON_CHARS = 160
@@ -40,7 +46,7 @@ _VIDEO = ("movie", "show", "anime")
 # a targeted ask ("a film like X") answer only from this list - refusing,
 # sending the user to Swipe, or claiming a fit no stored reason gave.
 HEADER = ("[TONIGHT CANDIDATES] Titles the user can start tonight from their own library: the "
-          "series they are in the middle of, their stored recommendations (with the reason "
+          "series they are in the middle of or left off, their stored recommendations (with the reason "
           "stored for each) and what they marked 'want to watch' in Swipe. When they ask what to "
           "watch or listen to without saying what they want, pick from these first and give the "
           "reason shown; when they name a mood, genre or title to match, use one only if its "
@@ -103,6 +109,8 @@ def candidates(user_id: int, domain: Optional[str] = None,
             out.append({"title": title, "category": agg["media_type"], "source": "in progress",
                         "note": (p or {}).get("phrase") or "", "key": series_key, "kind": "series",
                         "at": ((p or {}).get("furthest_season"), (p or {}).get("furthest_episode"))})
+
+        out += _left_off(db, user_id, cats, now, {c["title"].lower() for c in out})
 
         def played(title: str, category: str, since: Optional[datetime]) -> bool:
             # A film by its title; a series, and a music recommendation (an
@@ -168,6 +176,84 @@ def candidates(user_id: int, domain: Optional[str] = None,
     return out
 
 
+_SONARR_INDEX: dict = {"at": 0.0, "data": None}
+_SONARR_INDEX_TTL_S = 600.0
+
+
+def sonarr_index() -> dict:
+    """_sonarr_index, rebuilt at most every 10 minutes."""
+    import time
+    if _SONARR_INDEX["data"] is None or time.time() - _SONARR_INDEX["at"] > _SONARR_INDEX_TTL_S:
+        _SONARR_INDEX.update(data=_sonarr_index(), at=time.time())
+    return _SONARR_INDEX["data"]
+
+
+def _sonarr_index() -> dict:
+    """Aired episodes per season from the cached Sonarr library, in the shape
+    proactive_messages._resolve_sonarr_stats reads. Empty without Sonarr."""
+    from src.cache.metadata_cache import MetadataCache
+    from src.services.proactive_messages import _sonarr_series_stats
+    from src.services.series_progress import normalize_title
+    index: dict = {"by_tvdb": {}, "by_title": {}}
+    mc = MetadataCache()
+    try:
+        hit = mc.get_cache("arr_library:sonarr")
+    finally:
+        mc.close()
+    resp = (hit or {}).get("response")
+    rows = resp if isinstance(resp, list) else (resp or {}).get("items_raw") or (resp or {}).get("items") or []
+    for s in rows:
+        stats = _sonarr_series_stats(s) if isinstance(s, dict) else None
+        if stats:
+            index["by_title"].setdefault(normalize_title(s.get("title")), []).append(stats)
+    return index
+
+
+def _left_off(db, user_id: int, cats: tuple, now: datetime, skip: set) -> list[dict]:
+    """Up to MAX_LEFT_OFF series the member stopped in, most recently left
+    first, each with where they stopped (series_progress's phrase)."""
+    from sqlalchemy import func
+    from src.database.models import LibraryItem, WatchHistoryEntry as W
+    from src.services.proactive_messages import _resolve_sonarr_stats
+    from src.services.series_progress import get_series_progress
+    lo, hi = LEFT_OFF_DAYS
+    kinds = [c for c in cats if c in ("show", "anime")]
+    if not kinds:
+        return []
+    rows = (db.query(W.series_title, W.media_type, func.count(W.id), func.max(W.viewed_at))
+            .filter(W.user_id == user_id, W.media_type.in_(kinds),
+                    W.series_title.isnot(None), W.viewed_at >= now - timedelta(days=hi))
+            .group_by(W.series_title, W.media_type)
+            .having(func.count(W.id) >= 3, func.max(W.viewed_at) <= now - timedelta(days=lo))
+            .order_by(func.max(W.viewed_at).desc()).limit(8).all())
+    rows = [r for r in rows if r[0].lower() not in skip]
+    if not rows:
+        return []
+    index = sonarr_index()
+    out = []
+    for title, media_type, _n, _last in rows:
+        stats = _resolve_sonarr_stats(index, None, title, media_type)
+        if not stats:
+            continue                     # no aired count: "more to see" would be a guess
+        plays = [{"title": r.title, "series_title": r.series_title, "media_type": r.media_type,
+                  "key": r.plex_item_id, "season": r.season, "episode": r.episode,
+                  "viewed_at": r.viewed_at, "duration_ms": r.duration_ms,
+                  "view_offset_ms": r.view_offset_ms, "completed": bool(r.completed)}
+                 for r in db.query(W).filter(W.user_id == user_id, W.series_title == title).all()]
+        p = get_series_progress(plays, title, media_type, sonarr=stats, now=now)
+        if not p or p.get("caught_up") or p.get("finished"):
+            continue
+        key = (db.query(LibraryItem.plex_rating_key)
+               .filter(func.lower(LibraryItem.title) == title.lower(), LibraryItem.media_type == media_type,
+                       LibraryItem.gone_at.is_(None)).scalar())
+        out.append({"title": title, "category": media_type, "source": "left off, more to watch",
+                    "note": p.get("phrase") or "", "key": key, "kind": "left_off",
+                    "at": (p.get("furthest_season"), p.get("furthest_episode"))})
+        if len(out) >= MAX_LEFT_OFF:
+            break
+    return out
+
+
 def block(cands: list[dict]) -> str:
     """The system-prompt block for ``candidates`` output; "" for none."""
     if not cands:
@@ -208,11 +294,11 @@ def _moment(local: datetime) -> str:
 
 # Which kinds of candidate each moment puts first, in order; the rest follow.
 _FIRST = {
-    "weeknight": ("series", "because", "library", "rediscover", "want"),
-    "film_night": ("film", "series", "rediscover", "want"),
-    "sunday": ("rediscover", "series", "because", "library", "want"),
-    "late": ("series", "because", "library", "want", "rediscover"),
-    "later": ("want", "because", "library", "series", "rediscover"),
+    "weeknight": ("series", "left_off", "because", "library", "rediscover", "want"),
+    "film_night": ("film", "series", "left_off", "rediscover", "want"),
+    "sunday": ("rediscover", "series", "left_off", "because", "library", "want"),
+    "late": ("series", "left_off", "because", "library", "want", "rediscover"),
+    "later": ("want", "left_off", "because", "library", "series", "rediscover"),
 }
 
 
@@ -235,12 +321,13 @@ _TEXT = {
         "label": {"weeknight": "Tonight", "film_night": "Film night", "sunday": "Sunday",
                   "late": "Late", "later": "For later"},
         "series_late": "Still up? One more of {t}", "series_weeknight": "A {wd} evening: carry on with {t}",
-        "series": "Carry on with {t}", "want_later": "For later: {t}, you wanted to watch it",
+        "series": "Carry on with {t}", "left_off": "Pick {t} up again", "want_later": "For later: {t}, you wanted to watch it",
         "want": "You wanted to watch {t}", "rediscover_sunday": "Sunday rewatch? {t}",
         "rediscover": "Back to an old favourite: {t}", "film_night": "{wd} - room for a film: {t}",
         "tonight": "For tonight: {t}",
         "ask": "What should I watch tonight?", "ask_later": "What could I put on later today?",
         "why_series": "You are in the middle of it", "why_upto": "up to {where}",
+        "why_left_off": "You stopped at {where}", "why_left_off_plain": "You stopped partway",
         "season_ep": "season {s}, episode {e}", "ep": "episode {e}",
         "why_want": "You marked it 'Want to watch' in Swipe",
         "why_because": "Because you watched {names}", "why_because_plain": "Close to what you watched lately",
@@ -251,12 +338,13 @@ _TEXT = {
         "label": {"weeknight": "Heute Abend", "film_night": "Filmabend", "sunday": "Sonntag",
                   "late": "Spät", "later": "Für später"},
         "series_late": "Noch wach? Eine Folge {t}", "series_weeknight": "{wd}abend: weiter mit {t}",
-        "series": "Weiter mit {t}", "want_later": "Für später: {t}, das wolltest du sehen",
+        "series": "Weiter mit {t}", "left_off": "{t} wieder aufnehmen", "want_later": "Für später: {t}, das wolltest du sehen",
         "want": "Du wolltest {t} sehen", "rediscover_sunday": "Sonntag - Zeit für ein Wiedersehen? {t}",
         "rediscover": "Wieder mal ein alter Liebling: {t}", "film_night": "{wd} - Zeit für einen Film: {t}",
         "tonight": "Für heute Abend: {t}",
         "ask": "Was soll ich heute Abend schauen?", "ask_later": "Was könnte ich später am Tag schauen?",
         "why_series": "Du bist mittendrin", "why_upto": "bis {where}",
+        "why_left_off": "Du hast bei {where} aufgehört", "why_left_off_plain": "Du hast mittendrin aufgehört",
         "season_ep": "Staffel {s}, Folge {e}", "ep": "Folge {e}",
         "why_want": "Du hast es in Swipe als 'Want to watch' markiert",
         "why_because": "Weil du {names} geschaut hast", "why_because_plain": "Nah an dem, was du zuletzt geschaut hast",
@@ -286,6 +374,8 @@ def headline(c: dict, moment: str, weekday: str, lang: str = "en") -> str:
     if kind == "series":
         key = {"late": "series_late", "weeknight": "series_weeknight"}.get(moment, "series")
         return tx[key].format(t=t, wd=wd)
+    if kind == "left_off":
+        return tx["left_off"].format(t=t)
     if kind == "want":
         return tx["want_later" if moment == "later" else "want"].format(t=t)
     if kind == "rediscover":
@@ -308,6 +398,11 @@ def member_why(c: dict, lang: str = "en") -> str:
         where = (tx["season_ep"].format(s=season, e=ep) if season and ep
                  else tx["ep"].format(e=ep) if ep else "")
         return tx["why_series"] + (f" - {tx['why_upto'].format(where=where)}" if where else "") + "."
+    if kind == "left_off":
+        season, ep = c.get("at") or (None, None)
+        where = (tx["season_ep"].format(s=season, e=ep) if season and ep
+                 else tx["ep"].format(e=ep) if ep else "")
+        return (tx["why_left_off"].format(where=where) if where else tx["why_left_off_plain"]) + "."
     if kind == "want":
         return tx["why_want"] + "."
     if kind == "rediscover":

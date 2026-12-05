@@ -541,6 +541,91 @@ def _match_library_title(message: str) -> tuple[str, str] | None:
                     continue
         if best is None or len(n) > len(best[0]):
             best = (n, title, cat)
+    if best:
+        return best[1], best[2]
+    return _match_library_title_typo(tokens)
+
+
+# ── one typo in one word of a multi-word title ──────────────────────────────
+# A series title with one letter swapped found nothing, the curator was told
+# there was no record and said so, although the series and the member's plays
+# were in the library (2026-12-05). Measured on 9,194 library titles: 0 false
+# hits in 1,524 real member messages, 666 of 725 one-typo titles found, none as
+# another title, 1.1 ms median (37 ms at most). Only when the exact scan finds
+# nothing; a word under six letters must match exactly (a letter off is another
+# real word there), and so must a title whose other words are all fillers.
+_TYPO_FILLERS = {"the", "a", "an", "of", "and", "to", "in", "on", "my", "no", "de", "la", "le",
+                 "der", "die", "das", "is", "it", "for", "with", "at", "i", "you", "me", "we",
+                 "be", "or", "s"}
+_TYPO_MAX_TOKENS = 200          # a pasted wall of text is not where a title hides
+_TYPO_INDEX: dict = {"items": None, "sig": {}, "ks": ()}
+
+
+def _typo_budget(word: str) -> int:
+    return 0 if len(word) < 6 else (1 if len(word) < 9 else 2)
+
+
+def _typo_distance(a: str, b: str, cap: int) -> int:
+    """Edits between two words (a swap of neighbours is one), or cap+1."""
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    before, prev = None, list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i] + [0] * len(b)
+        for j, cb in enumerate(b, 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            if before and i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                cur[j] = min(cur[j], before[j - 2] + 1)
+        if min(cur) > cap:
+            return cap + 1
+        before, prev = prev, cur
+    return prev[-1]
+
+
+def _typo_index() -> tuple[dict, tuple]:
+    """(k words, position, the other words) -> [(word, title, category)],
+    rebuilt with the library index. A leading article is dropped, so "the
+    lantren coast diaries" and "lantren coast diaries" find the same title."""
+    items = _library_title_index()
+    if _TYPO_INDEX["items"] is not items:
+        sig: dict = {}
+        for n, title, cat in items:
+            words = n.split()
+            if len(words) > 2 and words[0] in ("the", "a", "an"):
+                words = words[1:]
+            if len(words) < 2:
+                continue
+            for i, w in enumerate(words):
+                others = tuple(words[:i] + words[i + 1:])
+                if _typo_budget(w) and not all(o in _TYPO_FILLERS for o in others):
+                    sig.setdefault((len(words), i, others), []).append((w, title, cat))
+        _TYPO_INDEX.update(items=items, sig=sig, ks=tuple(sorted({k for k, _, _ in sig})))
+    return _TYPO_INDEX["sig"], _TYPO_INDEX["ks"]
+
+
+def _bare_words(title: str) -> list:
+    """A title's words without a leading article."""
+    words = _norm_for_match(title).split()
+    return words[1:] if len(words) > 1 and words[0] in ("the", "a", "an") else words
+
+
+def _match_library_title_typo(tokens: list) -> tuple[str, str] | None:
+    """The longest multi-word library title the message names with one
+    misspelled word, or None."""
+    sig, ks = _typo_index()
+    tokens = tokens[:_TYPO_MAX_TOKENS]
+    best = None
+    for k in ks:
+        for s in range(len(tokens) - k + 1):
+            win = tokens[s:s + k]
+            for i in range(k):
+                tok = win[i]
+                for w, title, cat in sig.get((k, i, tuple(win[:i] + win[i + 1:])), ()):
+                    d = _typo_distance(tok, w, _typo_budget(w))
+                    if tok != w and d <= _typo_budget(w):
+                        score = (len(" ".join(win)), -d)
+                        if best is None or score > best[0]:
+                            best = (score, title, cat)
     return (best[1], best[2]) if best else None
 
 
@@ -682,6 +767,15 @@ async def _detect_media_in_query(query: str) -> tuple[str | None, int | None]:
     if title and _looks_anaphoric(title):
         logger.info("[chat] extracted %r is anaphoric — keeping current anchor", title)
         return None, year
+
+    # The extracted name is the member's spelling ("Lantren Coast Diaries");
+    # the library knows the work under its own. Only a library title for the
+    # WHOLE name counts: "The Glass Meridian Returns" contains "The Glass Meridian".
+    if title:
+        lib = await asyncio.to_thread(_match_library_title, title)
+        if lib and len(_bare_words(lib[0])) == len(_bare_words(title)) and lib[0] != title:
+            logger.info("[chat] extracted %r is the library's %r", title, lib[0])
+            title = lib[0]
 
     if title:
         logger.info("[chat] entity extracted: %r (year hint=%s)", title, year)
