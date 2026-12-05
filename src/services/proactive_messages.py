@@ -1436,6 +1436,7 @@ def _sonarr_series_stats(s: dict) -> Optional[dict]:
     """Reduce a Sonarr series object to the per-season AIRED episode counts we
     need. Season 0 (specials) is excluded. Returns None if nothing usable."""
     per_season: dict = {}
+    whole = 0
     for se in (s.get("seasons") or []):
         num = se.get("seasonNumber")
         if num is None or num < 1:
@@ -1445,6 +1446,7 @@ def _sonarr_series_stats(s: dict) -> Optional[dict]:
         if aired is None:
             aired = st.get("totalEpisodeCount") or 0
         per_season[int(num)] = int(aired or 0)
+        whole += int(st.get("totalEpisodeCount") or aired or 0)
     if not per_season:
         return None
     return {
@@ -1454,6 +1456,10 @@ def _sonarr_series_stats(s: dict) -> Optional[dict]:
         "status": s.get("status"),
         "total_seasons": sum(1 for v in per_season.values() if v > 0),
         "total_episodes": sum(per_season.values()),
+        # every episode Sonarr knows of, unmonitored seasons too: only
+        # monitored ones count above, so a library holding season 1 of 6
+        # showed a 24-episode series
+        "series_episodes": max(whole, sum(per_season.values())),
         "per_season": per_season,
     }
 

@@ -130,6 +130,7 @@ def test_music_listening_stats_exception():
 
 class _Row:
     def __init__(self, **kw):
+        self.source = None
         self.__dict__.update(kw)
 
 
@@ -181,3 +182,44 @@ def test_watched_lookup_counts_music_as_tracks_not_episodes():
     assert watch_tag(otis) == "4 plays across 3 distinct tracks, last Sep 2026"
     assert watch_tag(frieren) == "2 episodes played (3 plays), last Sep 2026"
     assert watch_tag(None) == "NOT watched"
+
+
+# ── a finished series reads as finished; marks and copies are no replays ───────
+
+def _ep(n, when, **kw):
+    return _Row(title=f"Lantern E{n}", series_title="Lantern Coast", completed=True, viewed_at=when,
+                season=1, episode=n, media_type="anime", view_offset_ms=None, duration_ms=None, **kw)
+
+
+def test_watch_tag_says_how_much_of_the_library_is_seen():
+    """'12 episodes played' never said whether that was all of it; the curator
+    offered a finished series as something new (2026-12-05). Sonarr counts the
+    monitored episodes only: season 1 of six is not 'finished'."""
+    from src.services.watch_status import watch_tag
+    when = datetime(2026, 3, 1)
+    base = {"count": 12, "completed": True, "last": when, "episodes": 12, "main_episodes": 12,
+            "media_type": "video"}
+    ended = {"total_episodes": 12, "series_episodes": 12, "status": "ended"}
+    assert watch_tag({**base, "sonarr": ended}) == "all 12 episodes played, series ended, last Mar 2026"
+    assert watch_tag({**base, "sonarr": {**ended, "status": "continuing"}}) ==         "all 12 aired episodes played, series still running, last Mar 2026"
+    assert watch_tag({**base, "sonarr": {**ended, "series_episodes": 70}}) ==         "all 12 episodes in the library played (the series has 70), last Mar 2026"
+    assert watch_tag({**base, "count": 8, "episodes": 7, "main_episodes": 7,
+                      "sonarr": ended}) == "7 of 12 episodes in the library played (8 plays), last Mar 2026"
+    assert watch_tag(base) == "12 episodes played, last Mar 2026"      # unknown to Sonarr
+
+
+def test_a_mark_after_watching_is_no_second_play():
+    """A finished series marked as played months later read as a replay of
+    every episode ('watched episode 9 forty-nine times')."""
+    from src.services.watch_status import viewing_pattern, watched_lookup
+    watched, marked = datetime(2026, 3, 1, 20, 0), datetime(2026, 10, 23, 22, 0)
+    rows = [_ep(1, watched), _ep(2, watched.replace(hour=21)), _ep(2, datetime(2026, 3, 5)),
+            _ep(1, marked, source="marked"), _ep(2, marked, source="marked"),
+            _ep(3, marked, source="marked"),                                   # only marked
+            _ep(1, watched), _ep(1, watched)]                                  # stored copies
+    with patch("src.database.connection.get_db_session", new=lambda: _Session(rows)):
+        got = watched_lookup(1, ["Lantern Coast"])["Lantern Coast"]
+        pattern = viewing_pattern(1, "Lantern Coast")
+    assert got["episodes"] == 3 and got["count"] == 6, got        # 8 rows minus 2 marks
+    assert got["last"] == datetime(2026, 3, 5), got["last"]          # not the mark's moment
+    assert "re-played S1E2 x2" in pattern and "S1E1 x" not in pattern, pattern

@@ -122,10 +122,25 @@ async def current_items(plex_url: str, headers: dict, keys: list, client_cls=Non
     return {k: (m.get("type"), m.get("title")) for k, m in items.items()}
 
 
+def _delete_plays(db, ids: list) -> None:
+    """Delete these plays and their Shoko reports (shoko_watch_sync points
+    at the play)."""
+    from src.database.models import ShokoWatchSync
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        db.query(ShokoWatchSync).filter(ShokoWatchSync.watch_history_id.in_(part)).delete(
+            synchronize_session=False)
+        db.query(WatchHistoryEntry).filter(WatchHistoryEntry.id.in_(part)).delete(
+            synchronize_session=False)
+
+
 def refile(foreign: list, session=None) -> dict:
     """Move each stray play to its show, or off the key it was never
-    watched under. Returns {"moved": n, "unfiled": n}."""
+    watched under; a play the target already holds (same user, same moment)
+    is that play's copy and is deleted instead. Returns {"moved": n,
+    "unfiled": n, "merged": n}."""
     moved = unfiled = 0
+    copies: list = []
     # a play under a key that holds strays is no witness for another
     strays = {f["plex_item_id"] for f in foreign}
     with (session or get_db_session)() as db:
@@ -142,15 +157,65 @@ def refile(foreign: list, session=None) -> dict:
             ) if c.season == e.season and c.plex_item_id not in strays
                 and real_title(c.title) == want]
             hit = resolve(_row(e), same)
+            target = hit[1] if hit else f"{REUSED_PREFIX}{e.plex_item_id}"[:64]
+            # The sync files the history event under its old key again on
+            # every run; moving it each time stacked one copy per sync on the
+            # show (2026-12: a 12-episode series read back with 16 viewings of
+            # each episode).
+            if db.query(WatchHistoryEntry.id).filter(
+                    WatchHistoryEntry.user_id == e.user_id,
+                    WatchHistoryEntry.plex_item_id == target,
+                    WatchHistoryEntry.viewed_at == e.viewed_at,
+                    WatchHistoryEntry.id != e.id,
+            ).execution_options(include_orphaned=True).first():
+                copies.append(e.id)
+                continue
             if hit:
                 e.series_title, e.plex_item_id = hit
                 moved += 1
             else:
                 e.series_title = None
-                e.plex_item_id = f"{REUSED_PREFIX}{e.plex_item_id}"[:64]
+                e.plex_item_id = target
                 unfiled += 1
+        if copies:
+            _delete_plays(db, copies)
         db.commit()
-    return {"moved": moved, "unfiled": unfiled}
+    return {"moved": moved, "unfiled": unfiled, "merged": len(copies)}
+
+
+def drop_copies(session=None) -> int:
+    """Delete the extra copies of an episode play: rows of one user, key,
+    moment, episode and title. The refile loop above left up to 16 copies of
+    a viewing before it was closed; they read as replays ("watched episode 9
+    forty-nine times"). The oldest row stays. A date-only or Netflix row is
+    left alone: two viewings of a day share its midnight. Returns the count."""
+    from sqlalchemy import func, or_
+    with (session or get_db_session)() as db:
+        rows = (db.query(WatchHistoryEntry.id, WatchHistoryEntry.user_id,
+                         WatchHistoryEntry.plex_item_id, WatchHistoryEntry.viewed_at,
+                         WatchHistoryEntry.season, WatchHistoryEntry.episode,
+                         WatchHistoryEntry.title, WatchHistoryEntry.source,
+                         WatchHistoryEntry.orphaned_at)
+                .filter(WatchHistoryEntry.media_type.in_(SERIES_TYPES),
+                        WatchHistoryEntry.viewed_at.isnot(None),
+                        or_(WatchHistoryEntry.date_only.is_(None),
+                            WatchHistoryEntry.date_only == False),  # noqa: E712
+                        func.coalesce(WatchHistoryEntry.source, "") != "netflix")
+                .execution_options(include_orphaned=True)
+                .order_by(WatchHistoryEntry.id).all())
+        seen: set = set()
+        extra: list = []
+        for r in rows:
+            key = (r.user_id, r.plex_item_id, r.viewed_at, r.season, r.episode,
+                   (r.title or "").casefold(), r.source, r.orphaned_at is None)
+            if key in seen:
+                extra.append(r.id)
+            else:
+                seen.add(key)
+        if extra:
+            _delete_plays(db, extra)
+            db.commit()
+    return len(extra)
 
 
 async def repair_reused_keys(plex_url: str, headers: dict, session=None,
@@ -158,19 +223,24 @@ async def repair_reused_keys(plex_url: str, headers: dict, session=None,
     """The whole pass: suspects from the database, today's items from Plex,
     the stray plays refiled. {"checked": keys, "moved": n, "unfiled": n}.
     ``session`` / ``client_cls``: the caller's (the sync passes its own)."""
+    dropped = await run_write(drop_copies, session)
+    if dropped:
+        logger.info("Reused Plex keys: %d extra copy(ies) of a play deleted", dropped)
     groups = await run_read(load_suspects, session)
     if not groups:
-        return {"checked": 0, "moved": 0, "unfiled": 0}
+        return {"checked": 0, "moved": 0, "unfiled": 0, "merged": 0, "dropped": dropped}
     try:
         current = await current_items(plex_url, headers, sorted({k for _, k in groups}), client_cls)
     except (httpx.HTTPError, RuntimeError, ValueError) as e:
         # nothing is refiled on a guess: the next sync asks again
         logger.warning("Reused Plex keys: today's items not read (%s), nothing refiled", e)
-        return {"checked": len(groups), "moved": 0, "unfiled": 0, "error": str(e)}
+        return {"checked": len(groups), "moved": 0, "unfiled": 0, "merged": 0,
+                "dropped": dropped, "error": str(e)}
     foreign = foreign_rows(groups, current)
-    done = await run_write(refile, foreign, session) if foreign else {"moved": 0, "unfiled": 0}
+    done = (await run_write(refile, foreign, session) if foreign
+            else {"moved": 0, "unfiled": 0, "merged": 0})
     if foreign:
         logger.info("Reused Plex keys: %d play(s) filed under another show's key - "
-                    "%d moved to their own show, %d kept without one",
-                    len(foreign), done["moved"], done["unfiled"])
-    return {"checked": len(groups), **done}
+                    "%d moved to their own show, %d kept without one, %d already there",
+                    len(foreign), done["moved"], done["unfiled"], done["merged"])
+    return {"checked": len(groups), "dropped": dropped, **done}

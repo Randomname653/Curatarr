@@ -401,7 +401,18 @@ Condensed release history, newest first.
   series) now reads that section and the article's opening, not the other
   entries' plots and casts, in the discussion and in the significance facts.
   A new custodian task finds the significance facts already read from a
-  whole collection article and has them read again.
+  whole collection article and has them read again. A library title typed
+  with one letter wrong is still found, and "What should I watch tonight?"
+  also offers a series you stopped in weeks ago with episodes left, in the
+  chat and on the Tonight card.
+- Fixed: a play is stored once again. Since the reused-key repair of
+  2026-12-03 every Plex sync filed some older episode plays a second time,
+  up to 16 copies of one viewing, and the curator read them as replays
+  ("episode 9 forty-nine times"). The sync no longer adds a play the repair
+  already moved, and the copies are deleted on the next sync. A series
+  marked as played after watching no longer counts every episode twice, and
+  the curator now sees whether a series is finished: "all 12 episodes
+  played, series ended" or "7 of 12 episodes in the library played".
 
 ---
 
