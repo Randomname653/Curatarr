@@ -243,6 +243,24 @@ def _cached_artist(name: str):
     return ((hit or {}).get("response"), bool((mark or {}).get("response")))
 
 
+def cached_deezer_ids(names, cache) -> dict:
+    """{name: Deezer artist id} for the names the cached catalogue holds
+    (load_catalog), in one batched read on an open MetadataCache. The Music
+    page's pictures without Lidarr: an artist's enrichment profile hardly
+    ever carries the id, the catalogue nearly always does. Blocking."""
+    names = [n for n in dict.fromkeys(names) if n]
+    ids = {}
+    for key, entry in cache.get_cache_many(_artist_key(n) for n in names).items():
+        ext = ((entry or {}).get("response") or {}).get("external_ids") or {}
+        try:
+            dz = int(ext.get("deezer_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if dz > 0:
+            ids[key] = dz
+    return {n: ids[_artist_key(n)] for n in names if _artist_key(n) in ids}
+
+
 def _store_catalog(views: list) -> int:
     """Write the catalogue's artists into the metadata cache, then the mark
     that says the read is complete. Blocking."""

@@ -6,6 +6,9 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **Fixed:** the Music page shows artist pictures again without Lidarr. They come from the Deezer id
+  in the SoulSync catalogue; the artist profile it looked in hardly ever had one, so nearly every
+  artist was a letter.
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
   (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
   other slides play your own songs, a song starts again from its start point, and a film's trailer
