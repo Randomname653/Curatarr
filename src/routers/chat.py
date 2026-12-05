@@ -2502,10 +2502,7 @@ async def _build_discuss_context_block(
     if kind == "watched_title":
         from src.database.models import WatchHistoryEntry
 
-        filters = [WatchHistoryEntry.user_id == user_id]
-        if getattr(ctx, "history_id", None):
-            filters.append(WatchHistoryEntry.id == ctx.history_id)
-        else:
+        def _by_names() -> list | None:
             names = [n for n in (ctx.series_title, ctx.title) if n]
             from sqlalchemy import or_
             crit = []
@@ -2515,13 +2512,27 @@ async def _build_discuss_context_block(
             if getattr(ctx, "tmdb_id", None):
                 crit.append(WatchHistoryEntry.tmdb_id == ctx.tmdb_id)
             if not crit:
-                return "", "", domain
-            filters.append(or_(*crit))
+                return None
+            out = [WatchHistoryEntry.user_id == user_id, or_(*crit)]
             if ctx.category:
-                filters.append(WatchHistoryEntry.media_type == ctx.category)
-        row = await run_read(_in_session, lambda db: _row_copy(
-            db.query(WatchHistoryEntry).filter(*filters)
-            .order_by(WatchHistoryEntry.viewed_at.desc()).first()))
+                out.append(WatchHistoryEntry.media_type == ctx.category)
+            return out
+
+        def _first(filters):
+            return run_read(_in_session, lambda db: _row_copy(
+                db.query(WatchHistoryEntry).filter(*filters)
+                .order_by(WatchHistoryEntry.viewed_at.desc()).first()))
+
+        row = None
+        if getattr(ctx, "history_id", None):
+            row = await _first([WatchHistoryEntry.user_id == user_id,
+                                WatchHistoryEntry.id == ctx.history_id])
+        if row is None:
+            # no id, or its row is gone (a stored copy of a play is deleted)
+            filters = _by_names()
+            if filters is None:
+                return "", "", domain
+            row = await _first(filters)
         if not row:
             logger.info("Discuss context: watched_title %r has no history row "
                         "for user %d", ctx.series_title or ctx.title, user_id)

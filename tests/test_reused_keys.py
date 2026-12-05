@@ -231,6 +231,31 @@ with Session() as db:
     check("...with the copies' Shoko reports", db.query(ShokoWatchSync).count() == 0)
 check("a second run deletes nothing", rk.drop_copies() == 0)
 
+# a bulk mark gives several episodes one moment: another episode there is no copy
+seed([play(1, "reused:880", "Tin Bell", None, 2, 0),
+      play(1, "880", "Glass Bell", "Nowhere Show", 1, 0)])
+with Session() as db:
+    stray = next(rk._row(e) for e in db.query(WatchHistoryEntry).filter(
+        WatchHistoryEntry.plex_item_id == "880"))
+res4 = rk.refile([stray])
+check("another episode at the same moment under the target is no copy: the play is kept",
+      res4 == {"moved": 0, "unfiled": 1, "merged": 0}
+      and sorted(t for k, s_, t in all_rows().values()) == ["Glass Bell", "Tin Bell"], res4)
+
+# the row kept takes what only a copy holds
+seed([play(1, "702", "Salt Bell", "Harbour Show", 5, 0),
+      play(1, "702", "Salt Bell", "Harbour Show", 5, 0)])
+with Session() as db:
+    first, second = db.query(WatchHistoryEntry).order_by(WatchHistoryEntry.id).all()
+    second.duration_ms, second.player = 1_400_000, "Living Room"
+    db.commit()
+    first_id = first.id
+check("one copy deleted", rk.drop_copies() == 1)
+with Session() as db:
+    kept = db.get(WatchHistoryEntry, first_id)
+    check("...the oldest row stays and takes the copy's length and player",
+          kept is not None and kept.duration_ms == 1_400_000 and kept.player == "Living Room")
+
 # ── the sync: an event whose play was moved is no new play ───────────────────
 seed([play(1, "412", "Paper Boats", "Paper Show", 1, 0)])
 ev = {"_category": "anime", "index": 1, "parentIndex": 1, "title": "Paper Boats", "ratingKey": "859"}

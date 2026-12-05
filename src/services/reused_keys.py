@@ -161,13 +161,16 @@ def refile(foreign: list, session=None) -> dict:
             # The sync files the history event under its old key again on
             # every run; moving it each time stacked one copy per sync on the
             # show (2026-12: a 12-episode series read back with 16 viewings of
-            # each episode).
-            if db.query(WatchHistoryEntry.id).filter(
-                    WatchHistoryEntry.user_id == e.user_id,
-                    WatchHistoryEntry.plex_item_id == target,
-                    WatchHistoryEntry.viewed_at == e.viewed_at,
-                    WatchHistoryEntry.id != e.id,
-            ).execution_options(include_orphaned=True).first():
+            # each episode). The same episode only: a bulk mark gives many
+            # episodes one moment, and an unfiled key holds several episodes.
+            if want and any(c.season == e.season and real_title(c.title) == want
+                   for c in db.query(WatchHistoryEntry.season, WatchHistoryEntry.title).filter(
+                       WatchHistoryEntry.user_id == e.user_id,
+                       WatchHistoryEntry.plex_item_id == target,
+                       WatchHistoryEntry.viewed_at == e.viewed_at,
+                       WatchHistoryEntry.episode == e.episode,
+                       WatchHistoryEntry.id != e.id,
+                   ).execution_options(include_orphaned=True)):
                 copies.append(e.id)
                 continue
             if hit:
@@ -187,11 +190,13 @@ def drop_copies(session=None) -> int:
     """Delete the extra copies of an episode play: rows of one user, key,
     moment, episode and title. The refile loop above left up to 16 copies of
     a viewing before it was closed; they read as replays ("watched episode 9
-    forty-nine times"). The oldest row stays. A date-only or Netflix row is
-    left alone: two viewings of a day share its midnight. Returns the count."""
+    forty-nine times"). The oldest row stays and takes what only a copy
+    holds (duration, position, player). A date-only or Netflix row is left
+    alone: two viewings of a day share its midnight. Returns the count."""
     from sqlalchemy import func, or_
     with (session or get_db_session)() as db:
         rows = (db.query(WatchHistoryEntry.id, WatchHistoryEntry.user_id,
+                         WatchHistoryEntry.plex_user_id,
                          WatchHistoryEntry.plex_item_id, WatchHistoryEntry.viewed_at,
                          WatchHistoryEntry.season, WatchHistoryEntry.episode,
                          WatchHistoryEntry.title, WatchHistoryEntry.source,
@@ -203,19 +208,30 @@ def drop_copies(session=None) -> int:
                         func.coalesce(WatchHistoryEntry.source, "") != "netflix")
                 .execution_options(include_orphaned=True)
                 .order_by(WatchHistoryEntry.id).all())
-        seen: set = set()
-        extra: list = []
+        kept: dict = {}
+        extra: dict = {}
         for r in rows:
-            key = (r.user_id, r.plex_item_id, r.viewed_at, r.season, r.episode,
-                   (r.title or "").casefold(), r.source, r.orphaned_at is None)
-            if key in seen:
-                extra.append(r.id)
+            key = (r.user_id, r.plex_user_id, r.plex_item_id, r.viewed_at, r.season,
+                   r.episode, (r.title or "").casefold(), r.source, r.orphaned_at is None)
+            if key in kept:
+                extra[r.id] = kept[key]
             else:
-                seen.add(key)
+                kept[key] = r.id
         if extra:
-            _delete_plays(db, extra)
+            for copy_id, keep_id in extra.items():
+                keep, copy = db.get(WatchHistoryEntry, keep_id), db.get(WatchHistoryEntry, copy_id)
+                for f in _FILLED:
+                    if getattr(keep, f) in (None, "") and getattr(copy, f) not in (None, ""):
+                        setattr(keep, f, getattr(copy, f))
+            db.flush()
+            _delete_plays(db, list(extra))
             db.commit()
     return len(extra)
+
+
+# what a copy may hold that the row kept lacks
+_FILLED = ("duration_ms", "view_offset_ms", "player", "platform", "genres", "tmdb_id",
+           "series_title", "album")
 
 
 async def repair_reused_keys(plex_url: str, headers: dict, session=None,
