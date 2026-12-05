@@ -37,8 +37,8 @@ const __store = {curatarr_wrapup: JSON.stringify({scope: 'music', period: 'month
 const localStorage = {getItem: k => __store[k] ?? null, setItem: (k, v) => { __store[k] = v; }};
 const location = {hash: '#chat'};
 const __els = {};
-const __el = () => ({innerHTML: '', querySelector: () => null, querySelectorAll: () => [], classList: {add() {}}});
-const document = {getElementById: id => (__els[id] ??= __el()), querySelector: () => null, querySelectorAll: () => []};
+const __el = () => ({innerHTML: '', querySelector: () => null, querySelectorAll: () => [], classList: {add() {}}, contains: () => false});
+const document = {activeElement: null, getElementById: id => (__els[id] ??= __el()), querySelector: () => null, querySelectorAll: () => []};
 const window = {};
 const REPLY = {scopes: ['all', 'music'], facts: {empty: true, eligible: false, tempo: {plays: 3}},
                story: {version: 1}, generating: null, fresh: null,
