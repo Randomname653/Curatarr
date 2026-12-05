@@ -149,6 +149,45 @@ async def resolve_enwiki_article(imdb_id: str, *,
         return None
 
 
+_ARTICLES = """
+SELECT ?imdb ?title WHERE {
+  VALUES ?imdb { %s }
+  ?item wdt:P345 ?imdb .
+  ?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?title .
+}
+"""
+
+
+async def enwiki_articles(imdb_ids, *, timeout: float = 60.0) -> Optional[dict]:
+    """{IMDb id: English article title} for a batch of ids in one query: the
+    walker's form of resolve_enwiki_article (one query per 150 ids instead of
+    two calls per id). An id without an entity or an English article is
+    absent; None = transient, the caller retries."""
+    ids = sorted({str(i) for i in imdb_ids
+                  if re.fullmatch(r"tt\d{5,10}", str(i or "")) and str(i)[2:].strip("0")})
+    if not ids:
+        return {}
+    if _paused():
+        return None
+    query = _ARTICLES % " ".join(f'"{i}"' for i in ids)
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=timeout) as client:
+            r = await client.post(SPARQL_URL, data={"query": query, "format": "json"},
+                                  headers={"User-Agent": USER_AGENT,
+                                           "Accept": "application/sparql-results+json"})
+        if r.status_code in (429, 503):
+            _pause(r, 60.0)
+        if r.status_code != 200:
+            logger.debug("[wikidata] HTTP %s for a batch of %d ids", r.status_code, len(ids))
+            return None
+        rows = r.json().get("results", {}).get("bindings", [])
+    except Exception as e:
+        log_topup_failure(logger, "[wikidata] articles", f"{len(ids)} ids", e)
+        return None
+    return {row["imdb"]["value"]: row["title"]["value"] for row in rows
+            if row.get("imdb", {}).get("value") and row.get("title", {}).get("value")}
+
+
 # Wikidata asks for a pause when it is busy: the action API as a 200 with
 # error "maxlag"/"ratelimited" plus Retry-After, the query service as a 429
 # with Retry-After. Both read as "no hits" or a bare retry before; now the

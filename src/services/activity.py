@@ -44,7 +44,7 @@ JOB_AREA = {
     "music_pipeline": "sync", "spotify_reread": "sync",
     # enrichment
     "arr_pre_enrich": "enrichment", "custodian_enrich": "enrichment",
-    "custodian_omdb": "enrichment", "custodian_signif": "enrichment",
+    "custodian_omdb": "enrichment", "custodian_signif": "enrichment", "signif_sections": "enrichment",
     "custodian_recept": "enrichment", "custodian_wikidata": "enrichment",
     "source_upgrade": "enrichment", "raw_refresh": "enrichment", "tmdb_freshness": "enrichment",
     "discogs_styles": "enrichment", "wikidata_artists": "enrichment", "credits_index": "enrichment",
@@ -65,6 +65,7 @@ JOB_AREA = {
     "custodian_sprint": "maintenance",
     # system watchers (heartbeats)
     "game_watcher": "system", "ollama_watch": "system", "pc_agent_poll": "system",
+    "token_counter_release": "system",
 }
 
 # task_monitor categories → area.
@@ -80,8 +81,10 @@ CATEGORY_AREA = {
 
 # Heartbeats: a result per 30 s tick is kept in memory only — a database
 # write every 30 s for "the PC answered" would be the noise, not the log.
-# The sprint tick fires every 2 min and is a no-op without a sprint.
-HEARTBEAT_JOBS = {"game_watcher", "ollama_watch", "pc_agent_poll", "custodian_sprint"}
+# The sprint tick fires every 2 min and is a no-op without a sprint; the
+# token-counter release every 5 and does nothing without a chat.
+HEARTBEAT_JOBS = {"game_watcher", "ollama_watch", "pc_agent_poll", "custodian_sprint",
+                  "token_counter_release"}
 
 # Jobs the Scheduled tab lists but offers no Run now for: the one-shot
 # recovery runs once after a start; the sprint tick is a no-op without one.
@@ -393,6 +396,7 @@ _JOB_NAMES = {
     "game_watcher": "Game-mode VRAM watcher",
     "ollama_watch": "Ollama health check",
     "pc_agent_poll": "PC agent poll",
+    "token_counter_release": "Release idle token counters",
 }
 
 

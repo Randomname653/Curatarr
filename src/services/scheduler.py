@@ -421,6 +421,19 @@ def start_scheduler():
         coalesce=True,
         misfire_grace_time=120,
     )
+    # A token counter holds 35-60 MB (services/token_count): let go of it
+    # after 30 minutes without a chat.
+    from src.services.token_count import release_idle_job as release_token_counters
+    scheduler.add_job(
+        _watched("token_counter_release")(release_token_counters),
+        IntervalTrigger(minutes=5),
+        id="token_counter_release",
+        name="Release idle token counters (RAM)",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
     from src.services import pc_host
     if pc_host.configured():
         # The gaming PC's agent: seconds, not the watcher's 30, so a PC that

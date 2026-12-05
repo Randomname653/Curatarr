@@ -106,7 +106,7 @@ def watched_lookup(user_id: int, titles: list, category: str = None) -> dict:
                 WatchHistoryEntry.title, WatchHistoryEntry.series_title,
                 WatchHistoryEntry.completed, WatchHistoryEntry.viewed_at,
                 WatchHistoryEntry.season, WatchHistoryEntry.episode,
-                WatchHistoryEntry.media_type,
+                WatchHistoryEntry.media_type, WatchHistoryEntry.source,
             ).filter(
                 WatchHistoryEntry.user_id == user_id,
                 or_(WatchHistoryEntry.title.in_(titles),
@@ -128,23 +128,51 @@ def watched_lookup(user_id: int, titles: list, category: str = None) -> dict:
         if not key:
             continue
         a = agg.setdefault(key, {"count": 0, "completed": False, "last": None,
-                                 "_eps": set(), "_tracks": set(), "_music": 0})
+                                 "_eps": set(), "_tracks": set(), "_music": 0,
+                                 "_main": set(), "_seen": set(), "_marks": []})
         a["count"] += 1
         a["completed"] = a["completed"] or bool(r.completed)
         if getattr(r, "media_type", None) == "music":
             a["_music"] += 1
             a["_tracks"].add(r.title)
         elif episode_id(r.season, r.episode, r.title, r.series_title) is not None:
-            a["_eps"].add(episode_id(r.season, r.episode, r.title, r.series_title))
-        if r.viewed_at and (a["last"] is None or r.viewed_at > a["last"]):
-            a["last"] = r.viewed_at
-    for a in agg.values():
+            ep = episode_id(r.season, r.episode, r.title, r.series_title)
+            a["_eps"].add(ep)
+            (a["_marks"].append(ep) if r.source == "marked" else a["_seen"].add(ep))
+            if r.season and r.season >= 1 and r.episode is not None:
+                a["_main"].add((r.season, r.episode))
+        slot = "_last_mark" if r.source == "marked" else "last"
+        if r.viewed_at and (a.get(slot) is None or r.viewed_at > a[slot]):
+            a[slot] = r.viewed_at
+    for key, a in agg.items():
+        # Marked as played after watching it: the mark is no second viewing
+        # (a bulk mark of a finished series read as a replay of every episode).
+        # a mark's moment is when it was marked, not watched
+        mark_at = a.pop("_last_mark", None)
+        a["last"] = a["last"] or mark_at
+        seen = a.pop("_seen")
+        a["count"] -= sum(1 for ep in a.pop("_marks") if ep in seen)
         a["episodes"] = len(a.pop("_eps"))
+        a["main_episodes"] = len(a.pop("_main"))
         a["tracks"] = len(a.pop("_tracks"))
         music = a.pop("_music")
         a["media_type"] = ("music" if music == a["count"] else
                            "video" if not music else "mixed")
+        if a["media_type"] == "video" and a["episodes"] >= 2:
+            a["sonarr"] = _sonarr_stats(key, category)
     return agg
+
+
+def _sonarr_stats(title: str, category: str = None):
+    """The library's Sonarr counts for a series, or None."""
+    try:
+        from src.services.proactive_messages import _resolve_sonarr_stats
+        from src.services.tonight import sonarr_index
+        return _resolve_sonarr_stats(sonarr_index(), None, title,
+                                     category if category in ("anime", "show") else "show")
+    except Exception as e:  # noqa: BLE001 - optional: the tag reads as before
+        logger.debug("[watch] Sonarr counts for %r not read: %s", title, e)
+        return None
 
 
 def viewing_pattern(user_id: int, title: str, category: str = None) -> str | None:
@@ -169,7 +197,7 @@ def viewing_pattern(user_id: int, title: str, category: str = None) -> str | Non
             # made the movie "Inception" inherit some series' episode rows.
             # Only series_title identifies the series.
             q = db.query(W.season, W.episode, W.completed, W.viewed_at,
-                         W.view_offset_ms, W.duration_ms).filter(
+                         W.view_offset_ms, W.duration_ms, W.source).filter(
                 W.user_id == user_id,
                 W.series_title == title,
                 W.episode.isnot(None),
@@ -184,11 +212,18 @@ def viewing_pattern(user_id: int, title: str, category: str = None) -> str | Non
         return None
 
     per_ep: dict = {}
-    for r in rows:
+    # A mark made after watching is no viewing: it counts only for an
+    # episode with none (marked rows come last).
+    for r in sorted(rows, key=lambda r: r.source == "marked"):
         key = (r.season or 1, r.episode)
+        if r.source == "marked" and key in per_ep:
+            continue
         d = per_ep.setdefault(key, {"plays": 0, "completed": False,
-                                    "pct": None, "last": None})
-        d["plays"] += 1
+                                    "pct": None, "last": None, "at": set()})
+        # one viewing stored twice is one play, not a replay
+        if r.viewed_at is None or r.viewed_at not in d["at"]:
+            d["plays"] += 1
+            d["at"].add(r.viewed_at)
         d["completed"] = d["completed"] or bool(r.completed)
         if r.duration_ms and r.view_offset_ms is not None:
             pct = r.view_offset_ms / max(r.duration_ms, 1)
@@ -295,7 +330,23 @@ def watch_tag(status: dict) -> str:
             base += f", last {status['last'].strftime('%b %Y')}"
         return base
     eps = status.get("episodes") or 0
-    if eps >= 2:
+    son = status.get("sonarr") or {}
+    lib = son.get("total_episodes") or 0
+    if eps >= 2 and lib:
+        # Sonarr counts what the library holds (monitored episodes): "all 24"
+        # for a series of six seasons is only season 1, never "finished".
+        main = status.get("main_episodes") or eps
+        whole = son.get("series_episodes") or lib
+        if main < lib:
+            base = f"{main} of {lib} episodes in the library played"
+        elif whole > lib:
+            base = f"all {lib} episodes in the library played (the series has {whole})"
+        elif son.get("status") == "ended":
+            base = f"all {lib} episodes played, series ended"
+        else:
+            base = f"all {lib} aired episodes played, series still running"
+        base += f" ({n} plays)" if n > eps else ""
+    elif eps >= 2:
         base = f"{eps} episodes played" + (f" ({n} plays)" if n > eps else "")
     else:
         base = (f"watched{f' {n}×' if n > 1 else ''}"

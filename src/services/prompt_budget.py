@@ -7,11 +7,13 @@ So the prompt has to fit BEFORE it is sent, and when it does not, we choose
 what goes — the least valuable context, in a stated order — instead of
 Ollama choosing the most valuable.
 
-Token counts are estimates. The models' own tokenisers are not reachable
-from here, and ~4 chars/token (the old watchdog's figure) undercounts German,
-CJK and punctuation-dense metadata; 3.2 errs toward fitting. Ollama's
-``prompt_eval_count`` (llm_errors.check_generation) is the after-the-fact
-check of the same number.
+Token counts are estimates unless the caller hands in the model's own
+counter (services/token_count, the chat does). ~4 chars/token (the old
+watchdog's figure) undercounts German, CJK and punctuation-dense metadata;
+3.2 errs toward fitting for most of it - measured 2026-12-04 it still
+undercounts CJK and emoji by ~45 % and overcounts English data blocks by
+~30 %. Ollama's ``prompt_eval_count`` (llm_errors.check_generation) is the
+after-the-fact check of the same number.
 """
 from __future__ import annotations
 
@@ -128,15 +130,19 @@ def fit(sections: list[Section], budget_tokens: int) -> tuple[str, list[str]]:
     return "".join(kept[s.key] for s in sections if kept[s.key]), touched
 
 
-def fit_messages(messages: list[dict], budget_tokens: int) -> tuple[list[dict], int]:
+def fit_messages(messages: list[dict], budget_tokens: int,
+                 count=None) -> tuple[list[dict], int]:
     """Drop the OLDEST history turns until a chat fits.
 
     System messages and the final message (the user's current turn) always
     stay, and nothing is reordered. Turns go oldest-first; an answer whose
     question was just dropped goes with it, so the model never reads a reply
-    to nothing. Returns (messages, dropped)."""
+    to nothing. ``count``: the model's own token counter (services/
+    token_count), else the estimate. Returns (messages, dropped)."""
+    count = count or est_tokens
+
     def total(ms):
-        return sum(est_tokens(m.get("content") or "") + 4 for m in ms)
+        return sum(count(m.get("content") or "") + 4 for m in ms)
 
     out = list(messages)
     dropped = 0
@@ -151,6 +157,50 @@ def fit_messages(messages: list[dict], budget_tokens: int) -> tuple[list[dict], 
             out.pop(idx)
             dropped += 1
     return out, dropped
+
+
+def fit_chat(build_system, history: list[dict], user_text: str, budget_tokens: int,
+             sheds: tuple = (), count=None) -> tuple[list[dict], int, tuple]:
+    """A chat turn that fits and still shows the model its own last answer.
+
+    ``fit_messages`` drops the oldest turns, and with a big system prompt it
+    dropped ALL of them: a deletion talk's follow-up was answered by a model
+    that had not seen what it said a turn ago, so it argued twice after the
+    owner said "I kinda like it" and walked back what it had just conceded
+    (owner's NAS log, 2026-12-04: 2-6 messages dropped on most follow-ups).
+
+    ``build_system(**overrides)`` returns the system text; ``sheds`` are the
+    overrides to try in order, each leaving out more background (library
+    items, then memories). The first one that keeps the last answer wins; the
+    turns older than that still go oldest-first. When even the leanest system
+    text leaves no room for the whole answer, its head goes in, cut to fit -
+    where a reply states its position. ``count`` as in fit_messages.
+    Returns (messages, dropped, the names left out)."""
+    count = count or est_tokens
+    at = next((i for i in range(len(history) - 1, -1, -1)
+               if history[i].get("role") == "assistant"), None)
+    last = history[at] if at is not None else None
+    tried = ({},) + tuple(sheds)
+    for i, shed in enumerate(tried):
+        system = {"role": "system", "content": build_system(**shed)}
+        msgs = [system, *history, {"role": "user", "content": user_text}]
+        fitted, dropped = fit_messages(msgs, budget_tokens, count)
+        if last is None or any(m is last for m in fitted):
+            return fitted, dropped, tuple(shed)
+    question = history[at - 1:at] if at and history[at - 1].get("role") == "user" else []
+    now = {"role": "user", "content": user_text}
+    room = budget_tokens - sum(count(m.get("content") or "") + 4
+                               for m in (system, now, *question)) - 4
+    if room < 80:
+        return fitted, dropped, tuple(shed)
+    text = last.get("content") or ""
+    chars = int(room * CHARS_PER_TOKEN)
+    head = _trim(text, chars)
+    while head and count(head) > room:          # an exact count can be denser than 3.2
+        chars = int(chars * 0.85)
+        head = _trim(text, chars)
+    return ([system, *question, {**last, "content": head}, now],
+            len(history) - len(question) - 1, tuple(shed))
 
 
 def keep_tail(text: str, budget_tokens: int, marker: str = "[earlier turns omitted]\n\n") -> str:

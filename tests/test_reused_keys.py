@@ -161,7 +161,8 @@ asked.clear()
 res = asyncio.run(rk.repair_reused_keys("http://plex", {}))
 after = all_rows()
 check("only the suspect key is asked about", asked == ["http://plex/library/metadata/859"], asked)
-check("pass result counts the moves", res == {"checked": 1, "moved": 1, "unfiled": 2}, res)
+check("pass result counts the moves",
+      res == {"checked": 1, "moved": 1, "unfiled": 2, "merged": 0, "dropped": 0}, res)
 check("the play with a twin moves to the twin's show and key", after[1] == ("412", "Paper Show", "Paper Boats"))
 check("plays without a twin lose the wrong show and the key",
       after[2] == ("reused:859", None, "Iron Lanterns") and after[3] == ("reused:859", None, "Salt Road"))
@@ -172,6 +173,102 @@ check("an unrelated key is untouched", after[5] == ("860", "Calm Show", "Quiet H
 asked.clear()
 res2 = asyncio.run(rk.repair_reused_keys("http://plex", {}))
 check("a second pass finds nothing left", res2["checked"] == 0 and not asked, res2)
+
+# ── the sync files the event under the old key again: no copy stacks up ─────
+# Each sync re-inserted a moved play under the key its history event names,
+# and each pass moved it onto the show again: one more copy per sync.
+from src.database.models import ShokoWatchSync  # noqa: E402
+
+with Session() as db:
+    db.add_all([play(1, "859", "Paper Boats", "Nowhere Show", 1, 0),      # re-inserted
+                play(1, "859", "Salt Road", "Nowhere Show", 1, 2),        # re-inserted, unfiled before
+                play(1, "859", "Bright Classroom", "Nowhere Show", 1, 70)])  # today's episode, watched
+    db.commit()
+    again = [e.id for e in db.query(WatchHistoryEntry).filter(
+        WatchHistoryEntry.plex_item_id == "859", WatchHistoryEntry.user_id == 1,
+        WatchHistoryEntry.title != "Bright Classroom")]
+    db.add(ShokoWatchSync(watch_history_id=again[0], user_id=1, status="sent"))
+    db.commit()
+asked.clear()
+res3 = asyncio.run(rk.repair_reused_keys("http://plex", {}))
+after = all_rows()
+check("a play its show already holds is deleted, not moved a second time",
+      res3["merged"] == 2 and res3["moved"] == res3["unfiled"] == 0
+      and not set(again) & set(after), res3)
+check("...the show keeps one row of that viewing, the old key only today's episode",
+      sum(1 for k, s, t in after.values() if t == "Paper Boats" and k == "412") == 2   # day 0 + day 40
+      and sum(1 for k, s, t in after.values() if t == "Salt Road") == 1
+      and [t for k, s, t in after.values() if k == "859"] == ["Iron Lanterns", "Bright Classroom"])
+with Session() as db:
+    check("...and the deleted copy's Shoko report goes with it",
+          db.query(ShokoWatchSync).count() == 0)
+
+# ── the copies the loop left are deleted once ────────────────────────────────
+seed([
+    play(1, "700", "Glass Tide", "Harbour Show", 3, 0),
+    play(1, "700", "Glass Tide", "Harbour Show", 3, 0),      # copy
+    play(1, "700", "Glass Tide", "Harbour Show", 3, 0),      # copy
+    play(1, "700", "Glass Tide", "Harbour Show", 3, 9),      # a real rewatch
+    play(2, "700", "Glass Tide", "Harbour Show", 3, 0),      # another member at the same moment
+    play(1, "701", "Episode 4", "Harbour Show", 4, 1),
+    play(1, "701", "Tin Crown", "Harbour Show", 4, 1),        # the title differs: left alone
+])
+with Session() as db:
+    db.add_all([WatchHistoryEntry(user_id=1, plex_user_id="1", plex_item_id="n1", title="Night Ferry",
+                                  series_title="Ferry Show", season=1, episode=1, media_type="show",
+                                  viewed_at=T0, completed=True, source="netflix") for _ in range(2)])
+    db.commit()
+    copies = sorted(e.id for e in db.query(WatchHistoryEntry).filter(
+        WatchHistoryEntry.plex_item_id == "700", WatchHistoryEntry.user_id == 1,
+        WatchHistoryEntry.viewed_at == T0))[1:]
+    db.add(ShokoWatchSync(watch_history_id=copies[0], user_id=1, status="already"))
+    db.commit()
+check("the extra copies of one viewing are deleted, the oldest stays", rk.drop_copies() == 2)
+after = all_rows()
+check("...a rewatch, another member's play, another title and Netflix's same-day rows stay",
+      not set(copies) & set(after) and len(after) == 7, after)
+with Session() as db:
+    check("...with the copies' Shoko reports", db.query(ShokoWatchSync).count() == 0)
+check("a second run deletes nothing", rk.drop_copies() == 0)
+
+# a bulk mark gives several episodes one moment: another episode there is no copy
+seed([play(1, "reused:880", "Tin Bell", None, 2, 0),
+      play(1, "880", "Glass Bell", "Nowhere Show", 1, 0)])
+with Session() as db:
+    stray = next(rk._row(e) for e in db.query(WatchHistoryEntry).filter(
+        WatchHistoryEntry.plex_item_id == "880"))
+res4 = rk.refile([stray])
+check("another episode at the same moment under the target is no copy: the play is kept",
+      res4 == {"moved": 0, "unfiled": 1, "merged": 0}
+      and sorted(t for k, s_, t in all_rows().values()) == ["Glass Bell", "Tin Bell"], res4)
+
+# the row kept takes what only a copy holds
+seed([play(1, "702", "Salt Bell", "Harbour Show", 5, 0),
+      play(1, "702", "Salt Bell", "Harbour Show", 5, 0)])
+with Session() as db:
+    first, second = db.query(WatchHistoryEntry).order_by(WatchHistoryEntry.id).all()
+    second.duration_ms, second.player = 1_400_000, "Living Room"
+    db.commit()
+    first_id = first.id
+check("one copy deleted", rk.drop_copies() == 1)
+with Session() as db:
+    kept = db.get(WatchHistoryEntry, first_id)
+    check("...the oldest row stays and takes the copy's length and player",
+          kept is not None and kept.duration_ms == 1_400_000 and kept.player == "Living Room")
+
+# ── the sync: an event whose play was moved is no new play ───────────────────
+seed([play(1, "412", "Paper Boats", "Paper Show", 1, 0)])
+ev = {"_category": "anime", "index": 1, "parentIndex": 1, "title": "Paper Boats", "ratingKey": "859"}
+with Session() as db:
+    check("the moved play is found under its show by moment, episode and title",
+          ps._refiled_elsewhere(db, 1, T0, ev))
+    check("...not at another moment, for another member, or another episode",
+          not ps._refiled_elsewhere(db, 1, T0 + timedelta(hours=1), ev)
+          and not ps._refiled_elsewhere(db, 2, T0, ev)
+          and not ps._refiled_elsewhere(db, 1, T0, {**ev, "index": 2}))
+    check("...and a placeholder title or a film is no evidence",
+          not ps._refiled_elsewhere(db, 1, T0, {**ev, "title": "Episode 1"})
+          and not ps._refiled_elsewhere(db, 1, T0, {**ev, "_category": "movie"}))
 
 # ── the sync no longer lends a stray event the listing's metadata ───────────
 lib = {"5": ("anime", None, "Anime")}

@@ -391,6 +391,28 @@ Condensed release history, newest first.
   computed waits for that computation instead of starting a second one beside it, and an
   artist's picture behind a slide is fetched large instead of as a blurred thumbnail. A music
   library without a song index no longer looks for it once per song (#444).
+- Fixed: the curator sees its own last answer again. A follow-up in a long
+  discussion (a deletion talk above all) was answered without any earlier
+  turn: the chat now counts its prompt with the model's own vocabulary
+  instead of a rough estimate (gemma and qwen bakes; others keep the
+  estimate), and when a turn really does not fit, the library matches and
+  then the memories go before the last answer does. A title whose Wikipedia
+  entry is one section of a collection article (an anthology's single
+  series) now reads that section and the article's opening, not the other
+  entries' plots and casts, in the discussion and in the significance facts.
+  A new custodian task finds the significance facts already read from a
+  whole collection article and has them read again. A library title typed
+  with one letter wrong is still found, and "What should I watch tonight?"
+  also offers a series you stopped in weeks ago with episodes left, in the
+  chat and on the Tonight card (#445).
+- Fixed: a play is stored once again. Since the reused-key repair of
+  2026-12-03 every Plex sync filed some older episode plays a second time,
+  up to 16 copies of one viewing, and the curator read them as replays
+  ("episode 9 forty-nine times"). The sync no longer adds a play the repair
+  already moved, and the copies are deleted on the next sync. A series
+  marked as played after watching no longer counts every episode twice, and
+  the curator now sees whether a series is finished: "all 12 episodes
+  played, series ended" or "7 of 12 episodes in the library played" (#445).
 
 ---
 

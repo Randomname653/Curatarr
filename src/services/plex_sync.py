@@ -970,6 +970,11 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
                         resumed += 1
                         continue
 
+                if entry.get("_history_extra") and _refiled_elsewhere(db, user.id, viewed_at, entry):
+                    # the reused-key pass moved this play to its own show
+                    skipped += 1
+                    continue
+
                 genres_list = [g.get("tag", "") for g in (entry.get("Genre") or [])]
                 genres_str = ",".join(g for g in genres_list if g)
                 if not genres_str:
@@ -1132,7 +1137,7 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     from src.services.reused_keys import repair_reused_keys
     _refiled = await repair_reused_keys(plex_url, headers, session=get_db_session,
                                         client_cls=httpx.AsyncClient)
-    if _refiled["moved"] or _refiled["unfiled"]:
+    if _refiled["moved"] or _refiled["unfiled"] or _refiled.get("dropped"):
         await run_write(set_datetime, "recs_invalidate_at", datetime.utcnow())
 
     _done_msg =f"Done: {synced} new entries, {skipped} skipped"
@@ -1465,6 +1470,28 @@ def _same_item(event: dict, listed: dict) -> bool:
     from src.services.reused_keys import real_title
     mine, now = real_title(event.get("title")), real_title(listed.get("title"))
     return not mine or not now or mine == now
+
+
+def _refiled_elsewhere(db, user_id: int, viewed_at: datetime, entry: dict) -> bool:
+    """True when this episode play is stored under another key already: the
+    reused-key pass (services/reused_keys) moved it off the key its history
+    event still names. Inserting it again stacked one copy per sync on the
+    show it was moved to. Same user, same moment, same season, episode and
+    real title is the same play."""
+    if entry.get("_category") not in ("show", "anime") or entry.get("index") is None:
+        return False
+    from src.services.reused_keys import real_title
+    want = real_title(entry.get("title"))
+    if not want:
+        return False
+    season = int(entry["parentIndex"]) if entry.get("parentIndex") else None
+    rows = db.query(WatchHistoryEntry.title, WatchHistoryEntry.season).filter(
+        WatchHistoryEntry.user_id == user_id,
+        WatchHistoryEntry.viewed_at == viewed_at,
+        WatchHistoryEntry.episode == int(entry["index"]),
+        WatchHistoryEntry.media_type.in_(("show", "anime")),
+    ).execution_options(include_orphaned=True).all()
+    return any(real_title(t) == want and (s or 1) == (season or 1) for t, s in rows)
 
 
 def _owner_history_entries(events: list, lib_configs: dict, listing: list,
