@@ -90,7 +90,7 @@ def build(model_info: dict):
 
 def _vocab_key(model_info: dict) -> str:
     tokens = model_info.get("tokenizer.ggml.tokens") or []
-    h = hashlib.sha1()
+    h = hashlib.sha1(usedforsecurity=False)   # a cache key, not security
     h.update(f"{model_info.get('tokenizer.ggml.model')}|{model_info.get('tokenizer.ggml.pre')}|"
              f"{len(tokens)}|{len(model_info.get('tokenizer.ggml.merges') or [])}".encode())
     for t in tokens[::997]:
