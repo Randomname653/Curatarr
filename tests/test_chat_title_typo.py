@@ -17,7 +17,7 @@ import time
 from src.routers import chat
 
 LIBRARY = ["The Lantern Coast Diaries", "Copper Harbour", "Iron Harbour", "The Dark Meridian",
-           "The Dark Meridian Returns", "The Mirror", "Glass Orchard Requiem"]
+           "The Dark Meridian Returns", "The Kettle", "Glass Orchard Requiem"]
 chat._LIB_TITLE_INDEX.update(ts=time.time() + 3600, items=[
     (chat._norm_for_match(t), t, "anime" if "Coast" in t else "movie") for t in LIBRARY])
 
@@ -38,7 +38,7 @@ check("a word under six letters must be spelt right: 'Irn' is not forgiven",
 check("...a six-letter word may carry one typo",
       match("tell me about coppr harbour") == "Copper Harbour")
 check("a title whose other word is only a filler is never guessed",
-      match("the mirrors in my flat") is None)
+      match("the kettles in my flat") is None)
 check("two typos in one long word are within budget, three are not",
       match("glass orcherd reqiuem") is None
       and match("glass orchard reqiuem") == "Glass Orchard Requiem")
