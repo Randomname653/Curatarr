@@ -6,6 +6,10 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **New:** Settings → Users → **Delete data** deletes everything Curatarr stored about a
+  member: history, ratings, taste, chats, memories, picks and protections. The account stays
+  switched off and starts from nothing if it's switched on again. **Disable** still keeps the
+  data. Not for admins (#453).
 - **New:** Settings → Arr apps → Sonarr has an anime root folder and an anime quality profile,
   like Overseerr's ("Same as TV shows" if anime shares them). Anime added from Curatarr (an
   anime pick, or a title AniDB lists) goes there instead of the TV root, and Reclassify sorts by

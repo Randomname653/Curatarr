@@ -3125,6 +3125,10 @@
   "other": "{n} Sachen zum Beheben oder Aktualisieren unter Systemzustand"
  },
  "bell.open_health": "Systemzustand öffnen",
+ "admin.delete_data": "Daten löschen",
+ "admin.delete_data_title": "Alles über {name} löschen",
+ "admin.delete_data_body": "Verlauf, Bewertungen, Geschmack, Chats, Erinnerungen, Picks und Schutz werden endgültig gelöscht, das Konto wird deaktiviert. Wieder aktiviert fängt es bei null an (Plex oder Jellyfin liefern die Wiedergaben beim nächsten Sync zurück). Playlists im eigenen Konto auf dem Medienserver bleiben dort. Das lässt sich nicht rückgängig machen.",
+ "admin.delete_data_toast": "Alles über {name} ist gelöscht",
  "libset.anime_root_folder": "Stammordner für Anime",
  "libset.anime_quality_profile": "Qualitätsprofil für Anime",
  "libset.same_as_tv": "Wie bei Serien",

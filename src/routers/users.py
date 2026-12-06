@@ -107,6 +107,28 @@ def delete_user(
     db.commit()
 
 
+@router.post("/{user_id}/delete-data")
+def delete_user_data(
+    user_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Delete everything Curatarr stored about a member and switch the
+    account off (services/member_wipe). Not for admins, not for yourself:
+    an admin's history is what the household's curation stands on."""
+    from src.services.member_wipe import wipe_member
+    if user_id == _admin.id:
+        raise HTTPException(status_code=400, detail="You can't delete your own data here.")
+    try:
+        counts = wipe_member(db, user_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="User not found")
+    except PermissionError:
+        raise HTTPException(status_code=400, detail="Cannot delete an admin's data. Demote them first.")
+    db.commit()
+    return {"ok": True, "deleted": counts}
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # SELF-SERVICE ENDPOINTS
 # ─────────────────────────────────────────────────────────────────────────────
