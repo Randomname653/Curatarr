@@ -408,7 +408,7 @@ Condensed release history, newest first.
   computed waits for that computation instead of starting a second one beside it, and an
   artist's picture behind a slide is fetched large instead of as a blurred thumbnail. A music
   library without a song index no longer looks for it once per song (#444).
-- Fixed: the curator sees its own last answer again. A follow-up in a long
+- **Fixed:** the curator sees its own last answer again. A follow-up in a long
   discussion (a deletion talk above all) was answered without any earlier
   turn: the chat now counts its prompt with the model's own vocabulary
   instead of a rough estimate (gemma and qwen bakes; others keep the
@@ -422,7 +422,7 @@ Condensed release history, newest first.
   with one letter wrong is still found, and "What should I watch tonight?"
   also offers a series you stopped in weeks ago with episodes left, in the
   chat and on the Tonight card (#445).
-- Fixed: a play is stored once again. Since the reused-key repair of
+- **Fixed:** a play is stored once again. Since the reused-key repair of
   2026-12-03 every Plex sync filed some older episode plays a second time,
   up to 16 copies of one viewing, and the curator read them as replays
   ("episode 9 forty-nine times"). The sync no longer adds a play the repair
@@ -430,6 +430,11 @@ Condensed release history, newest first.
   marked as played after watching no longer counts every episode twice, and
   the curator now sees whether a series is finished: "all 12 episodes
   played, series ended" or "7 of 12 episodes in the library played" (#445).
+- **Fixed:** saying "nicht löschen, das bleibt" in a deletion talk keeps the
+  title again. The check that stops a keep when you actually agreed to delete
+  read "löschen" in "nicht löschen" as agreement and threw the keep away; a
+  negated word ("nicht löschen", "lösch das bloß nicht", "don't get rid of
+  it") no longer counts as a yes to the deletion (#452).
 - **Fixed:** the Wrap-Up keeps keyboard focus on the chip, tab or button you pressed when the page repaints (#446).
 
 ---
