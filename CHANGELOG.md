@@ -445,6 +445,8 @@ Condensed release history, newest first.
   negated word ("nicht löschen", "lösch das bloß nicht", "don't get rid of
   it") no longer counts as a yes to the deletion (#452).
 - **Fixed:** the Wrap-Up keeps keyboard focus on the chip, tab or button you pressed when the page repaints (#446).
+- **Security:** filelock 4.3.3 in the tested install (4.2.1 had 30 published
+  advisories, 5 of them medium). The launchers raise it at the next start (#455).
 
 ---
 
