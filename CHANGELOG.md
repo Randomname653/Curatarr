@@ -434,6 +434,11 @@ Condensed release history, newest first.
   marked as played after watching no longer counts every episode twice, and
   the curator now sees whether a series is finished: "all 12 episodes
   played, series ended" or "7 of 12 episodes in the library played" (#445).
+- **Fixed:** a keep reason like "no gore, thankfully" no longer turns into a
+  reason to keep gore. A reason now says whether you want titles with
+  something or without it, whatever happened to the title you said it
+  about, and "lacks depth" counts as a verdict on that one title, not as a
+  reason for others. The reasons stored so far are read again overnight (#454).
 - **Fixed:** saying "nicht löschen, das bleibt" in a deletion talk keeps the
   title again. The check that stops a keep when you actually agreed to delete
   read "löschen" in "nicht löschen" as agreement and threw the keep away; a
