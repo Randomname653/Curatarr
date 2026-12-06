@@ -3124,5 +3124,9 @@
   "one": "{n} thing to fix or update in Health",
   "other": "{n} things to fix or update in Health"
  },
- "bell.open_health": "Open Health"
+ "bell.open_health": "Open Health",
+ "libset.anime_root_folder": "Anime root folder",
+ "libset.anime_quality_profile": "Anime quality profile",
+ "libset.same_as_tv": "Same as TV shows",
+ "libset.anime_hint": "Anime added from Curatarr goes here. Reclassify sorts by the same choice."
 }

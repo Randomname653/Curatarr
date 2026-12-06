@@ -6,6 +6,11 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **New:** Settings → Arr apps → Sonarr has an anime root folder and an anime quality profile,
+  like Overseerr's ("Same as TV shows" if anime shares them). Anime added from Curatarr (an
+  anime pick, or a title AniDB lists) goes there instead of the TV root, and Reclassify sorts by
+  the same choice. Never saved, both use what Curatarr reads off Sonarr. The fields only show
+  where Sonarr holds anime (#451).
 - **Fixed:** Reclassify only shows up where it has something to sort: anime in a Sonarr root
   folder of its own, or an anime quality profile. With anime and TV in one root it no longer
   asks TMDB about every series and only fixes series type and quality profile, and two roots

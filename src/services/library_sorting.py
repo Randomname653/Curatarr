@@ -80,15 +80,80 @@ def _pick_roots(series: list, rootfolders: list) -> tuple[Optional[str], Optiona
     return anime_root, max(tv_candidates, key=tv_key)
 
 
-def layout(series: list, rootfolders: list, qps: list) -> dict:
+def saved_anime_defaults() -> dict:
+    """What the owner chose under Settings → Arr apps → Sonarr (the
+    ``lib_default:sonarr:*`` rows the add path reads too). None = never
+    saved, so Curatarr guesses; "" (root) or "0" (profile) = same as TV."""
+    def get(key):
+        return get_state(f"lib_default:sonarr:{key}")
+    return {"tv_root": get("root_folder_path"), "tv_qp": get("quality_profile_id"),
+            "anime_root": get("anime_root_folder_path"), "anime_qp": get("anime_quality_profile_id")}
+
+
+def _int(v) -> Optional[int]:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve(series: list, rootfolders: list, qps: list, saved: Optional[dict] = None) -> dict:
+    """Where anime and TV go: the owner's saved choice first, Curatarr's
+    guess (``_pick_roots``, a profile named "anime") where nothing is saved.
+    A saved choice that Sonarr no longer has (a removed folder or profile)
+    counts as "same as TV": nothing is moved on a stale setting. A saved TV
+    default that is the guessed anime folder or profile doesn't win over the
+    guess: the add path used to put anime there too, before anime had a
+    setting of its own."""
+    saved = saved or {}
+    anime_root, tv_root = _pick_roots(series, rootfolders)
+    anime_pid, anime_pname, tv_default_pid, pname, anime_pids = _profiles(qps)
+    paths = {rf.get("path") for rf in rootfolders if rf.get("path")}
+
+    saved_tv_root = saved.get("tv_root")
+    if saved.get("anime_root") is not None:
+        anime_root = saved["anime_root"] if saved["anime_root"] in paths else None
+        if saved_tv_root in paths:
+            tv_root = saved_tv_root
+    elif saved_tv_root in paths and saved_tv_root != anime_root:
+        tv_root = saved_tv_root
+    if anime_root == tv_root:
+        anime_root = None
+
+    tv_qp = _int(saved.get("tv_qp"))
+    if saved.get("anime_qp") is not None:
+        aq = _int(saved["anime_qp"])
+        if tv_qp in pname:
+            tv_default_pid = tv_qp
+        anime_pids = {aq} if aq in pname and aq != tv_default_pid else set()
+        anime_pid = next(iter(anime_pids), None)
+        anime_pname = pname.get(anime_pid)
+    elif tv_qp in pname and tv_qp not in anime_pids:
+        tv_default_pid = tv_qp
+    return {"anime_root": anime_root, "tv_root": tv_root, "anime_pid": anime_pid,
+            "anime_pname": anime_pname, "tv_default_pid": tv_default_pid,
+            "pname": pname, "anime_pids": anime_pids}
+
+
+def layout(series: list, rootfolders: list, qps: list, saved: Optional[dict] = None) -> dict:
     """What the audit has to work with. ``split``: anime has a root folder
-    of its own; ``has_anime_profile``: a quality profile says "anime".
-    ``applicable``: either one, so there is something to sort. With neither
-    the sidebar hides Reclassify."""
-    anime_root, _tv_root = _pick_roots(series, rootfolders)
-    anime_pids = _profiles(qps)[4]
-    return {"split": anime_root is not None, "has_anime_profile": bool(anime_pids),
-            "applicable": anime_root is not None or bool(anime_pids)}
+    of its own; ``has_anime_profile``: anime has a quality profile of its
+    own. ``applicable``: either one, so there is something to sort. With
+    neither the sidebar hides Reclassify. ``has_anime``: anything says this
+    Sonarr holds anime at all (Settings shows the anime fields then)."""
+    r = _resolve(series, rootfolders, qps, saved)
+    split, has_qp = r["anime_root"] is not None, bool(r["anime_pids"])
+    return {"split": split, "has_anime_profile": has_qp, "applicable": split or has_qp,
+            "has_anime": split or has_qp or any(s.get("seriesType") == "anime" for s in series),
+            "anime_root": r["anime_root"], "tv_root": r["tv_root"], "anime_profile_id": r["anime_pid"]}
+
+
+def _anime_library_mapped() -> bool:
+    """A media-server library is sorted as anime (Settings → libraries)."""
+    from src.database.connection import get_db_session
+    from src.database.models import LibraryConfig
+    with get_db_session() as db:
+        return db.query(LibraryConfig).filter(LibraryConfig.media_category == "anime").first() is not None
 
 
 async def _fetch_sonarr(client: httpx.AsyncClient, sonarr: str, key: str) -> tuple[list, list, list]:
@@ -113,7 +178,14 @@ async def reclassify_layout() -> dict:
     except Exception as e:  # noqa: BLE001 - unknown, said in the log and the answer
         logger.warning("[lib-sort] Sonarr fetch for the layout failed: %s", e)
         return {"applicable": None, "error": "Sonarr unreachable"}
-    return {**layout(series, rootfolders, qps), "sonarr": True}
+    out = {**layout(series, rootfolders, qps, await run_read(saved_anime_defaults)), "sonarr": True}
+    if not out["has_anime"]:
+        try:
+            out["has_anime"] = await run_read(_anime_library_mapped)
+        except Exception as e:  # noqa: BLE001 - the fields show; hiding them on a read error would hide a setting
+            logger.warning("[lib-sort] library mapping unreadable: %s", e)
+            out["has_anime"] = True
+    return out
 
 
 def _profiles(qps: list) -> tuple[Optional[int], Optional[str], Optional[int], dict, set]:
@@ -182,15 +254,18 @@ async def scan_misclassified() -> dict:
             logger.warning("[lib-sort] Sonarr fetch failed: %s", e)
             return {"error": "Sonarr unreachable"}
 
-        shape = layout(series, rootfolders, qps)
+        saved = await run_read(saved_anime_defaults)
+        shape = layout(series, rootfolders, qps, saved)
         if not shape["applicable"]:
             # No anime root of its own and no anime profile: nothing to sort,
             # and no TMDB lookup for a single series.
             return {**shape, "to_tv": [], "to_anime": [], "fix_settings": [], "uncertain": [],
                     "counts": {"to_tv": 0, "to_anime": 0, "fix_settings": 0, "uncertain": 0}}
         mapping = await get_anime_mapping()
-        anime_root, tv_root = _pick_roots(series, rootfolders)
-        anime_pid, anime_pname, tv_default_pid, pname, anime_pids = _profiles(qps)
+        r = _resolve(series, rootfolders, qps, saved)
+        anime_root, tv_root = r["anime_root"], r["tv_root"]
+        anime_pid, anime_pname, tv_default_pid = r["anime_pid"], r["anime_pname"], r["tv_default_pid"]
+        pname, anime_pids = r["pname"], r["anime_pids"]
 
         def _lib(root):
             return "Anime" if root == anime_root else ("TV Shows" if root == tv_root else "?")

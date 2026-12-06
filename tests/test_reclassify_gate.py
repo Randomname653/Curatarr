@@ -13,7 +13,7 @@ series type and quality profile are checked.
 
     python tests/test_reclassify_gate.py
 """
-from _harness import check  # noqa: I001 - first: temp stores
+from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
 from contextlib import contextmanager
@@ -22,6 +22,8 @@ import httpx  # noqa: E402
 
 import src.services.library_sorting as ls  # noqa: E402
 from src.config import settings  # noqa: E402
+
+app_db()  # the scan reads the saved anime choice
 
 _RealClient = httpx.AsyncClient
 ANY = {"id": 1, "name": "Any"}
@@ -105,7 +107,7 @@ check("no root folders at all", ls._pick_roots([], []) == (None, None))
 
 # ── the layout ───────────────────────────────────────────────────────────────
 check("one root, no anime profile: not applicable",
-      ls.layout(one, [{"path": "/tv"}], [ANY])
+      {k: ls.layout(one, [{"path": "/tv"}], [ANY])[k] for k in ("split", "has_anime_profile", "applicable")}
       == {"split": False, "has_anime_profile": False, "applicable": False})
 check("one root, an anime profile: applicable",
       ls.layout(one, [{"path": "/tv"}], [ANY, ANIME_QP])["applicable"] is True)
