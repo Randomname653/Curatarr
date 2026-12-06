@@ -589,11 +589,12 @@ async def system_version(user=Depends(get_current_user)):
     """The build under the sidebar (services/build_info.py). Admins also get
     whether upstream has published a newer one (services/update_check.py):
     the stored answer, with a background refresh when it is older than 1 h,
-    so this never waits on GitHub."""
+    so this never waits on GitHub. Switched off, no hint at all: an answer
+    stored before the switch would go stale unnoticed."""
     from src.services import build_info, update_check
     build = build_info.current()
     out = dict(build)
-    if getattr(user, "is_admin", False):
+    if getattr(user, "is_admin", False) and update_check.enabled():
         state = await update_check.aload_state()
         update_check.kick(build, state)
         out["update"] = update_check.summarize(state, build)

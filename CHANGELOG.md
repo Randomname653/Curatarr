@@ -6,6 +6,9 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **New:** the update check has its own switch in Settings → Integrations (GitHub, under System), like
+  every other outside service; switched off, it asks GitHub nothing and the sidebar shows no update
+  hint. `UPDATE_CHECK=false` still works (#449).
 - **Fixed:** the Music page shows artist pictures again without Lidarr. They come from the Deezer id
   in the SoulSync catalogue; the artist profile it looked in hardly ever had one, so nearly every
   artist was a letter (#448).

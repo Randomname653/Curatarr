@@ -3111,7 +3111,7 @@
  "set.int.area_music": "Musik",
  "set.int.area_music_hint": "Daten zu Künstlern und Alben, Tags, Bilder und SoulSync.",
  "set.int.area_system": "System",
- "set.int.area_system_hint": "Aufrufe ohne Schalter hier: Anmeldung, Update-Prüfung, Modell-Updates, Logos.",
+ "set.int.area_system_hint": "Anmeldung, Modell-Updates und Logos haben keinen Schalter, die Update-Prüfung schon.",
  "set.int.soulsync": "SoulSync",
  "set.int.notice": "Hinweis",
  "set.int.clear_body_switch": "Um {name} nicht mehr zu nutzen und den Key zu behalten, schalte es stattdessen oben in seinem Block aus.",
