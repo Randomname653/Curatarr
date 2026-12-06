@@ -222,7 +222,11 @@ def checkpoint_and_dispose() -> None:
 # 5 = library artists written off as "not found" while Last.fm (no key) and
 #     MusicBrainz' missing tags were all there was are due again, for SoulSync,
 #     Wikidata and the Discogs styles (2026-12-03).
-SCHEMA_VERSION = 5
+# 6 = keep and delete reasons are read again: the model took an aspect's
+#     polarity for the title's fate ("Keeping it: no gore" became keep gore),
+#     and the prompt that fixes it only reaches statements read after it
+#     (2026-12-06).
+SCHEMA_VERSION = 6
 
 
 def _migrate_columns() -> None:
@@ -580,6 +584,10 @@ def _migrate_columns() -> None:
                     "  next_retry_at = datetime('now', '+' || (ABS(RANDOM()) % 2880) || ' minutes') "
                     "WHERE media_category = 'music' AND error LIKE 'Not found%' "
                     "AND plex_rating_key NOT LIKE 'spotify%'")
+            if schema_was < 6 and "keep_aspects" in tables:
+                # Derived rows only: the statements stay, and the night job
+                # reads every one again with the current prompt.
+                conn.exec_driver_sql("DELETE FROM keep_aspects")
             # Record the schema generation this boot brought the file to. A
             # future one-shot backfill keys on it (``if user_version < N``)
             # rather than on whether its column happened to be added just now.

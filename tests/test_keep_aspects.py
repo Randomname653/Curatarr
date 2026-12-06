@@ -38,10 +38,18 @@ check("a quality word is no general reason: it stays with its title",
       [a["kind"] for a in v if a["value"] in ("well made", "high quality")] == ["title", "title"])
 check("a real style stays general", any(a["value"] == "satirical dark humour" and a["scope"] == "general" for a in v))
 
-v = ka.validate({"aspects": [asp("theme", "suspense", polarity="drop")]},
+v = ka.validate({"aspects": [asp("theme", "gore", polarity="drop")]},
+                "Keeping it: no gore at all, which I appreciate")
+check("a drop of what the owner is glad to miss stays a drop (the prompt decides, not a regex)",
+      v and v[0]["polarity"] == "drop")
+v = ka.validate({"aspects": [asp("theme", "suspense", polarity="keep")]},
                 "The user finds it lacking suspense from start to end")
-check("'lacks X' is a reason to want X, not to drop it",
-      v and v[0]["polarity"] == "keep" and v[0]["scope"] == "general")
+check("...and a keep of what the owner misses stays a keep", v and v[0]["polarity"] == "keep")
+check("the prompt defines polarity by the aspect, not by the title's fate, and keeps absence out of the value",
+      "media WITH this aspect" in ka.SYSTEM and "never its absence" in ka.SYSTEM)
+v = ka.validate({"aspects": [asp("theme", "depth"), asp("style", "substance")]}, "Lacks depth and substance")
+check("'depth' and 'substance' alone are quality words, not general reasons",
+      all(a["scope"] == "this_title" for a in v))
 v = ka.validate({"aspects": [asp("theme", "courtroom melodrama", polarity="drop")]},
                 "endless courtroom melodrama, I agree")
 check("...a plain drop stays a drop", v and v[0]["polarity"] == "drop")
@@ -517,5 +525,41 @@ finally:
 movie = next((m for m in got if m.get("title") == "Starfall Returns"), {})
 check("Radarr candidates carry their collection, as the franchise match needs",
       movie.get("collection_id") == 42 and movie.get("collection") == "Starfall Collection", got)
+
+# ── reasons read under the old prompt are read again, once ──────────────────
+print("the re-read")
+from sqlalchemy.orm import sessionmaker  # noqa: E402
+
+from _checks import memory_engine  # noqa: E402
+from src.database.models import Base  # noqa: E402
+_real_engine = conn.engine
+eng = memory_engine()
+conn.engine = eng
+try:
+    Base.metadata.create_all(bind=eng)
+    S = sessionmaker(bind=eng)
+
+    def _seed_and_migrate(version):
+        with eng.begin() as c:
+            c.exec_driver_sql(f"PRAGMA user_version = {version}")
+        db = S()
+        if not db.get(User, 1):
+            db.add(User(id=1, plex_user_id="1", plex_username="owner", is_admin=True))
+            db.commit()
+        db.add(KeepAspect(user_id=1, source_kind="memory", source_id=7, kind="theme", value="gore",
+                          scope="general", polarity="keep"))
+        db.commit()
+        db.close()
+        conn._migrate_columns()
+        db = S()
+        n = db.query(KeepAspect).count()
+        db.close()
+        return n
+
+    check("aspects stored before the polarity fix are gone, so the night job reads them again",
+          _seed_and_migrate(5) == 0)
+    check("...only once: a later boot keeps what was read since", _seed_and_migrate(6) == 1)
+finally:
+    conn.engine = _real_engine
 
 check.done()

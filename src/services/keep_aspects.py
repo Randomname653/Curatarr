@@ -21,6 +21,13 @@ What the check fixes, measured on the owner's data with the curator model
 (100 statements, 2026-12-02): empty values, quality judgements posing as
 reasons ("well made", "high quality"), "lacks X" turned into a drop of X,
 two names in one person, a role ("lead actor") instead of a name.
+
+"Lacks X" is the prompt's job alone (2026-12-06): a code rule that turned
+every drop after "lacks / without / no" into a keep also turned "glad it
+has no gore" into a reason to keep gore. The model made the same mistake
+on its own: it took polarity for the title's fate ("Keeping it: no gore"
+came out as keep gore). The prompt now defines polarity by the aspect and
+keeps the absence out of the value ("no laugh track" -> drop "laugh track").
 """
 from __future__ import annotations
 
@@ -71,13 +78,13 @@ One aspect per distinct reason:
   "social"    who it is watched with or for (partner, friends, household)
 - value: the name or phrase in English, without the subject title in it. Never empty.
 - scope: "this_title" (only the subject), "franchise" (the subject's franchise), "general" (any title with this aspect)
-- polarity: "keep" or "drop"
+- polarity: "keep" if the owner wants media WITH this aspect, "drop" if they want media WITHOUT it. It is about the aspect, not about whether this title is kept
 - intensity: "mild" (likes, prefers, seems), "clear" (values, wants, finds), "strong" (loves, hates, always, never, insists, swearing)
 - qualifier: a limit on the reason if the statement gives one ("only the original", "not this version"), else ""
 
 Rules:
 - A quality judgement is not a reason: "well made", "high quality", "good story", "great acting", "boring", "bad" alone are kind "title".
-- What a title LACKS is a reason for that quality: "lacks suspense" -> theme "suspense", polarity "keep", scope "general".
+- The value names the thing itself, never its absence: "no laugh track" is value "laugh track". Something the owner misses or is glad to be without is a general reason (scope "general").
 - One person per aspect: "A and B" are two aspects.
 - Do not invent reasons the statement does not give. A question ("is it any good?") is no reason.
 - At most 6 aspects: the clearest reasons first.
@@ -110,8 +117,8 @@ _VAGUE = {
     "lame", "trash", "horrible", "low", "generic", "overall", "experience", "content", "movie",
     "movies", "film", "films", "show", "shows", "series", "title", "titles", "a", "an", "the",
     "and", "of", "it", "very", "really", "so", "too", "quite", "is", "sounds", "looks", "seems",
+    "depth", "substance",
 }
-_LACK = re.compile(r"\b(?:lack(?:s|ing)?(?:\s+of)?|without|missing|no)\s+(?:any\s+|the\s+|a\s+)?", re.I)
 _NAME_SPLIT = re.compile(r"\s*(?:,|&|\band\b|\bund\b|\+)\s*", re.I)
 _ROLE_ONLY = re.compile(r"^(?:the\s+)?(?:lead|main|supporting|secondary)?\s*"
                         r"(?:actor|actress|actors|cast|director|characters?|voice|singer|band|artist)s?$", re.I)
@@ -142,18 +149,6 @@ def _vague(value: str) -> bool:
     return not words or all(w in _VAGUE for w in words)
 
 
-def _lacked(value: str, statement: str) -> bool:
-    """The statement says the title LACKS ``value`` ("lacks suspense"): a
-    reason to want that quality, not to drop it."""
-    v = key(value)
-    if not v:
-        return False
-    for m in _LACK.finditer(statement or ""):
-        if key(statement[m.end():m.end() + len(value) + 40]).startswith(v):
-            return True
-    return False
-
-
 def validate(parsed, statement: str) -> list[dict]:
     """The model's aspects, checked. Pure: no database."""
     out: list[dict] = []
@@ -170,8 +165,6 @@ def validate(parsed, statement: str) -> list[dict]:
         qualifier = " ".join(str(a.get("qualifier") or "").split())[:120] or None
         if kind in ("style", "theme") and scope != "this_title" and _vague(value):
             kind, scope = "title", "this_title"        # a quality word, not a reason
-        if polarity == "drop" and kind in ("theme", "style") and _lacked(value, statement):
-            polarity, scope = "keep", "general"        # "lacks X" = wants X
         values = [value]
         if kind == "person":
             if _ROLE_ONLY.match(value):
