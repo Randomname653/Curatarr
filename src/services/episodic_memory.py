@@ -113,6 +113,32 @@ _USER_DELETE_INTENT_TOKENS: tuple[str, ...] = (
     "raus damit", "raus mit",
 )
 
+# A token right after a negation ("nicht löschen", "don't get rid of it") or
+# followed by "nicht" ("lösch das nicht") is a KEEP, not a delete-intent.
+# Bare "no" is left out on purpose: "hell no away with this" is the case the
+# veto exists for.
+_NEGATIONS = frozenset({
+    "not", "don't", "dont", "never", "won't", "wont", "shouldn't", "shouldnt",
+    "nicht", "nie", "niemals", "keinesfalls", "bloß", "bloss",
+})
+_WORD_RE = re.compile(r"[\w']+")
+_CLAUSE_RE = re.compile(r"[.,;:!?\n]")
+
+
+def _user_delete_intent(user_message: str) -> bool:
+    """True when the user's words carry an un-negated delete-intent token."""
+    text = (user_message or "").lower().replace("’", "'")
+    for tok in _USER_DELETE_INTENT_TOKENS:
+        start = text.find(tok)
+        while start != -1:
+            # same clause only: "Nicht schlecht. Weg damit." is still a delete
+            before = _WORD_RE.findall(_CLAUSE_RE.split(text[:start])[-1])[-3:]
+            after = _WORD_RE.findall(_CLAUSE_RE.split(text[start + len(tok):])[0])[:2]
+            if not (_NEGATIONS.intersection(before) or "nicht" in after or "not" in after):
+                return True
+            start = text.find(tok, start + 1)
+    return False
+
 
 # ── IMPORTANCE SCORING ────────────────────────────────────────────────────────
 
@@ -2672,8 +2698,7 @@ async def detect_and_handle_protection(
     # proposal got auto-rejected. With this veto, the bogus PROTECT is
     # dropped before ``handle_protection_intent`` writes any row.
     if "ACTION: PROTECT_MEDIA" in llm_output:
-        user_lower = (user_message or "").lower()
-        if any(tok in user_lower for tok in _USER_DELETE_INTENT_TOKENS):
+        if _user_delete_intent(user_message):
             logger.info(
                 "[protection] user_message has explicit delete-intent — "
                 "vetoing PROTECT_MEDIA (anchor=%r). Snippet: %r",

@@ -1639,6 +1639,7 @@
  "recl.n_failed": "{n} failed",
  "recl.n_selected": "{n} selected",
  "recl.no_reenrich": "Nothing gets re-enriched.",
+ "recl.not_applicable": "Nothing to sort here: Sonarr keeps anime and TV shows in one root folder and has no anime quality profile.",
  "recl.nothing_selected": "Nothing actionable selected — pick a direction on the uncertain cards.",
  "recl.scanning": "Scanning Sonarr (first run resolves origins, ~15s)…",
  "recl.sec_settings": "Right library, wrong settings → fix in place",
@@ -3111,7 +3112,7 @@
  "set.int.area_music": "Music",
  "set.int.area_music_hint": "Artist and album data, tags, pictures and SoulSync.",
  "set.int.area_system": "System",
- "set.int.area_system_hint": "Calls with no switch here: sign-in, the update check, model updates, logos.",
+ "set.int.area_system_hint": "Sign-in, model updates and logos have no switch; the update check has one.",
  "set.int.soulsync": "SoulSync",
  "set.int.notice": "Notice",
  "set.int.clear_body_switch": "To stop using {name} and keep the key, switch it off at the top of its block instead.",
@@ -3127,5 +3128,9 @@
  "admin.delete_data": "Delete data",
  "admin.delete_data_title": "Delete everything about {name}",
  "admin.delete_data_body": "Their watch and listening history, ratings, taste, chats, memories, picks and protections are deleted for good, and the account is switched off. Switched on again, it starts from nothing (Plex or Jellyfin hand back their plays with the next sync). Playlists in their own media-server account stay there. This can't be undone.",
- "admin.delete_data_toast": "Everything about {name} is deleted"
+ "admin.delete_data_toast": "Everything about {name} is deleted",
+ "libset.anime_root_folder": "Anime root folder",
+ "libset.anime_quality_profile": "Anime quality profile",
+ "libset.same_as_tv": "Same as TV shows",
+ "libset.anime_hint": "Anime added from Curatarr goes here. Reclassify sorts by the same choice."
 }

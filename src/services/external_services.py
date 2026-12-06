@@ -173,7 +173,8 @@ SERVICES: list = [
     {"id": "github", "name": "GitHub", "site": "https://github.com", "logo": "github", "group": "system", "area": "system",
      "purpose": "Whether a newer Curatarr build exists (at most hourly).",
      "sends": "Nothing but the request itself.",
-     "key": None, "key_url": None, "switch": "UPDATE_CHECK",
+     "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
+     "guard": ["api.github.com/repos/Randomname653/Curatarr"],
      "hosts": ["api.github.com"], "terms_url": None, "attribution": None, "support_url": None},
     {"id": "ollama", "name": "Ollama registry", "site": "https://ollama.com", "logo": "ollama", "group": "system", "area": "system",
      "purpose": "Whether a model you run has new weights.",
@@ -304,6 +305,7 @@ def markdown() -> str:
             sw = s.get("switch")
             out.append("- **Off:** " + ("its switch in Settings → Integrations (`DISABLED_SERVICES`)"
                                          + (", off until you switch it on" if s["id"] == "lastfm" else "")
+                                         + (", or `UPDATE_CHECK=false`" if s["id"] == "github" else "")
                                          if sw == "DISABLED_SERVICES" else
                                          f"`{sw}=false`" if sw else "no switch"))
             if s.get("retention"):
