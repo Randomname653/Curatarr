@@ -512,7 +512,8 @@ body { background: var(--bg); color: var(--text); font-family: system-ui, -apple
 .lib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 16px; }
 .lib-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .lib-poster { position: relative; display: block; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden; background: var(--bg3); box-shadow: var(--shadow-1); transition: transform var(--dur-2) ease, box-shadow var(--dur-2) ease; }
-.is-music .lib-poster { aspect-ratio: 1; border-radius: 50%; }
+/* music art is square like its source (artist photos, covers): no circle */
+.is-music .lib-poster { aspect-ratio: 1; }
 .lib-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 img.lib-img { z-index: 1; }
 .lib-ph { display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 700; color: var(--text3); background: linear-gradient(135deg, var(--bg3), var(--bg2)); }
@@ -525,7 +526,7 @@ img.lib-img { z-index: 1; }
 .is-music .lib-card-t, .is-music .lib-card-m { text-align: center; }
 .lib-detail { display: flex; gap: 16px; align-items: flex-start; }
 .lib-detail-poster { position: relative; flex: 0 0 120px; aspect-ratio: 2 / 3; border-radius: var(--radius); overflow: hidden; background: var(--bg3); }
-.lib-detail.is-music .lib-detail-poster { aspect-ratio: 1; border-radius: 50%; }
+.lib-detail.is-music .lib-detail-poster { aspect-ratio: 1; }
 .lib-detail .lib-ph { font-size: 36px; }
 .lib-detail-facts { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .lib-root { word-break: break-all; }
@@ -1562,7 +1563,6 @@ body {
 .glow-interactive { border-radius: var(--radius-poster); box-shadow: var(--shadow-2);
   background: linear-gradient(100deg, var(--bg3) 35%, color-mix(in srgb, var(--bg3) 82%, var(--text3)) 50%, var(--bg3) 65%) 0 0 / 220% 100%;
   animation: shimmer 1.3s linear infinite; }
-.glow-interactive.is-music { border-radius: 50%; }
 .glow-interactive:has(img.is-loaded), .glow-interactive:has(.poster-ph), .glow-interactive.is-broken { animation: none; background: var(--bg3); }
 .glow-interactive img.poster-img { opacity: 0; transition: opacity var(--dur-3) ease, filter var(--dur-2); }
 .glow-interactive img.poster-img.is-loaded { opacity: 1; }
@@ -1716,6 +1716,8 @@ html.vt .view.active { animation: none; }
   .landing .lp-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); overflow: visible; }
   .landing .lp-chip { width: auto; }
   .landing .lp-chip .poster-img { width: 100% !important; height: auto !important; aspect-ratio: 2 / 3; }
+  /* a square cover in the middle of the 2:3 slot, so every title stays on one line */
+  .landing .lp-chip .poster-img.poster-square { aspect-ratio: 1; margin-block: 25%; }
   .starters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .starters .sp-chip { border-radius: var(--radius-lg); text-align: left; padding: 10px 14px; white-space: normal; }
 }

@@ -254,6 +254,9 @@ try:
     uc._running["task"] = None
     uc.kick(container, {})
     check("UPDATE_CHECK=false: never asks", started == [])
+    uc._settings = lambda: type("S", (), {"UPDATE_CHECK": True, "service_on": staticmethod(lambda sid: sid != "github")})()
+    uc.kick(container, {})
+    check("GitHub switched off in Settings -> Integrations: never asks", started == [])
     uc._settings = lambda: type("S", (), {"UPDATE_CHECK": True})()
     uc.kick(container, {"checked_at": time.time()})
     check("a fresh answer: no refresh", started == [])
@@ -267,7 +270,7 @@ finally:
 # ── the endpoint ────────────────────────────────────────────────────────────
 import src.main as main  # noqa: E402  (importing runs no lifespan)
 
-saved = (uc.aload_state, uc.kick, bi._cache.get("value"))
+saved = (uc.aload_state, uc.kick, bi._cache.get("value"), uc.enabled)
 kicked = []
 
 
@@ -277,6 +280,7 @@ async def fake_load():
 
 uc.aload_state = fake_load
 uc.kick = lambda b, s: kicked.append(b["sha"])
+uc.enabled = lambda: True
 bi._cache["value"] = dict(container, version="9.9", short="aaaaaaa", built=None)
 try:
     member = asyncio.run(main.system_version(user=type("U", (), {"is_admin": False})()))
@@ -285,8 +289,12 @@ try:
     admin = asyncio.run(main.system_version(user=type("U", (), {"is_admin": True})()))
     check("an admin gets the update status, and a refresh is kicked",
           admin["update"]["update_available"] is True and kicked == [A])
+    uc.enabled = lambda: False
+    off = asyncio.run(main.system_version(user=type("U", (), {"is_admin": True})()))
+    check("switched off: no update hint (a stored answer would go stale unnoticed), no check",
+          "update" not in off and kicked == [A])
 finally:
-    uc.aload_state, uc.kick = saved[0], saved[1]
+    uc.aload_state, uc.kick, uc.enabled = saved[0], saved[1], saved[3]
     if saved[2] is None:
         bi._cache.pop("value", None)
     else:
