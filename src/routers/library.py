@@ -1959,6 +1959,15 @@ async def reclassify_scan(_admin: User = Depends(require_admin)):
     return await scan_misclassified()
 
 
+@router.get("/reclassify/applicable")
+async def reclassify_applicable(_admin: User = Depends(require_admin)):
+    """Whether Reclassify has anything to sort: anime in a Sonarr root folder
+    of its own, or an anime quality profile. The sidebar hides the entry
+    when neither is there; ``applicable`` None means Sonarr did not answer."""
+    from src.services.library_sorting import reclassify_layout
+    return await reclassify_layout()
+
+
 @router.post("/reclassify/apply")
 async def reclassify_apply(body: dict, _admin: User = Depends(require_admin)):
     """Execute selected reclassifications (Manage → Reclassify, Stage 2).

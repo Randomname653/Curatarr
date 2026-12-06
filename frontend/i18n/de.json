@@ -1639,6 +1639,7 @@
  "recl.n_failed": "{n} fehlgeschlagen",
  "recl.n_selected": "{n} ausgewählt",
  "recl.no_reenrich": "Nichts wird neu angereichert.",
+ "recl.not_applicable": "Hier gibt es nichts zu sortieren: Sonarr hält Anime und Serien in einem Root-Ordner und hat kein Anime-Qualitätsprofil.",
  "recl.nothing_selected": "Nichts Umsetzbares ausgewählt – wähle auf den unsicheren Karten eine Richtung.",
  "recl.scanning": "Sonarr wird gescannt (der erste Lauf ermittelt die Herkunft, ~15 s)…",
  "recl.sec_settings": "Richtige Bibliothek, falsche Einstellungen → an Ort und Stelle korrigieren",

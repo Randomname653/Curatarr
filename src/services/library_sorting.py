@@ -52,8 +52,17 @@ def _poster_url(series: dict) -> Optional[str]:
 
 def _pick_roots(series: list, rootfolders: list) -> tuple[Optional[str], Optional[str]]:
     """(anime_root, tv_root) — by where each seriesType mostly lives, with a
-    path-name hint as tie-break."""
+    path-name hint as tie-break.
+
+    anime_root is None unless anime has a root folder of its own: one that
+    holds anime-type series or says "anime" in its path, next to another
+    root for TV. One root for everything, or no anime anywhere, is no split:
+    nothing gets moved, and the scan does not take the only root for an
+    anime library (that asked TMDB about every series in it, and offered to
+    move a second, unrelated root's series "to TV")."""
     paths = [rf.get("path") for rf in rootfolders if rf.get("path")]
+    if not paths:
+        return None, None
     anime_count = {p: 0 for p in paths}
     std_count = {p: 0 for p in paths}
     for s in series:
@@ -61,11 +70,50 @@ def _pick_roots(series: list, rootfolders: list) -> tuple[Optional[str], Optiona
         if p not in anime_count:
             continue
         (anime_count if s.get("seriesType") == "anime" else std_count)[p] += 1
-    anime_root = max(paths, key=lambda p: (anime_count[p], "anime" in p.lower()), default=None)
-    tv_candidates = [p for p in paths if p != anime_root] or paths
-    tv_root = max(tv_candidates, key=lambda p: (std_count[p], "tv" in p.lower() or "show" in p.lower()),
-                  default=None)
-    return anime_root, tv_root
+
+    def tv_key(p):
+        return (std_count[p], "tv" in p.lower() or "show" in p.lower())
+    anime_root = max(paths, key=lambda p: (anime_count[p], "anime" in p.lower()))
+    tv_candidates = [p for p in paths if p != anime_root]
+    if not tv_candidates or not (anime_count[anime_root] or "anime" in anime_root.lower()):
+        return None, max(paths, key=tv_key)
+    return anime_root, max(tv_candidates, key=tv_key)
+
+
+def layout(series: list, rootfolders: list, qps: list) -> dict:
+    """What the audit has to work with. ``split``: anime has a root folder
+    of its own; ``has_anime_profile``: a quality profile says "anime".
+    ``applicable``: either one, so there is something to sort. With neither
+    the sidebar hides Reclassify."""
+    anime_root, _tv_root = _pick_roots(series, rootfolders)
+    anime_pids = _profiles(qps)[4]
+    return {"split": anime_root is not None, "has_anime_profile": bool(anime_pids),
+            "applicable": anime_root is not None or bool(anime_pids)}
+
+
+async def _fetch_sonarr(client: httpx.AsyncClient, sonarr: str, key: str) -> tuple[list, list, list]:
+    headers = {"X-Api-Key": key}
+    series = (await client.get(f"{sonarr}/api/v3/series", headers=headers)).json()
+    rootfolders = (await client.get(f"{sonarr}/api/v3/rootfolder", headers=headers)).json()
+    qps = (await client.get(f"{sonarr}/api/v3/qualityprofile", headers=headers)).json()
+    return series, rootfolders, qps
+
+
+async def reclassify_layout() -> dict:
+    """``layout`` for the configured Sonarr, for the sidebar. No Sonarr: not
+    applicable. Sonarr not answering: ``applicable`` None (unknown), and the
+    sidebar keeps the entry so the page can say what went wrong."""
+    sonarr = settings.effective_sonarr_url
+    key = settings.SONARR_API_KEY
+    if not sonarr or not key:
+        return {"split": False, "has_anime_profile": False, "applicable": False, "sonarr": False}
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
+            series, rootfolders, qps = await _fetch_sonarr(client, sonarr, key)
+    except Exception as e:  # noqa: BLE001 - unknown, said in the log and the answer
+        logger.warning("[lib-sort] Sonarr fetch for the layout failed: %s", e)
+        return {"applicable": None, "error": "Sonarr unreachable"}
+    return {**layout(series, rootfolders, qps), "sonarr": True}
 
 
 def _profiles(qps: list) -> tuple[Optional[int], Optional[str], Optional[int], dict, set]:
@@ -127,17 +175,20 @@ async def scan_misclassified() -> dict:
     if not sonarr or not key:
         return {"error": "Sonarr not configured"}
 
-    mapping = await get_anime_mapping()
-    headers = {"X-Api-Key": key}
     async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
         try:
-            series = (await client.get(f"{sonarr}/api/v3/series", headers=headers)).json()
-            rootfolders = (await client.get(f"{sonarr}/api/v3/rootfolder", headers=headers)).json()
-            qps = (await client.get(f"{sonarr}/api/v3/qualityprofile", headers=headers)).json()
+            series, rootfolders, qps = await _fetch_sonarr(client, sonarr, key)
         except Exception as e:
             logger.warning("[lib-sort] Sonarr fetch failed: %s", e)
             return {"error": "Sonarr unreachable"}
 
+        shape = layout(series, rootfolders, qps)
+        if not shape["applicable"]:
+            # No anime root of its own and no anime profile: nothing to sort,
+            # and no TMDB lookup for a single series.
+            return {**shape, "to_tv": [], "to_anime": [], "fix_settings": [], "uncertain": [],
+                    "counts": {"to_tv": 0, "to_anime": 0, "fix_settings": 0, "uncertain": 0}}
+        mapping = await get_anime_mapping()
         anime_root, tv_root = _pick_roots(series, rootfolders)
         anime_pid, anime_pname, tv_default_pid, pname, anime_pids = _profiles(qps)
 
@@ -186,7 +237,7 @@ async def scan_misclassified() -> dict:
             origin, animated = [], False
             if on_anidb:
                 cat = "anime"                       # AniDB is anime-only → trust it
-            elif cur_root == anime_root:
+            elif anime_root and cur_root == anime_root:
                 origin, animated = (await _tmdb_meta(client, tvdb)) if tvdb else ([], False)
                 genres = s.get("genres") or []
                 if origin and (set(origin) & ASIAN_ORIGINS) and animated:
@@ -221,10 +272,12 @@ async def scan_misclassified() -> dict:
                 continue
 
             # ── expected settings for the true category ────────────────────
+            # No split (anime and TV share a root): the root stays, only the
+            # series type and the quality profile are checked.
             if cat == "anime":
-                exp_root, exp_type, exp_pid = anime_root, "anime", anime_pid
+                exp_root, exp_type, exp_pid = anime_root or cur_root, "anime", anime_pid
             else:
-                exp_root = tv_root
+                exp_root = tv_root if anime_root else cur_root
                 exp_type = stype if stype in ("standard", "daily") else "standard"
                 exp_pid = cur_pid if cur_pid not in anime_pids else tv_default_pid
 
@@ -248,6 +301,7 @@ async def scan_misclassified() -> dict:
     for lst in (to_tv, to_anime, fix_settings, uncertain):
         lst.sort(key=lambda c: (c["title"] or "").lower())
     return {
+        **shape,
         "anime_root": anime_root,
         "tv_root": tv_root,
         "anime_profile": anime_pname,

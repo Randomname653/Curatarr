@@ -6,6 +6,10 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **Fixed:** Reclassify only shows up where it has something to sort: anime in a Sonarr root
+  folder of its own, or an anime quality profile. With anime and TV in one root it no longer
+  asks TMDB about every series and only fixes series type and quality profile, and two roots
+  without any anime are no longer mistaken for an anime library (#450).
 - **New:** the update check has its own switch in Settings → Integrations (GitHub, under System), like
   every other outside service; switched off, it asks GitHub nothing and the sidebar shows no update
   hint. `UPDATE_CHECK=false` still works (#449).

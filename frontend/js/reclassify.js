@@ -8,10 +8,33 @@
 import { EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, toast, loadingHtml } from './ui.js';
 import { _swrCache, _swrInvalidate, _swrRun, api } from './api.js';
 import { t, th } from './i18n.js';
+// The sidebar shows Reclassify only where it has something to sort: anime in
+// a Sonarr root folder of its own, or an anime quality profile. Unknown
+// (Sonarr not answering) keeps the entry, and the page says what went wrong.
+function _showReclassifyNav(on) {
+  const a = document.querySelector('.sb-item[data-view="reclassify"]');
+  if (a) a.hidden = !on;
+}
+export async function gateReclassify() {
+  try {
+    const r = await api('/api/library/reclassify/applicable');
+    _showReclassifyNav(r.applicable !== false);
+  } catch (e) {
+    console.warn('reclassify gate:', e);   // unknown: the entry stays as it is
+  }
+}
+
 export function _renderReclassify(res) {
   const el = document.getElementById('reclassify-content');
   const sum = document.getElementById('reclassify-summary');
   if (res.error) { el.innerHTML = `<p class="load-err">${esc(res.error)}</p>`; return; }
+  if (res.applicable === false) {
+    _showReclassifyNav(false);
+    if (sum) sum.textContent = '';
+    el.innerHTML = emptyHtml(th('recl.not_applicable'), null, null, {good: true});
+    return;
+  }
+  _showReclassifyNav(true);
   const c = res.counts || {};
   if (sum) sum.textContent = t('recl.summary', {tv: c.to_tv||0, anime: c.to_anime||0, settings: c.fix_settings||0, uncertain: c.uncertain||0});
   const sections = [

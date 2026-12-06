@@ -1639,6 +1639,7 @@
  "recl.n_failed": "{n} failed",
  "recl.n_selected": "{n} selected",
  "recl.no_reenrich": "Nothing gets re-enriched.",
+ "recl.not_applicable": "Nothing to sort here: Sonarr keeps anime and TV shows in one root folder and has no anime quality profile.",
  "recl.nothing_selected": "Nothing actionable selected — pick a direction on the uncertain cards.",
  "recl.scanning": "Scanning Sonarr (first run resolves origins, ~15s)…",
  "recl.sec_settings": "Right library, wrong settings → fix in place",
