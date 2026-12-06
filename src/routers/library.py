@@ -433,7 +433,8 @@ def _deezer_artist_picture(enrich: dict | None) -> str:
     return f"https://api.deezer.com/artist/{deezer_id}/image?size=big" if deezer_id > 0 else ""
 
 
-def _flatten_arr_item(svc: str, item: dict, enrich: dict | None) -> dict:
+def _flatten_arr_item(svc: str, item: dict, enrich: dict | None,
+                      deezer_id: int | None = None) -> dict:
     """Normalise an arr-side record into a single item shape the Synopsis
     Browser frontend expects.
 
@@ -487,7 +488,8 @@ def _flatten_arr_item(svc: str, item: dict, enrich: dict | None) -> dict:
             "album_count":     (item.get("statistics") or {}).get("albumCount", 0),
         }
 
-    out["poster"] = _arr_poster(item) or _deezer_artist_picture(enrich)
+    out["poster"] = (_arr_poster(item) or _deezer_artist_picture(enrich)
+                     or _deezer_artist_picture({"deezer_id": deezer_id}))
 
     # Enrichment status from our cache
     if enrich:
@@ -968,8 +970,18 @@ async def library_items(
         from src.cache.metadata_cache import MetadataCache
         cache = MetadataCache()
         try:
+            # artists: the Deezer picture by name from the SoulSync catalogue
+            # (an artist's profile hardly ever carries the id)
+            deezer: dict = {}
+            if service == "lidarr":
+                try:
+                    from src.services.soulsync_client import cached_deezer_ids
+                    deezer = cached_deezer_ids([r.get("artistName") for r in items_raw], cache)
+                except Exception as e:
+                    logger.warning("[library] artist pictures from the SoulSync catalogue: %r", e)
             return [
-                _flatten_arr_item(service, raw, _enrichment_lookup(service, raw, cache))
+                _flatten_arr_item(service, raw, _enrichment_lookup(service, raw, cache),
+                                  deezer.get(raw.get("artistName")))
                 for raw in items_raw
             ]
         finally:
