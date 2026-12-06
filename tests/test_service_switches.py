@@ -105,7 +105,9 @@ for s in es.SERVICES:
             h.endswith(g.partition("/")[0]) for h in hosts) for g in s["guard"])
         check(f"{s['id']}: its switch names what it blocks, within its own hosts", ok)
 check("the household's own accounts and the system have no switch",
-      not set(es.switchable()) & {"plex", "github", "ollama", "logos"})
+      not set(es.switchable()) & {"plex", "ollama", "logos"})
+check("the update check has its switch (GitHub), and it stops only the check's repository",
+      "github" in es.switchable() and es.by_id("github")["guard"] == ["api.github.com/repos/Randomname653/Curatarr"])
 check("Jikan and the Spotify API are gone from the list", not es.by_id("jikan") and not es.by_id("spotify"))
 
 settings.DISABLED_SERVICES = "deezer"

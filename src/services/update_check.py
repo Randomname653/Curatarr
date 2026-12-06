@@ -13,7 +13,8 @@ when upstream has published something newer:
 one), not from inequality: a checkout running ahead of main (a dev branch)
 is not told to update. Unauthenticated GitHub API, at most every CHECK_EVERY_S
 (the anonymous limit is 60 requests an hour per address), the answer kept in
-app_state so a restart does not ask again. UPDATE_CHECK=false turns it off.
+app_state so a restart does not ask again. Its switch in Settings ->
+Integrations (GitHub) turns it off, and so does UPDATE_CHECK=false.
 
 What changed in between (2026-11-29), the way Sonarr and Radarr list it: a
 pull request whose title starts with ``New:``, ``Fixed:`` or ``Security:``
@@ -292,9 +293,16 @@ async def refresh_and_save(build: dict) -> dict:
     return state
 
 
+def enabled() -> bool:
+    """The owner has not switched the check off: GitHub's switch in Settings ->
+    Integrations, or UPDATE_CHECK=false in .env."""
+    s = _settings()
+    return bool(getattr(s, "UPDATE_CHECK", True)) and getattr(s, "service_on", lambda _id: True)("github")
+
+
 def kick(build: dict, state: dict) -> None:
     """Start one background refresh when the stored answer is stale."""
-    if not getattr(_settings(), "UPDATE_CHECK", True) or not is_stale(state):
+    if not enabled() or not is_stale(state):
         return
     t = _running["task"]
     if t is not None and not t.done():

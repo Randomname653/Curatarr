@@ -150,6 +150,8 @@ export async function onAddRecToArr(btn) {
     await api('/api/library/add', 'POST', {
       service: svc, title: m.title, year: m.year,
       tvdb_id: m.tvdb_id, tmdb_id: m.tmdb_id, mbid: m.mbid,
+      // an anime pick goes to the anime root folder + profile (Settings → Arr apps)
+      ...(btn.dataset.category === 'anime' ? {series_type: 'anime'} : {}),
     });
     btnDone(btn, t('common.added'), {keepDisabled: true});
     toast(t('recs.added_toast', {title: m.title, svc}), 'success');

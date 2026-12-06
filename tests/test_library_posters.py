@@ -40,6 +40,25 @@ check("a junk Deezer id is no picture",
 check("an arr's own artwork still wins over Deezer",
       lib._flatten_arr_item("lidarr", artist, {"deezer_id": 5})["poster"] == "https://assets.fanart.tv/fanart/music/x.jpg")
 
+# The profile hardly ever carries the Deezer id; the SoulSync catalogue does.
+from src.cache.metadata_cache import MetadataCache  # noqa: E402
+from src.services import soulsync_client as ss  # noqa: E402
+
+ss._store_catalog([{"name": "Glass Harbour", "external_ids": {"deezer_id": "777"}},
+                   {"name": "No Picture Band", "external_ids": {}},
+                   {"name": "Junk Id", "external_ids": {"deezer_id": "x1"}}])
+with MetadataCache() as mc:
+    got = ss.cached_deezer_ids(["Glass Harbour", "glass  harbour", "No Picture Band", "Junk Id", "Unknown", None], mc)
+check("the catalogue gives the Deezer id by name, spelling-tolerant", got == {"Glass Harbour": 777, "glass  harbour": 777})
+check("a profile without the id takes the catalogue's",
+      lib._flatten_arr_item("lidarr", {"id": "9", "artistName": "Glass Harbour"}, {"bio": "b"}, 777)["poster"]
+      == "https://api.deezer.com/artist/777/image?size=big")
+check("the catalogue's id does not count as enrichment",
+      lib._flatten_arr_item("lidarr", {"id": "9", "artistName": "Glass Harbour"}, None, 777)["has_enrichment"] is False)
+check("the profile's own id still wins",
+      lib._flatten_arr_item("lidarr", {"id": "9", "artistName": "X"}, {"deezer_id": 5}, 777)["poster"]
+      == "https://api.deezer.com/artist/5/image?size=big")
+
 html = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
 bar = re.search(r'<nav id="mobile-tabbar".*?</nav>', html, re.S).group(0)
 views = re.findall(r'data-views="([^"]*)"', bar)

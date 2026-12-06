@@ -134,7 +134,8 @@ export function _errHtml(e, retry) {
 // all, depending which one you were looking at). One helper now owns the
 // sizing, the proxyImg() routing, and the music round-crop.
 export function _posterImg(url, w, h, isMusic) {
-  const radius = isMusic ? '50%' : '4px';
+  const radius = '4px';
+  const shape = isMusic ? ' poster-square' : '';
   if (!url) {
     return `<div class="poster-ph" data-style="width:${w}px;height:${h}px;border-radius:${radius};font-size:${Math.round(w*0.4)}px">?</div>`;
   }
@@ -149,7 +150,7 @@ export function _posterImg(url, w, h, isMusic) {
     ? ['w185', 'w342', 'w500', 'w780'].map(sz => `${esc(proxyImg(url.replace(sizeMatch[1], sz)))} ${sz.slice(1)}w`).join(', ')
     : '';
   const srcsetAttr = srcset ? ` srcset="${srcset}" sizes="${w}px"` : '';
-  return `<img src="${esc(proxyImg(url))}"${srcsetAttr} alt="" class="poster-img" loading="lazy" decoding="async" data-style="width:${w}px;height:${h}px;border-radius:${radius}" ${actOn('load', 'posterLoaded', EL)} ${actOn('error', 'hideOnError', EL)}>`;
+  return `<img src="${esc(proxyImg(url))}"${srcsetAttr} alt="" class="poster-img${shape}" loading="lazy" decoding="async" data-style="width:${w}px;height:${h}px;border-radius:${radius}" ${actOn('load', 'posterLoaded', EL)} ${actOn('error', 'hideOnError', EL)}>`;
 }
 
 // A poster arrived: fade it in (its frame stops shimmering, see app.css) and

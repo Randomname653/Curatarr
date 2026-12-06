@@ -6,6 +6,23 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **New:** Settings → Arr apps → Sonarr has an anime root folder and an anime quality profile,
+  like Overseerr's ("Same as TV shows" if anime shares them). Anime added from Curatarr (an
+  anime pick, or a title AniDB lists) goes there instead of the TV root, and Reclassify sorts by
+  the same choice. Never saved, both use what Curatarr reads off Sonarr. The fields only show
+  where Sonarr holds anime (#451).
+- **Fixed:** Reclassify only shows up where it has something to sort: anime in a Sonarr root
+  folder of its own, or an anime quality profile. With anime and TV in one root it no longer
+  asks TMDB about every series and only fixes series type and quality profile, and two roots
+  without any anime are no longer mistaken for an anime library (#450).
+- **New:** the update check has its own switch in Settings → Integrations (GitHub, under System), like
+  every other outside service; switched off, it asks GitHub nothing and the sidebar shows no update
+  hint. `UPDATE_CHECK=false` still works (#449).
+- **Fixed:** the Music page shows artist pictures again without Lidarr. They come from the Deezer id
+  in the SoulSync catalogue; the artist profile it looked in hardly ever had one, so nearly every
+  artist was a letter (#448).
+- **Fixed:** music art is square like its source, no longer a circle (on a wide start page the
+  circle was stretched into an oval under Last played) (#447).
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
   (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
   other slides play your own songs, a song starts again from its start point, and a film's trailer
@@ -391,7 +408,7 @@ Condensed release history, newest first.
   computed waits for that computation instead of starting a second one beside it, and an
   artist's picture behind a slide is fetched large instead of as a blurred thumbnail. A music
   library without a song index no longer looks for it once per song (#444).
-- Fixed: the curator sees its own last answer again. A follow-up in a long
+- **Fixed:** the curator sees its own last answer again. A follow-up in a long
   discussion (a deletion talk above all) was answered without any earlier
   turn: the chat now counts its prompt with the model's own vocabulary
   instead of a rough estimate (gemma and qwen bakes; others keep the
@@ -405,7 +422,7 @@ Condensed release history, newest first.
   with one letter wrong is still found, and "What should I watch tonight?"
   also offers a series you stopped in weeks ago with episodes left, in the
   chat and on the Tonight card (#445).
-- Fixed: a play is stored once again. Since the reused-key repair of
+- **Fixed:** a play is stored once again. Since the reused-key repair of
   2026-12-03 every Plex sync filed some older episode plays a second time,
   up to 16 copies of one viewing, and the curator read them as replays
   ("episode 9 forty-nine times"). The sync no longer adds a play the repair
@@ -413,11 +430,12 @@ Condensed release history, newest first.
   marked as played after watching no longer counts every episode twice, and
   the curator now sees whether a series is finished: "all 12 episodes
   played, series ended" or "7 of 12 episodes in the library played" (#445).
-- Fixed: saying "nicht löschen, das bleibt" in a deletion talk keeps the
+- **Fixed:** saying "nicht löschen, das bleibt" in a deletion talk keeps the
   title again. The check that stops a keep when you actually agreed to delete
   read "löschen" in "nicht löschen" as agreement and threw the keep away; a
   negated word ("nicht löschen", "lösch das bloß nicht", "don't get rid of
   it") no longer counts as a yes to the deletion (#452).
+- **Fixed:** the Wrap-Up keeps keyboard focus on the chip, tab or button you pressed when the page repaints (#446).
 
 ---
 
