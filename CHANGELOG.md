@@ -447,6 +447,9 @@ Condensed release history, newest first.
 - **Fixed:** the Wrap-Up keeps keyboard focus on the chip, tab or button you pressed when the page repaints (#446).
 - **Security:** filelock 4.3.3 in the tested install (4.2.1 had 30 published
   advisories, 5 of them medium). The launchers raise it at the next start (#455).
+- Stale code comments brought in line with the code (music pipeline phases without the Spotify
+  API, MyAnimeList without Jikan, OMDb concurrency), and the unused `ENRICHMENT_TTL_DAYS` /
+  `ENRICHMENT_REFRESH_BATCH_SIZE` settings removed; an old `.env` line is ignored (#456).
 
 ---
 

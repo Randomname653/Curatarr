@@ -111,7 +111,7 @@ _CONDENSE_SYS = (
 class TransientSourceError(Exception):
     """A source did not answer — as opposed to answering "nothing".
 
-    Raised inside build_reception when AniList, Jikan, TMDB or the condenser
+    Raised inside build_reception when AniList, MyAnimeList, TMDB or the condenser
     FAILED, so the caller knows not to stamp reception_checked. Before this,
     a TMDB 429 and "this film has no reviews" both arrived as an empty list,
     and an outage was stamped as a permanent "no community data" — 1,148 of
@@ -645,7 +645,7 @@ async def run_reception_backfill(limit: int = 40, task=None) -> dict:
     """Custodian walker: attach community reception to LIVE raw:* entries that
     were never reception-checked, round-robin across anime/show/movie so no
     domain starves behind another's queue. Yields to any active curator,
-    stops when a game grabs the GPU, throttled to Jikan's public rate limit
+    stops when a game grabs the GPU, throttled
     by the per-title pauses.
     ``task`` = the custodian's Activity card; per-title progress goes there."""
     import json as _json

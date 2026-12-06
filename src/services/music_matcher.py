@@ -1,20 +1,28 @@
 """
-Curatarr — Music Matcher & Last.fm Genre Enricher
+Curatarr — Music Matcher & genre enricher
 
-Two-phase pipeline for Spotify-imported watch_history entries:
+The music pipeline over Spotify-imported watch_history entries ("Spotify
+pipeline" in Activity, custodian task music_pipeline). It never asks the
+Spotify API: that phase (1.5) went on 2026-12-02, Spotify's terms forbid
+feeding its content to an AI model.
 
   Phase 1 — Plex Match
     Loads every track from configured Plex music library sections (type=10).
     Fuzzy-matches by normalised (artist, title) against Spotify plays that
     still have source="spotify" and plex_item_id starting with "spotify:".
     On a match: updates plex_item_id to Plex ratingKey and copies genres.
+  Phase 1b — arrivals: tracks that reached Plex later are matched against
+    the plays still waiting (services/music_rematch).
+  Phase 1.3 — artist ids: ids on plays that belong to another artist are
+    checked against the library (services/artist_ids).
+  Phase 1.4 — MusicBrainz artist MBIDs for the plays (~1 req/s).
+  Phase 2 — MusicBrainz genres (tags CC BY-NC-SA, credited).
+  Phase 2.5 — Last.fm genres, only where Last.fm is switched on and
+    MusicBrainz had none. Calls track.getInfo, grouped by (artist, title)
+    (one call per unique track, not per play), writes the top-5 tags as
+    comma-separated genres.
 
-  Phase 2 — Last.fm Genre Enrichment
-    For every music play still missing genres, calls Last.fm track.getInfo.
-    Grouped by (artist, title) to minimise API calls (one call per unique track,
-    not per play).  Writes the top-5 tags as comma-separated genres.
-
-Both phases check the AppState flag "music_pipeline_stop_requested" between
+Every phase checks the AppState flag "music_pipeline_stop_requested" between
 batches so the pipeline can be interrupted cleanly via the GUI.
 
 Rate limits:
@@ -976,13 +984,14 @@ async def fill_genres_from_musicbrainz(user_id: int, batch: int = 100) -> dict:
 # ── Combined pipeline (used by scheduler) ────────────────────────────────────
 
 async def run_music_pipeline(user_id: int, batch: int = 300, task=None) -> dict:
-    """Run Phase 1 (Plex match) → 1.4 (MBID resolve) → 1.5 (Spotify genres) →
-    Phase 2 (Last.fm genres) → 2.5 (MusicBrainz genres where Last.fm had none).
+    """Run Phase 1 (Plex match) → 1b (arrivals) → 1.3 (artist ids) →
+    1.4 (MBID resolve) → 2 (MusicBrainz genres) → 2.5 (Last.fm genres where
+    it is switched on and MusicBrainz had none).
 
     ``batch`` caps unique items per *enrichment* phase per run. Phase 1
     (Plex match) is unaffected — it always processes every unmatched
     Spotify play because the match itself is cheap (string normalisation,
-    no API calls). Phases 1.4 / 1.5 / 2 each respect the cap independently.
+    no API calls). Phases 1.4 / 2 / 2.5 each respect the cap independently.
 
     Phase 1.4 (Pass 16f) pre-resolves MusicBrainz artist IDs for every
     Spotify-source play so the Spotify-Backlog → Lidarr-add flow is
