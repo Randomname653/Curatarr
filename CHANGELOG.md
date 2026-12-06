@@ -417,7 +417,7 @@ Condensed release history, newest first.
   reason to keep gore. A reason now says whether you want titles with
   something or without it, whatever happened to the title you said it
   about, and "lacks depth" counts as a verdict on that one title, not as a
-  reason for others. The reasons stored so far are read again overnight.
+  reason for others. The reasons stored so far are read again overnight (#454).
 
 ---
 
