@@ -670,6 +670,43 @@ console.log(JSON.stringify(r));
         check("a hidden moment leaves focus elsewhere alone", out.get("momentElsewhere") is None)
 
 
+# ── 10. Wrap-Up: a repaint keeps focus on the control that was pressed ──────
+
+def test_wrapup_repaint_focus():
+    """Period chips, medium tabs, layout and Snapshot repaint the whole page, so
+    the pressed button was replaced and focus fell to <body> (WCAG 2.4.3). The
+    control in focus is found again by its action and arguments."""
+    src = _read("wrapup.js")
+    helpers = re.search(r"function _focusedControl.*?(?=\nfunction _render)", src, re.S).group(0)
+    out = _node("""
+let focused = null, activeEl = null;
+const body = {};
+const mk = (action, args) => ({dataset: {action, ...(args ? {args} : {})}, focus() { focused = action + args; }});
+const chips = [mk('setWrapupPeriod', '["week"]'), mk('setWrapupPeriod', '["year"]'), mk('toggleWrapupSnapshot', '')];
+const el = {contains: e => chips.includes(e), querySelectorAll: () => chips2};
+let chips2 = chips;
+globalThis.document = {get activeElement() { return activeEl; }};
+%s
+const r = {};
+const run = (active, replacement) => { activeEl = active; focused = null; chips2 = replacement; const c = _focusedControl(el); _refocus(el, c); return focused; };
+const fresh = [mk('setWrapupPeriod', '["week"]'), mk('setWrapupPeriod', '["year"]'), mk('toggleWrapupSnapshot', '')];
+r.period = run(chips[1], fresh);
+r.snapshot = run(chips[2], fresh);
+r.sameAction = run(chips[0], fresh);
+r.gone = run(chips[1], [fresh[0]]);
+r.body = run(body, fresh);
+r.elsewhere = run({dataset: {action: 'x'}}, fresh);
+console.log(JSON.stringify(r));
+""" % helpers) if helpers.strip() else {}
+    if out is not None:
+        check("the pressed period chip's replacement takes focus", out.get("period") == 'setWrapupPeriod["year"]')
+        check("Snapshot's replacement takes focus", out.get("snapshot") == "toggleWrapupSnapshot")
+        check("a chip with other arguments is not mistaken for it", out.get("sameAction") == 'setWrapupPeriod["week"]')
+        check("a control the repaint dropped leaves focus alone", out.get("gone") is None)
+        check("focus on <body> is not taken", out.get("body") is None)
+        check("focus outside the page is left alone", out.get("elsewhere") is None)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
