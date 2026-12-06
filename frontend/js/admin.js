@@ -12,7 +12,7 @@ export function _renderUsers(users) {
       <td class="cell-primary">${esc(u.plex_username)}</td>
       <td><span class="badge ${u.is_admin?'amber':'muted'}">${th(u.is_admin?'admin.role_admin':'admin.role_user')}</span></td>
       <td><span class="badge ${u.is_active?'success':'danger'}">${th(u.is_active?'admin.active':'admin.disabled')}</span></td>
-      <td class="t-right"><button type="button" class="btn btn-secondary btn-sm" ${act('toggleUser', u.id, !u.is_active, EL)}>${th(u.is_active?'admin.disable':'admin.enable')}</button></td>
+      <td class="t-right"><button type="button" class="btn btn-secondary btn-sm" ${act('toggleUser', u.id, !u.is_active, EL)}>${th(u.is_active?'admin.disable':'admin.enable')}</button>${u.is_admin ? '' : ` <button type="button" class="btn btn-danger btn-sm" ${act('deleteUserData', u.id, u.plex_username, EL)}>${th('admin.delete_data')}</button>`}</td>
     </tr>`).join('')}
   </tbody></table></div>`;
   targets.forEach(el => el.innerHTML = html);
@@ -52,6 +52,20 @@ export async function toggleUser(id, active, btn) {
   try {
     await api(`/api/users/${encodeURIComponent(id)}`, 'PATCH', {is_active: active});
     toast(t(active ? 'admin.enabled_toast' : 'admin.disabled_toast'), 'success');
+    loadUsers(true);
+  } catch (e) { toast(_errMsg(e), 'danger'); btnDone(btn); }
+}
+
+// Everything Curatarr stored about a member goes; the account stays switched
+// off (services/member_wipe). Members only: an admin's data is the household's.
+export async function deleteUserData(id, name, btn) {
+  const res = await confirmDialog({title: t('admin.delete_data_title', {name}), danger: true, countdown: 3,
+    confirmLabel: t('admin.delete_data'), body: `<p>${th('admin.delete_data_body')}</p>`});
+  if (!res.ok) return;
+  btnBusy(btn);
+  try {
+    await api(`/api/users/${encodeURIComponent(id)}/delete-data`, 'POST');
+    toast(t('admin.delete_data_toast', {name}), 'success');
     loadUsers(true);
   } catch (e) { toast(_errMsg(e), 'danger'); btnDone(btn); }
 }

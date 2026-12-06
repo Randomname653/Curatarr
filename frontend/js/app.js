@@ -22,7 +22,7 @@ import { renderLedger } from './report.js';
 import { answerWrapupStory, closeWrapupStory, nextWrapupSlide, prevWrapupSlide, shareWrapupSlide, toggleWrapupSound } from './wrapup_story.js';
 import { answerWrapupQuiz, askWrapup, discussWrapupChapter, discussWrapupHook, generateWrapup, loadWrapup, openWrapupPeriod, pushWrapupPlaylist, storyWrapupAsk, storyWrapupPlaylist, setWrapupLayout, setWrapupPeriod, setWrapupScope, setWrapupYear, shareWrapup, shareWrapupTile, playWrapupStory, setWrapupSeason, toggleMilestoneKind, toggleWrapupHousehold, toggleWrapupQuotes, toggleWrapupSnapshot } from './wrapup.js';
 import { loadSwipe, swipeCategory, swipeExact, swipeNextDeck, swipeReact, swipeStars, swipeUndo } from './swipe.js';
-import { loadUsers, toggleUser, loadProfilesOnEnter } from './admin.js';
+import { loadUsers, toggleUser, deleteUserData, loadProfilesOnEnter } from './admin.js';
 import { pickerFreePin, pickerPin, pickerReject, removeFixMatch, freePinOnEnter } from './picker.js';
 import { routeFromHash, toggleMobileSidebar, toggleSidebar, topbarSearch, showLibrariesForce, goToView } from './nav.js';
 import { copyPlexCode, jellyfinPasswordLogin, prepareLogin, setUser, showApp, startJellyfinQuickConnect, startPlexLogin } from './auth.js';
@@ -418,6 +418,7 @@ const actions = {
   toggleSidebar,
   toggleTopbarSearch,
   toggleUser,
+  deleteUserData,
   toggleWhy,
   topbarSearch,
   updateNode,

@@ -114,6 +114,9 @@ class ArrDefaultsRequest(BaseModel):
     metadata_profile_id: Optional[int] = None     # Lidarr only
     monitor_option: Optional[str] = None           # mostly Lidarr-relevant
     series_type: Optional[str] = None              # Sonarr only — "standard|anime|daily"
+    # Sonarr only: where anime goes. "" / 0 = same as TV; never saved = guessed
+    anime_root_folder_path: Optional[str] = None
+    anime_quality_profile_id: Optional[int] = None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -125,6 +128,8 @@ _DEFAULT_KEYS = (
     "metadata_profile_id",
     "monitor_option",
     "series_type",
+    "anime_root_folder_path",
+    "anime_quality_profile_id",
 )
 
 
@@ -428,7 +433,8 @@ def _deezer_artist_picture(enrich: dict | None) -> str:
     return f"https://api.deezer.com/artist/{deezer_id}/image?size=big" if deezer_id > 0 else ""
 
 
-def _flatten_arr_item(svc: str, item: dict, enrich: dict | None) -> dict:
+def _flatten_arr_item(svc: str, item: dict, enrich: dict | None,
+                      deezer_id: int | None = None) -> dict:
     """Normalise an arr-side record into a single item shape the Synopsis
     Browser frontend expects.
 
@@ -482,7 +488,8 @@ def _flatten_arr_item(svc: str, item: dict, enrich: dict | None) -> dict:
             "album_count":     (item.get("statistics") or {}).get("albumCount", 0),
         }
 
-    out["poster"] = _arr_poster(item) or _deezer_artist_picture(enrich)
+    out["poster"] = (_arr_poster(item) or _deezer_artist_picture(enrich)
+                     or _deezer_artist_picture({"deezer_id": deezer_id}))
 
     # Enrichment status from our cache
     if enrich:
@@ -963,8 +970,18 @@ async def library_items(
         from src.cache.metadata_cache import MetadataCache
         cache = MetadataCache()
         try:
+            # artists: the Deezer picture by name from the SoulSync catalogue
+            # (an artist's profile hardly ever carries the id)
+            deezer: dict = {}
+            if service == "lidarr":
+                try:
+                    from src.services.soulsync_client import cached_deezer_ids
+                    deezer = cached_deezer_ids([r.get("artistName") for r in items_raw], cache)
+                except Exception as e:
+                    logger.warning("[library] artist pictures from the SoulSync catalogue: %r", e)
             return [
-                _flatten_arr_item(service, raw, _enrichment_lookup(service, raw, cache))
+                _flatten_arr_item(service, raw, _enrichment_lookup(service, raw, cache),
+                                  deezer.get(raw.get("artistName")))
                 for raw in items_raw
             ]
         finally:
@@ -1611,6 +1628,34 @@ class LibraryAddRequest(BaseModel):
     series_type: Optional[str] = None         # Sonarr only — overrides default
 
 
+async def _on_anidb(tvdb_id: int) -> bool:
+    """The title is anime by the AniDB mapping (the same test Reclassify
+    trusts first). No mapping to hand: not anime, the add goes as before."""
+    from src.services.anime_mapping import get_anime_mapping
+    try:
+        return tvdb_id in (await get_anime_mapping()).tvdb_to_anidb
+    except Exception as e:  # noqa: BLE001 - the add still works, as a TV show
+        logger.warning("[library] anime mapping unavailable for the add: %s", e)
+        return False
+
+
+async def _anime_target(defaults: dict, root_folder: str, quality_id: int) -> tuple[str, int]:
+    """Root folder + quality profile for an anime add. The saved anime
+    choice first ("" / 0 = same as TV). Never saved: what Reclassify
+    reads off Sonarr (an anime root of its own, a profile named anime),
+    else the TV defaults."""
+    a_root = defaults.get("anime_root_folder_path")
+    a_qp = defaults.get("anime_quality_profile_id")
+    if "anime_root_folder_path" not in defaults or "anime_quality_profile_id" not in defaults:
+        from src.services.library_sorting import reclassify_layout
+        guess = await reclassify_layout()
+        if "anime_root_folder_path" not in defaults:
+            a_root = guess.get("anime_root")
+        if "anime_quality_profile_id" not in defaults:
+            a_qp = guess.get("anime_profile_id")
+    return a_root or root_folder, a_qp or quality_id
+
+
 @router.post("/add")
 async def library_add(
     req: LibraryAddRequest,
@@ -1651,7 +1696,12 @@ async def library_add(
             if req.service == "sonarr":
                 if not req.tvdb_id:
                     raise HTTPException(400, "tvdb_id required for Sonarr add")
-                series_type = req.series_type or defaults.get("series_type") or "standard"
+                is_anime = req.series_type == "anime" or (
+                    req.series_type is None and await _on_anidb(req.tvdb_id))
+                series_type = ("anime" if is_anime else
+                               req.series_type or defaults.get("series_type") or "standard")
+                if is_anime:
+                    root_folder, quality_id = await _anime_target(defaults, root_folder, quality_id)
                 result = await client.add_series(
                     tvdb_id=req.tvdb_id,
                     title=req.title,
@@ -1945,6 +1995,15 @@ async def reclassify_scan(_admin: User = Depends(require_admin)):
     """
     from src.services.library_sorting import scan_misclassified
     return await scan_misclassified()
+
+
+@router.get("/reclassify/applicable")
+async def reclassify_applicable(_admin: User = Depends(require_admin)):
+    """Whether Reclassify has anything to sort: anime in a Sonarr root folder
+    of its own, or an anime quality profile. The sidebar hides the entry
+    when neither is there; ``applicable`` None means Sonarr did not answer."""
+    from src.services.library_sorting import reclassify_layout
+    return await reclassify_layout()
 
 
 @router.post("/reclassify/apply")
