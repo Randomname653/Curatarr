@@ -172,9 +172,24 @@ export function setWrapupScope(s) {
 export function toggleWrapupSnapshot() { wu.snapshot = !wu.snapshot; haptic('light'); _render(); }
 export function setWrapupLayout(l) { wu.layout = l === 'lineup' ? 'lineup' : 'card'; haptic('tick'); _render(); }
 
+// A repaint replaces every button, and focus falls to <body> (WCAG 2.4.3): a
+// keyboard user pressing a period chip, a medium tab or Snapshot lands at the
+// top of the page again. The control in focus is told by its action and
+// arguments; its replacement gets the focus back, if the repaint has one.
+function _focusedControl(el) {
+  const ae = document.activeElement;
+  return el.contains(ae) && ae.dataset?.action ? {action: ae.dataset.action, args: ae.dataset.args || ''} : null;
+}
+function _refocus(el, ctl) {
+  if (!ctl) return;
+  const next = [...el.querySelectorAll('[data-action]')].find(b => b.dataset.action === ctl.action && (b.dataset.args || '') === ctl.args);
+  next?.focus();
+}
+
 function _render(reveal = false) {
   const el = document.getElementById('wrapup-content');
   if (!el || !wu.data) return;
+  const ctl = _focusedControl(el);
   const d = wu.data, f = d.facts || {};
   wu.tiles = [];
   if (f.empty || !f.eligible) {
@@ -182,12 +197,14 @@ function _render(reveal = false) {
     el.innerHTML = _shelf(d) + _controls(d) + `<div class="wu-empty card"><h2 class="wu-empty-title">${th('wrapup.empty_title')}</h2>
       <p>${plays ? th('wrapup.plays_so_far', {n: plays}) : th('wrapup.nothing_played')}
       ${th('wrapup.empty_hint')}</p></div>`;
+    _refocus(el, ctl);
     return;
   }
   el.innerHTML = wu.snapshot
     ? _controls(d) + _snapshot(f, d.story)
     : _shelf(d) + _controls(d) + _hero(f, d) + `<h2 class="wu-explore">${th('wrapup.explore')}</h2>` + _bento(f) + _story(f, d) + _household(d) + _milestones(d) + _ledgerSlot(f);
   if (reveal) el.querySelector('.wu-hero')?.classList.add('is-reveal');
+  _refocus(el, ctl);
   _armCounters(el);
   if (f.curatarr?.ledger && !wu.snapshot) {
     const slot = document.getElementById('wu-ledger');
