@@ -6,6 +6,9 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **Fixed:** the Music page shows artist pictures again without Lidarr. They come from the Deezer id
+  in the SoulSync catalogue; the artist profile it looked in hardly ever had one, so nearly every
+  artist was a letter (#448).
 - **Fixed:** music art is square like its source, no longer a circle (on a wide start page the
   circle was stretched into an oval under Last played) (#447).
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
