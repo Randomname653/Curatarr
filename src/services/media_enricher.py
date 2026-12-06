@@ -1843,8 +1843,8 @@ async def run_omdb_backfill(task=None, limit: Optional[int] = None) -> dict:
 # Last.fm uses a 250 ms inter-call sleep in music_matcher; 4 concurrent
 # callers stay under its 5 req/sec cap with margin to spare.
 _SEM_TMDB:     "asyncio.Semaphore | None" = None  # 16 — TMDB has no published cap on free tier; 16 generous
-_SEM_OMDB:     "asyncio.Semaphore | None" = None  # 4 — OMDb 1000/day; 4 concurrent safe
-_SEM_JIKAN:    "asyncio.Semaphore | None" = None  # 2 — MyAnimeList, official API or Jikan (3 req/sec)
+_SEM_OMDB:     "asyncio.Semaphore | None" = None  # 10 — see _ensure_concurrency_primitives
+_SEM_JIKAN:    "asyncio.Semaphore | None" = None  # 2 — MyAnimeList, official API (the key is still named jikan)
 _LOCK_ANILIST: "asyncio.Lock | None"      = None  # serialises AniList; _anilist_wait isn't reentrant-safe
 
 
@@ -3012,7 +3012,7 @@ async def fetch_omdb_data(imdb_id: str) -> Optional[dict]:
         return None
     _ensure_concurrency_primitives()
     try:
-        async with _SEM_OMDB, httpx.AsyncClient(verify=tls_context(), timeout=8) as client:   # Pass 99-fu3: cap 4 concurrent
+        async with _SEM_OMDB, httpx.AsyncClient(verify=tls_context(), timeout=8) as client:   # _SEM_OMDB caps the concurrency
             r = await client.get("https://www.omdbapi.com/", headers=UA, params={
                 "apikey": omdb_key,
                 "i": imdb_id,

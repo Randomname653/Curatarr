@@ -270,7 +270,8 @@ class Settings(BaseSettings):
     OPENSUBTITLES_DAILY_BUDGET: int = 400
     # MyAnimeList API v2 client id (a free app at myanimelist.net/apiconfig,
     # type "other"): anime scores, genres and the title search when AniList
-    # misses. Without it Curatarr asks Jikan (services/mal_source.py).
+    # misses. Without it MyAnimeList is not asked at all (services/mal_source.py;
+    # Jikan, the keyless scraper, is gone since 2026-12-02).
     MAL_CLIENT_ID: Optional[str] = None
     OMDB_API_KEY: Optional[str] = None   # optional — free at omdbapi.com, 1000 req/day
     # Calls per UTC day before OMDb lookups wait for tomorrow (the free
@@ -338,13 +339,12 @@ class Settings(BaseSettings):
     BINGE_SESSION_HOURS: int = 6          # a sitting that ended within this many hours still counts as "just now"
     BINGE_SERIES_PERCENT: float = 0.5     # >50% of season in 48h = binge
 
-    # ── Enrichment TTL & game-pause ──────────────────────────────────────────
-    # Items enriched longer than TTL_DAYS ago are queued for refresh (staggered).
-    ENRICHMENT_TTL_DAYS: int = 90
-    # Max items marked for refresh per daily scheduler run (spread across ~90 days).
-    ENRICHMENT_REFRESH_BATCH_SIZE: int = 150
-    # ARR pre-enrichment batch: items enriched nightly (02:30) before deletion sync.
-    # Each item takes ~15-25s (TMDB + LLM + embedding). 80 ≈ 20-30 min per night.
+    # ── Enrichment & game-pause ──────────────────────────────────────────────
+    # ENRICHMENT_TTL_DAYS / ENRICHMENT_REFRESH_BATCH_SIZE fed the retired TTL
+    # refresh (profiles are invalidated by _source_hash / prompt version, not
+    # by age). An old .env line is ignored ("extra": "allow").
+    # ARR pre-enrichment batch: items per daily custodian run (arr_pre_enrich).
+    # Each item takes ~15-25s (TMDB + LLM + embedding). 80 ≈ 20-30 min a day.
     ARR_PRE_ENRICH_BATCH: int = 80
     # Comma-separated extra game .exe names (e.g. "RDR2.exe,HogwartsLegacy.exe").
     # Tier-1 launcher signals and DB-classified processes are always checked first.
