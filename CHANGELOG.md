@@ -6,6 +6,8 @@ Condensed release history, newest first.
 
 ## Unreleased
 
+- **Fixed:** music art is square like its source, no longer a circle (on a wide start page the
+  circle was stretched into an oval under Last played) (#447).
 - **Fixed:** the Wrap-Up after its first live run. Its music and pictures are ready before it opens
   (worked out in the nightly pass, kept for a day); a title's theme plays only on its own slide,
   other slides play your own songs, a song starts again from its start point, and a film's trailer
