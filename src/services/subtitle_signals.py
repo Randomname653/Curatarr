@@ -813,12 +813,28 @@ def _os_human(hit: dict) -> bool:
     return not (attrs.get("ai_translated") or attrs.get("machine_translated"))
 
 
+def reset_opensubtitles() -> None:
+    """New credentials in Settings: forget the session and today's pause, so
+    the next title signs in again instead of waiting for tomorrow."""
+    _os_token.update(jwt=None, at=None, base=None, failed_at=0.0, refused=None)
+    _os_pause["until"] = 0.0
+    try:
+        from src.services import app_state
+        app_state.set_state(_os_blocked_key(), "0")
+    except Exception as e:
+        logger.warning("[subtitles] could not lift the pause: %s", e)
+
+
 async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
-                              episode_ref=None):
+                              episode_ref=None, _retry: bool = True):
     """Best subtitle text for an IMDb id, or the tri-state signals.
 
     ``None`` = transient (no key, budget spent, network/5xx) — never stamped.
     ``""``   = the service genuinely has nothing for this title.
+
+    A 401 on a session kept from an earlier call drops that session and
+    tries once more with a fresh login (a password changed on the site ends
+    it early); only a fresh session's 401 pauses the day.
     """
     import httpx
     api_key, user, pw, budget = _os_conf()
@@ -837,6 +853,7 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
     if not imdb.isdigit():
         return ""
     head = {"Api-Key": api_key, "User-Agent": USER_AGENT_SHORT}
+    kept_session = bool(_os_token["jwt"])
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=25.0, follow_redirects=True) as c:
             jwt = await _os_login(c, api_key, user, pw)
@@ -906,6 +923,10 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
         code = e.response.status_code
         if code in (404, 410):
             return ""
+        if code == 401 and kept_session and _retry:
+            logger.info("[subtitles] OpenSubtitles ended the session (HTTP 401) - signing in again")
+            _os_token.update(jwt=None, at=None, base=None)
+            return await fetch_opensubtitles(imdb_id, languages, episode_ref, _retry=False)
         if code in (401, 403, 406):
             await run_write(_os_block_today, f"HTTP {code}")
             if code in (401, 403):

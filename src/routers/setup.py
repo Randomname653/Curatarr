@@ -803,6 +803,10 @@ async def reconfigure(req: ReconfigureRequest, _admin=Depends(require_admin)):
     merged = merge_env_config(before, changes)
     await asyncio.to_thread(_write_env_or_400, merged)   # file I/O + icacls, as above
     settings.__init__()   # live reload, same as the library panel does
+    if any(k.startswith("opensubtitles_") for k in changes):
+        # A day's pause from refused credentials ends with new ones.
+        from src.services.subtitle_signals import reset_opensubtitles
+        await asyncio.to_thread(reset_opensubtitles)
     models_changed = any(before.get(k) != merged.get(k) for k in _MODEL_KEYS)
     endpoints_changed = any(before.get(k) != merged.get(k)
                             for k in ("plex_url", "jellyfin_url", "ollama_endpoint"))
