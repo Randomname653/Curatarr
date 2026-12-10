@@ -5,6 +5,7 @@ Condensed release history, newest first.
 ---
 
 ## Unreleased
+- **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
 - **Security:** four `orjson` advisories are documented as unreachable (only ChromaDB's HTTP client
   and server use it, Curatarr runs neither) and excepted in the dependency scan until a fix ships
   (#2).
