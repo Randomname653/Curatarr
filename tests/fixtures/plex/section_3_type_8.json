@@ -1,0 +1,24 @@
+{
+ "MediaContainer": {
+  "size": 1,
+  "Metadata": [
+   {
+    "ratingKey": "3001",
+    "type": "artist",
+    "title": "Artist E",
+    "librarySectionID": 3,
+    "addedAt": 1709375600,
+    "Guid": [
+     {
+      "id": "mbid://5a1c0e3d-9b7f-4e2a-8c6d-1f0e9d8c7b6a"
+     }
+    ],
+    "Genre": [
+     {
+      "tag": "Electronic"
+     }
+    ]
+   }
+  ]
+ }
+}

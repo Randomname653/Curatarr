@@ -1,0 +1,16 @@
+{
+ "Metadata": {
+  "Artist": "Artist E",
+  "Title": "Track G"
+ },
+ "Lyrics": [
+  {
+   "Text": "First line of the song",
+   "Start": 0
+  },
+  {
+   "Text": "Second line of the song",
+   "Start": 50000000
+  }
+ ]
+}

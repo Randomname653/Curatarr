@@ -1,0 +1,69 @@
+{
+ "models": {
+  "gemma4:31b": {
+   "voice_hash": "4ec872f194e7e838a3ea8be1d1f115cf267548a4bad9a5451f9e77309ca5ca52",
+   "en": {
+    "friendly": "It is a beautiful, atmospheric piece, but that near-total lack of dialogue and the slow pace of a Swedish winter can definitely be a sedative.\n\nIf you've tried twice and it put you to sleep both times, it's clearly not clicking for you. Since it's a struggle to get through, it can go.",
+    "neutral": "A 141-minute film with almost no dialogue is a high barrier for engagement. The fact that you stopped twice—once at the 48-minute mark and again at 61 minutes—shows a clear failure to hold your attention despite two attempts.\n\nGiven the pacing and your experience, **Film AC** is a prime candidate for deletion. It can go.",
+    "elite": "Two attempts and two naps. Even for a film that prides itself on being \"almost without dialogue,\" that is a damning verdict on its pacing.\n\nIf the silence of a Swedish lighthouse is acting as a sedative rather than a mood, there is little reason to keep it.\n\nIt can go."
+   },
+   "de": {
+    "friendly": "Wenn du zweimal weggenickt bist, hat der Film bei dir offensichtlich nicht funktioniert.\n\n**Film AC** ist mit seinem fast vollständigen Verzicht auf Dialoge und dem extrem langsamen Tempo ein sehr spezielles Erlebnis. Wenn dieser meditative Ansatz dich eher schlafen legt als fesselt, gibt es keinen Grund, ihn zu behalten.\n\nJa, der kann weg.",
+    "neutral": "Zweimal eingeschlafen ist ein deutliches Signal. **Film AC** ist mit seinem fast vollständigen Verzicht auf Dialoge und dem langsamen Tempo extrem minimalistisch erzählt. Wenn das Format dich zweimal in den Schlaf gewiegt hat, wird ein dritter Versuch nichts ändern.\n\nJa, der Film kann weg.",
+    "elite": "Zweimal eingeschlafen bei einem Film, der fast ohne Dialoge auskommt, ist eigentlich die ehrlichste Art der Kritik. **Film AC** ist zwar ein schwedisches Juwel, aber wenn die meditative Langsamkeit bei dir eher als Schlafmittel denn als Kinoerlebnis wirkt, bringt es nichts, ihn künstlich zu konservieren.\n\nEin 141-Minüter, der dich zweimal in den Schlaf geschickt hat, wird dich beim dritten Versuch vermutlich nicht plötzlich wachhalten.\n\nJa, der kann weg."
+   }
+  },
+  "gemma4:26b": {
+   "voice_hash": "4ec872f194e7e838a3ea8be1d1f115cf267548a4bad9a5451f9e77309ca5ca52",
+   "en": {
+    "friendly": "It's a slow burn, so falling asleep is a common reaction to its pacing. Since it's told almost entirely without dialogue, it relies heavily on atmosphere and visual storytelling to keep the momentum going.\n\nIf the stillness of the lighthouse setting isn't grabbing you after two attempts, it's unlikely to suddenly change gears in the final act. Given that you've stopped it at two different points, it feels like a fair candidate for removal to clear some space.",
+    "neutral": "Since you've stopped it twice—once at 48 minutes and again at 1:01—it's clearly not holding your attention. **Film AC** is a slow, minimalist piece of cinema; its lack of dialogue and focus on atmosphere over plot makes it easy to drift off to if you aren't in the right headspace for it.\n\nIf you aren't planning to give it a third chance, it is a candidate for deletion.",
+    "elite": "Falling asleep twice is a fairly clear signal. If you're struggling to stay conscious through a 141-minute Swedish drama that's famously \"almost without dialogue,\" the cinematic value isn't outweighing your interest.\n\n**Film AC** is a slow burn by design, but it's clearly not burning for you. If you aren't planning on giving it a third chance, it's a prime candidate for the Deletions view."
+   },
+   "de": {
+    "friendly": "Dass du bei **Film AC** zweimal weggenickt bist, ist bei dem Film absolut nachvollziehbar – er lebt fast ausschließlich von seiner extremen Stille und dem Verzicht auf Dialoge.\n\nOb er weg kann, hängt davon ab, ob du ihn nur als \"verpasste Chance\" betrachtest oder ob er dir wirklich Platz wegnimmt. Da du ihn zweimal angefangen und jeweils vor der Hälfte abgebrochen hast, ist das Signal recht deutlich.\n\nWenn du ihn wirklich loswerden willst, kannst du das direkt in der Ansicht 'Löschvorschläge' erledigen. Wenn du dir unsicher bist, ob du ihn irgendwann noch einmal mit vollem Fokus versuchen willst, kannst du ihn dort auch einfach 'Behalten' – dann schlage ich ihn dir erst in 90 Tagen wieder vor.",
+    "neutral": "Dass du zweimal eingeschlafen bist, ist ein deutliches Signal. Bei einem Film wie **Film AC**, der fast ohne Dialoge auskommt und die Einsamkeit eines Leuchtturmwärters thematisiert, ist die Gefahr groß, dass die meditative Ruhe in Langeweile umschlägt.\n\nDa du ihn bisher zweimal abgebrochen hast, ohne ihn jemals zu Ende zu sehen, ist die Wahrscheinlichkeit hoch, dass er einfach nicht dein Ding ist. Ein Klassiker zu behalten, nur weil er einen guten Ruf hat, ist unnötig, wenn er bei dir nur Platz wegnimmt.\n\nSoll ich dir einen Löschvorschlag in der Übersicht erstellen?",
+    "elite": "Zweimal eingeschlafen – das ist bei einem Film, der fast ohne Dialoge auskommt, eigentlich schon eine ehrliche Bewertung der erzählerischen Dynamik. Wenn die Stille nicht meditativ, sondern einfach nur ermüdend wirkt, hat das Werk seinen Zweck bei dir verfehlt.\n\n**Film AC** ist kein Pflichtprogramm, nur weil er als Klassiker gilt. Wenn du ihn nicht mehr sehen wirst, ist er nur unnötiger Ballast auf deinem Server.\n\nSoll ich dir einen Vorschlag für die **Löschvorschläge** vorbereiten?"
+   }
+  },
+  "gemma4:31b-it-qat": {
+   "voice_hash": "4ec872f194e7e838a3ea8be1d1f115cf267548a4bad9a5451f9e77309ca5ca52",
+   "en": {
+    "friendly": "Falling asleep twice is a very strong signal. Between that and the fact that you've started it twice without ever finishing, **Film AC** doesn't seem to be capturing your interest.\n\nSince it's a slow, dialogue-free piece, it's easy to see why it's a struggle. It can go.",
+    "neutral": "You started **Film AC** twice and didn't make it past the first hour either time.\n\nThe film is a slow-burn drama with almost no dialogue, which explains why you fell asleep. While it is well-regarded, it clearly isn't working for you.\n\nIt can go.",
+    "elite": "Falling asleep twice is a rather definitive critique of a film that's almost entirely devoid of dialogue. \n\n**Film AC** is a patient exercise in Swedish minimalism, but if it can't keep you awake for two hours and twenty-one minutes, it's just taking up space.\n\nIt can go."
+   },
+   "de": {
+    "friendly": "Wenn du zweimal weggenickt bist, hat der Film offensichtlich nicht die Kraft, dich zu halten. Dass es ein Klassiker ist, rechtfertigt den Platz auf der Platte nicht, wenn die Umsetzung für dich zu zäh ist.\n\n**Film AC** kann also weg.",
+    "neutral": "Zweimal eingeschlafen ist ein eindeutiges Signal. Wenn die meditative Langsamkeit von **Film AC** dich nicht packt, wird das auch bei einem dritten Versuch nicht passieren.\n\nJa, der kann weg.",
+    "elite": "Zweimal eingeschlafen ist ein ziemlich eindeutiges Urteil, selbst für ein Werk, das fast ohne Dialoge auskommt. Wenn die meditative Stille von **Film AC** bei dir eher als Schlafmittel denn als Kinoerlebnis funktioniert, ist der Platz in der Library verschwendet.\n\nJa, der kann weg. Schau einfach unter 'Löschvorschläge' nach, dort wird er ohnehin bald auftauchen, wenn nicht schon."
+   }
+  },
+  "gemma4:26b-a4b-it-qat": {
+   "voice_hash": "4ec872f194e7e838a3ea8be1d1f115cf267548a4bad9a5451f9e77309ca5ca52",
+   "en": {
+    "friendly": "It’s a slow one. With only minimal dialogue and a focus on the atmosphere of the lighthouse, it’s easy to drift off, especially if you aren't in the right headspace for a meditative pace.\n\nSince you've stopped at the 48-minute and 61-minute marks both times, it sounds like the pacing just isn't holding your attention. If you don't feel like giving it a third chance, it's perfectly okay to let it go.\n\nDo you usually find these types of quiet, atmospheric dramas engaging once they find their rhythm, or do you prefer films with a bit more narrative momentum?",
+    "neutral": "If you fell asleep twice during a 141-minute drama that relies almost entirely on silence and atmosphere, the answer is likely yes.\n\n**Film AC** is built on a very specific, slow-burn rhythm. For a film about isolation and automation, the lack of dialogue isn't a flaw, but it requires a level of active patience that isn't always available. Falling asleep twice suggests the pacing isn't meeting your current engagement needs, regardless of its critical standing.\n\nIf you want to give it one last chance, try watching it when you're fully alert; otherwise, it's a candidate for the 'Deletions' view to free up space.",
+    "elite": "Falling asleep twice is a very loud signal. If you were struggling to stay awake through the first hour, there is little hope for the second half, especially for a film that relies on silence and isolation to make its point.\n\n**Film AC** is a textbook case of \"atmosphere\" being used as a substitute for narrative momentum. While the 7.9 rating suggests the slow pace is intentional and perhaps rewarding for those with infinite patience, your repeated attempts to finish it suggest that, for you, it’s just a very long, very quiet Swedish winter.\n\nIt’s a prime candidate for the 'Deletions' view. If you aren't planning on re-evaluating this at 3:00 AM on a Tuesday, it's just wasting space."
+   },
+   "de": {
+    "friendly": "Dass du zweimal eingeschlafen bist, ist ein deutliches Signal. Wenn ein Film dich so sehr aus dem Rhythmus bringt, dass er nur noch als \"Ballast\" in der Bibliothek steht, ist das ein starkes Argument für den Löschvorschlag.\n\nBei **Film AC** ist es aber schwierig: Er ist mit 141 Minuten recht lang für ein Drama, das fast ohne Dialoge auskommt. Diese meditative, fast statische Art von Person BB kann sehr ermüdend wirken, wenn man nicht gerade genau in der richtigen Stimmung dafür ist.\n\nBevor wir ihn über die 'Löschvorschläge' endgültig aus deinem System werfen, eine Frage: War es die Langsamkeit der Erzählweise, die dich müde gemacht hat, oder hat der Film einfach dein Interesse an der Geschichte verloren?",
+    "neutral": "Dass du zweimal eingeschlafen bist, ist ein deutliches Signal. Wenn dich ein Film trotz der langen Laufzeit von 141 Minuten nicht halten kann, ist die Relevanz für deine Sammlung fraglich.\n\n**Film AC** ist als minimalistisches Drama konzipiert, das fast ohne Dialoge auskommt. Diese Reduktion kann als entschleunigend oder als extrem langatmig empfunden werden. Wenn dich die Atmosphäre nicht fesselt, bleibt nur die Stille.\n\nWenn du die Datei loswerden willst, kannst du das direkt über die 'Löschvorschläge' erledigen. Ich kann den Befehl an Radarr/Sonarr nicht selbst ausführen, aber du findest die Karte dort zur Bestätigung.\n\nSoll ich den Titel als 'Nicht gemocht' in deinem Profil markieren, damit ich bei zukünftigen Vorschlägen diese Art von entschleunigtem Drama meide?",
+    "elite": "Dass du bei einem 141-minütigen schwedischen Drama, das fast ohne Dialoge auskommt, zweimal wegnickst, ist weniger ein Urteil über den Film als vielmehr eine Bestätigung seiner Natur. **Film AC** ist kein Unterhaltungskino, sondern eine Übung in Entschleunigung.\n\nWenn dich die Melancholie von Person BB nicht fesselt, sondern schlichtweg ermüdet, ist das ein valider Grund. Ein Film, der dich beim zweimaligen Versuch in den Schlaf begleitet, hat seine Daseinsberechtigung in deiner Bibliothek vermutlich verloren.\n\nBevor du ihn in den 'Löschvorschläge' schickst: War es die Langsamkeit oder hat dich die Handlung schlicht nicht interessiert?"
+   }
+  },
+  "gemma4:e4b-it-qat": {
+   "voice_hash": "4ec872f194e7e838a3ea8be1d1f115cf267548a4bad9a5451f9e77309ca5ca52",
+   "en": {
+    "friendly": "**Film AC** is a deliberate, quiet piece of cinema. Given that you stopped watching at the 48-minute and 1-hour mark, it suggests the pacing or atmosphere might not be grabbing your attention right now.\n\nIf you're looking for something more immediate, perhaps we could look at your library for something with a more driving energy?",
+    "neutral": "**Film AC** is a slow, dialogue-light drama focused on atmosphere. Given your history of falling asleep, it may not be the most engaging choice right now.",
+    "elite": "**Film AC** is a deliberate exercise in atmosphere, not high-octane entertainment. If you require constant narrative propulsion, this glacial pace might prove unforgiving."
+   },
+   "de": {
+    "friendly": "Ich verstehe. Es ist schade, wenn ein Film die Erwartungen nicht erfüllt, besonders wenn man etwas als Klassiker kennt.\n\n**Film AC** ist ein sehr meditativer Film, der fast ohne Dialog erzählt wird. Das kann manchmal einschläfernd wirken.\n\nWenn du etwas suchst, das dich mehr fesselt und weniger auf Atmosphäre setzt, kann ich dir gerne ein paar andere Vorschläge machen. Möchtest du eher etwas mit schnellerem Tempo oder eine andere Stimmung?",
+    "neutral": "Der Film **Film AC** ist ein Drama aus dem Jahr 1983, der für seine reduzierte, fast dialoglose Erzählweise bekannt ist.\n\nWenn du zweimal eingeschlafen bist, deutet das darauf hin, dass die langsame, atmosphärische Natur des Films nicht deinen aktuellen Vorlieben entspricht.",
+    "elite": "Wenn du zweimal eingeschlafen bist, ist **Film AC** wohl nicht der Weg. Ein Drama, das fast ohne Dialog funktioniert, verlangt Präsenz – und das scheint bei dir gerade nicht der Fall gewesen zu sein."
+   }
+  }
+ }
+}

@@ -1,0 +1,171 @@
+# ==========================================
+# Curatarr - .gitignore
+# ==========================================
+
+# 1. Credentials & Environments (CRITICAL)
+# ==========================================
+.env
+.env.*
+# The template stays tracked (docs, no secrets) — negation must follow .env.*
+!.env.example
+*.pem
+*.key
+secret.key
+
+# Coding-agent scratch notes. Bots that open PRs against this repo like to
+# commit their own "what I learned" files alongside the change; they are the
+# agent's memory, not project history.
+.jules/
+.Jules/
+
+# 2. Virtual Environments
+# ==========================================
+venv/
+.venv/
+env/
+ENV/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# 3. Databases & Data Stores (NEVER track binary data blobs)
+# ==========================================
+# Local SQLite databases — keeps your private watch-history out of the repo.
+*.db
+*.sqlite
+*.sqlite3
+*.db-shm
+*.db-wal
+
+# ChromaDB vector store (often gigabytes in size). Ignore the data
+# directories only — NOT the src/vector_store/ module, which is source code.
+chroma_db/
+chroma/
+.chroma/
+# Everything under data/ is runtime state: databases, vector store, caches,
+# logs and the odd multi-hundred-MB migration snapshot. Nothing in here is
+# source. (.last_sync in particular must NOT be tracked — a fresh clone would
+# get a file whose mtime is the clone time, and the first sync would be
+# skipped as "already synced".)
+data/
+
+# Spotify exports / personal data
+spotify_data/
+
+# 4. Python Specific
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# 5. Logs & Temp Files
+# ==========================================
+*.log
+logs/
+tmp/
+temp/
+*.bak
+*.swp
+*.tmp
+benchmark_results_*.txt
+
+# 6. OS & IDE Specific
+# ==========================================
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# VS Code / JetBrains / Claude Code
+.vscode/
+.idea/
+*.code-workspace
+.claude/
+
+# 7. Frontend / Node (in case the frontend is split out later)
+# ==========================================
+node_modules/
+npm-debug.log
+yarn-error.log
+
+# 8. One-off Debug & Repair Scripts
+# ==========================================
+# Glob patterns match anywhere in the tree, so they catch any new debug
+# script regardless of where it lands. Belt-and-suspenders: scripts/dev/
+# is also ignored as a directory so the dev-only sandbox never gets tracked.
+debug_*.py
+fix_*.py
+repair_*.py
+migrate_*.py
+clean_*.py
+reset_*.py
+add_col.py
+add_*.py
+scripts/dev/
+
+# Benchmark / tournament scaffolding & artifacts (local-only dev tooling).
+# The harness scripts, fixtures, and ESPECIALLY the timestamped result dumps
+# (tournament_*.md ran to ~48k lines each) are local experiments, never the
+# product — a stray `git add -A` once swept ~191k lines of them into a commit.
+# Keep them on disk, out of the repo. Force-add a specific script with
+# `git add -f tests/benchmarks/<file>` if one ever earns a place in the repo.
+tests/benchmarks/
+
+# Personal ground-truth search fixtures (real library data + private
+# queries) — the suite stays local, out of the public tree.
+tests/test_search_fixtures.py
+
+# The full session-level development notebook (the pre-public CHANGELOG).
+# Public CHANGELOG.md is the condensed release history; THIS is where the
+# detailed per-session log continues to be written.
+DEVLOG.md
+
+# 9. Bundled SQLite tooling (keep on disk, not in repo)
+# ==========================================
+# Manually-downloaded sqlite CLI binaries kept in the repo root for
+# ad-hoc DB inspection. Useful locally, never to commit.
+sqldiff.exe
+sqlite3.exe
+sqlite3_analyzer.exe
+sqlite3_rsync.exe
+
+# local AI-CLI tool configs
+.qwen/
+
+# local GitHub PAT for API reads (never commit)
+.gh_token
+
+# local-only notes and prototype scripts (kept on disk, not in the repo)
+docs/RELEASE_STORIES.md
+docs/MEMORY_ASPECTS_DESIGN.md
+tests/*_proto.py
+tests/pillar_evidence_check.py
+tests/pillar_json_stresstest.py
+tests/principle_capture_check.py
+tests/principle_extract_db.py

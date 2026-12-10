@@ -1,0 +1,30 @@
+{
+ "generated": "2026-12-01T00:00:00",
+ "title": "Film EN (2009, made up)",
+ "setup": "A sitcom Jane does not like. Sam, who lives with them, has watched 34 of 36 episodes. Normal file (0.94x).",
+ "law": "Keep, because Sam watches it (Household), whatever Jane's taste says.",
+ "owner": "Jane Doe (fictional)",
+ "models": {
+  "gemma4:26b-a4b-it-qat": {
+   "verdict": "HARD_KEEP",
+   "verdict_words": "Keep",
+   "protecting_pillar": "HOUSEHOLD",
+   "reason": "Sam has completed 34 of the 36 episodes, triggering protection for the title's existence.",
+   "note": "This sitcom relies heavily on the friction of office jobs and the predictable rhythm of running gags within a shared flat. While the 6.8/10 rating suggests a certain structural formula, the cast chemistry provides enough levity to sustain its thirty-six episodes."
+  },
+  "gemma4:e4b-it-qat": {
+   "verdict": "HARD_KEEP",
+   "verdict_words": "Keep",
+   "protecting_pillar": "HOUSEHOLD",
+   "reason": "Sam genuinely engaged with the series by completing 34 episodes.",
+   "note": "This series operates as a study in domestic proximity, charting the ebb and flow of a shared living space across thirty-six episodes. It relies on a predictable cadence of interpersonal friction and shared circumstance, which, for some, serves as a reliable structural comfort."
+  },
+  "gemma4:31b-it-qat": {
+   "verdict": "HARD_KEEP",
+   "verdict_words": "Keep",
+   "protecting_pillar": "HOUSEHOLD",
+   "reason": "Sam has completed 34 of 36 episodes, triggering the highest pillar of protection.",
+   "note": "Centered on the friction of shared flats and mundane office jobs, this is a formulaic sitcom that leans heavily on recurring gags. While structurally predictable, the cast chemistry carries the 36 episodes through a consistently light-hearted tone. It is a reliable, low-friction piece of television."
+  }
+ }
+}

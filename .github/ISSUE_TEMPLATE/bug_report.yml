@@ -1,0 +1,86 @@
+name: Bug report
+description: Something behaves wrong or crashes
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thanks for taking the time. Questions and setup help go to
+        [Discussions](https://github.com/Randomname653/Curatarr/discussions),
+        security problems to
+        [private reporting](https://github.com/Randomname653/Curatarr/security/advisories/new),
+        never into a public issue.
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched the open and closed issues, and this isn't in there yet
+          required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: If you can make it happen again, how. Leave it empty if it happened once.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: At the bottom of the sidebar.
+      placeholder: "v2.0.0 · abc1234"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run it
+      options:
+        - Docker / compose
+        - TrueNAS custom app
+        - Windows (start.bat)
+        - From source (Linux or macOS)
+    validations:
+      required: true
+  - type: dropdown
+    id: media_server
+    attributes:
+      label: Media server
+      options:
+        - Plex
+        - Jellyfin
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Anything else about the setup
+      placeholder: "Ollama on a second PC, RTX 3060 12 GB, Unraid"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: >-
+        The lines around the problem from `data/logs/curatarr.log` (in a
+        container also `docker logs curatarr`). About ten lines before and
+        ten after is plenty. Read them over first: the log can name titles
+        from your library, members of your household, IPs and tokens.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I read the log lines over and took out tokens, keys, IPs and anything personal
+          required: true
+        - label: If I run from source, `python tests/run_all.py` is green, or I noted the failures above

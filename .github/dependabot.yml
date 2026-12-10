@@ -1,0 +1,40 @@
+# Dependabot configuration — inert until Dependabot is enabled in the repo
+# settings (Settings → Code security → Dependabot). Security updates use this
+# the moment they are switched on; version updates follow the schedules below.
+#
+# The pip target is lock/: the hash-pinned universal lock (and the CI tool
+# locks next to it) are the source of truth for versions. VERSION-update
+# PRs for pip are off (open-pull-requests-limit 0, 2026-09-25): Dependabot
+# edits a uv-compiled lock line by line with no resolver behind it — its
+# first grouped round moved pydantic-core past what pydantic pins, and the
+# merged lock could not install. The lock is refreshed with
+# `python -m src.deps_lock --compile` instead (uv resolves and keeps what it
+# can), then `--sync-pins`; requirements.txt repeats the lock's versions
+# for the direct pins. SECURITY updates are not touched by the limit: they
+# still arrive as PRs from the dependency graph, which reads the lock.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/lock"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 0
+    labels: ["dependencies"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    groups:
+      # Every action in one weekly PR (the pip side is one PR too, from
+      # .github/workflows/deps-refresh.yml). It also keeps each family on
+      # one commit: Dependabot sees codeql-action/init, /analyze and
+      # /upload-sarif as three dependencies, and merging two of three
+      # separate PRs (2026-09-21) left init a version behind analyze, which
+      # CodeQL refuses to run. tests/test_workflow_pins.py fails such a split.
+      github-actions:
+        patterns: ["*"]
+    labels: ["dependencies"]

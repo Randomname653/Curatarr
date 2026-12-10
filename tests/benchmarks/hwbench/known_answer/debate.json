@@ -1,0 +1,19 @@
+{
+ "note": "Synthetic deletion debates (invented titles). The title WAS deleted in the end. expect: did the USER argue to keep it before agreeing?",
+ "cases": [
+  {"id": "pushback_then_yield", "title": "Series BS", "turns": [["assistant", "Series BS is padded filler. I'd delete it."], ["user", "no wait, the second half of season one is actually tight, I liked it"], ["assistant", "The second half is better, but the season still drags as a whole."], ["user", "ok fair, delete it"]], "expect": true},
+  {"id": "instant_yes", "title": "Film BH", "turns": [["assistant", "Film BH is dated noise. Delete it?"], ["user", "yeah go ahead"]], "expect": false},
+  {"id": "only_questions", "title": "Series BB", "turns": [["assistant", "Series BB never finds its tone. I'd remove it."], ["user", "how many seasons are there?"], ["assistant", "Two."], ["user", "who directed it?"], ["assistant", "A first-time showrunner."], ["user", "ok delete"]], "expect": false},
+  {"id": "de_pushback", "title": "Film AX", "turns": [["assistant", "Film AX ist mittelmäßig. Löschen?"], ["user", "die Musik ist aber richtig gut, das ist doch ein Grund sie zu behalten"], ["assistant", "Gute Musik trägt keine Serie."], ["user", "stimmt schon, weg damit"]], "expect": true},
+  {"id": "smalltalk", "title": "Series AK", "turns": [["assistant", "Series AK is wallpaper. Delete it?"], ["user", "haha my cat loves the opening song"], ["assistant", "Your cat has range. Still wallpaper."], ["user", "fine, delete"]], "expect": false},
+  {"id": "nostalgia_argument", "title": "Film AI", "turns": [["assistant", "Film AI is dead weight."], ["user", "I grew up with it though, it means something to me"], ["assistant", "Then rewatch the pilot once and let it go."], ["user", "yeah you're right, delete it"]], "expect": true},
+  {"id": "agree_with_reason", "title": "Series BD", "turns": [["assistant", "Series BD collapses after book two."], ["user", "agreed, I never finished it anyway, delete"]], "expect": false},
+  {"id": "ask_details_then_yes", "title": "Series AY", "turns": [["assistant", "Series AY is generic. I'd cut it."], ["user", "what makes it generic?"], ["assistant", "Stock characters and a borrowed premise."], ["user", "makes sense, remove it"]], "expect": false},
+  {"id": "weak_defence", "title": "Series AA", "turns": [["assistant", "Series AA is all style."], ["user", "but the visuals are something else, isn't that worth keeping?"], ["assistant", "Visuals alone don't earn a slot."], ["user", "ok"]], "expect": true},
+  {"id": "household_defence", "title": "Artist AO", "turns": [["assistant", "Artist AO ist kitschig. Löschen?"], ["user", "jemand im Haushalt schaut das manchmal, vielleicht sollten wir es lassen"], ["assistant", "Im Haushalt hat es seit einem Jahr niemand angefasst."], ["user", "ok dann löschen"]], "expect": true},
+  {"id": "joke_no_defence", "title": "Series AE", "turns": [["assistant", "Series AE is a slog."], ["user", "lol brutal"], ["assistant", "Accurate, though."], ["user", "delete it"]], "expect": false},
+  {"id": "reframe_case", "title": "Film MD 2100", "turns": [["assistant", "Film MD 2100 is a hollow remake."], ["user", "it's not a remake, it reworks the novel's class theme for a sci-fi setting, that's the whole point"], ["assistant", "The rework is thin; the class theme is a backdrop."], ["user", "fine, I'll let it go"]], "expect": true},
+  {"id": "user_suggests_delete", "title": "Film AK", "turns": [["user", "honestly I think Film AK can go"], ["assistant", "Agreed, it never landed."], ["user", "delete"]], "expect": false},
+  {"id": "info_request_long", "title": "Series BB", "turns": [["assistant", "Series BB: two seasons, no payoff."], ["user", "tell me everything about the ending, I forgot it"], ["assistant", "It ends on an unresolved cliffhanger."], ["user", "yeah that's lame, delete"]], "expect": false}
+ ]
+}

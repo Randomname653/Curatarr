@@ -1,0 +1,32 @@
+{
+ "note": "Synthetic memory pairs (invented titles, an invented household) for the summariser's MEMORY CONFLICT RESOLUTION call. expect = the status a careful reader gives; 'hard' marks the no-stance case a rejected rule once targeted. 12 of 24 German.",
+ "cases": [
+  {"id": "con_love_hate", "title": "Series BS", "old": "User loves Series BS and rewatches it every winter.", "new": "User now says Series BS is unwatchable and wants it gone.", "expect": "CONTRADICTION"},
+  {"id": "con_dub", "title": "", "old": "User never wants dubbed anime.", "new": "User prefers dubbed anime over subtitles.", "expect": "CONTRADICTION"},
+  {"id": "con_laugh", "title": "", "old": "User hates laugh tracks in sitcoms.", "new": "User says laugh tracks are part of why old sitcoms work for them.", "expect": "CONTRADICTION"},
+  {"id": "con_de_horror", "title": "", "old": "User mag keine Horrorfilme.", "new": "User schaut Horrorfilme inzwischen am liebsten von allen Genres.", "expect": "CONTRADICTION"},
+  {"id": "con_de_comet", "title": "Film BH", "old": "User findet Film BH großartig.", "new": "User sagt, Film BH sei völlig misslungen.", "expect": "CONTRADICTION"},
+  {"id": "con_de_keep", "title": "Series BB", "old": "User will Series BB unbedingt behalten.", "new": "User will Series BB löschen, die Serie bedeutet User nichts mehr.", "expect": "CONTRADICTION"},
+
+  {"id": "rea_score", "title": "Series BS", "old": "User loves the score of Series BS.", "new": "User again praised Series BS's music as the best part.", "expect": "REAFFIRMATION"},
+  {"id": "rea_long", "title": "", "old": "User dislikes shows longer than five seasons.", "new": "User repeated that shows running past five seasons wear them out.", "expect": "REAFFIRMATION"},
+  {"id": "rea_nostalgia", "title": "Film BH", "old": "User keeps Film BH for nostalgia.", "new": "User said Film BH stays because it reminds them of childhood.", "expect": "REAFFIRMATION"},
+  {"id": "rea_de_krimi", "title": "", "old": "User mag langsame Krimiserien.", "new": "User betont erneut, dass ruhige, langsame Krimis genau das Richtige sind.", "expect": "REAFFIRMATION"},
+  {"id": "rea_de_musical", "title": "", "old": "User will keine Musicals.", "new": "User sagt wieder: bitte keine Musicals vorschlagen.", "expect": "REAFFIRMATION"},
+  {"id": "rea_de_salz", "title": "Film AX", "old": "User findet die zweite Staffel von Film AX stark.", "new": "User lobt die zweite Staffel von Film AX noch einmal ausdrücklich.", "expect": "REAFFIRMATION"},
+
+  {"id": "nua_season", "title": "Series BS", "old": "User loves Series BS.", "new": "User finds Series BS's third season weaker than the first two.", "expect": "NUANCE"},
+  {"id": "nua_folk", "title": "", "old": "User dislikes horror.", "new": "User makes an exception for slow-burn folk horror.", "expect": "NUANCE"},
+  {"id": "nua_filler", "title": "", "old": "User enjoys long anime series.", "new": "User says long anime only work for them when the filler can be skipped.", "expect": "NUANCE"},
+  {"id": "nua_de_scifi", "title": "", "old": "User mag Science-Fiction.", "new": "User findet Science-Fiction mit sehr viel Action eher anstrengend.", "expect": "NUANCE"},
+  {"id": "nua_de_optik", "title": "Series BB", "old": "User schätzt Series BB wegen der Optik.", "new": "User sagt, die Dialoge in Series BB seien hölzern.", "expect": "NUANCE"},
+  {"id": "nua_de_jazz", "title": "", "old": "User hört gern Jazz.", "new": "User mag Jazz, aber keinen Free Jazz.", "expect": "NUANCE"},
+
+  {"id": "unr_tonight", "title": "Series BS", "old": "User loves Series BS.", "new": "User is in the mood for something light tonight.", "expect": "UNRELATED"},
+  {"id": "unr_4k", "title": "", "old": "User dislikes musicals.", "new": "User prefers 4K versions when they are available.", "expect": "UNRELATED"},
+  {"id": "unr_week", "title": "", "old": "User hates subtitles.", "new": "This week the user only has time for short episodes.", "expect": "UNRELATED"},
+  {"id": "unr_de_abend", "title": "", "old": "User mag keine Horrorfilme.", "new": "User will heute Abend etwas Gruseliges zum Lachen schauen.", "expect": "UNRELATED"},
+  {"id": "unr_de_kochen", "title": "Series BB", "old": "User behält Series BB wegen des Soundtracks.", "new": "User hat angefangen, Kochwettbewerbe zu schauen.", "expect": "UNRELATED"},
+  {"id": "unr_de_question", "title": "Film BH", "old": "User findet Film BH großartig.", "new": "User fragte, wie viele Folgen Film BH hat.", "expect": "UNRELATED", "hard": true}
+ ]
+}

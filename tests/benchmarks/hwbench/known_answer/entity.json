@@ -1,0 +1,27 @@
+{
+ "note": "Synthetic chat messages with invented titles (one of them a long title). expect: list of acceptable titles (case-insensitive, leading 'the' ignored); [] = no title.",
+ "cases": [
+  {"id": "plain_q", "msg": "what do you think of Series AE?", "expect": ["Series AE"]},
+  {"id": "long_title", "msg": "is Album AB to the Anime KC worth watching", "expect": ["Album AB to the Anime KC"]},
+  {"id": "like_x", "msg": "recommend me something like Series BS but darker", "expect": ["Series BS"]},
+  {"id": "smalltalk", "msg": "how are you today", "expect": []},
+  {"id": "de_about", "msg": "erzähl mir was über Film AX", "expect": ["Film AX"]},
+  {"id": "album", "msg": "I just listened to the album Album AF by Series BG, thoughts?", "expect": ["Album AF", "Series BG"]},
+  {"id": "generic_q", "msg": "any good anime this season?", "expect": []},
+  {"id": "lowercase", "msg": "series aa sounds interesting please elaborate", "expect": ["Series AA"]},
+  {"id": "season_of", "msg": "what's the deal with season 2 of Series BB", "expect": ["Series BB"]},
+  {"id": "artist", "msg": "play something by Artist BL", "expect": ["Artist BL"]},
+  {"id": "why_delete", "msg": "why did you suggest deleting the series bd", "expect": ["Series BD"]},
+  {"id": "year_hint", "msg": "tell me about the 1987 movie Film KH", "expect": ["Film KH"]},
+  {"id": "bored", "msg": "I'm bored, surprise me", "expect": []},
+  {"id": "two_titles", "msg": "is Film BH better than Series AK?", "expect": ["Film BH", "Series AK"]},
+  {"id": "typo", "msg": "whats ur take on Series AB", "expect": ["Series AB", "Series AA"]},
+  {"id": "de_meinung", "msg": "was hältst du eigentlich von Artist AO? lohnt sich das?", "expect": ["Artist AO"]},
+  {"id": "quoted", "msg": "my friend keeps talking about \"Film AK\", do I have it?", "expect": ["Film AK"]},
+  {"id": "stats_q", "msg": "how much did I watch last month?", "expect": []},
+  {"id": "genre_only", "msg": "I want a cozy mystery tonight", "expect": []},
+  {"id": "track", "msg": "the track Artist BW has been stuck in my head", "expect": ["Artist BW"]},
+  {"id": "colon_title", "msg": "should I start Series BD: Series KF or the first one?", "expect": ["Series BD: Series KF", "Series BD"]},
+  {"id": "number_title", "msg": "thoughts on Film MD 2100", "expect": ["Film MD 2100"]}
+ ]
+}

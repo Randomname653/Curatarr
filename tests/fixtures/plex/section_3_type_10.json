@@ -1,0 +1,60 @@
+{
+ "MediaContainer": {
+  "size": 2,
+  "Metadata": [
+   {
+    "ratingKey": "3003",
+    "type": "track",
+    "title": "Track G",
+    "index": 1,
+    "parentIndex": 1,
+    "parentRatingKey": "3002",
+    "grandparentRatingKey": "3001",
+    "parentTitle": "Album F",
+    "grandparentTitle": "Artist E",
+    "librarySectionID": 3,
+    "addedAt": 1709375600,
+    "duration": 240000,
+    "Media": [
+     {
+      "Part": [
+       {
+        "file": "/data/media/music/Artist E/Album F/01 - Track G.flac",
+        "size": 30000001
+       }
+      ]
+     }
+    ],
+    "Guid": [
+     {
+      "id": "mbid://e8e0b8e3-4c1b-4f3c-9d2a-1b2c3d4e5f60"
+     }
+    ]
+   },
+   {
+    "ratingKey": "3004",
+    "type": "track",
+    "title": "Track H",
+    "index": 2,
+    "parentIndex": 1,
+    "parentRatingKey": "3002",
+    "grandparentRatingKey": "3001",
+    "parentTitle": "Album F",
+    "grandparentTitle": "Artist E",
+    "librarySectionID": 3,
+    "addedAt": 1709375600,
+    "duration": 240000,
+    "Media": [
+     {
+      "Part": [
+       {
+        "file": "/data/media/music/Artist E/Album F/02 - Track H.flac",
+        "size": 30000002
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

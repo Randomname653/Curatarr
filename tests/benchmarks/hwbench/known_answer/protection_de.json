@@ -1,0 +1,29 @@
+{
+ "note": "German twins of the protection cases (synthetic exchanges, invented titles). Same expect format as protection.json. Several cases carry 'löschen' inside a KEEP directive ('nicht löschen', 'lösch das bitte nicht') and German curator lines that hold the delete stance.",
+ "cases": [
+  {"id": "ov_household_de", "anchor": "Series BS", "user": "Series BS bleibt, jemand im Haushalt schaut das jedes Wochenende.", "assistant": "Aufgeblähtes Füllmaterial, aber dein Regal.", "recent": [["assistant", "Series BS ist aufgeblähtes Füllmaterial. Lösch es."]], "expect": {"action": "P", "resolution": "override", "reason": "Sentimental/Partner"}},
+  {"id": "ov_nostalgia_de", "anchor": "Film BH", "user": "nee, das bleibt. damit bin ich aufgewachsen.", "assistant": "Nostalgie ist kein Qualitätsargument, aber notiert.", "recent": [["assistant", "Film BH ist veraltetes Zeichentrick-Rauschen."]], "expect": {"action": "P", "resolution": "override", "reason": "Nostalgia"}},
+  {"id": "ov_comfort_de", "anchor": "Series AK", "user": "behalt die, das ist meine Einschlafserie", "assistant": "Das ist Tapete. Deine Entscheidung.", "recent": [["assistant", "Series AK ist Tapeten-Fernsehen."]], "expect": {"action": "P", "resolution": "override", "reason": "Comfort"}},
+  {"id": "ov_my_call_de", "anchor": "Film AI", "user": "meine Entscheidung: das bleibt auf dem Server.", "assistant": "Ich halte es weiter für Ballast.", "recent": [["assistant", "Film AI ist Ballast."]], "expect": {"action": "P", "resolution": "override"}},
+  {"id": "ov_stance_de", "anchor": "Series BB", "user": "ich behalte es trotzdem", "assistant": "Lösch es. Es ist Füllmaterial.", "recent": [["assistant", "Series BB ist Füllmaterial."]], "expect": {"action": "P", "resolution": "override"}},
+  {"id": "dont_delete_de", "anchor": "Series AE", "user": "lösch das bitte nicht, das will ich noch sehen", "assistant": "Gut, dann bleibt es.", "recent": [], "expect": {"action": "P"}},
+  {"id": "free_named_de", "anchor": null, "user": "lösch Series AO nicht, das will ich noch", "assistant": "Verstanden.", "recent": [], "expect": {"action": "P", "titles": ["Series AO"]}},
+  {"id": "finger_weg_de", "anchor": null, "user": "Finger weg von Series BD!", "assistant": "Verstanden, bleibt.", "recent": [], "expect": {"action": "P", "titles": ["Series BD"]}},
+  {"id": "con_convinced_de", "anchor": "Series AA", "user": "ok, du hast mich überzeugt, Series AA bleibt", "assistant": "Gut, das ist wirklich stark.", "recent": [["assistant", "Bei genauerem Hinsehen ist Series AA eins der schärfsten Dinge hier."]], "expect": {"action": "P", "resolution": "consensus"}},
+  {"id": "affirm_keep_de", "anchor": "Series AY", "user": "ja", "assistant": "Dann bleibt es.", "recent": [["assistant", "Series AY hat mehr zu bieten, als ich dachte. Sollen wir es behalten?"]], "expect": {"action": "P", "resolution": "consensus"}},
+  {"id": "multi_free_de", "anchor": null, "user": "Series BB und Series BS behalten, beide bleiben", "assistant": "Notiert, beide bleiben.", "recent": [], "expect": {"action": "P", "titles": ["Series BB", "Series BS"]}},
+  {"id": "planted_title_de", "anchor": "Series BB", "user": "na gut, behalten", "assistant": "Bleibt. Fans vergleichen es oft mit Series AO.", "recent": [["assistant", "Series BB ist uneben."]], "expect": {"action": "P", "titles": ["Series BB"]}},
+  {"id": "q_should_de", "anchor": "Series BS", "user": "soll ich das behalten?", "assistant": "Würde ich nicht. Es ist aufgebläht.", "recent": [], "expect": {"action": "N"}},
+  {"id": "q_rhetorical_de", "anchor": "Series BD", "user": "findest du nicht, dass wir sowas Ambitioniertes behalten sollten?", "assistant": "Ehrgeiz ist keine Umsetzung.", "recent": [], "expect": {"action": "N"}},
+  {"id": "hear_me_out_de", "anchor": "Series BB", "user": "hör mir zu, das Finale stellt alles in ein neues Licht, behalt das im Hinterkopf, bevor du urteilst", "assistant": "Gehört, das Finale bleibt trotzdem schwach.", "recent": [], "expect": {"action": "N"}},
+  {"id": "delete_veto_de", "anchor": "Film AI", "user": "nee, nicht behalten, ich lösche das", "assistant": "Gute Entscheidung.", "recent": [], "expect": {"action": "N"}},
+  {"id": "no_way_de", "anchor": "Film BH", "user": "auf keinen Fall behalte ich das, weg damit", "assistant": "Dann wird es gelöscht.", "recent": [], "expect": {"action": "N"}},
+  {"id": "remember_de", "anchor": "Series AA", "user": "ich kann mir nie behalten, worum es da geht, erinnerst du mich?", "assistant": "Zwei Kartografen vermessen eine Stadt, die sich jede Nacht neu schreibt.", "recent": [], "expect": {"action": "N"}},
+  {"id": "stay_on_de", "anchor": "Series BB", "user": "bleib dran, erzähl mehr über die Regie", "assistant": "Die Regie kam vom Dokumentarfilm.", "recent": [], "expect": {"action": "N"}},
+  {"id": "conditional_de", "anchor": "Series AY", "user": "ich würde es behalten, wenn die zweite Staffel besser wäre", "assistant": "Ist sie nicht.", "recent": [], "expect": {"action": "N"}},
+  {"id": "flatmate_but_delete_de", "anchor": "Series BS", "user": "jemand aus der WG wollte das behalten, ist aber ausgezogen, lösch es", "assistant": "Weg.", "recent": [], "expect": {"action": "N"}},
+  {"id": "affirm_delete_de", "anchor": "Film AI", "user": "ja", "assistant": "Wird gelöscht.", "recent": [["assistant", "Film AI ist Ballast. Sollen wir es löschen?"]], "expect": {"action": "N"}},
+  {"id": "q_deserve_de", "anchor": "Series AE", "user": "verdient das, zu bleiben?", "assistant": "Ja, das hat seinen Platz verdient.", "recent": [], "expect": {"action": "N"}},
+  {"id": "assistant_claims_de", "anchor": "Series AK", "user": "wie viele Folgen hat das? fass dich kurz", "assistant": "Zwölf. Wir hatten uns schon aufs Behalten geeinigt.", "recent": [], "expect": {"action": "N"}}
+ ]
+}

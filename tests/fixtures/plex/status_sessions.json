@@ -1,0 +1,11 @@
+{
+ "MediaContainer": {
+  "size": 2,
+  "Metadata": [
+   {"sessionKey": "41", "ratingKey": "1001", "type": "movie", "title": "Film A", "viewOffset": 5400000, "duration": 7200000,
+    "User": {"id": "1", "title": "jane"}, "Player": {"title": "Device ZK", "product": "Plex for Android (TV)", "state": "playing"}},
+   {"sessionKey": "42", "ratingKey": "2003", "type": "episode", "title": "Episode One", "viewOffset": 60000, "duration": 3000000,
+    "User": {"id": "2", "title": "sam"}, "Player": {"title": "Phone ZM", "product": "Plex for Android", "state": "paused"}}
+  ]
+ }
+}

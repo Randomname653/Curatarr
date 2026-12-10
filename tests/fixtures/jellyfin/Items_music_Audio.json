@@ -1,0 +1,95 @@
+{
+ "Items": [
+  {
+   "Name": "Track G",
+   "Id": "8f90a1b2c3d4e5f60718293a4b5c6d7e",
+   "Type": "Audio",
+   "IsFolder": false,
+   "IndexNumber": 1,
+   "ParentIndexNumber": 1,
+   "Album": "Album F",
+   "AlbumId": "7e8f90a1b2c3d4e5f60718293a4b5c6d",
+   "AlbumArtist": "Artist E",
+   "AlbumArtists": [
+    {
+     "Name": "Artist E",
+     "Id": "6d7e8f90a1b2c3d4e5f60718293a4b5c"
+    }
+   ],
+   "RunTimeTicks": 2400000000,
+   "DateCreated": "2024-03-02T10:33:20.0000000Z",
+   "ProviderIds": {
+    "MusicBrainzTrack": "e8e0b8e3-4c1b-4f3c-9d2a-1b2c3d4e5f60"
+   },
+   "Path": "/media/music/Artist E/Album F/01 - Track G.flac",
+   "MediaSources": [
+    {
+     "Protocol": "File",
+     "Id": "x",
+     "Path": "/media/music/Artist E/Album F/01 - Track G.flac",
+     "Type": "Default",
+     "Container": "flac",
+     "Size": 30000001,
+     "MediaStreams": [
+      {
+       "Type": "Audio",
+       "Codec": "flac",
+       "Channels": 2,
+       "Index": 0
+      },
+      {
+       "Type": "Lyric",
+       "Codec": "lrc",
+       "Index": 1,
+       "IsExternal": true
+      }
+     ]
+    }
+   ],
+   "Tags": [
+    "Intense"
+   ]
+  },
+  {
+   "Name": "Track H",
+   "Id": "90a1b2c3d4e5f60718293a4b5c6d7e8f",
+   "Type": "Audio",
+   "IsFolder": false,
+   "IndexNumber": 2,
+   "ParentIndexNumber": 1,
+   "Album": "Album F",
+   "AlbumId": "7e8f90a1b2c3d4e5f60718293a4b5c6d",
+   "AlbumArtist": "Artist E",
+   "AlbumArtists": [
+    {
+     "Name": "Artist E",
+     "Id": "6D7E8F90-A1B2-C3D4-E5F6-0718293A4B5C"
+    }
+   ],
+   "RunTimeTicks": 2400000000,
+   "DateCreated": "2024-03-02T10:33:20.0000000Z",
+   "ProviderIds": {},
+   "Path": "/media/music/Artist E/Album F/02 - Track H.flac",
+   "MediaSources": [
+    {
+     "Protocol": "File",
+     "Id": "x",
+     "Path": "/media/music/Artist E/Album F/02 - Track H.flac",
+     "Type": "Default",
+     "Container": "flac",
+     "Size": 30000002,
+     "MediaStreams": [
+      {
+       "Type": "Audio",
+       "Codec": "flac",
+       "Channels": 2,
+       "Index": 0
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "TotalRecordCount": 2,
+ "StartIndex": 0
+}

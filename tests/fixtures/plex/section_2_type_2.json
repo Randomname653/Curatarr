@@ -1,0 +1,31 @@
+{
+ "MediaContainer": {
+  "size": 1,
+  "Metadata": [
+   {
+    "ratingKey": "2001",
+    "type": "show",
+    "title": "Duskwood",
+    "year": 2019,
+    "librarySectionID": 2,
+    "addedAt": 1709374600,
+    "Guid": [
+     {
+      "id": "imdb://tt0000012"
+     },
+     {
+      "id": "tmdb://800002"
+     },
+     {
+      "id": "tvdb://800001"
+     }
+    ],
+    "Genre": [
+     {
+      "tag": "Drama"
+     }
+    ]
+   }
+  ]
+ }
+}

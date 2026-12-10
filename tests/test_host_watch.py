@@ -1,0 +1,84 @@
+"""The bell says when this server's Ollama stops answering.
+
+If the server's Ollama app is down, embeddings, the summariser and memory
+extraction fail in log lines only while chat may keep working elsewhere.
+Fakes only: nothing is called.
+
+    python tests/test_host_watch.py
+"""
+from _harness import check  # noqa: I001 - first: temp stores
+
+import logging
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+
+from src.services import host_watch as hw  # noqa: E402
+from src.services import notifications as nf  # noqa: E402
+from src.services import ollama_hosts as oh  # noqa: E402
+
+
+class Logs(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append((record.levelname, record.getMessage()))
+
+
+logs = Logs()
+hw.logger.addHandler(logs)
+hw.logger.setLevel(logging.INFO)
+saved = (oh.main_host, oh.split, list(nf.PROVIDERS))
+oh.main_host = lambda: SimpleNamespace(url="http://server:11434")
+oh.split = lambda: False
+up = lambda url, timeout=None: SimpleNamespace(status_code=200)  # noqa: E731
+
+
+def down(url, timeout=None):
+    raise OSError("All connection attempts failed")
+
+
+try:
+    t0 = datetime(2026, 1, 10, 20, 0)
+    hw.check(get=up, now=t0)
+    check("an answering host is not down", hw.down_since() is None)
+    hw.check(get=down, now=t0)
+    hw.check(get=down, now=t0 + timedelta(seconds=30))
+    check("two missed probes are not an outage yet (a model loading)", hw.down_since() is None
+          and nf._ollama_down_items() == [])
+    hw.check(get=down, now=t0 + timedelta(seconds=60))
+    check("the third is: down since the first miss, said once in the log",
+          hw.down_since() == t0
+          and [lv for lv, m in logs.lines if "is not answering" in m] == ["WARNING"])
+    hw.check(get=down, now=t0 + timedelta(seconds=90))
+    check("...and not again on every later probe",
+          sum(1 for _, m in logs.lines if "is not answering" in m) == 1)
+
+    items = [nf.localise(i, "en") for i in nf._ollama_down_items()]
+    check("the bell shows it as danger with the time, what waits and what to do",
+          len(items) == 1 and items[0]["severity"] == "danger" and items[0]["action"] is None
+          and "Since 20:00" in items[0]["text"] and "Restart the Ollama app" in items[0]["text"]
+          and "memories" in items[0]["text"])
+    nf.PROVIDERS[:] = [(p, a) for p, a in nf.PROVIDERS if p is nf._ollama_down_items]
+    out = nf.system_notifications(SimpleNamespace(is_admin=True))
+    check("...lives in Settings > Health: the Settings bubble counts it, the bell badge does not",
+          out["items"][0]["place"] == "health" and out["needs_action"] == 0 and out["settings_action"] == 1)
+    check("...and only admins see it",
+          nf.system_notifications(SimpleNamespace(is_admin=False))["items"] == [])
+
+    hw.check(get=up, now=t0 + timedelta(hours=5))
+    check("back: the bell clears and the log says since when it was down",
+          hw.down_since() is None and nf._ollama_down_items() == []
+          and any(lv == "INFO" and "answers again (down since 2026-01-10 20:00)" in m for lv, m in logs.lines))
+finally:
+    oh.main_host, oh.split, nf.PROVIDERS[:] = saved[0], saved[1], saved[2]
+
+src = (ROOT / "src/services/scheduler.py").read_text(encoding="utf-8")
+check("the scheduler probes every 30 s, off the event loop",
+      'id="ollama_watch"' in src and "await asyncio.to_thread(host_watch.check)" in src)
+
+check.done()

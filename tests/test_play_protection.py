@@ -1,0 +1,83 @@
+"""Music deletion: listening-depth protection + spoken-word form guard.
+
+Two evaluation gaps let a heavily played spoken-word artist
+be pitched for deletion although the data was correct:
+(a) del_score had no listening term, so the artist ranked on pure
+taste-vector mismatch against the user's music centroids; (b) nothing
+told judge/pitcher that a spoken-word artist must not be measured with
+music metrics, so the pitch called dense spoken-word material "background noise".
+
+    python tests/test_play_protection.py
+"""
+from _harness import check  # noqa: I001 - first: temp stores
+
+from pathlib import Path
+
+
+from src.services.recommendations_engine import (
+    _play_protection, _is_spoken_word, _get_vocab_guideline)
+
+# ── _play_protection curve ───────────────────────────────────────────────────
+
+check("0 plays -> no protection", _play_protection(0) == 0.0)
+check("1-2 plays -> still 0 (a single old play stays a CUT signal)",
+      _play_protection(1) == 0.0 and _play_protection(2) == 0.0)
+check("3 plays -> small protection", 0.0 < _play_protection(3) < 10.0)
+check("30 plays -> meaningful protection", 15.0 < _play_protection(30) < 25.0)
+check("200 plays -> capped 30",
+      _play_protection(200) == 30.0)
+check("monotonic non-decreasing",
+      all(_play_protection(a) <= _play_protection(b)
+          for a, b in [(3, 5), (5, 20), (20, 100), (100, 5000)]))
+check("cap holds at absurd counts", _play_protection(10**6) == 30.0)
+
+# ── spoken-word detection ────────────────────────────────────────────────────
+
+check("kabarett/cabaret/audiobook detected",
+      _is_spoken_word("kabarett, german")
+      and _is_spoken_word("comedy, cabaret, german")
+      and _is_spoken_word("german audiobook reader"))
+check("plain music genres do NOT trigger",
+      not _is_spoken_word("ambient, electronic")
+      and not _is_spoken_word("comedy")     # musical comedy stays music
+      and not _is_spoken_word("shoegaze, indie rock"))
+check("spoken-word vocab guideline is selected for cabaret music",
+      "LANGUAGE performer" in _get_vocab_guideline("music", "comedy, cabaret, german"))
+check("plain music keeps the music guideline",
+      "NOT the audio" in _get_vocab_guideline("music", "ambient"))
+
+# ── wiring ───────────────────────────────────────────────────────────────────
+
+root = Path(__file__).resolve().parents[1]
+re_src = (root / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
+check("del_score subtracts the protection",
+      "+ drop_penalty - play_prot" in re_src)
+check("plays come from ONE grouped watch_history query (name + mbid maps)",
+      "_plays_by_name" in re_src and "_plays_by_mbid" in re_src
+      and "group_by(_f.lower(_W.series_title)" in re_src)
+check("protected artists are logged with counts",
+      "listening-depth protection on" in re_src)
+
+# ── skips are not listening depth ───────────────────────────────────────────
+# A large share of Spotify rows are tracks the user abandoned. Counting them
+# as plays handed protection to artists they demonstrably keep skipping:
+# an artist with mostly skipped rows could draw protection from skips alone.
+# Heavy rotation is unaffected either
+# way — log1p caps at 30 from ~148 plays on.
+from src.services.recommendations_engine import REAL_LISTEN_MS
+
+check("a real listen threshold exists and mirrors the importer's 2-minute rule",
+      REAL_LISTEN_MS == 120_000)
+check("the play map counts completed plays OR substantial ones, not every row",
+      "_or(_W.completed == True" in re_src
+      and "_W.view_offset_ms >= REAL_LISTEN_MS" in re_src)
+check("...and still scopes to this user's music",
+      "_W.media_type == \"music\"" in re_src and "_W.user_id == user_id" in re_src)
+
+pl = (root / "src/services/pillars.py").read_text(encoding="utf-8")
+check("judge evidence carries the FORM guard for spoken-word music",
+      "FORM: spoken-word / cabaret" in pl and "+ form_line" in pl)
+check("form guard also reads ENRICHED genres (lidarr genres are often empty)",
+      "_get_cached_rating(item, category, strict=True)" in pl)
+
+check.done()

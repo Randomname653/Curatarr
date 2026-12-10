@@ -1,0 +1,60 @@
+name: tests
+
+# On main the battery runs once per push, started by changelog.yml when it
+# is done: on the commit main ends on (its CHANGELOG commit, or the merge
+# itself when that added no line). A run on the push as well would test the
+# same code twice.
+#
+# GitHub keeps a dispatched run's check off the commit's check mark (the
+# commit list shows nothing for it), so a dispatched run also reports its
+# result as a commit status, which the check mark does count.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write             # the dispatched run's commit status
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DISPATCHED: ${{ github.event_name == 'workflow_dispatch' }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Status on main's commit - running
+        if: ${{ env.DISPATCHED == 'true' }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA"
+          -f state=pending -f context=tests -f target_url="$RUN_URL"
+          -f description="Test battery running" --silent
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        # The hash-pinned universal lock (src/deps_lock.py --compile): every
+        # file pip downloads must match a sha256 written in the repo.
+        run: pip install --require-hashes -r lock/requirements.txt
+      - name: Compile check
+        run: python -m compileall -q src tests
+      - name: Test battery
+        run: python tests/run_all.py
+      - name: Status on main's commit - result
+        if: ${{ always() && env.DISPATCHED == 'true' }}
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          case "$OUTCOME" in
+            success) state=success; text="Test battery passed" ;;
+            failure) state=failure; text="Test battery failed" ;;
+            *)       state=error;   text="Test battery $OUTCOME" ;;
+          esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state="$state" -f context=tests -f target_url="$RUN_URL" \
+            -f description="$text" --silent

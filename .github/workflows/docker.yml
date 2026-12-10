@@ -1,0 +1,114 @@
+name: docker
+
+# Builds the container image on every PR and push, starts it and waits for
+# the app to answer (a first-run instance: no .env, no data). Two tracks:
+# - a push to main publishes ghcr.io/randomname653/curatarr:main (+ :sha-<commit>):
+#   every merge, for whoever wants it first;
+# - a release tag vX.Y.Z (docs/RELEASING.md) publishes :X.Y.Z, the fixed tag a
+#   TrueNAS catalog app pins (deploy/truenas/catalog), and moves :latest, so
+#   :latest is always a release. The tag must match VERSION in src/config.py.
+# The image carries its track (CURATARR_BUILD_TRACK) for the update check.
+# Plain docker CLI on the runner: no third-party actions to pin or trust.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # GHCR push, used on main only (PRs never log in)
+    env:
+      IMAGE: ghcr.io/randomname653/curatarr
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # history and tags: the build number counts commits since the last release
+
+      - name: Build
+        run: |
+          track=main
+          case "$GITHUB_REF" in refs/tags/v*) track=release ;; esac
+          # "1.3.0+47": the newest vX.Y.Z before this commit plus the commits
+          # since (git describe: v1.3.0-47-g<sha>); on the tag itself "1.3.0".
+          desc=$(git describe --tags --long --match 'v[0-9]*' --exclude '*-*' 2>/dev/null || true)
+          label=""
+          if [ -n "$desc" ]; then
+            rest="${desc%-g*}"; n="${rest##*-}"; base="${rest%-*}"; base="${base#v}"
+            label="$base"
+            if [ "$n" != "0" ]; then label="$base+$n"; fi
+          fi
+          echo "build number: ${label:-none}"
+          docker build --pull -t curatarr:ci \
+            --build-arg CURATARR_BUILD_SHA="$GITHUB_SHA" \
+            --build-arg CURATARR_BUILD_TRACK="$track" \
+            --build-arg CURATARR_BUILD_VERSION="$label" \
+            --build-arg CURATARR_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
+
+      - name: Smoke test (starts, answers, runs as the apps user)
+        run: |
+          docker run -d --name curatarr -p 8000:8000 curatarr:ci
+          for i in $(seq 1 45); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/ || true)
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+          docker logs curatarr | tail -n 40
+          test "$code" = "200"
+          test "$(docker exec curatarr id -u)" = "568"
+          test "$(docker exec curatarr printenv CURATARR_ENV_FILE)" = "/app/data/.env"
+          test "$(docker exec curatarr printenv CURATARR_BUILD_SHA)" = "$GITHUB_SHA"
+          case "$GITHUB_REF" in
+            refs/tags/v*) test "$(docker exec curatarr printenv CURATARR_BUILD_TRACK)" = "release" ;;
+            *)            test "$(docker exec curatarr printenv CURATARR_BUILD_TRACK)" = "main" ;;
+          esac
+          # the build number: X.Y.Z or X.Y.Z+N
+          docker exec curatarr printenv CURATARR_BUILD_VERSION | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(\+[0-9]+)?$'
+          # The users' own clocks (services/user_time) need the zone database
+          # in the image: without it every zone would fall back to UTC.
+          docker exec curatarr python -c "from zoneinfo import ZoneInfo; ZoneInfo('Europe/Berlin'); ZoneInfo('America/New_York')"
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/setup/status)
+          echo "setup status: $code"; test "$code" = "200"
+
+      - name: Release tag matches the code's version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}   # via env, never interpolated into the script
+        run: |
+          version=$(docker run --rm curatarr:ci python -c "from src.config import Settings; print(Settings.model_fields['VERSION'].default)")
+          echo "tag $TAG, code $version"
+          test "$TAG" = "v$version"
+          echo "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+
+      - name: Publish release tag to GHCR
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker tag curatarr:ci "$IMAGE:${TAG#v}"
+          docker tag curatarr:ci "$IMAGE:latest"
+          docker push "$IMAGE:${TAG#v}"
+          docker push "$IMAGE:latest"
+
+      - name: Publish main to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}   # via env, never interpolated into the script
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          short="${GITHUB_SHA::7}"
+          docker tag curatarr:ci "$IMAGE:main"
+          docker tag curatarr:ci "$IMAGE:sha-$short"
+          docker push "$IMAGE:main"
+          docker push "$IMAGE:sha-$short"

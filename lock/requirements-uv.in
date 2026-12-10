@@ -1,0 +1,5 @@
+# Input for lock/requirements-uv.txt (python -m src.deps_lock --compile):
+# the weekly deps-refresh workflow installs the compiled, hash-pinned file
+# with --require-hashes and runs `python -m src.deps_lock --refresh` with it.
+# The refresh moves this pin like every other one.
+uv==0.13.13

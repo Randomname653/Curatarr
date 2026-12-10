@@ -1,0 +1,88 @@
+"""OMDb has a daily budget: calls are counted per UTC day, the request is
+skipped once the budget is spent (transient, nothing stamped), and OMDb's
+own "Request limit reached!" marks the day spent at once.
+
+    python tests/test_omdb_quota.py
+"""
+from _harness import check  # noqa: I001 - first: temp stores
+
+import asyncio
+import pathlib
+import types
+
+_ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+import src.services.app_state as app_state  # noqa: E402
+import src.services.media_enricher as me  # noqa: E402
+from src.config import settings  # noqa: E402
+
+
+from _checks import real_state  # noqa: E402
+state = real_state()          # the real app_state table, not a dict
+
+answers = {"body": {"Response": "True", "Title": "Film G", "Type": "movie", "Year": "2005",
+                    "Ratings": [], "imdbID": "tt0000009"}}
+requests: list = []
+
+
+class _Resp:
+    status_code = 200
+
+    def json(self):
+        return answers["body"]
+
+
+class _Client:
+    def __init__(self, *a, **kw):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def get(self, url, params=None, **kw):
+        requests.append(params.get("i"))
+        return _Resp()
+
+
+real_client, real_key, real_limit = me.httpx.AsyncClient, settings.OMDB_API_KEY, settings.OMDB_DAILY_LIMIT
+me.httpx.AsyncClient = _Client
+settings.OMDB_API_KEY = "test-key"
+settings.OMDB_DAILY_LIMIT = 3
+key = f"omdb_calls:{me._omdb_day()}"
+
+
+async def scenario():
+    r1 = await me.fetch_omdb_data("tt0000009")
+    check("a call under the budget is made and counted",
+          r1 and r1.get("title") == "Film G" and state.get(key) == "1" and requests == ["tt0000009"])
+    check("the day key is the UTC date", key.split(":", 1)[1].count("-") == 2 and me.omdb_quota_left() == 2)
+
+    answers["body"] = {"Response": "False", "Error": "Movie not found!"}
+    r2 = await me.fetch_omdb_data("tt0000001")
+    check("a definitive miss still costs a call and stays definitive", r2 == {} and state.get(key) == "2")
+
+    answers["body"] = {"Response": "False", "Error": "Request limit reached!"}
+    r3 = await me.fetch_omdb_data("tt0000002")
+    check("OMDb's limit answer is transient and marks the day spent",
+          r3 is None and int(state.get(key)) >= settings.OMDB_DAILY_LIMIT and me.omdb_quota_left() <= 0)
+
+    n = len(requests)
+    r4 = await me.fetch_omdb_data("tt0000003")
+    check("at the budget no request goes out and the answer is transient (nothing stamped)",
+          r4 is None and len(requests) == n)
+
+    settings.OMDB_DAILY_LIMIT = 0
+    answers["body"] = {"Response": "True", "Title": "Unbudgeted", "Type": "movie", "Year": "2000", "Ratings": []}
+    r5 = await me.fetch_omdb_data("tt0000004")
+    check("limit 0 = no budget", r5 and r5.get("title") == "Unbudgeted" and len(requests) == n + 1)
+
+
+try:
+    asyncio.run(scenario())
+finally:
+    me.httpx.AsyncClient, settings.OMDB_API_KEY, settings.OMDB_DAILY_LIMIT = real_client, real_key, real_limit
+
+check.done()

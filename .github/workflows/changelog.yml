@@ -1,0 +1,65 @@
+name: changelog
+
+# CHANGELOG.md's `## Unreleased` lines are written here, after the merge,
+# not inside the pull requests. Two open PRs that both appended a line
+# always conflicted on the second merge, and GitHub ignores merge=union.
+#
+# A PR's line is the `## Changelog` section of its description (the PR
+# template has it); without one, its title. src/changelog.py appends a line
+# per PR merged by this push, in merge order, with its number, and skips a
+# PR already listed. The commit below is made with GITHUB_TOKEN, so it
+# starts no other workflow, this one included; its subject is neither a
+# merge nor "Title (#N)", so the in-app update list never reads it.
+#
+# The test battery for main is started here, last (tests.yml has no push
+# trigger): once per push, on the commit main ends on, so that commit -
+# the one GitHub shows first - carries the check mark. A dispatch is the
+# one start GITHUB_TOKEN may make.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: changelog
+  cancel-in-progress: false
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write             # one commit to main
+      pull-requests: read         # the PR's description
+      actions: write              # start tests.yml on main
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BEFORE: ${{ github.event.before }}
+      AFTER: ${{ github.event.after }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main               # the newest main, not the pushed commit
+          fetch-depth: 0          # the push's range
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Lines for the merged pull requests
+        run: python -m src.changelog --range "$BEFORE..$AFTER"
+      - name: Commit to main
+        run: |
+          if git diff --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "CHANGELOG: Unreleased lines from merged pull requests"
+          for attempt in 1 2 3; do
+            if git push -q origin HEAD:main; then exit 0; fi
+            git pull -q --rebase origin main
+          done
+          exit 1
+      - name: Test battery on main's newest commit
+        # Also when the commit above failed: main still wants its tests.
+        if: ${{ !cancelled() }}
+        run: gh workflow run tests.yml --ref main --repo "$GITHUB_REPOSITORY"

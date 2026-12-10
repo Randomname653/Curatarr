@@ -1,0 +1,49 @@
+{
+ "MediaContainer": {
+  "size": 1,
+  "Metadata": [
+   {
+    "ratingKey": "1001",
+    "key": "/library/metadata/1001",
+    "type": "movie",
+    "title": "Film A",
+    "year": 2004,
+    "librarySectionID": 1,
+    "addedAt": 1709373600,
+    "duration": 7200000,
+    "Guid": [
+     {
+      "id": "imdb://tt0000001"
+     },
+     {
+      "id": "tmdb://700001"
+     },
+     {
+      "id": "tvdb://1002"
+     }
+    ],
+    "Genre": [
+     {
+      "tag": "Drama"
+     },
+     {
+      "tag": "Mystery"
+     }
+    ],
+    "Media": [
+     {
+      "id": 1,
+      "videoResolution": "1080",
+      "Part": [
+       {
+        "id": 1,
+        "file": "/data/media/movies/Film A (2004)/Film A (2004).mkv",
+        "size": 5242880000
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

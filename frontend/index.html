@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- viewport-fit=cover: the app draws under the notch / home indicator and
+     pads itself with env(safe-area-inset-*); resizes-content: the on-screen
+     keyboard shrinks the layout (chat input stays in view) instead of
+     overlaying it. -->
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Curatarr</title>
+<!-- Installable app (PWA): manifest + service worker (js/mobile.js registers
+     /sw.js). theme-color is the topbar surface, so the status bar blends in.
+     use-credentials: browsers fetch the manifest WITHOUT cookies otherwise,
+     and behind Cloudflare Access that answers with the login page - the
+     install fell back to a letter "C" instead of the icon. -->
+<link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
+<meta name="theme-color" content="#21252e">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Curatarr">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<!-- Favicon: the brand mark (assets/brand, rendered by scripts/make_icon.py). -->
+<link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
+<!-- Pass 97: marked.js is bundled locally so the UI loads with zero
+     third-party requests. The previous ``cdn.jsdelivr.net`` reference
+     leaked our IP + User-Agent + a Referer hint to jsDelivr on every
+     page load and broke the README's "works fully offline" promise. -->
+<script src="/vendor/marked.min.js"></script>
+<!-- DOMPurify: marked passes raw HTML through by design, and the chat sink
+     renders LLM output via innerHTML. The curator echoes text from TMDB/
+     Wikipedia metadata, so every parse goes through sanitize() first. -->
+<script src="/vendor/purify.min.js"></script>
+<link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+
+<!-- SETUP OVERLAY -->
+<div id="setup-overlay">
+  <div id="setup-box" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+    <div class="setup-header">
+      <div id="setup-logo" class="setup-logo"></div>
+      <h1 class="sr-only" id="setup-title" data-i18n="setup.view.title">Curatarr setup</h1>
+      <p data-i18n="setup.view.lead">A few minutes, and Curatarr knows your library.</p>
+    </div>
+    <div class="setup-steps" id="setup-steps"></div>
+    <div class="setup-body" id="setup-body"></div>
+    <div class="setup-nav">
+      <button class="invisible btn btn-secondary" id="setup-back" data-action="setupNav" data-args='[-1]' data-i18n="setup.view.back">← Back</button>
+      <span class="fs-12 t3" id="setup-step-label"></span>
+      <button class="btn btn-primary" id="setup-next" data-action="setupNav" data-args='[1]' data-i18n="setup.view.next">Next →</button>
+    </div>
+  </div>
+</div>
+
+<!-- Brand pieces drawn by script, cloned and never shown here: the mark
+     (shutdown screen), the classic wordmark (Settings -> This device ->
+     App icon) and the classic mark (the chat's thinking badge under Classic). -->
+<template id="brand-mark"><svg class="brand-logo" viewBox="322.6 293.6 1413.0 1413.0" role="img" aria-label="Curatarr"><g class="brand-arcs"><path class="brand-c brand-seg brand-seg-4" d="M952.411,1428.538c-143.474,75.464-290.294,114.548-338.135,126.109 c-168.662-126.306-277.774-327.731-277.774-554.638c0-112.482,26.811-218.717,74.406-312.628c0,0,0,0.024,0.025,0.098 C413.047,695.546,543.117,1181.338,952.411,1428.538z"/><path class="brand-c brand-seg brand-seg-3" d="M1662.892,1279.432c-46.11,104.457-117.29,195.363-205.906,265.106 c-26.126,20.557-53.767,39.283-82.722,55.978c-101.628,58.538-219.513,92.029-345.223,92.029 c-120.254,0-233.345-30.65-331.896-84.563c101.785-21.803,233.333-67.183,379.443-159.582 c25.609-16.189,51.679-33.828,78.107-53.048c77.433-56.293,157.999-126.069,239.632-212.518 c68.497,30.875,144.358,59.56,228.326,84.888C1635.869,1271.707,1649.274,1275.614,1662.892,1279.432z"/><path class="brand-c brand-seg brand-seg-2" d="M1319.213,422.251c-75.063,38.353-148.71,86.443-219.985,143.577 c18.485,12.169,37.186,25.084,56.075,38.821c77.433,56.293,157.999,126.07,239.632,212.519 c68.496-30.875,144.358-59.56,228.326-84.888c13.214-3.985,26.62-7.892,40.238-11.71 c-46.11-104.457-117.29-195.363-205.905-265.106c-26.126-20.557-53.767-39.283-82.722-55.978c-1.748-1.007-3.512-1.988-5.27-2.98 L1319.213,422.251z"/><path class="brand-c brand-seg brand-seg-1" d="M1285.627,356.551c0,0-0.025,0-0.049,0.024c-5.042,1.427-323.402,93.445-669.925,569.79 C540.19,817.168,481.575,693.037,456.683,609.973c24.573-35.985,52.466-69.56,83.212-100.233 c125.297-125.002,298.19-202.286,489.136-202.286C1119.695,307.454,1206.277,324.869,1285.627,356.551z"/></g><g class="brand-sparkle"><path class="brand-diamond" d="M1029.039,788.161C903.646,876.283,817.2,1000,817.2,1000s45.417,95.667,211.839,211.839 C1195.462,1095.668,1240.878,1000,1240.878,1000S1154.432,876.283,1029.039,788.161z"/></g></svg></template>
+<template id="brand-logo-classic"><svg class="brand-logo" viewBox="201.3 804.2 1597.9 391.8" role="img" aria-label="Curatarr"><path class="brand-c" d="M814.227,1095.427c-15.009,7.267-34.606,10.898-58.791,10.898 c-31.546,0-56.353-9.271-74.42-27.818c-18.067-18.545-27.102-43.255-27.102-74.134c0-32.884,10.156-59.555,30.472-80.013 c20.312-20.455,46.674-30.686,79.08-30.686c20.075,0,36.995,2.534,50.761,7.6v44.595c-13.766-8.22-29.444-12.331-47.032-12.331 c-19.312,0-34.894,6.071-46.746,18.21c-11.854,12.142-17.78,28.585-17.78,49.327c0,19.885,5.592,35.729,16.776,47.534 c11.185,11.808,26.241,17.709,45.169,17.709c18.067,0,34.604-4.396,49.613-13.191V1095.427z"/><path class="brand-c" d="M985.15,1102.74h-45.17v-22.369h-0.717c-11.184,17.304-26.146,25.954-44.881,25.954 c-34.033,0-51.047-20.6-51.047-61.802v-88.616h45.168v84.601c0,20.745,8.221,31.116,24.662,31.116 c8.125,0,14.627-2.843,19.502-8.531c4.875-5.687,7.312-13.407,7.312-23.158v-84.027h45.17V1102.74z"/><path class="brand-c" d="M1119.078,996.773c-5.449-2.962-11.808-4.445-19.071-4.445c-9.848,0-17.543,3.609-23.086,10.826 c-5.546,7.219-8.317,17.041-8.317,29.467v70.119h-45.312V955.907h45.312v27.244h0.574c7.169-19.882,20.074-29.825,38.716-29.825 c4.778,0,8.507,0.573,11.185,1.721V996.773z"/><path class="brand-c" d="M1262.326,1102.74h-42.874v-21.079h-0.574c-9.847,16.443-24.426,24.664-43.734,24.664 c-14.245,0-25.452-4.037-33.625-12.117c-8.174-8.076-12.26-18.855-12.26-32.335c0-28.485,16.87-44.929,50.617-49.326 l39.862-5.306c0-16.06-8.699-24.09-26.097-24.09c-17.494,0-34.128,5.211-49.9,15.63v-34.128 c6.309-3.248,14.935-6.116,25.882-8.604c10.945-2.484,20.911-3.728,29.897-3.728c41.87,0,62.806,20.888,62.806,62.662V1102.74z M1219.738,1043.089v-9.894l-26.671,3.441c-14.722,1.913-22.082,8.557-22.082,19.932c0,5.162,1.792,9.392,5.377,12.689 c3.585,3.299,8.436,4.947,14.555,4.947c8.507,0,15.437-2.939,20.792-8.818 C1217.062,1059.508,1219.738,1052.076,1219.738,1043.089z"/><path class="brand-c" d="M1386.935,1101.02c-6.692,3.535-16.777,5.306-30.256,5.306c-31.93,0-47.893-16.584-47.893-49.757 v-67.251h-23.804v-33.41h23.804v-31.69l45.168-12.905v44.596h32.98v33.41h-32.98v59.364c0,15.296,6.069,22.942,18.211,22.942 c4.779,0,9.701-1.385,14.77-4.158V1101.02z"/><path class="brand-c" d="M1534.628,1102.74h-42.874v-21.079h-0.574c-9.847,16.443-24.426,24.664-43.734,24.664 c-14.245,0-25.452-4.037-33.625-12.117c-8.174-8.076-12.26-18.855-12.26-32.335c0-28.485,16.87-44.929,50.617-49.326 l39.862-5.306c0-16.06-8.699-24.09-26.097-24.09c-17.494,0-34.128,5.211-49.9,15.63v-34.128 c6.309-3.248,14.935-6.116,25.882-8.604c10.945-2.484,20.911-3.728,29.897-3.728c41.87,0,62.806,20.888,62.806,62.662V1102.74z M1492.04,1043.089v-9.894l-26.671,3.441c-14.722,1.913-22.082,8.557-22.082,19.932c0,5.162,1.792,9.392,5.377,12.689 c3.585,3.299,8.436,4.947,14.555,4.947c8.507,0,15.437-2.939,20.792-8.818C1489.363,1059.508,1492.04,1052.076,1492.04,1043.089z "/><path class="brand-c" d="M1666.263,996.773c-5.449-2.962-11.808-4.445-19.071-4.445c-9.848,0-17.543,3.609-23.086,10.826 c-5.546,7.219-8.317,17.041-8.317,29.467v70.119h-45.312V955.907h45.312v27.244h0.574c7.169-19.882,20.074-29.825,38.716-29.825 c4.778,0,8.507,0.573,11.185,1.721V996.773z"/><path class="brand-c" d="M1783.127,996.773c-5.449-2.962-11.808-4.445-19.071-4.445c-9.848,0-17.543,3.609-23.086,10.826 c-5.546,7.219-8.317,17.041-8.317,29.467v70.119h-45.312V955.907h45.312v27.244h0.574c7.169-19.882,20.074-29.825,38.716-29.825 c4.778,0,8.507,0.573,11.185,1.721V996.773z"/><rect x="373.347" y="978.119" transform="matrix(-0.7071 0.7071 -0.7071 -0.7071 1381.8011 1427.6377)" class="brand-spark" width="43.761" height="43.761"/><path class="brand-c" d="M514.697,863.634l-34.148,34.148c-22.757-18.627-51.846-29.796-83.548-29.796 c-31.702,0-60.791,11.169-83.543,29.796l-34.148-34.148c31.572-27.273,72.706-43.762,117.691-43.762 C441.991,819.872,483.13,836.366,514.697,863.634z"/><path class="brand-c" d="M264.988,1000c0,31.693,11.174,60.786,29.796,83.543l-34.148,34.148 c-27.268-31.572-43.762-72.706-43.762-117.691c0-44.99,16.494-86.119,43.767-117.691l34.143,34.148 C276.162,939.214,264.988,968.302,264.988,1000z"/><path class="brand-c" d="M577.134,1000c0,44.985-16.494,86.119-43.762,117.691l-34.148-34.148 c18.622-22.757,29.791-51.85,29.791-83.543c0-31.702-11.169-60.791-29.791-83.548l34.143-34.143 C560.641,913.881,577.134,955.01,577.134,1000z"/><path class="brand-c" d="M514.697,1136.366c-31.568,27.268-72.706,43.762-117.696,43.762 c-44.985,0-86.119-16.489-117.691-43.762l34.148-34.148c22.753,18.622,51.841,29.791,83.543,29.791 c31.697,0,60.786-11.169,83.543-29.791L514.697,1136.366z"/><path class="brand-body" d="M422.912,1044.581c-7.611,4.434-16.465,6.976-25.911,6.976c-9.446,0-18.294-2.542-25.906-6.976 c-7.727-4.496-14.178-10.948-18.675-18.675c-4.434-7.611-6.976-16.46-6.976-25.906c0-9.441,2.542-18.294,6.976-25.906 c4.497-7.727,10.943-14.173,18.67-18.68c7.611-4.434,16.465-6.971,25.911-6.971c9.446,0,18.299,2.537,25.911,6.971l12.691-12.686 l26.354-26.354c-17.933-13.952-40.474-22.261-64.955-22.261c-24.481,0-47.022,8.31-64.955,22.257 c-6.971,5.426-13.249,11.704-18.675,18.675c-13.947,17.933-22.257,40.474-22.257,64.955c0,24.481,8.31,47.022,22.257,64.955 c5.426,6.971,11.704,13.249,18.675,18.675c17.933,13.947,40.474,22.257,64.955,22.257c24.481,0,47.022-8.31,64.955-22.257 l-26.354-26.358L422.912,1044.581z"/></svg></template>
+<template id="brand-ring"><svg class="brand-ring-mark" viewBox="266.7 256.3 1466.9 1466.9" aria-hidden="true"><g class="brand-sparkle"><rect x="905.579" y="902.283" transform="matrix(-0.7071 0.7071 -0.7071 -0.7071 2394.7642 987.283)" class="brand-diamond" width="174.66" height="174.66"/></g><path class="brand-ring brand-ring-1 brand-seg brand-seg-1" d="M1469.745,445.345l-136.293,136.294c-90.83-74.344-206.929-118.923-333.461-118.923 c-126.532,0-242.631,44.58-333.442,118.923L530.255,445.345c126.013-108.854,290.188-174.666,469.735-174.666 C1179.557,270.679,1343.751,336.51,1469.745,445.345z"/><path class="brand-ring brand-ring-4 brand-seg brand-seg-4" d="M473.09,989.616c0,126.494,44.599,242.612,118.923,333.442L455.72,1459.352 c-108.835-126.013-174.667-290.188-174.667-469.735c0-179.566,65.831-343.722,174.686-469.735l136.274,136.294 C517.689,747.005,473.09,863.104,473.09,989.616z"/><path class="brand-ring brand-ring-2 brand-seg brand-seg-2" d="M1718.947,989.616c0,179.547-65.831,343.722-174.666,469.735l-136.294-136.293 c74.324-90.83,118.904-206.948,118.904-333.442c0-126.532-44.579-242.631-118.904-333.461l136.274-136.274 C1653.116,645.895,1718.947,810.05,1718.947,989.616z"/><path class="brand-ring brand-ring-3 brand-seg brand-seg-3" d="M1469.745,1533.887c-125.994,108.835-290.188,174.667-469.754,174.667 c-179.547,0-343.722-65.812-469.735-174.667l136.294-136.293c90.811,74.324,206.909,118.904,333.442,118.904 c126.513,0,242.611-44.58,333.442-118.904L1469.745,1533.887z"/><path class="brand-body" d="M1103.407,1167.549c-30.379,17.697-65.716,27.843-103.416,27.843 c-37.701,0-73.018-10.146-103.397-27.843c-30.841-17.947-56.589-43.695-74.536-74.536 c-17.697-30.379-27.843-65.697-27.843-103.397c0-37.681,10.146-73.018,27.843-103.397c17.947-30.841,43.676-56.57,74.517-74.555 c30.379-17.697,65.716-27.824,103.416-27.824c37.7,0,73.037,10.126,103.416,27.824l50.651-50.632l105.184-105.184 c-71.577-55.686-161.542-88.851-259.252-88.851c-97.71,0-187.675,33.166-259.252,88.832 c-27.824,21.656-52.88,46.712-74.536,74.536c-55.666,71.577-88.832,161.542-88.832,259.252c0,97.71,33.165,187.675,88.832,259.252 c21.656,27.824,46.712,52.88,74.536,74.535c71.577,55.667,161.542,88.832,259.252,88.832c97.709,0,187.675-33.165,259.252-88.832 l-105.184-105.203L1103.407,1167.549z"/></svg></template>
+
+<!-- AUTH OVERLAY -->
+<div id="auth-overlay" class="hidden">
+  <div class="logo-big" data-brand-slot><svg class="brand-logo brand-logo-big" viewBox="201.3 804.4 1597.9 391.6" role="img" aria-label="Curatarr"><path class="brand-c" d="M808.885,1095.953c-15.091,7.307-34.797,10.958-59.115,10.958c-31.72,0-56.663-9.323-74.83-27.972 c-18.167-18.647-27.251-43.493-27.251-74.543c0-33.065,10.212-59.883,30.64-80.454c20.424-20.568,46.931-30.855,79.516-30.855 c20.186,0,37.199,2.548,51.041,7.641v44.841c-13.841-8.265-29.607-12.399-47.292-12.399c-19.418,0-35.086,6.105-47.004,18.31 c-11.92,12.209-17.878,28.743-17.878,49.599c0,19.994,5.623,35.926,16.869,47.796c11.246,11.873,26.386,17.807,45.418,17.807 c18.167,0,34.795-4.42,49.887-13.264V1095.953z"/><path class="brand-c" d="M980.751,1103.307h-45.419v-22.492h-0.721c-11.245,17.399-26.291,26.097-45.128,26.097 c-34.221,0-51.328-20.713-51.328-62.142v-89.105h45.417v85.067c0,20.859,8.266,31.288,24.798,31.288 c8.17,0,14.708-2.859,19.609-8.578c4.902-5.718,7.353-13.481,7.353-23.286v-84.491h45.419V1103.307z"/><path class="brand-c" d="M1115.417,996.756c-5.479-2.978-11.873-4.47-19.177-4.47c-9.902,0-17.64,3.629-23.213,10.886 c-5.577,7.259-8.363,17.135-8.363,29.629v70.506h-45.561V955.664h45.561v27.394h0.577c7.208-19.991,20.185-29.99,38.929-29.99 c4.805,0,8.554,0.576,11.246,1.73V996.756z"/><path class="brand-c" d="M1259.455,1103.307h-43.11v-21.195h-0.577c-9.901,16.534-24.56,24.8-43.975,24.8 c-14.324,0-25.593-4.059-33.81-12.184c-8.219-8.121-12.327-18.959-12.327-32.513c0-28.642,16.963-45.176,50.896-49.598 l40.082-5.335c0-16.148-8.747-24.223-26.241-24.223c-17.591,0-34.316,5.24-50.176,15.716v-34.316 c6.343-3.266,15.017-6.15,26.025-8.651c11.006-2.498,21.026-3.748,30.062-3.748c42.101,0,63.152,21.003,63.152,63.008V1103.307z M1216.632,1043.326v-9.948l-26.818,3.46c-14.803,1.924-22.204,8.604-22.204,20.042c0,5.191,1.802,9.443,5.407,12.759 c3.605,3.317,8.482,4.974,14.635,4.974c8.554,0,15.522-2.956,20.907-8.867 C1213.941,1059.836,1216.632,1052.363,1216.632,1043.326z"/><path class="brand-c" d="M1384.75,1101.576c-6.729,3.555-16.87,5.335-30.423,5.335c-32.106,0-48.157-16.675-48.157-50.031 v-67.622h-23.935v-33.594h23.935v-31.865l45.417-12.976v44.842h33.162v33.594h-33.162v59.692c0,15.38,6.103,23.069,18.311,23.069 c4.806,0,9.755-1.392,14.851-4.181V1101.576z"/><path class="brand-c" d="M1533.258,1103.307h-43.11v-21.195h-0.577c-9.901,16.534-24.56,24.8-43.975,24.8 c-14.324,0-25.592-4.059-33.81-12.184c-8.219-8.121-12.327-18.959-12.327-32.513c0-28.642,16.963-45.176,50.896-49.598 l40.082-5.335c0-16.148-8.747-24.223-26.24-24.223c-17.591,0-34.316,5.24-50.176,15.716v-34.316 c6.343-3.266,15.017-6.15,26.025-8.651c11.006-2.498,21.026-3.748,30.062-3.748c42.101,0,63.152,21.003,63.152,63.008V1103.307z M1490.435,1043.326v-9.948l-26.818,3.46c-14.803,1.924-22.204,8.604-22.204,20.042c0,5.191,1.802,9.443,5.407,12.759 c3.605,3.317,8.482,4.974,14.635,4.974c8.554,0,15.522-2.956,20.907-8.867 C1487.744,1059.836,1490.435,1052.363,1490.435,1043.326z"/><path class="brand-c" d="M1665.618,996.756c-5.479-2.978-11.873-4.47-19.177-4.47c-9.902,0-17.64,3.629-23.213,10.886 c-5.577,7.259-8.363,17.135-8.363,29.629v70.506h-45.561V955.664h45.561v27.394h0.577c7.208-19.991,20.185-29.99,38.929-29.99 c4.805,0,8.554,0.576,11.246,1.73V996.756z"/><path class="brand-c" d="M1783.127,996.756c-5.479-2.978-11.873-4.47-19.176-4.47c-9.902,0-17.64,3.629-23.213,10.886 c-5.577,7.259-8.363,17.135-8.363,29.629v70.506h-45.561V955.664h45.561v27.394h0.577c7.208-19.991,20.185-29.99,38.929-29.99 c4.805,0,8.554,0.576,11.246,1.73V996.756z"/><path class="brand-c" d="M376.99,1111.406c-37.299,19.618-75.467,29.779-87.905,32.784 c-43.847-32.836-72.213-85.2-72.213-144.188c0-29.242,6.97-56.859,19.343-81.273c0,0,0,0.006,0.006,0.025 C236.773,920.852,270.586,1047.142,376.99,1111.406z"/><path class="brand-c" d="M561.693,1072.644c-11.987,27.156-30.492,50.788-53.529,68.919 c-6.792,5.344-13.978,10.212-21.505,14.553c-26.42,15.218-57.066,23.925-89.747,23.925c-31.262,0-60.662-7.968-86.283-21.984 c26.461-5.668,60.659-17.465,98.643-41.486c6.658-4.209,13.435-8.794,20.305-13.791c20.13-14.634,41.075-32.774,62.297-55.248 c17.807,8.026,37.529,15.484,59.358,22.068C554.667,1070.635,558.152,1071.651,561.693,1072.644z"/><path class="brand-c" d="M472.347,849.803c-19.514,9.971-38.66,22.472-57.189,37.326 c4.806,3.164,9.667,6.521,14.578,10.092c20.13,14.634,41.075,32.774,62.297,55.248c17.807-8.026,37.529-15.484,59.358-22.068 c3.435-1.036,6.92-2.052,10.461-3.044c-11.987-27.156-30.492-50.788-53.529-68.919c-6.792-5.344-13.978-10.212-21.505-14.553 c-0.454-0.262-0.913-0.517-1.37-0.775L472.347,849.803z"/><path class="brand-c" d="M463.616,832.723c0,0-0.006,0-0.013,0.006c-1.311,0.371-84.074,24.293-174.159,148.128 c-19.618-28.388-34.856-60.658-41.327-82.252c6.388-9.355,13.639-18.083,21.632-26.057 c32.573-32.496,77.52-52.588,127.16-52.588C420.479,819.96,442.987,824.487,463.616,832.723z"/><path class="brand-diamond" d="M396.911,944.929C364.313,967.837,341.839,1000,341.839,1000s11.807,24.87,55.071,55.072 c43.265-30.201,55.071-55.072,55.071-55.072S429.509,967.837,396.911,944.929z"/></svg></div>
+  <p id="auth-tagline"></p>
+  <button class="pad-12-28 fs-14 btn btn-primary" id="plex-login-btn" data-action="startPlexLogin" data-i18n="auth.view.plex">Sign in with Plex</button>
+  <!-- Jellyfin installs (docs/JELLYFIN_DESIGN.md): Quick Connect first, the password as the fallback -->
+  <div hidden id="jf-login">
+    <button class="pad-12-28 fs-14 btn btn-primary" id="jf-qc-btn" data-action="startJellyfinQuickConnect" data-i18n="auth.view.quick_connect">Sign in with Quick Connect</button>
+    <div hidden id="jf-qc-box" class="pin-box">
+      <p class="fs-13 t2"><span data-i18n="auth.view.qc_pre">In any Jellyfin app you are signed in to, open</span> <strong data-i18n="auth.view.qc_path">Settings → Quick Connect</strong> <span data-i18n="auth.view.qc_post">and enter this code:</span></p>
+      <div class="pin-code" id="jf-qc-code">··· ···</div>
+      <small id="jf-qc-status"></small>
+    </div>
+    <form id="jf-pw-form" class="pin-box" data-on-submit="jellyfinPasswordLogin" data-args='["$event"]'>
+      <p class="fs-13 t2" id="jf-pw-intro" data-i18n="auth.jf_pw_intro_or">Or sign in with your Jellyfin name and password:</p>
+      <div class="form-group">
+        <label for="jf-user" data-i18n="auth.view.jf_user">Jellyfin user</label>
+        <input id="jf-user" type="text" autocomplete="username" required maxlength="256">
+      </div>
+      <div class="form-group">
+        <label for="jf-pass" data-i18n="auth.view.password">Password</label>
+        <input id="jf-pass" type="password" autocomplete="current-password" maxlength="1024">
+      </div>
+      <button class="btn btn-secondary" type="submit" id="jf-pw-btn" data-i18n="auth.view.sign_in">Sign in</button>
+    </form>
+  </div>
+  <div hidden id="pin-box">
+    <p class="fs-13 t2"><span data-i18n="auth.view.plex_go">Go to</span> <a href="https://plex.tv/link" target="_blank" rel="noopener noreferrer" class="t-amber">plex.tv/link</a> <span data-i18n="auth.view.qc_post">and enter this code:</span></p>
+    <div class="pin-code" id="pin-code">···· ····</div>
+    <button class="btn btn-secondary btn-sm" data-action="copyPlexCode" data-args='["$el"]' data-i18n="auth.view.copy_code">Copy code</button>
+    <small id="poll-status"></small>
+  </div>
+</div>
+
+<!-- PROACTIVE MESSAGES PANEL -->
+<div id="msg-panel" role="region" aria-label="Notifications" data-i18n-aria-label="top.notifications">
+  <div class="mp-header">
+    <span data-i18n="top.notifications">Notifications</span>
+    <button class="btn-plain" data-action="toggleMsgPanel" aria-label="Close notifications" data-i18n-aria-label="bell.close">×</button>
+  </div>
+  <div id="msg-list"><div id="msg-empty" data-i18n="bell.empty">No new notifications</div></div>
+</div>
+
+<!-- ONBOARDING OVERLAY -->
+<div id="onboarding-overlay" class="overlay-dim hidden">
+  <div class="dialog-box-520 dialog-shell" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <div class="box-head">
+      <div class="setup-logo ob-logo" id="ob-logo"></div>
+      <h1 class="setup-heading" id="onboarding-title"></h1>
+      <p class="fs-13 t2 mt-6 lh-15" id="onboarding-sub"></p>
+    </div>
+    <div class="pad-24-28" id="onboarding-body"></div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="topbar">
+  <button id="sb-hamburger" data-action="toggleMobileSidebar" title="Menu" data-i18n-title="top.menu" aria-label="Open menu" data-i18n-aria-label="top.open_menu">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+  </button>
+  <span id="logo" data-brand-slot><svg class="brand-logo" viewBox="201.3 804.4 1597.9 391.6" role="img" aria-label="Curatarr"><path class="brand-c" d="M808.885,1095.953c-15.091,7.307-34.797,10.958-59.115,10.958c-31.72,0-56.663-9.323-74.83-27.972 c-18.167-18.647-27.251-43.493-27.251-74.543c0-33.065,10.212-59.883,30.64-80.454c20.424-20.568,46.931-30.855,79.516-30.855 c20.186,0,37.199,2.548,51.041,7.641v44.841c-13.841-8.265-29.607-12.399-47.292-12.399c-19.418,0-35.086,6.105-47.004,18.31 c-11.92,12.209-17.878,28.743-17.878,49.599c0,19.994,5.623,35.926,16.869,47.796c11.246,11.873,26.386,17.807,45.418,17.807 c18.167,0,34.795-4.42,49.887-13.264V1095.953z"/><path class="brand-c" d="M980.751,1103.307h-45.419v-22.492h-0.721c-11.245,17.399-26.291,26.097-45.128,26.097 c-34.221,0-51.328-20.713-51.328-62.142v-89.105h45.417v85.067c0,20.859,8.266,31.288,24.798,31.288 c8.17,0,14.708-2.859,19.609-8.578c4.902-5.718,7.353-13.481,7.353-23.286v-84.491h45.419V1103.307z"/><path class="brand-c" d="M1115.417,996.756c-5.479-2.978-11.873-4.47-19.177-4.47c-9.902,0-17.64,3.629-23.213,10.886 c-5.577,7.259-8.363,17.135-8.363,29.629v70.506h-45.561V955.664h45.561v27.394h0.577c7.208-19.991,20.185-29.99,38.929-29.99 c4.805,0,8.554,0.576,11.246,1.73V996.756z"/><path class="brand-c" d="M1259.455,1103.307h-43.11v-21.195h-0.577c-9.901,16.534-24.56,24.8-43.975,24.8 c-14.324,0-25.593-4.059-33.81-12.184c-8.219-8.121-12.327-18.959-12.327-32.513c0-28.642,16.963-45.176,50.896-49.598 l40.082-5.335c0-16.148-8.747-24.223-26.241-24.223c-17.591,0-34.316,5.24-50.176,15.716v-34.316 c6.343-3.266,15.017-6.15,26.025-8.651c11.006-2.498,21.026-3.748,30.062-3.748c42.101,0,63.152,21.003,63.152,63.008V1103.307z M1216.632,1043.326v-9.948l-26.818,3.46c-14.803,1.924-22.204,8.604-22.204,20.042c0,5.191,1.802,9.443,5.407,12.759 c3.605,3.317,8.482,4.974,14.635,4.974c8.554,0,15.522-2.956,20.907-8.867 C1213.941,1059.836,1216.632,1052.363,1216.632,1043.326z"/><path class="brand-c" d="M1384.75,1101.576c-6.729,3.555-16.87,5.335-30.423,5.335c-32.106,0-48.157-16.675-48.157-50.031 v-67.622h-23.935v-33.594h23.935v-31.865l45.417-12.976v44.842h33.162v33.594h-33.162v59.692c0,15.38,6.103,23.069,18.311,23.069 c4.806,0,9.755-1.392,14.851-4.181V1101.576z"/><path class="brand-c" d="M1533.258,1103.307h-43.11v-21.195h-0.577c-9.901,16.534-24.56,24.8-43.975,24.8 c-14.324,0-25.592-4.059-33.81-12.184c-8.219-8.121-12.327-18.959-12.327-32.513c0-28.642,16.963-45.176,50.896-49.598 l40.082-5.335c0-16.148-8.747-24.223-26.24-24.223c-17.591,0-34.316,5.24-50.176,15.716v-34.316 c6.343-3.266,15.017-6.15,26.025-8.651c11.006-2.498,21.026-3.748,30.062-3.748c42.101,0,63.152,21.003,63.152,63.008V1103.307z M1490.435,1043.326v-9.948l-26.818,3.46c-14.803,1.924-22.204,8.604-22.204,20.042c0,5.191,1.802,9.443,5.407,12.759 c3.605,3.317,8.482,4.974,14.635,4.974c8.554,0,15.522-2.956,20.907-8.867 C1487.744,1059.836,1490.435,1052.363,1490.435,1043.326z"/><path class="brand-c" d="M1665.618,996.756c-5.479-2.978-11.873-4.47-19.177-4.47c-9.902,0-17.64,3.629-23.213,10.886 c-5.577,7.259-8.363,17.135-8.363,29.629v70.506h-45.561V955.664h45.561v27.394h0.577c7.208-19.991,20.185-29.99,38.929-29.99 c4.805,0,8.554,0.576,11.246,1.73V996.756z"/><path class="brand-c" d="M1783.127,996.756c-5.479-2.978-11.873-4.47-19.176-4.47c-9.902,0-17.64,3.629-23.213,10.886 c-5.577,7.259-8.363,17.135-8.363,29.629v70.506h-45.561V955.664h45.561v27.394h0.577c7.208-19.991,20.185-29.99,38.929-29.99 c4.805,0,8.554,0.576,11.246,1.73V996.756z"/><path class="brand-c" d="M376.99,1111.406c-37.299,19.618-75.467,29.779-87.905,32.784 c-43.847-32.836-72.213-85.2-72.213-144.188c0-29.242,6.97-56.859,19.343-81.273c0,0,0,0.006,0.006,0.025 C236.773,920.852,270.586,1047.142,376.99,1111.406z"/><path class="brand-c" d="M561.693,1072.644c-11.987,27.156-30.492,50.788-53.529,68.919 c-6.792,5.344-13.978,10.212-21.505,14.553c-26.42,15.218-57.066,23.925-89.747,23.925c-31.262,0-60.662-7.968-86.283-21.984 c26.461-5.668,60.659-17.465,98.643-41.486c6.658-4.209,13.435-8.794,20.305-13.791c20.13-14.634,41.075-32.774,62.297-55.248 c17.807,8.026,37.529,15.484,59.358,22.068C554.667,1070.635,558.152,1071.651,561.693,1072.644z"/><path class="brand-c" d="M472.347,849.803c-19.514,9.971-38.66,22.472-57.189,37.326 c4.806,3.164,9.667,6.521,14.578,10.092c20.13,14.634,41.075,32.774,62.297,55.248c17.807-8.026,37.529-15.484,59.358-22.068 c3.435-1.036,6.92-2.052,10.461-3.044c-11.987-27.156-30.492-50.788-53.529-68.919c-6.792-5.344-13.978-10.212-21.505-14.553 c-0.454-0.262-0.913-0.517-1.37-0.775L472.347,849.803z"/><path class="brand-c" d="M463.616,832.723c0,0-0.006,0-0.013,0.006c-1.311,0.371-84.074,24.293-174.159,148.128 c-19.618-28.388-34.856-60.658-41.327-82.252c6.388-9.355,13.639-18.083,21.632-26.057 c32.573-32.496,77.52-52.588,127.16-52.588C420.479,819.96,442.987,824.487,463.616,832.723z"/><path class="brand-diamond" d="M396.911,944.929C364.313,967.837,341.839,1000,341.839,1000s11.807,24.87,55.071,55.072 c43.265-30.201,55.071-55.072,55.071-55.072S429.509,967.837,396.911,944.929z"/></svg><span class="beta-tag">beta</span></span>
+  <div class="tb-spacer"></div>
+  <form id="topbar-search-form" data-on-submit="topbarSearch" data-args='["$event"]' role="search">
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+    <input id="topbar-search" type="search" placeholder="Search your library…" data-i18n-placeholder="recs.search" aria-label="Search your library" data-i18n-aria-label="recs.search_aria" title="Search your library (Ctrl+K)" data-i18n-title="top.search_title">
+  </form>
+  <!-- Phones: the search box folds into this button and opens across the topbar -->
+  <button id="tb-search-btn" data-action="toggleTopbarSearch" title="Search your library" data-i18n-title="recs.search_aria" aria-label="Search your library" data-i18n-aria-label="recs.search_aria" aria-controls="topbar-search-form">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+  </button>
+  <div id="game-indicator" title="Game running — AI paused; metadata still updates in the background" data-i18n-title="top.game_title">
+    <svg aria-hidden="true" width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="currentColor"/></svg>
+    <span id="game-indicator-label" data-i18n="top.game_mode">Game mode</span>
+  </div>
+  <button id="msg-bell" data-action="toggleMsgPanel" aria-expanded="false" aria-controls="msg-panel" title="Notifications" data-i18n-title="top.notifications" aria-label="Notifications" data-i18n-aria-label="top.notifications">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+    <div id="msg-badge"></div>
+  </button>
+  <button type="button" id="user-pill" data-action="showSettingsAccount" title="Account settings" data-i18n-title="top.account" aria-label="Account settings" data-i18n-aria-label="top.account">
+    <span class="avatar" id="user-avatar">?</span>
+    <span id="user-name"></span>
+  </button>
+</div>
+
+<div id="layout">
+  <div id="sb-backdrop" data-action="toggleMobileSidebar" data-args='[false]'></div>
+  <nav id="sidebar">
+   <!-- Grouped by what the owner is doing: discovering, browsing the library,
+        curating it (admin), running the system. Entries are links: the hash
+        names the view, so views can be bookmarked and Back/Forward work
+        (nav.routeFromHash). Plex libraries and Users live in Settings. -->
+   <div class="sb-nav">
+    <div class="sb-section">
+      <div class="sb-label" data-i18n="nav.discover">Discover</div>
+      <a class="sb-item active" href="#chat" data-view="chat" title="Chat" data-i18n-title="nav.chat" aria-current="page">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span class="sb-text" data-i18n="nav.chat">Chat</span>
+      </a>
+      <a class="sb-item" href="#recs" data-view="recs" title="Recommendations" data-i18n-title="nav.recs">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span class="sb-text" data-i18n="nav.recs">Recommendations</span>
+      </a>
+      <a class="sb-item" href="#swipe" data-view="swipe" title="Swipe" data-i18n-title="nav.swipe">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 12h6M12 9l3 3-3 3"/></svg>
+        <span class="sb-text" data-i18n="nav.swipe">Swipe</span>
+      </a>
+      <a class="sb-item" href="#history" data-view="history" title="History &amp; Taste" data-i18n-title="nav.history">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span class="sb-text" data-i18n="nav.history">History &amp; Taste</span>
+      </a>
+      <a class="sb-item" href="#wrapup" data-view="wrapup" title="Wrap-Up" data-i18n-title="nav.wrapup">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="10" rx="1.5"/><rect x="13" y="3" width="8" height="6" rx="1.5"/><rect x="13" y="11" width="8" height="10" rx="1.5"/><rect x="3" y="15" width="8" height="6" rx="1.5"/></svg>
+        <span class="sb-text" data-i18n="nav.wrapup">Wrap-Up</span>
+      </a>
+    </div>
+    <div class="sb-section">
+      <div class="sb-label" data-i18n="nav.library">Library</div>
+      <a class="sb-item" href="#arr-sonarr" data-view="arr-sonarr" title="TV Shows" data-i18n-title="nav.shows">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="15" rx="2"/><polyline points="17 2 12 7 7 2"/></svg>
+        <span class="sb-text" data-i18n="nav.shows">TV Shows</span>
+      </a>
+      <a class="sb-item" href="#arr-radarr" data-view="arr-radarr" title="Movies" data-i18n-title="nav.movies">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+        <span class="sb-text" data-i18n="nav.movies">Movies</span>
+      </a>
+      <a class="sb-item" href="#arr-lidarr" data-view="arr-lidarr" title="Music" data-i18n-title="nav.music">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        <span class="sb-text" data-i18n="nav.music">Music</span>
+      </a>
+    </div>
+    <div class="sb-section admin-action-row" hidden>
+      <div class="sb-label" data-i18n="nav.curate">Curate</div>
+      <a class="sb-item" id="sb-deletions" href="#deletions" data-view="deletions" title="Deletions" data-i18n-title="nav.deletions">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+        <span class="sb-text" data-i18n="nav.deletions">Deletions</span>
+        <span hidden id="sb-deletions-pulse" class="sb-pulse-dot" title="Deletion analysis running…" data-i18n-title="nav.deletions_running"></span>
+      </a>
+      <a class="sb-item" href="#curation" data-view="curation" title="Curation" data-i18n-title="nav.curation">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span class="sb-text" data-i18n="nav.curation">Curation</span>
+      </a>
+      <a class="sb-item" href="#reclassify" data-view="reclassify" title="Reclassify" data-i18n-title="nav.reclassify">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+        <span class="sb-text" data-i18n="nav.reclassify">Reclassify</span>
+      </a>
+    </div>
+    <div class="sb-section">
+      <div class="sb-label" data-i18n="nav.system">System</div>
+      <a class="sb-item admin-action-row" hidden href="#enrich" data-view="enrich" title="Knowledge Base" data-i18n-title="nav.kb">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M4.93 4.93a10 10 0 0 0 0 14.14"/></svg>
+        <span class="sb-text" data-i18n="nav.kb">Knowledge Base</span>
+        <span class="sb-badge" hidden id="kb-badge" title="Items that need a human: wrong year, unsure match, or not found after two or more tries" data-i18n-title="nav.kb_badge">0</span>
+      </a>
+      <a class="sb-item admin-action-row" hidden id="tasks-nav" href="#tasks" data-view="tasks" title="Activity" data-i18n-title="nav.activity">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span class="sb-text" data-i18n="nav.activity">Activity</span>
+        <span class="sb-badge" hidden id="tasks-badge">0</span>
+      </a>
+      <a class="sb-item" href="#settings" data-view="settings" title="Settings" data-i18n-title="nav.settings">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="sb-text" data-i18n="nav.settings">Settings</span>
+        <span class="sb-badge" hidden id="settings-badge" title="Settings > Health: something to fix or update (a service, an update, unmapped plays)" data-i18n-title="nav.settings_badge">0</span>
+      </a>
+    </div>
+   </div>
+    <div class="sb-footer">
+      <!-- Shown only when the browser offers installation (or on iOS Safari,
+           where it opens the Add-to-Home-Screen steps) — js/mobile.js -->
+      <button id="pwa-install" class="pwa-install" data-action="installApp" title="Install Curatarr as an app" data-i18n-title="nav.install_title" hidden>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 7v7m-3-3 3 3 3-3"/></svg>
+        <span class="sb-text" data-i18n="nav.install">Install app</span>
+      </button>
+      <button data-action="logoutHere" title="Sign out" data-i18n-title="nav.sign_out" aria-label="Sign out" data-i18n-aria-label="nav.sign_out">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span class="sb-text" data-i18n="nav.sign_out">Sign out</span>
+      </button>
+      <button id="sb-collapse-toggle" data-action="toggleSidebar" title="Collapse sidebar" data-i18n-title="nav.collapse_title" aria-label="Collapse sidebar" data-i18n-aria-label="nav.collapse_title">
+        <svg class="transition-transform" aria-hidden="true" id="sb-collapse-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+        <span class="sb-text" data-i18n="nav.collapse">Collapse</span>
+      </button>
+      <button id="sb-credits" data-action="showCredits" title="The services Curatarr's data comes from" data-i18n-title="nav.credits_title" aria-label="Credits" data-i18n-aria-label="nav.credits">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8.5v.01"/></svg>
+        <span class="sb-text" data-i18n="nav.credits">Credits</span>
+      </button>
+      <!-- The build, and for admins a newer published one — js/version.js -->
+      <button id="sb-update" class="sb-update" data-action="showUpdateInfo" title="A newer Curatarr is published" data-i18n-title="nav.update_title" hidden>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m-5-5 5 5 5-5"/><path d="M5 21h14"/></svg>
+        <span class="sb-text" data-i18n="nav.update">Update available</span>
+      </button>
+      <div id="sb-version" class="sb-version sb-text" hidden></div>
+    </div>
+  </nav>
+
+  <div id="content">
+    <!-- Pull-to-refresh indicator (phones): js/mobile.js moves and arms it -->
+    <div id="ptr" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
+    </div>
+
+    <!-- CHAT -->
+    <div class="view active" id="chat-view">
+      <h1 class="sr-only" tabindex="-1" data-i18n="nav.chat">Chat</h1>
+      <!-- Pass 27: active discussion banner — visible only when pendingDiscussContext is set -->
+      <!-- Pass 53: "Delete & exit" lets the user act on a deletion proposal
+           straight from the discussion thread — no bounce back to the
+           Deletions view. Hidden by default; _setDiscussBanner reveals it
+           only for kind === 'deletion_proposal'. -->
+      <div class="discuss-banner" hidden id="discuss-banner">
+        <span class="ml-0 sb-pulse-dot"></span>
+        <span class="flex-1" id="discuss-banner-text"></span>
+        <button class="btn-ghost-danger" hidden id="discuss-delete-btn" data-action="deleteFromDiscussion" data-i18n="disc.delete_exit">Delete &amp; exit</button>
+        <button class="btn-ghost-amber" data-action="exitDiscussion" data-i18n="disc.exit">Exit discussion</button>
+      </div>
+      <div id="messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation" data-i18n-aria-label="chat.conversation">
+        <div class="msg assistant">
+          <span data-i18n="chat.welcome">Hey! I'm Curatarr — your personal media curator. Ask me what to watch</span><span class="admin-action-row" hidden data-i18n="chat.welcome_admin">, how to clean up your library,</span> <span data-i18n="chat.welcome_end">or anything about your taste.</span>
+        </div>
+        <!-- landing panels: inside the live log, not conversation, so not read out;
+             one grid (.landing), wider than the conversation on a big screen -->
+        <div id="landing" class="landing" aria-live="off">
+          <div id="glance-panel" aria-live="off"></div>
+          <div id="followup-panel" aria-live="off"></div>
+          <div id="curator-panel" aria-live="off"></div>
+          <div id="voice-panel" aria-live="off"></div>
+          <div id="tonight-panel" aria-live="off"></div>
+          <div id="moments-panel" aria-live="off"></div>
+          <div id="last-played-panel" aria-live="off"></div>
+          <!-- the fallback chips, in the user's language: chat.paintStaticChips at sign-in -->
+          <div class="starters" id="suggested-prompts" aria-live="off"></div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" id="jump-latest" data-action="jumpLatest" hidden data-i18n="chat.jump_latest">New reply ↓</button>
+      <div id="chat-input-area">
+        <!-- Icon + label: phones show the icon alone (aria-label carries the name) -->
+        <button id="new-chat-btn" data-action="newChat" title="Clear conversation history (this thread only). Memories + library stay." data-i18n-title="chat.new_title" aria-label="New chat" data-i18n-aria-label="chat.new_chat"><svg class="btn-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="btn-label" data-i18n="chat.new">New</span></button>
+        <button id="recheck-btn" class="admin-action-row" hidden data-action="correctChatAnchor" title="Did Curatarr say something wrong about the current topic? Re-enrich fetches this title's facts again: it clears the cached metadata so the next question starts from fresh data from TMDB / AniList / MusicBrainz." data-i18n-title="chat.refetch_title" aria-label="Re-enrich metadata" data-i18n-aria-label="chat.refetch_aria"><svg class="btn-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg><span class="btn-label" data-i18n="chat.refetch">Re-enrich</span></button>
+        <textarea id="chat-input" aria-label="Chat message" data-i18n-aria-label="chat.input_aria" placeholder="Ask about your library, get recommendations, or just chat…" data-i18n-placeholder="chat.input_placeholder" data-on-keydown="handleKey" data-args='["$event"]' enterkeyhint="send" rows="1"></textarea>
+        <button id="send-btn" data-action="sendMessage" aria-label="Send message" data-i18n-aria-label="chat.send_aria"><svg class="btn-icon" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg><span class="btn-label" data-i18n="chat.send">Send</span></button>
+      </div>
+    </div>
+
+    <!-- HISTORY & TASTE -->
+    <div class="view" id="history-view">
+      <div class="view-header">
+        <h1 tabindex="-1" data-i18n="nav.history">History & Taste</h1>
+        <p data-i18n="history.lead">Your watch history and computed taste profile</p>
+      </div>
+      <div class="view-body">
+        <div class="toolbar">
+          <button class="btn btn-primary" data-action="syncHistory" data-args='[false]' data-i18n="history.sync_now">Sync now</button>
+          <span class="admin-action-row" hidden id="history-more"></span>
+          <div class="toolbar-right">
+            <button class="btn btn-secondary" data-action="loadHistoryStatus" data-i18n="history.refresh">Refresh</button>
+          </div>
+        </div>
+        <div class="mb-20" id="history-stats"></div>
+        <p class="fs-12 t3 mb-12" id="history-sources" hidden></p>
+        <div class="cat-tabs" id="taste-tabs"></div>
+        <div id="taste-content"></div>
+        <hr class="divider">
+        <div id="recent-history"></div>
+      </div>
+    </div>
+
+    <!-- RECOMMENDATIONS -->
+    <div class="view" id="recs-view">
+      <div class="view-header">
+        <h1 tabindex="-1" data-i18n="nav.recs">Recommendations</h1>
+        <p data-i18n="recs.lead">Picks from your library and beyond, based on your taste.</p>
+      </div>
+      <div class="view-body">
+        <div class="cat-tabs">
+          <button class="cat-tab active" data-action="loadRecs" data-args='[null,"$el"]' data-i18n="common.all">All</button>
+          <button class="cat-tab" data-action="loadRecs" data-args='["movie","$el"]' data-i18n="nav.movies">Movies</button>
+          <button class="cat-tab" data-action="loadRecs" data-args='["show","$el"]' data-i18n="nav.shows">TV Shows</button>
+          <button class="cat-tab" data-action="loadRecs" data-args='["anime","$el"]' data-i18n="common.anime">Anime</button>
+          <button class="cat-tab" data-action="loadRecs" data-args='["music","$el"]' data-i18n="nav.music">Music</button>
+        </div>
+        <div class="toolbar">
+          <div class="row" role="group" aria-label="Lane" data-i18n-aria-label="recs.lane">
+            <button id="lane-all-btn" class="chip active" aria-pressed="true" data-action="setRecLane" data-args='["all","$el"]' data-i18n="common.all">All</button>
+            <button id="lane-because-btn" class="chip" aria-pressed="false" data-action="setRecLane" data-args='["because","$el"]' title="Close to three titles you watched recently" data-i18n-title="recs.lane_because_title" data-i18n="recs.lane_because">Because you watched</button>
+            <button id="lane-rediscover-btn" class="chip" aria-pressed="false" data-action="setRecLane" data-args='["rediscover","$el"]' title="Loved once, untouched for two years" data-i18n-title="recs.lane_rediscover_title" data-i18n="recs.lane_rediscover">Rediscover</button>
+            <button id="lane-lib-btn" class="chip" aria-pressed="false" data-action="setRecLane" data-args='["library","$el"]' title="In your library — still unwatched" data-i18n-title="recs.lane_library_title" data-i18n="recs.lane_library">In library</button>
+            <button id="lane-disc-btn" class="chip" aria-pressed="false" data-action="setRecLane" data-args='["discovery","$el"]' title="Not in your library — worth acquiring" data-i18n-title="recs.lane_discovery_title" data-i18n="recs.lane_discovery">Discover new</button>
+          </div>
+          <button class="btn btn-secondary" data-action="regenerateRecs" data-i18n="recs.regenerate">Regenerate</button>
+          <div class="toolbar-right">
+            <input id="lib-search" type="search" class="w-220 input" aria-label="Search your library" data-i18n-aria-label="recs.search_aria" placeholder="Describe a mood or theme…" data-i18n-placeholder="recs.semantic_ph" data-on-keydown="searchOnEnter" data-args='["$event"]'>
+            <button class="btn btn-secondary btn-sm" data-action="searchLibrary" title="Semantic search over what you own — describe a mood, theme or 'like X but…'" data-i18n-title="recs.search_title" aria-label="Semantic search over what you own" data-i18n-aria-label="recs.search_button"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
+          </div>
+        </div>
+        <div id="recs-content"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div>
+      </div>
+    </div>
+
+    <div class="view" id="swipe-view">
+      <div class="view-header">
+        <h1 tabindex="-1" data-i18n="nav.swipe">Swipe</h1>
+        <p data-i18n="swipe.lead">Titles near your taste that you haven't played on your media server. Seen one somewhere else? Rate it - every answer sharpens your taste profile.</p>
+      </div>
+      <div class="view-body swipe-body-wrap">
+        <div class="swipe-ambient" aria-hidden="true"><div class="swipe-ambient-layer"></div><div class="swipe-ambient-layer"></div></div>
+        <div class="swipe-layout">
+          <aside class="swipe-rail swipe-rail-left" aria-label="Swipe progress" data-i18n-aria-label="swipe.progress_aria">
+            <div class="cat-tabs swipe-tabs" id="swipe-tabs"></div>
+            <div class="swipe-panel" id="swipe-progress"></div>
+            <div class="swipe-panel">
+              <div class="swipe-panel-h" data-i18n="swipe.session">This session</div>
+              <div class="swipe-session" id="swipe-session"></div>
+            </div>
+            <div class="fs-11 t3" id="swipe-stats" aria-live="polite"></div>
+            <details class="swipe-keys-box">
+              <summary data-i18n="swipe.keys">Keyboard shortcuts</summary>
+              <dl class="swipe-keys" aria-label="Keyboard shortcuts" data-i18n-aria-label="swipe.keys">
+                <dt>←</dt><dd data-i18n="swipe.react.notseen">Not seen</dd><dt>→</dt><dd data-i18n="swipe.react.want">Want to watch</dd><dt>↓</dt><dd data-i18n="swipe.react.disliked">Disliked</dd>
+                <dt>M</dt><dd data-i18n="swipe.react.meh">Meh</dd><dt>L</dt><dd data-i18n="swipe.react.liked">Liked</dd><dt>↑</dt><dd data-i18n="swipe.react.loved">Loved</dd>
+                <dt>1-0</dt><dd data-i18n="swipe.keys_exact">Exact stars (or hold a seen button)</dd><dt>U</dt><dd data-i18n="swipe.undo">Undo</dd>
+              </dl>
+            </details>
+          </aside>
+          <section class="swipe-center" aria-label="Title to rate" data-i18n-aria-label="swipe.title_aria">
+            <div class="swipe-deck" id="swipe-deck"><div class="swipe-deck-msg"><p class="loading" role="status" data-i18n="common.loading">Loading…</p></div></div>
+            <div class="swipe-reactions" id="swipe-reactions" role="group" aria-label="Your answer" data-i18n-aria-label="swipe.answer_aria"></div>
+            <div class="swipe-exact" id="swipe-exact" hidden></div>
+          </section>
+          <aside class="swipe-rail swipe-rail-right" aria-label="Just rated" data-i18n-aria-label="swipe.just_rated">
+            <div class="swipe-panel">
+              <div class="row swipe-panel-h"><span data-i18n="swipe.just_rated">Just rated</span>
+                <button class="btn btn-ghost btn-sm ml-auto" data-action="swipeUndo" aria-keyshortcuts="U" data-i18n="swipe.undo">Undo</button></div>
+              <ol class="swipe-recent" id="swipe-recent"></ol>
+            </div>
+          </aside>
+        </div>
+        <div class="sr-only" id="swipe-live" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <!-- DELETIONS -->
+    <div class="view" id="deletions-view">
+      <div class="view-header">
+        <h1 tabindex="-1" data-i18n="nav.deletions">Deletions</h1>
+        <p data-i18n="del.view.lead">Titles Curatarr suggests removing. Nothing is deleted until you approve it.</p>
+      </div>
+      <div class="view-body">
+        <div class="cat-tabs">
+          <button class="cat-tab active" data-cat="" data-action="loadDeletions" data-args='[null,"$el"]' data-i18n="common.all">All</button>
+          <button class="cat-tab" data-cat="movie" data-action="loadDeletions" data-args='["movie","$el"]' data-i18n="nav.movies">Movies</button>
+          <button class="cat-tab" data-cat="show" data-action="loadDeletions" data-args='["show","$el"]' data-i18n="nav.shows">TV Shows</button>
+          <button class="cat-tab" data-cat="anime" data-action="loadDeletions" data-args='["anime","$el"]' data-i18n="common.anime">Anime</button>
+          <button class="cat-tab" data-cat="music" data-action="loadDeletions" data-args='["music","$el"]' data-i18n="nav.music">Music</button>
+        </div>
+        <div class="toolbar">
+          <button class="btn btn-primary" data-action="reloadDeletions" data-args='[true]' data-i18n="del.view.run">Run analysis</button>
+          <button class="btn btn-secondary" data-action="reloadDeletions" data-i18n="del.view.last">Show last results</button>
+          <span class="fs-12 t3" data-i18n="del.view.note_hint">A note on a card teaches Curatarr your reasoning; it saves when you click away.</span>
+          <div class="toolbar-right">
+            <!-- The list's order, read server-side so "Show more" pages in the same order -->
+            <select id="del-sort" class="input" aria-label="Sort" data-i18n-aria-label="del.view.sort" data-on-change="onDelSortChange" data-args='["$el"]'>
+              <option value="case" selected data-i18n="del.view.sort_case">Strongest case</option>
+              <option value="size" data-i18n="del.view.sort_size">Biggest first</option>
+              <option value="cut" data-i18n="del.view.sort_cut">Cut first</option>
+              <option value="your_call" data-i18n="del.view.sort_your_call">Your call first</option>
+              <option value="newest" data-i18n="del.view.sort_newest">Newest proposals</option>
+              <option value="title" data-i18n="del.view.sort_title">Title A→Z</option>
+            </select>
+            <!-- Pass 17: incoming-audit filter — flips proposal sort to "newest activity" -->
+            <label class="chip" for="del-recent-only" title="Show only items whose latest file/episode/track was imported recently. Useful for catching auto-grabbed seasons or spurious downloads." data-i18n-title="del.view.recent_title">
+              <input type="checkbox" id="del-recent-only" data-on-change="onRecentOnlyChange" data-args='["$el"]'> <span data-i18n="del.view.recent">Just-arrived only</span></label>
+            <select id="del-recent-days" class="input" aria-label="Recent days to show" data-i18n-aria-label="del.view.recent_days" data-on-change="reloadDeletions" hidden>
+              <option value="7" selected data-i18n="del.view.last_7">last 7 days</option>
+              <option value="14" data-i18n="del.view.last_14">last 14 days</option>
+              <option value="30" data-i18n="del.view.last_30">last 30 days</option>
+              <option value="60" data-i18n="del.view.last_60">last 60 days</option>
+            </select>
+            <label class="chip" for="del-select-all" title="Select every visible proposal for bulk deletion" data-i18n-title="del.view.select_all_title">
+              <input type="checkbox" id="del-select-all" data-on-change="delToggleAll" data-args='["$el"]'> <span data-i18n="del.view.select_all">Select all</span></label>
+          </div>
+        </div>
+        <div id="del-content"></div>
+        <!-- Bulk actions live here and only while something is selected (the mass-editor footer pattern) -->
+        <div class="select-bar" id="del-select-bar">
+          <span class="count" id="del-select-count"></span>
+          <span class="fs-12 t3" id="del-select-gb"></span>
+          <div class="row row-end">
+            <button class="btn btn-secondary btn-sm" data-action="delClearSelection" data-i18n="del.view.clear">Clear</button>
+            <button class="btn btn-danger" id="del-bulk-btn" data-action="bulkDelete" data-i18n="del.view.delete_selected">Delete selected</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CURATION: the judge's ledger — protections, downscale flags, learned rules.
+         Moved out of the Deletions view: the three inline blocks there couldn't be
+         collapsed or opened side by side and crowded the proposal list. -->
+    <div class="view" id="curation-view">
+      <div class="view-header">
+        <h1 tabindex="-1" data-i18n="nav.curation">Curation</h1>
+        <p data-i18n="cur.view.lead">Curatarr's ledger: what it protected, what it flagged for downscaling, and the rules it has learned from your debates. Sections load when opened; keep several open at once.</p>
+      </div>
+      <div class="view-body">
+        <details class="section" data-on-toggle="curationSection" data-args='["protections","$el"]'>
+          <summary class="section-head"><h3 data-i18n="cur.view.protections">Protected titles</h3>
+          </summary>
+          <div class="section-body"><p class="section-hint cur-hint" data-i18n="cur.view.protections_hint">Titles Curatarr won't suggest deleting, and why. Lift a protection to have it assessed again on the next scan.</p><div id="protections-content"></div></div>
+        </details>
+
+        <details class="section" data-on-toggle="curationSection" data-args='["downscale","$el"]'>
+          <summary class="section-head"><h3 data-i18n="cur.view.downscale">Downscale candidates</h3>
+          </summary>
+          <div class="section-body"><p class="section-hint cur-hint" data-i18n="cur.view.downscale_hint">Kept, but bitrate outliers — reclaim storage without deleting. Click "Done" after transcoding.</p><div id="downscale-content"></div></div>
+        </details>
+
+        <details class="section" data-on-toggle="curationSection" data-args='["upgrades","$el"]'>
+          <summary class="section-head"><h3 data-i18n="cur.view.upgrades">Upgrade candidates</h3>
+          </summary>
+          <div class="section-body"><p class="section-hint cur-hint" data-i18n="cur.view.upgrades_hint">The inverse of downscale: titles you demonstrably love sitting on weak files (below 1080p or a lean bitrate). Acting on it is your click in the Arr app — nothing is re-grabbed automatically.</p><div id="upgrade-content"></div></div>
+        </details>
+
+        <details class="section" data-on-toggle="curationSection" data-args='["redundancy","$el"]'>
+          <summary class="section-head"><h3 data-i18n="cur.view.redundancy">Redundant storage</h3>
+          </summary>
+          <div class="section-body"><p class="section-hint cur-hint" data-i18n="cur.view.redundancy_hint">Duplicate versions of the same title (4K Remux + 1080p) and the same id kept as separate items — the GB you could reclaim without losing anything.</p><div id="redundancy-content"></div></div>
+        </details>
+
+        <details class="section" data-on-toggle="curationSection" data-args='["principles","$el"]'>
+          <summary class="section-head"><h3 data-i18n="cur.view.principles">Learned principles</h3>
+          </summary>
+          <div class="section-body"><p class="section-hint cur-hint"><span data-i18n="cur.view.principles_hint1">Rules the curator extracted from your debates.</span> <strong data-i18n="cur.view.shadow">Shadow</strong> <span data-i18n="cur.view.principles_hint2">= captured but not yet applied;</span> <strong data-i18n="cur.view.activate">activate</strong> <span data-i18n="cur.view.principles_hint3">to apply it to deletion checks. contradiction = your call.</span></p><div id="principles-content"></div></div>
+        </details>
+      </div>
+    </div>
+
+    <!-- KNOWLEDGE BASE -->
+    <!-- WRAP-UP: one person's period in review — every household member's own.
+         Facts first (bento tiles), the curator's story on top; the owner's
+         curation ledger (the old Report) folds in at the bottom. -->
+    <div class="view" id="wrapup-view">
+      <div class="view-header">
+        <h1 tabindex="-1" data-i18n="nav.wrapup">Wrap-Up</h1>
+        <p data-i18n="wrapup.lead">Your period in review: what you watched and heard, when, what you defended and what you let go — told by the curator that argued with you about it.</p>
+      </div>
+      <div class="view-body">
+        <div id="wrapup-content"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div>
+      </div>
+    </div>
+
+    <div class="view" id="enrich-view">
+      <div class="view-header">
+        <h1 tabindex="-1" data-i18n="nav.kb">Knowledge Base</h1>
+        <p data-i18n="kb.view.lead">What Curatarr knows about your library — metadata from TMDB, AniList and MusicBrainz, the items it cannot settle alone, and the maintenance behind it.</p>
+      </div>
+      <div class="view-body">
+        <div class="cat-tabs" id="kb-tabs">
+          <button class="cat-tab active" data-kbtab="overview" data-action="showKbTab" data-args='["overview"]' data-i18n="kb.view.overview">Overview</button>
+          <button class="cat-tab" data-kbtab="attention" data-action="showKbTab" data-args='["attention"]'><span data-i18n="kb.view.attention">Needs attention</span> <span class="badge amber badge-sm" hidden id="kb-tab-badge">0</span></button>
+          <button class="cat-tab" data-kbtab="maintenance" data-action="showKbTab" data-args='["maintenance"]' data-i18n="kb.view.tab_enrichment">Enrichment</button>
+          <button class="cat-tab" data-kbtab="music" data-action="showKbTab" data-args='["music"]' data-i18n="kb.view.music">Music pipeline</button>
+          <button class="cat-tab" data-kbtab="profiles" data-action="showKbTab" data-args='["profiles"]' data-i18n="kb.view.profiles">Profile browser</button>
+        </div>
+
+        <!-- Overview: the one table every KB number comes from, and the list behind any number -->
+        <div class="kb-tab" data-kbtab="overview">
+          <div id="enrich-overview"></div>
+          <div id="kb-drilldown"></div>
+        </div>
+
+        <!-- Needs attention: the items the pipeline cannot settle alone -->
+        <div class="kb-tab" data-kbtab="attention" hidden>
+          <div id="kb-attention"></div>
+        </div>
+
+        <!-- Maintenance: the custodian, the backfill, manual runs, the anime id map -->
+        <div class="kb-tab" data-kbtab="maintenance" hidden>
+          <div id="custodian-bar"></div>
+          <div id="backfill-panel"></div>
+          <div id="enrich-live-section" hidden></div>
+          <section class="section">
+            <div class="section-head"><h3 data-i18n="kb.view.enrich_run">Enrichment run</h3><span class="section-hint" data-i18n="kb.view.enrich_run_hint">Maintenance runs this on its own schedule — these are the manual controls.</span></div>
+            <div class="section-body">
+              <div class="row mb-8">
+                <span class="fs-12 t3" data-i18n="kb.view.libraries">Libraries:</span>
+                <label class="row fs-13" for="enrich-cat-music"><input type="checkbox" class="switch" id="enrich-cat-music" checked> <span data-i18n="nav.music">Music</span></label>
+                <label class="row fs-13" for="enrich-cat-movie"><input type="checkbox" class="switch" id="enrich-cat-movie" checked> <span data-i18n="nav.movies">Movies</span></label>
+                <label class="row fs-13" for="enrich-cat-show"><input type="checkbox" class="switch" id="enrich-cat-show" checked> <span data-i18n="nav.shows">TV Shows</span></label>
+                <label class="row fs-13" for="enrich-cat-anime"><input type="checkbox" class="switch" id="enrich-cat-anime" checked> <span data-i18n="common.anime">Anime</span></label>
+              </div>
+              <div class="row mb-12">
+                <span class="fs-12 t3" data-i18n="kb.view.source">Source:</span>
+                <label class="fs-12" for="enrich-src-history"><input type="radio" name="enrich-src" value="watch_history" id="enrich-src-history" checked> <span data-i18n="kb.view.src_history">Watch history only</span></label>
+                <label class="fs-12" for="enrich-src-arr"><input type="radio" name="enrich-src" value="arr" id="enrich-src-arr"> <span data-i18n="kb.view.src_arr">Arr apps only</span></label>
+                <label class="fs-12" for="enrich-src-both"><input type="radio" name="enrich-src" value="both" id="enrich-src-both"> <span data-i18n="kb.view.src_both">Both</span></label>
+              </div>
+              <div class="mb-0 toolbar">
+                <button class="btn btn-primary" data-action="startEnrichNew" data-args='["$el"]' data-i18n="kb.view.start">Start enrichment</button>
+                <!-- Category-aware (the checkboxes above), unlike History's Recompute taste. -->
+                <button class="btn btn-secondary" data-action="computeTaste" data-args='["$el"]' data-i18n="history.recompute">Recompute taste</button>
+                <!-- Audit metadata and Backfill OMDb behind More (kb.js
+                     _renderKbMore): five buttons in one row before. -->
+                <span id="kb-maint-more"></span>
+                <div class="toolbar-right">
+                  <button class="btn btn-secondary" data-action="loadEnrichStatus" data-i18n="history.refresh">Refresh</button>
+                </div>
+              </div>
+              <div id="enrich-progress-area" class="mt-8"></div>
+            </div>
+          </section>
+          <!-- Kept apart from the everyday controls: one click here clears the
+               metadata cache for whole libraries, so it never sits next to Refresh. -->
+          <section class="section">
+            <div class="section-head"><h3><span data-i18n="kb.view.reenrich">Re-enrich everything</span> <span class="badge danger badge-sm" data-i18n="kb.view.destructive">Destructive</span></h3>
+              <span class="section-hint" data-i18n="kb.view.reenrich_hint">Clears cached metadata for the libraries selected above and rebuilds it. Use after changing models.</span>
+              <div class="section-actions"><button class="btn btn-danger btn-sm" data-action="startEnrichForce" data-args='["$el"]' data-i18n="kb.view.reenrich_all">Re-enrich all</button></div>
+            </div>
+          </section>
+          <section class="section">
+            <div class="section-head"><h3 data-i18n="kb.view.mapping">Anime ID mapping</h3><span class="section-hint" data-i18n="kb.view.mapping_hint">Links your Sonarr anime to AniList through TVDB and AniDB ids.</span>
+              <div class="section-actions">
+                <button class="btn btn-secondary btn-sm" data-action="loadMappingStats" data-args='["$el"]' data-i18n="kb.view.check_stats">Check stats</button>
+                <button class="btn btn-secondary btn-sm" data-action="checkMappingCoverage" data-args='["$el"]' data-i18n="kb.view.coverage">Coverage check</button>
+              </div>
+            </div>
+            <div class="section-body"><div id="mapping-stats" class="fs-12 t3"></div><div id="mapping-coverage" class="fs-12 t3"></div></div>
+          </section>
+        </div>
+
+        <!-- Music pipeline: the Spotify import phases (the custodian runs them; manual start + emergency stop here) -->
+        <div class="kb-tab" data-kbtab="music" hidden>
+          <section class="section">
+            <div class="section-head"><h3><span data-i18n="kb.view.spotify">Spotify import</span> <span class="badge amber badge-sm" id="music-running-badge" hidden data-i18n="kb.view.running">Running</span></h3>
+              <div class="section-actions">
+                <label class="fs-12 t2 row" for="music-batch-input" title="Most tracks each step handles per run, for Spotify and Last.fm alike. The rest carry over to the next run." data-i18n-title="kb.view.batch_title"><span data-i18n="kb.view.batch">Batch size</span>
+                  <input id="music-batch-input" class="w-70 input" type="number" min="50" max="2000" value="300"></label>
+                <button class="btn btn-primary btn-sm" id="music-start-btn" data-action="startMusicPipeline" data-args='["$el"]' data-i18n="kb.view.start_short">Start</button>
+                <button class="btn btn-secondary btn-sm" id="music-stop-btn" data-action="stopMusicPipeline" data-args='["$el"]' hidden data-i18n="kb.view.stop">Stop</button>
+                <button class="btn btn-secondary btn-sm" data-action="loadMusicStatus" data-i18n="history.refresh">Refresh</button>
+              </div>
+            </div>
+            <div class="section-body">
+              <p class="fs-12 t2 mb-12" data-i18n="kb.view.music_hint">First, imported Spotify plays are matched to your Plex tracks. Then Last.fm genre tags are fetched for tracks still missing genres, and MusicBrainz fills in where Last.fm had none. Safe to repeat: finished entries are skipped.</p>
+              <div id="music-lyrics-line" class="fs-12 t3" hidden></div>
+              <div id="music-stats-bar" class="fs-12 t3 mb-12" data-i18n="common.loading">Loading…</div>
+              <div id="music-progress-bar" class="mb-12" hidden>
+                <div class="fs-12 t-amber mb-4" id="music-progress-label" data-i18n="music.starting">Starting…</div>
+                <div class="mt-0 progress-bar"><div class="w-0 progress-fill" id="music-progress-fill"></div></div>
+              </div>
+            </div>
+          </section>
+          <div id="music-phases"></div>
+        </div>
+
+        <!-- Profile browser: inspect what a finished profile actually says -->
+        <div class="kb-tab" data-kbtab="profiles" hidden>
+          <div class="toolbar">
+            <select id="profile-cat" class="input" aria-label="Profile category" data-i18n-aria-label="kb.view.profile_cat">
+              <option value="movie" data-i18n="nav.movies">Movies</option>
+              <option value="show" data-i18n="nav.shows">TV Shows</option>
+              <option value="anime" data-i18n="common.anime">Anime</option>
+              <option value="music" data-i18n="nav.music">Music</option>
+            </select>
+            <select id="profile-source" class="input" aria-label="Profile source" data-i18n-aria-label="kb.view.profile_source">
+              <option value="all" data-i18n="kb.view.all_sources">All sources</option>
+              <option value="watch_history" data-i18n="kb.view.watch_history">Watch history</option>
+              <option value="arr" data-i18n="settings.arr_apps">Arr apps</option>
+            </select>
+            <input id="profile-search" type="search" class="w-200 input" aria-label="Search profiles by title" data-i18n-aria-label="kb.view.profile_search" placeholder="Search title…" data-i18n-placeholder="kb.view.search_title" data-on-keydown="loadProfilesOnEnter" data-args='["$event"]'>
+            <button class="btn btn-secondary btn-sm" data-action="loadProfiles" data-i18n="kb.view.browse">Browse</button>
+            <span class="fs-12 t3 row-end" data-i18n="kb.view.profiles_hint">What Curatarr knows about each title</span>
+          </div>
+          <div id="profile-browser"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LIBRARY MANAGER — Sonarr / Radarr / Lidarr (Pass 16c skeleton) -->
+    <div class="view" id="arr-sonarr-view">
+      <div class="view-header">
+        <h1 tabindex="-1"><span data-i18n="nav.shows">TV Shows</span> <span class="view-svc fw-400 fs-13 t3"></span></h1>
+        <p data-i18n="arr.view.series_lead">Browse your series and add new ones.</p>
+      </div>
+      <div class="view-body">
+        <div class="arr-tabs" id="arr-tabs-sonarr"></div>
+        <div class="arr-tab-content" id="arr-content-sonarr">
+          <p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="arr-radarr-view">
+      <div class="view-header">
+        <h1 tabindex="-1"><span data-i18n="nav.movies">Movies</span> <span class="view-svc fw-400 fs-13 t3"></span></h1>
+        <p data-i18n="arr.view.movies_lead">Browse your movies and add new ones.</p>
+      </div>
+      <div class="view-body">
+        <div class="arr-tabs" id="arr-tabs-radarr"></div>
+        <div class="arr-tab-content" id="arr-content-radarr">
+          <p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="arr-lidarr-view">
+      <div class="view-header">
+        <h1 tabindex="-1"><span data-i18n="nav.music">Music</span> <span class="view-svc fw-400 fs-13 t3"></span></h1>
+        <p data-i18n="arr.view.artists_lead">Browse your artists and add new ones.</p>
+      </div>
+      <div class="view-body">
+        <div class="arr-tabs" id="arr-tabs-lidarr"></div>
+        <div class="arr-tab-content" id="arr-content-lidarr">
+          <p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- RECLASSIFY (anime ↔ TV library sorting) -->
+    <div class="view" id="reclassify-view">
+      <div class="view-header">
+        <h1 tabindex="-1"><span data-i18n="nav.reclassify">Reclassify</span> <span class="fw-400 fs-13 t3">· <span data-i18n="recl.view.sub">anime ↔ TV shows</span></span></h1>
+        <p data-i18n="recl.view.lead">Series filed in the wrong Sonarr library. Review and move — nothing happens until you confirm.</p>
+      </div>
+      <div class="view-body">
+        <div class="toolbar">
+          <button class="btn btn-secondary" data-action="loadReclassify" data-i18n="recl.view.rescan">Rescan</button>
+          <span id="reclassify-summary" class="fs-12 t3"></span>
+        </div>
+        <div id="reclassify-content"><p class="loading" role="status" aria-live="polite" data-i18n="recl.view.scanning">Scanning Sonarr…</p></div>
+        <div class="select-bar" id="rc-select-bar">
+          <span class="count" id="rc-select-count"></span>
+          <div class="row row-end">
+            <button class="btn btn-secondary btn-sm" data-action="rcClearSelection" data-i18n="del.view.clear">Clear</button>
+            <button class="btn btn-primary" id="reclassify-move-btn" data-action="moveReclassify" data-args='["$el"]' data-i18n="recl.view.apply">Apply selected</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TASKS / ACTIVITY — Queue / Scheduled / History, the Sonarr-Radarr layout -->
+    <div class="view" id="tasks-view">
+      <div class="view-header">
+        <h1 tabindex="-1" data-i18n="nav.activity">Activity</h1>
+        <p data-i18n="act.view.lead">What runs now, what is scheduled, and what has run</p>
+      </div>
+      <div class="view-body">
+        <div class="cat-tabs act-tabs" role="tablist" aria-label="Activity" data-i18n-aria-label="nav.activity" data-on-keydown="activityTabKey" data-args='["$event"]'>
+          <button type="button" class="cat-tab active" role="tab" id="act-tab-queue" aria-selected="true" aria-controls="act-panel-queue" data-action="showActivityTab" data-args='["queue"]'><span data-i18n="act.view.queue">Queue</span> <span class="badge amber badge-sm" id="act-count-queue" hidden>0</span></button>
+          <button type="button" class="cat-tab" role="tab" id="act-tab-scheduled" aria-selected="false" aria-controls="act-panel-scheduled" tabindex="-1" data-action="showActivityTab" data-args='["scheduled"]' hidden><span data-i18n="act.view.scheduled">Scheduled</span> <span class="badge muted badge-sm" id="act-count-scheduled" hidden title="Due or running now" data-i18n-title="act.view.due_title">0</span></button>
+          <button type="button" class="cat-tab" role="tab" id="act-tab-history" aria-selected="false" aria-controls="act-panel-history" tabindex="-1" data-action="showActivityTab" data-args='["history"]'><span data-i18n="act.view.history">History</span> <span class="badge danger badge-sm" id="act-count-history" hidden title="Failed runs in the last 24 hours" data-i18n-title="act.view.failed_title">0</span></button>
+        </div>
+
+        <div id="act-panel-queue" role="tabpanel" aria-labelledby="act-tab-queue">
+          <section class="section">
+            <div class="section-head"><h3 data-i18n="act.view.active_tasks">Active tasks</h3><span class="section-hint" id="act-queue-hint" role="status" aria-live="polite" data-i18n="act.view.queue_hint">streamed from the server</span></div>
+            <div class="section-body"><div id="tasks-list"><p class="loading" role="status" aria-live="polite" data-i18n="act.view.connecting">Connecting to task stream…</p></div></div>
+          </section>
+        </div>
+
+        <div id="act-panel-scheduled" role="tabpanel" aria-labelledby="act-tab-scheduled" hidden>
+          <div id="tasks-scheduled"><p class="loading" role="status" aria-live="polite" data-i18n="act.view.loading_scheduled">Loading scheduled tasks…</p></div>
+        </div>
+
+        <div id="act-panel-history" role="tabpanel" aria-labelledby="act-tab-history" hidden>
+          <div class="act-filters">
+            <div class="act-chips" role="group" aria-label="Filter by result" data-i18n-aria-label="act.view.filter_result">
+              <button type="button" class="chip active" aria-pressed="true" data-filter-kind="status" data-filter-value="all" data-action="setHistoryFilter" data-args='["status","all"]' data-i18n="common.all">All</button>
+              <button type="button" class="chip" aria-pressed="false" data-filter-kind="status" data-filter-value="completed" data-action="setHistoryFilter" data-args='["status","completed"]' data-i18n="act.view.completed">Completed</button>
+              <button type="button" class="chip" aria-pressed="false" data-filter-kind="status" data-filter-value="warn" data-action="setHistoryFilter" data-args='["status","warn"]' data-i18n="act.view.partial">Partial / warnings</button>
+              <button type="button" class="chip" aria-pressed="false" data-filter-kind="status" data-filter-value="failed" data-action="setHistoryFilter" data-args='["status","failed"]' data-i18n="act.view.failed">Failed / cancelled</button>
+            </div>
+            <div class="act-chips" role="group" aria-label="Filter by area" data-i18n-aria-label="act.view.filter_area">
+              <button type="button" class="chip active" aria-pressed="true" data-filter-kind="area" data-filter-value="all" data-action="setHistoryFilter" data-args='["area","all"]' data-i18n="act.view.all_areas">All areas</button>
+              <button type="button" class="chip" aria-pressed="false" data-filter-kind="area" data-filter-value="sync" data-action="setHistoryFilter" data-args='["area","sync"]' data-i18n="act.view.area_sync">Sync</button>
+              <button type="button" class="chip" aria-pressed="false" data-filter-kind="area" data-filter-value="enrichment" data-action="setHistoryFilter" data-args='["area","enrichment"]' data-i18n="act.view.area_enrichment">Enrichment</button>
+              <button type="button" class="chip" aria-pressed="false" data-filter-kind="area" data-filter-value="taste" data-action="setHistoryFilter" data-args='["area","taste"]' data-i18n="act.view.area_taste">Taste profile</button>
+              <button type="button" class="chip" aria-pressed="false" data-filter-kind="area" data-filter-value="maintenance" data-action="setHistoryFilter" data-args='["area","maintenance"]' data-i18n="settings.maintenance">Maintenance</button>
+            </div>
+            <label class="chip act-noop-toggle"><input type="checkbox" id="act-hide-noop" checked data-on-change="toggleHideNoop" data-args='["$el"]'> <span data-i18n="act.view.hide_noop">Hide empty runs</span></label>
+            <span class="t3 fs-12 row-end" id="act-history-count" role="status" aria-live="polite"></span>
+          </div>
+          <div id="tasks-history"><p class="loading" role="status" aria-live="polite" data-i18n="act.view.loading_history">Loading history…</p></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div class="view" id="settings-view">
+      <div class="view-header">
+        <h1 tabindex="-1" data-i18n="nav.settings">Settings</h1>
+        <p data-i18n="settings.lead">Your account, notifications and server settings.</p>
+      </div>
+      <div class="view-body">
+        <div class="flex gap-24 items-start flex-wrap settings-shell">
+
+          <!-- LEFT SUB-NAV -->
+          <nav class="side-col-200 settings-nav">
+            <button class="settings-tab active" data-pane="account" data-action="openSettingsPane" data-args='["account","$el"]' data-i18n="settings.account">Account</button>
+            <button class="settings-tab" data-pane="notifications" data-action="openSettingsPane" data-args='["notifications","$el"]' data-i18n="settings.notifications">Notifications</button>
+            <button class="settings-tab admin-action-row" hidden data-pane="health" data-action="openSettingsPane" data-args='["health","$el"]'><span data-i18n="settings.health">Health</span> <span class="sb-badge" hidden id="health-tab-badge">0</span></button>
+            <button class="settings-tab admin-action-row" hidden data-pane="plex-libraries" data-action="openSettingsPane" data-args='["plex-libraries","$el"]' id="settings-libs-tab" data-i18n="settings.plex_libraries">Plex libraries</button>
+            <button class="settings-tab admin-action-row" hidden data-pane="library" data-action="openSettingsPane" data-args='["library","$el"]' data-i18n="settings.arr_apps">Arr apps</button>
+            <button class="settings-tab admin-action-row" hidden data-pane="integrations" data-action="openSettingsPane" data-args='["integrations","$el"]' data-i18n="settings.integrations">Integrations</button>
+            <button class="settings-tab admin-action-row" hidden data-pane="media-server" data-action="openSettingsPane" data-args='["media-server","$el"]' data-i18n="settings.media_server">Media server</button>
+            <button class="settings-tab admin-action-row" hidden data-pane="users" data-action="openSettingsPane" data-args='["users","$el"]' data-i18n="settings.users">Users</button>
+            <button class="settings-tab admin-action-row" hidden data-pane="maintenance" data-action="openSettingsPane" data-args='["maintenance","$el"]' data-i18n="settings.maintenance">Maintenance</button>
+          </nav>
+
+          <!-- RIGHT PANES: one .section per topic, the status next to its Save -->
+          <div class="col-wide settings-content">
+
+            <!-- Health pane (admin only): what to fix or update - a service
+                 refusing its key or not answering, an update, unmapped
+                 plays (services/notifications HEALTH_KINDS). -->
+            <section class="settings-pane" data-pane="health" hidden>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="settings.health">Health</h3><span class="section-hint" data-i18n="set.health.lead">What needs a hand: a service that refuses its key or does not answer, an update, plays Curatarr cannot place. Each goes by itself once it is solved.</span></div>
+                <div class="section-body"><div id="health-list"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
+              </section>
+            </section>
+
+            <!-- Account pane -->
+            <section class="settings-pane" data-pane="account">
+              <section class="section">
+                <div class="section-head"><h3 id="account-signed-in"></h3></div>
+                <div class="section-body" id="settings-plex-info">
+                  <div class="fs-13"><b id="settings-plex-username">—</b> <span id="settings-plex-role" class="fs-12 t3"></span></div>
+                  <div class="fs-12 t3 mt-4"><span data-i18n="account.plex_id">Plex ID:</span> <code id="settings-plex-id">—</code></div>
+                </div>
+              </section>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="account.curator">Curator</h3><span class="section-hint" data-i18n="account.curator_hint">How the curator talks to you in chat, its openers and its messages. Saves immediately.</span></div>
+                <div class="section-body">
+                  <div class="pref-row">
+                    <span class="pref-text" id="curator-voice-label"><span data-i18n="account.tone">Tone</span><small data-i18n="account.tone_hint">Sharp is a touch elitist about titles. Every tone is about the work, not you.</small></span>
+                    <div class="segmented" role="radiogroup" aria-labelledby="curator-voice-label">
+                      <label for="voice-friendly"><input type="radio" name="curator-voice" id="voice-friendly" value="friendly" data-on-change="setCuratorVoice" data-args='["$el"]'><span data-i18n="account.tone_friendly">Friendly</span></label>
+                      <label for="voice-neutral"><input type="radio" name="curator-voice" id="voice-neutral" value="neutral" data-on-change="setCuratorVoice" data-args='["$el"]'><span data-i18n="account.tone_neutral">Neutral</span></label>
+                      <label for="voice-elite"><input type="radio" name="curator-voice" id="voice-elite" value="elite" data-on-change="setCuratorVoice" data-args='["$el"]'><span data-i18n="account.tone_sharp">Sharp</span></label>
+                    </div>
+                  </div>
+                  <div id="tone-example" class="mt-10" aria-live="polite"></div>
+                </div>
+              </section>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="account.language_head">Language</h3><span class="section-hint" data-i18n="account.language_hint">The words of Curatarr and every text it writes for you. The curator answers in the language you write in. Saves immediately.</span></div>
+                <div class="section-body">
+                  <div class="pref-row">
+                    <span class="pref-text" id="ui-language-label"><span data-i18n="account.language">Language</span><small id="ui-language-detected"></small></span>
+                    <div class="segmented" role="radiogroup" aria-labelledby="ui-language-label">
+                      <label for="ui-language-auto"><input type="radio" name="ui-language" id="ui-language-auto" value="auto" data-on-change="setUiLanguage" data-args='["$el"]'><span data-i18n="account.language_auto">Automatic</span></label>
+                      <label for="ui-language-en"><input type="radio" name="ui-language" id="ui-language-en" value="en" data-on-change="setUiLanguage" data-args='["$el"]'>English</label>
+                      <label for="ui-language-de"><input type="radio" name="ui-language" id="ui-language-de" value="de" data-on-change="setUiLanguage" data-args='["$el"]'>Deutsch</label>
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="account.device">This device</h3><span class="section-hint" data-i18n="account.device_hint">Saved in this browser only.</span></div>
+                <div class="section-body">
+                  <div class="pref-row">
+                    <span class="pref-text" id="haptics-label"><span data-i18n="account.vibration">Vibration</span><small data-i18n="account.vibration_hint">Taps, sends and warnings. Android phones; iPhones don't let web apps vibrate. Off under reduced motion either way.</small></span>
+                    <div class="segmented" role="radiogroup" aria-labelledby="haptics-label">
+                      <label for="haptics-off"><input type="radio" name="haptics" id="haptics-off" value="off" data-on-change="setHapticLevel" data-args='["$el"]'><span data-i18n="account.off">Off</span></label>
+                      <label for="haptics-light"><input type="radio" name="haptics" id="haptics-light" value="light" data-on-change="setHapticLevel" data-args='["$el"]'><span data-i18n="account.light">Light</span></label>
+                      <label for="haptics-full"><input type="radio" name="haptics" id="haptics-full" value="full" data-on-change="setHapticLevel" data-args='["$el"]'><span data-i18n="account.full">Full</span></label>
+                    </div>
+                  </div>
+                  <div class="pref-row">
+                    <span class="pref-text" id="icon-style-label"><span data-i18n="account.app_icon">App icon</span><small data-i18n="account.app_icon_hint">The tab's icon and the logo in the top bar. The tray icon has its own switch in the tray menu; an installed app keeps the icon it was installed with.</small></span>
+                    <div class="segmented" role="radiogroup" aria-labelledby="icon-style-label">
+                      <label for="icon-modern"><input type="radio" name="icon-style" id="icon-modern" value="modern" data-on-change="setIconStyle" data-args='["$el"]'><span data-i18n="account.modern">Modern</span></label>
+                      <label for="icon-classic"><input type="radio" name="icon-style" id="icon-classic" value="classic" data-on-change="setIconStyle" data-args='["$el"]'><span data-i18n="account.classic">Classic</span></label>
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="account.session">Session</h3><span class="section-hint" data-i18n="account.session_hint">Ends your session on every device.</span>
+                  <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="logout" data-i18n="account.sign_out_everywhere">Sign out everywhere</button></div></div>
+              </section>
+            </section>
+
+            <!-- Notifications pane -->
+            <section class="settings-pane" data-pane="notifications" hidden>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="settings.notifications">Notifications</h3><span class="section-hint" data-i18n="set.view.notif_hint">Choose what the curator may tell you about unprompted. Each fires at most once every few days. Changes save immediately.</span></div>
+                <div class="section-body"><div id="notif-prefs"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
+              </section>
+            </section>
+
+            <!-- Maintenance pane (admin only): one section per action, its status under it -->
+            <section class="settings-pane" data-pane="maintenance" hidden>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="set.view.nodes">Compute nodes</h3><span class="section-hint" data-i18n="set.view.nodes_hint">This server and the node that lends its card. Name the node as you like; work for its card moves here while it is busy or away.</span>
+                  <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="loadNodes" data-i18n="set.view.check_again">Refresh</button></div></div>
+                <div class="section-body"><div id="maint-nodes"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
+              </section>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="set.view.deps">Dependencies</h3><span class="section-hint" data-i18n="set.view.deps_hint">Pinned requirements versus the interpreter that runs this server. The launchers install; the server only reports.</span>
+                  <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="loadDepsStatus" data-args='["$el"]' data-i18n="set.view.check_again">Refresh</button></div></div>
+                <div class="section-body"><div id="maint-deps"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
+              </section>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="set.view.models">Model updates</h3><span class="section-hint" data-i18n="set.view.models_hint">Each model runs the weights it was installed with. When the registry has new ones, test old against new on your own titles and decide.</span>
+                  <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="loadModelUpdates" data-args='["$el", true]' data-i18n="set.view.check_now">Check for updates</button></div></div>
+                <div class="section-body"><div id="maint-models"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
+              </section>
+              <!-- Sync now / Force sync / Recompute taste live in History & Taste
+                   (Sync now + More): this section repeated them. -->
+              <section class="section" id="maint-reattribute">
+                <div class="section-head"><h3 data-i18n="set.view.reattribute">Re-attribute history</h3>
+                  <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="reattributeHistory" data-args='["$el"]' data-i18n="set.view.reattribute_run">Run re-attribution</button></div></div>
+                <div class="section-body">
+                  <p class="lh-15 fs-12 t3">
+                    <span data-i18n="set.view.reattribute_p1">Moves a user's earlier plays from the admin account to theirs. Run it after someone signs in with Plex for the first time. Safe to repeat.</span><br>
+                    <span data-i18n="set.view.reattribute_p2">Plex keeps play events for a limited time; older plays stay with the admin account. New syncs attribute every play correctly.</span>
+                  </p>
+                  <div id="admin-action-status" class="pre-wrap lh-15 status mt-8"></div>
+                </div>
+              </section>
+              <section class="section">
+                <div class="section-head"><h3><span data-i18n="set.view.stop_server">Stop server</span> <span class="badge danger badge-sm" data-i18n="set.view.stops_curatarr">Stops Curatarr</span></h3>
+                  <div class="section-actions"><button class="btn btn-danger btn-sm" data-action="shutdownServer" data-i18n="set.view.stop_server">Stop server</button></div></div>
+                <div class="section-body"><p class="lh-15 fs-12 t3" data-i18n="set.view.stop_hint">Stops Curatarr gracefully: running jobs finish their current step first. Start it again on the server to come back.</p></div>
+              </section>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="set.view.hide_orphans">Hide history for removed media</h3>
+                  <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="cleanupOrphans" data-args='["$el"]' data-i18n="set.view.hide_orphans_btn">Hide history</button></div></div>
+                <div class="section-body">
+                  <p class="lh-15 fs-12 t3" data-i18n="set.view.hide_orphans_hint">Hides watch history for titles that are no longer in any library of your media server from history, taste and recommendations. The plays are kept for your Wrap-Up, and come back if the title returns. Spotify history is never hidden. Nothing is hidden if a library can't be read.</p>
+                  <div id="maint-cleanup-status" class="status mt-8"></div>
+                </div>
+              </section>
+            </section>
+
+            <!-- Plex libraries pane (admin only): which Plex library is which media
+                 category, and history from libraries that are no longer mapped.
+                 Was the standalone Libraries view; the ids are unchanged. -->
+            <section class="settings-pane" data-pane="plex-libraries" hidden>
+              <div class="toolbar">
+                <button class="btn btn-primary" id="lib-save-btn" data-action="saveLibraries" data-args='["$el"]' disabled data-i18n="set.view.save">Save</button>
+                <span class="fs-12 t3" data-i18n="set.view.enrich_in_kb">Enrichment progress lives in the Knowledge Base.</span>
+              </div>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="set.view.mapping">Category mapping</h3><span class="section-hint" data-i18n="set.view.mapping_hint">Assign each Plex library to a media category.</span></div>
+                <div class="section-body"><div id="lib-config-content"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
+              </section>
+              <section class="section">
+                <div class="section-head"><h3 data-i18n="set.view.orphans">History from removed libraries</h3><span class="section-hint" data-i18n="set.view.orphans_hint">Watch history from Plex libraries that are no longer mapped, so it is missing from your taste profile.</span>
+                  <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="checkOrphans" data-args='["$el"]' data-i18n="set.view.find_history">Find history</button></div></div>
+                <div class="section-body"><div id="orphan-content"></div></div>
+              </section>
+            </section>
+
+            <!-- Arr apps pane (admin only) — Sonarr/Radarr/Lidarr URLs, keys and defaults.
+                 data-pane stays "library" (deep links, goToLibrarySettings). -->
+            <section class="settings-pane" data-pane="library" hidden>
+              <p class="lh-15 fs-12 t3 mb-12" data-i18n="set.view.arr_hint">URLs, API keys and defaults (root folder, quality profile, …) for Sonarr, Radarr and Lidarr. Defaults apply when you add a title from the TV Shows, Movies or Music views.</p>
+              <div id="library-settings-shell"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div>
+            </section>
+
+            <!-- Integrations pane (admin only): everything the wizard configured,
+                 changeable after the fact. Secrets are never echoed back - the
+                 server reports set / not set, typing a value replaces it. -->
+            <section class="settings-pane" data-pane="integrations" hidden>
+              <p class="lh-15 fs-12 t3 mb-12">
+                <span data-i18n="set.view.integr_1">Plex, Ollama, Curatarr's models and every metadata source. Saving stores them</span>
+                <span data-i18n="set.view.integr_2">and reloads settings live; a model change also needs</span>
+                <strong data-i18n="set.view.integr_rebuild">Rebuild models</strong> <span data-i18n="set.view.integr_3">and a restart — the panel says so.</span>
+                <span data-i18n="set.view.integr_4">Sonarr, Radarr and Lidarr live under</span> <em data-i18n="settings.arr_apps">Arr apps</em>.
+              </p>
+              <div id="integrations-shell"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div>
+            </section>
+
+            <!-- Media server pane (admin only): which server this install runs
+                 on, connecting the other one, and moving over with everything
+                 curated - Plex to Jellyfin and back (media_switch.js). -->
+            <section class="settings-pane" data-pane="media-server" hidden>
+              <div id="media-server-shell"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div>
+            </section>
+
+            <!-- Users pane (admin only) — the one user-management surface: the
+                 list plus the Spotify history import (the standalone admin view
+                 carried the import alone, so the two copies had drifted). -->
+            <section class="settings-pane" data-pane="users" hidden>
+              <div class="toolbar"><button class="btn btn-secondary" data-action="loadUsers" data-args='[true]' data-i18n="history.refresh">Refresh</button><span class="fs-12 t3" data-i18n="set.view.users_hint">Disabling a user keeps their watch history for later re-attribution.</span></div>
+              <div class="user-list-target" id="user-list-settings"></div>
+              <section class="section mt-12">
+                <div class="section-head"><h3 data-i18n="set.view.spotify">Spotify history import</h3><span class="section-hint" data-i18n="set.view.spotify_hint">Drop an extended streaming history (the JSON files or the whole zip), pick whose listening it is, and import. Importing the same files twice adds nothing.</span></div>
+                <div class="section-body">
+                  <div id="adm-sp-zone"></div>
+                  <div class="row mt-12">
+                    <label for="adm-sp-user" class="fs-12 t2" data-i18n="set.view.attach_user">Attach to user</label>
+                    <select id="adm-sp-user" class="minw-160 input"></select>
+                    <button class="btn btn-primary btn-sm" data-action="runSpotifyImport" data-args='["adm-sp"]' data-i18n="set.view.import">Import</button>
+                  </div>
+                </div>
+              </section>
+              <section class="section mt-12">
+                <div class="section-head"><h3 data-i18n="set.view.netflix">Netflix history import</h3><span class="section-hint" data-i18n="set.view.netflix_hint">A household member's Netflix viewing counts like their Plex viewing. Drop the data export (or a profile's CSV), attach each profile to a member, and import. Importing the same files twice adds nothing.</span></div>
+                <div class="section-body">
+                  <div id="adm-nf-zone"></div>
+                </div>
+              </section>
+            </section>
+
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- MOBILE TAB BAR (≤768px): the thumb-reach shortcuts to the everyday views,
+     the curator in the middle; everything else (Library, Curation, ...) stays in
+     the drawer behind "More". Admins get Deletions, members History & Taste
+     (auth.setUser). nav.showView marks the tab whose data-views names the view
+     on screen. -->
+<nav id="mobile-tabbar" aria-label="Quick navigation" data-i18n-aria-label="tabbar.aria">
+  <a class="mt-item" href="#recs" data-views="recs" aria-label="Recommendations" data-i18n-aria-label="nav.recs">
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+    <span data-i18n="tabbar.for_you">For you</span>
+  </a>
+  <a class="mt-item" href="#swipe" data-views="swipe">
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 12h6M12 9l3 3-3 3"/></svg>
+    <span data-i18n="nav.swipe">Swipe</span>
+  </a>
+  <a class="mt-item mt-center" href="#chat" data-views="chat">
+    <span class="mt-fab">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    </span>
+    <span data-i18n="nav.chat">Chat</span>
+  </a>
+  <a class="mt-item admin-action-row" hidden href="#deletions" data-views="deletions">
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+    <span data-i18n="nav.deletions">Deletions</span>
+  </a>
+  <a class="mt-item member-only-row" href="#history" data-views="history" aria-label="History &amp; Taste" data-i18n-aria-label="nav.history">
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    <span data-i18n="tabbar.history">History</span>
+  </a>
+  <button type="button" class="mt-item" id="mt-more" data-views="" data-action="toggleMobileSidebar" aria-label="More: all views and settings" data-i18n-aria-label="tabbar.more_aria">
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
+    <span data-i18n="tabbar.more">More</span>
+    <span class="mt-dot" id="mt-more-dot" hidden></span>
+  </button>
+</nav>
+
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>

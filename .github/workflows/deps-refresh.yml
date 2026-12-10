@@ -1,0 +1,126 @@
+name: deps-refresh
+
+# The weekly dependency round, as ONE pull request. Every lock is recompiled
+# with uv --upgrade (src/deps_lock.py --refresh): transitive packages move
+# to the newest versions that resolve, direct pins in requirements.txt and
+# lock/requirements-*.in move within their major (0.x: within their minor)
+# and the `==` lines follow. Newer majors are listed in the PR as "Held
+# back", never taken. The battery runs on the refreshed lock before the PR
+# is opened; its result is in the PR body.
+#
+# Why not Dependabot for pip: it edits the uv lock line by line with no
+# resolver behind it, and its first grouped round (2026-09-25) produced a
+# lock that could not install. Its pip version PRs stay off; security PRs
+# still come from it.
+#
+# Nothing here merges. A PR opened with GITHUB_TOKEN starts no other
+# workflow: close and reopen it to run tests, CodeQL and OSV on it.
+# Opening the PR needs Settings -> Actions -> General -> "Allow GitHub
+# Actions to create and approve pull requests"; without it the branch is
+# pushed and the run summary links its compare page.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"          # Monday 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deps-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write             # push the deps/weekly-refresh branch
+      pull-requests: write        # open or update its PR
+    env:
+      BRANCH: deps/weekly-refresh
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        # Hash-pinned like every other install here; the refresh moves this
+        # pin too.
+        run: pip install --require-hashes -r lock/requirements-uv.txt
+      - name: Refresh the locks
+        run: python -m src.deps_lock --refresh --report "$RUNNER_TEMP/bumps.md"
+      - name: Anything moved?
+        id: diff
+        run: |
+          if git diff --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing moved this week." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            cat "$RUNNER_TEMP/bumps.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Install the refreshed lock
+        if: steps.diff.outputs.changed == 'true'
+        run: pip install --require-hashes -r lock/requirements.txt
+      - name: Test battery
+        id: battery
+        if: steps.diff.outputs.changed == 'true'
+        continue-on-error: true
+        shell: bash
+        run: |
+          python -m compileall -q src tests 2>&1 | tee "$RUNNER_TEMP/battery.log"
+          python tests/run_all.py 2>&1 | tee -a "$RUNNER_TEMP/battery.log"
+      - name: Open or update the PR
+        if: steps.diff.outputs.changed == 'true'
+        shell: bash
+        env:
+          BATTERY: ${{ steps.battery.outcome }}
+        run: |
+          title="Weekly dependency refresh $(date -u +%Y-%m-%d)"
+          if [ "$BATTERY" != "success" ]; then title="$title (battery red)"; fi
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "\`python -m src.deps_lock --refresh\`, run by the weekly workflow."
+            echo
+            cat "$RUNNER_TEMP/bumps.md"
+            echo
+            echo "**Battery on the refreshed lock:** $BATTERY"
+            echo
+            echo "<details><summary>Last lines of the battery</summary>"
+            echo
+            echo '```'
+            tail -n 30 "$RUNNER_TEMP/battery.log"
+            echo '```'
+            echo "</details>"
+            echo
+            echo "A PR opened by this workflow starts no other workflow: close and reopen it to run"
+            echo "tests, CodeQL and OSV. Merging is a person's call; the launchers raise every machine"
+            echo "to these versions at its next start."
+            echo
+            echo "## Changelog"
+            echo
+            echo "Weekly dependency refresh: the locks move to the newest versions within each pin's"
+            echo "major (0.x: minor); the launchers raise them at the next start"
+          } > "$body"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          git switch -C "$BRANCH"
+          git add requirements.txt lock
+          git commit -q -m "$title"
+          git push --force origin "$BRANCH"
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body-file "$body"
+          elif url=$(gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$body"); then
+            gh pr edit "${url##*/}" --add-label dependencies || true
+          else
+            echo "No PR opened (is \"Allow GitHub Actions to create and approve pull requests\" on?):" \
+              "https://github.com/$GITHUB_REPOSITORY/compare/main...$BRANCH" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Fail the run on a red battery
+        if: steps.battery.outcome == 'failure'
+        run: |
+          echo "The battery failed on the refreshed lock; the PR says so in its title."
+          exit 1

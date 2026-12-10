@@ -1,0 +1,10 @@
+# No blank issues, only the forms. A blank issue has no privacy checkbox,
+# and that's where logs full of tokens and titles get pasted.
+blank_issues_enabled: false
+contact_links:
+  - name: Question or setup help
+    url: https://github.com/Randomname653/Curatarr/discussions
+    about: Setup trouble, model questions, arguing about the curator's taste. Anything that isn't a bug you can describe or a concrete feature.
+  - name: Security problem
+    url: https://github.com/Randomname653/Curatarr/security/advisories/new
+    about: Reported privately, never in a public issue. See SECURITY.md.
