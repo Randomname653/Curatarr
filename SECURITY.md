@@ -285,6 +285,14 @@ isn't reachable. The pin moves once a fixed release is out. Until then the
 four ids are excepted in `osv-scanner.toml`, with the reason, and
 `tests/test_osv_config.py` keeps this page and that file in step.
 
+`orjson` 3.13.0, which only `chromadb` pulls in, has four more
+(GHSA-8w9h-qcf8-jg86, GHSA-gxwc-9pfr-x84p, GHSA-xx49-6mph-j9xm,
+GHSA-x24x-6cph-g679: hash collisions in `loads()`, heap overflows in
+`dumps()`, a use-after-free on released memoryviews). ChromaDB calls
+`orjson` only in its HTTP client and its HTTP server, neither of which the
+embedded client uses, and no Curatarr module imports it. No fixed release
+exists yet; the four ids are excepted the same way.
+
 How the scans work:
 
 - `requirements.txt` holds the direct dependencies and is scanned without
@@ -297,7 +305,7 @@ How the scans work:
   CI and the launchers install with `--require-hashes`, so a package file
   that doesn't match a checksum in this repository is never installed.
 
-> *TL;DR: the four open advisories hit a part of ChromaDB Curatarr never
+> *TL;DR: the eight open advisories hit parts of ChromaDB Curatarr never
 > starts.*
 
 ## Reporting a vulnerability

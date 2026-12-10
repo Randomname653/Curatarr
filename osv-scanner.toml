@@ -8,12 +8,18 @@
 # release with the fix exists, because the advisory's affected range then
 # ends before the version Dependabot proposes.
 #
-# All four target the ChromaDB HTTP server (its /api/v2 endpoints and its
-# server-side authorization providers). Curatarr embeds
+# The four chromadb ids target the ChromaDB HTTP server (its /api/v2
+# endpoints and its server-side authorization providers). Curatarr embeds
 # chromadb.PersistentClient in-process, never starts the Chroma server and
 # configures no authorization provider, so the vulnerable code is not
 # reachable in any deployment. Dependabot alerts #1, #6, #7, #8 dismissed
 # as not_used for the same reason.
+#
+# The four orjson ids (at the end) follow from the same fact: orjson comes
+# in only through chromadb, and chromadb calls orjson.loads/dumps only in
+# its HTTP client (api/fastapi.py, api/async_fastapi.py) and its HTTP
+# server (server/fastapi). The embedded client uses neither; no Curatarr
+# module imports orjson. Void once an orjson release past 3.13.0 fixes them.
 
 [[IgnoredVulns]]
 id = "GHSA-f4j7-r4q5-qw2c"   # CVE-2026-45829, PYSEC-2026-311
@@ -30,3 +36,19 @@ reason = "Authenticated code injection through the Chroma HTTP server's collecti
 [[IgnoredVulns]]
 id = "GHSA-xph7-9rjv-w5fr"   # CVE-2026-45831, PYSEC-2026-3815
 reason = "SimpleRBACAuthorizationProvider ignores tenant/database/collection scope. That provider belongs to the Chroma server's auth stack, which Curatarr never configures or runs. No fixed release yet."
+
+[[IgnoredVulns]]
+id = "GHSA-8w9h-qcf8-jg86"   # CVE-2026-111182, PYSEC-2026-4403
+reason = "orjson.loads() key hash collisions. orjson comes in only via chromadb, which calls it only in its HTTP client and server; the embedded PersistentClient uses neither and Curatarr never imports orjson. No fixed release yet."
+
+[[IgnoredVulns]]
+id = "GHSA-gxwc-9pfr-x84p"   # CVE-2026-111186, PYSEC-2026-4404
+reason = "orjson.dumps() heap overflow (strings followed by numbers). Only chromadb's HTTP client and server call orjson; neither runs in Curatarr's embedded setup. No fixed release yet."
+
+[[IgnoredVulns]]
+id = "GHSA-xx49-6mph-j9xm"   # CVE-2026-111189, PYSEC-2026-4405
+reason = "orjson.loads() use-after-free on a released memoryview. Only chromadb's HTTP client and server call orjson; neither runs in Curatarr's embedded setup. No fixed release yet."
+
+[[IgnoredVulns]]
+id = "GHSA-x24x-6cph-g679"   # CVE-2026-120506, PYSEC-2026-4406
+reason = "orjson.dumps() heap overflow closing nested arrays. Only chromadb's HTTP client and server call orjson; neither runs in Curatarr's embedded setup. No fixed release yet."
