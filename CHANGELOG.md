@@ -5,6 +5,9 @@ Condensed release history, newest first.
 ---
 
 ## Unreleased
+- **Security:** four `orjson` advisories are documented as unreachable (only ChromaDB's HTTP client
+  and server use it, Curatarr runs neither) and excepted in the dependency scan until a fix ships
+  (#2).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
