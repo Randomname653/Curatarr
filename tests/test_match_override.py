@@ -34,15 +34,8 @@ check("fetch_and_prepare_raw reads the pin FIRST (highest authority)",
 # the pin and the tvdb authority never overrules it: run through both entry
 # points in tests/test_enrichment_identity.py.
 
-en = (root / "src/routers/enrichment.py").read_text(encoding="utf-8")
-check("candidate search endpoint (TMDB, admin-gated, twins distinguishable)",
-      '@router.get("/match-candidates")' in en and '"overview"' in en)
-check("apply endpoint validates ids and requires at least one",
-      'error_of("err.match.one_id")' in en)
-check("apply/unpin purge BOTH cache-key epochs and flip BOTH status tables",
-      "raw_prefetch:{prk}" in en
-      and en.count("_purge_and_requeue_item(") >= 3   # def + apply + delete
-      and "ArrEnrichmentStatus" in en.split("_purge_and_requeue_item")[1])
+# The candidate search, the pin, the unpin, the purge and the category
+# derivation run end to end in tests/test_match_override_routes.py.
 
 from tests.frontend_files import everything
 fe = everything()
@@ -65,13 +58,6 @@ check("rejected ids ride into ALL four resolvers; a rejected arr id is treated a
 mm = (root / "src/services/music_metadata.py").read_text(encoding="utf-8")
 check("MusicBrainz name search widened to 10 and skips excluded mbids",
       '"limit": 10, "fmt": "json"' in mm and 'a.get("id") in rejected' in mm)
-_apply = en.split("def apply_match_override(")[1].split("\n@router")[0]
-check("apply endpoint accepts the rejected list, derives the category, drops the KB cache",
-      '"rejected"' in _apply and "_derive_category(" in _apply and "_kb.invalidate()" in _apply
-      and 'or "movie"' not in _apply)
-check("candidates come from the arr's own lookup + TMDB + AniList, keyed by item",
-      "lookup_series(title)" in en and "anilist_candidates" in en
-      and "service: Optional[str] = None" in en)
 check("the picker is shared: deletion cards open the same renderMatchPicker",
       "renderMatchPicker(box" in fe and fe.count("renderMatchPicker(") >= 2
       and "p.category||'movie'" not in fe)

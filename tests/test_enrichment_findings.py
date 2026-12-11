@@ -132,7 +132,7 @@ def test_findings_feed_needs_attention():
 def test_wiring():
     en = (_ROOT / "src/routers/enrichment.py").read_text(encoding="utf-8")
     for needle in ('@router.post("/findings/{finding_id}/dismiss")', "_triage_audit_hit(db, hit, _now, fstats)",
-                   "resolve_stale_findings(", "resolve_item_findings(db, f\"{service}:{arr_id}\"",
+                   "resolve_stale_findings(",
                    '"pin_violated"', "findings=pend_dicts.get(prk, ())", '"findings_summary"'):
         assert needle in en, needle
     body = en[en.index("async def _audit_enrichments"):en.index("def _triage_audit_hit")]

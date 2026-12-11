@@ -1015,6 +1015,9 @@ transaction holds the single writer long.
 
 - `src/routers/enrichment.py`: `/api/enrichment`: the run, status, the audit
   and its triage, items, unmatched titles and findings.
+- `src/services/match_override.py`: the owner's entity pins behind the
+  match picker: the candidate search (arr lookup, TMDB, AniList), pin,
+  exclusion and unpin, and the purge that rebuilds the item on the pin.
 - `src/services/media_enricher.py`: the pipeline per title (above): the
   sources, the summarizer's profile, the embedding, the verified-data top-ups.
 - `src/services/omdb_client.py`: the OMDb lookup and its per-UTC-day call

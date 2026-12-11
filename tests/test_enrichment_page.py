@@ -231,7 +231,7 @@ def _mem_session():
 
 
 def test_category_is_derived_never_defaulted_to_movie():
-    import src.routers.enrichment as en
+    import src.services.match_override as en
     from src.database.models import ArrEnrichmentStatus
     fake, S = _mem_session()
     real = en.get_db_session
@@ -247,15 +247,10 @@ def test_category_is_derived_never_defaulted_to_movie():
         assert en._derive_category("sonarr", 5, "bogus") == "anime"
     finally:
         en.get_db_session = real
-    src = (_ROOT / "src/routers/enrichment.py").read_text(encoding="utf-8")
-    for fn in ("def apply_match_override(", "def delete_match_override("):
-        body = src[src.index(fn):]
-        body = body[:body.index("\n@router")]
-        assert 'or "movie"' not in body, f"{fn} still invents a category"
 
 
 def test_purge_covers_every_key_shape():
-    import src.routers.enrichment as en
+    import src.services.match_override as en
     import src.cache.metadata_cache as mcm
     from src.database.models import ArrEnrichmentStatus, EnrichmentStatus
     fake, S = _mem_session()
@@ -308,7 +303,8 @@ def test_page_endpoints_and_frontend_wiring():
                   '@router.post("/items/{service}/{arr_id}/ignore")',
                   '@router.delete("/items/{service}/{arr_id}/ignore")'):
         assert route in en, route
-    assert en.count("_kb.invalidate()") >= 5, "every write endpoint drops the KB cache"
+    mo = (_ROOT / "src/services/match_override.py").read_text(encoding="utf-8")
+    assert (en + mo).count("_kb.invalidate()") >= 5, "every write endpoint drops the KB cache"
     assert "classified_items" in en and "attention_reasons" in en
     assert "reason in t[0]" in en and '"total_all"' in en, "Needs attention filters by reason server-side"
     kb = (_ROOT / "src/services/kb_overview.py").read_text(encoding="utf-8")
