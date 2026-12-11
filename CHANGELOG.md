@@ -29,6 +29,7 @@ Condensed release history, newest first.
 - Match-override candidate search, pin and unpin live in their own service module (#17).
 - **Fixed:** pinning a match with a non-numeric ID shows "must be a number" instead of a server
   error (#18).
+- Move the deletion executor out of the recommendations router into its own service (#19).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
