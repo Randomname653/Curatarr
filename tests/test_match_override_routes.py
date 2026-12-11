@@ -83,6 +83,10 @@ check.table("apply refuses a malformed request with its error code", [
     ("only empty ids", {"service": "sonarr", "arr_id": 5, "tmdb_id": "", "imdb_id": ""},
      "err.match.one_id", {}, True),
     ("empty exclusion list", {"service": "sonarr", "arr_id": 5, "rejected": []}, "err.match.one_id", {}, True),
+    ("a pasted id that is not a number", {"service": "sonarr", "arr_id": 5, "tmdb_id": "abc"},
+     "err.match.numeric", {"field": "tmdb_id"}, True),
+    ("a second id field that is not a number", {"service": "sonarr", "arr_id": 5, "mal_id": "1x"},
+     "err.match.numeric", {"field": "mal_id"}, True),
 ], lambda payload, key, vals: apply(payload) == {"success": False, **error_of(key, **vals)})
 check("nothing was written by a refused request",
       not invalidated and "raw:anime:sonarr:5" not in cache_keys())

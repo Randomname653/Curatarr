@@ -147,11 +147,12 @@ def failed(key: str, **values) -> dict:
     return {"ok": False, "error": word(s, "en"), "error_i18n": s}
 
 
-def said(field: str, key: str, **values) -> dict:
+def said(field: str, key: str, /, **values) -> dict:
     """One text of a JSON answer: ``{field: <English, for the log and the
     code that reads it>, field + "_i18n": <the spec>}``, spread into the
     answer (``**said("message", "rec.none")``). js/api.js draws it in the
-    UI's language for every reader of ``r.<field>``."""
+    UI's language for every reader of ``r.<field>``. Positional-only, so a
+    text's own variable may be called ``field`` or ``key``."""
     s = spec(key, **values)
     return {field: word(s, "en"), f"{field}_i18n": s}
 
