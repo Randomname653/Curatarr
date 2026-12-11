@@ -433,7 +433,7 @@ check("a violation triggers exactly one named retry",
 # the very information it exists to accept.
 
 _chat = (Path(__file__).resolve().parents[1]
-         / "src/routers/chat.py").read_text(encoding="utf-8")
+         / "src/services/chat_discuss.py").read_text(encoding="utf-8")
 check("the two kinds of owner testimony are distinguished",
       "OWNER TESTIMONY — two kinds" in _chat
       and "FIRST-PARTY EVIDENCE, not testimony" in _chat)
@@ -544,7 +544,7 @@ _sn = (Path(__file__).resolve().parents[1]
 _pl2 = (Path(__file__).resolve().parents[1]
         / "src/services/pillars.py").read_text(encoding="utf-8")
 _ch2 = (Path(__file__).resolve().parents[1]
-        / "src/routers/chat.py").read_text(encoding="utf-8")
+        / "src/services/chat_discuss.py").read_text(encoding="utf-8")
 check("the size line no longer licenses size as a deletion argument",
       "fair SECONDARY" not in _sn
       and "DOWNSCALE of " in _sn and "never deletion of the WORK" in _sn)
@@ -587,10 +587,11 @@ check("...and fresh coinages in the same voice are named as violations",
 
 _re3 = (Path(__file__).resolve().parents[1]
         / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-# The chat's rules live in services/chat_prompt; the router
-# and its prompt builder are read as one.
+# The chat's rules live in services/chat_prompt and services/chat_discuss;
+# the router and both are read as one.
 _ch3 = "\n".join((Path(__file__).resolve().parents[1] / p).read_text(encoding="utf-8")
-                 for p in ("src/routers/chat.py", "src/services/chat_prompt.py"))
+                 for p in ("src/routers/chat.py", "src/services/chat_prompt.py",
+                           "src/services/chat_discuss.py"))
 _pl3 = (Path(__file__).resolve().parents[1]
         / "src/services/pillars.py").read_text(encoding="utf-8")
 check("the legacy pitch no longer licenses size as a pitch point",

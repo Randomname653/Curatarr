@@ -1740,6 +1740,10 @@ link and watchlist add.
 
 - `src/routers/chat.py`: `/api/chat`: the streaming chat with retrieval,
   taste context and the conversation memory.
+- `src/services/chat_discuss.py`: the discussion context a turn carries when
+  it opens on a server record (a deletion proposal, a proactive message, a
+  starter, a played title, a principle, a wrap-up), read by id with an
+  ownership check, plus the owner-testimony rules and the Level-2 framing.
 - `src/services/chat_entity.py`: which library title a chat message names:
   the exact and one-typo scan over the *arr library caches, and the
   curator's JSON entity extraction.

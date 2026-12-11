@@ -50,12 +50,12 @@ def test_the_type_alias_is_honoured_everywhere_kind_is_read():
     `action`. Both resolution sites must accept all three."""
     assert _thread_id_for(DiscussContext(kind="watched_title", tmdb_id=7)) == \
            _thread_id_for(DiscussContext(type="watched_title", tmdb_id=7))
-    chat = _src("routers/chat.py")
+    chat = _src("routers/chat.py") + "\n" + _src("services/chat_discuss.py")
     assert chat.count('ctx.kind or getattr(ctx, "type", None) or ctx.action') == 2
 
 
 def test_the_branch_anchors_on_the_users_own_row():
-    chat = _src("routers/chat.py")
+    chat = _src("services/chat_discuss.py")
     branch = chat[chat.index('# ── Watched-title discussion'):]
     branch = branch[:branch.index('# ── Proactive-message discussion')]
     assert "WatchHistoryEntry.user_id == user_id" in branch
