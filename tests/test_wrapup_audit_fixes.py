@@ -529,12 +529,12 @@ def _anilist(request):
 async def _season(aid, season):
     async with httpx.AsyncClient(transport=httpx.MockTransport(_anilist)) as client:
         return await wop.season_entry(aid, season, client=client)
-import src.services.media_enricher as _me  # noqa: E402
+import src.services.anilist_client as _ac  # noqa: E402
 
 
 async def _no_wait():
     return None
-_me._anilist_wait = _no_wait
+_ac._anilist_wait = _no_wait
 check("the second season is the first one's sequel, the third the second's - a film in between is no season",
       [asyncio.run(_season(100, n)) for n in (1, 2, 3)] == [100, 200, 300])
 check("...asked once and kept; a chain that ends early gives the first season's",

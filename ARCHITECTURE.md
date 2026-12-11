@@ -909,8 +909,9 @@ Module-level in `media_enricher.py`, lazy-init via
 
 - `_SEM_TMDB = 16`, `_SEM_OMDB = 10` (raised from 4 in Pass 99-fu11 when
   OMDb became primary for movie/show under a supporter key, 100 k req/day
-  ≫ free-tier 1 k), `_SEM_JIKAN = 2`, `_LOCK_ANILIST` (Lock, serialises
-  through the existing `_anilist_wait` throttle).
+  ≫ free-tier 1 k), `_SEM_JIKAN = 2`.
+- `_LOCK_ANILIST` (Lock, in `anilist_client.py`, lazy-init via
+  `_ensure_lock()`) serialises through the `_anilist_wait` throttle.
 - MusicBrainz already has its own `_MB_SEM = Semaphore(1)` in
   `music_metadata.py` (1 req/s strict).
 - These keep the lane workers ([5.2](#52-producer--consumer): movie 4, show 2, anime 1, music 1)
@@ -1025,6 +1026,10 @@ transaction holds the single writer long.
 - `src/services/verified_data.py`: the cache-only verified dataset per title
   (`build_verified_data`, no LLM, no network) and the prompt block it renders
   as (`format_verified_block`).
+- `src/services/anilist_client.py`: the AniList by-id fetch, title search and
+  owner's candidate list, and the one pacer and backoff every AniList caller
+  shares (`_anilist_wait`, `_anilist_note`); `{}` is a dead id, `TRANSIENT`
+  anything else.
 - `src/services/enrichment_state.py`: the one vocabulary for how far a title
   is (the 5.1 states), shared by the KB tile and the producer.
 - `src/services/corpus_repair.py`: deterministic rebuild of a vector doc
