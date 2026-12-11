@@ -60,7 +60,7 @@ MINE = tuple(f"src/services/{m}.py" for m in (
     "media_enricher", "verification_session", "recommendations_engine",
     "kb_overview", "editions", "collection_designer", "subtitle_signals",
     "taste_engine", "chat_starters", "facet_index", "library_sorting",
-    "corpus_repair", "pillars", "semantic_search", "omdb_client"))
+    "corpus_repair", "pillars", "semantic_search", "omdb_client", "verified_data"))
 
 NOW = datetime.utcnow()
 with conn_mod.get_db_session() as _db:

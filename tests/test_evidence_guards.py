@@ -141,7 +141,7 @@ check("the source of an adaptation has its own credit jobs",
 check("a novel outranks a generic story credit",
       _SOURCE_JOBS.index("Novel") < _SOURCE_JOBS.index("Story"))
 
-_src = (Path(__file__).resolve().parents[1] / "src/services/media_enricher.py").read_text(encoding="utf-8")
+_src = (Path(__file__).resolve().parents[1] / "src/services/verified_data.py").read_text(encoding="utf-8")
 check("the novelist reaches the verified block, separate from the screenwriter",
       'add("Creator/Writer"' in _src and "Adapted from" in _src)
 check("...and is carried through the raw -> verified mapping",
@@ -490,8 +490,8 @@ check("different words are still a different work",
 check("cross-medium disambiguators still reject",
       not _whm("Thriller", "Thriller (album)", "movie"))
 
-_me3 = (Path(__file__).resolve().parents[1]
-        / "src/services/media_enricher.py").read_text(encoding="utf-8")
+_vds = (Path(__file__).resolve().parents[1]
+        / "src/services/verified_data.py").read_text(encoding="utf-8")
 check("the reorder rule changed retrieval, so the version stamp moved",
       '_SIG_RETRIEVAL_VERSION = "5"' in _wc)
 
@@ -499,8 +499,8 @@ check("the reorder rule changed retrieval, so the version stamp moved",
 # overview in the verified block because the pick trusted the SOURCE order.
 # The fuller of the two API plots wins now, whoever wrote it.
 check("the verified block's plot is the fuller API text, not the OMDb-first pick",
-      '_longer_text(raw.get("overview_extended"), raw.get("overview"))' in _me3
-      and "def _longer_text" in _me3)
+      '_longer_text(raw.get("overview_extended"), raw.get("overview"))' in _vds
+      and "def _longer_text" in _vds)
 
 # -- no verdict on data we don't have yet -----------------------------------
 # The thin gate catches "no enrichment at all", but PARTIAL enrichment dodged

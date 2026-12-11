@@ -175,7 +175,7 @@
   "test_user_time.py": 4,
   "test_vector_reconcile.py": 2,
   "test_verdict_cache.py": 1,
-  "test_verified_block_votes.py": 5,
+  "test_verified_block_votes.py": 4,
   "test_viewing_sessions.py": 2,
   "test_watched_title_context.py": 3,
   "test_watchlist_hook.py": 22,
