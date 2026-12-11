@@ -24,7 +24,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from src.database.models import (ArrEnrichmentStatus as AES, Base, EnrichmentFinding as F,  # noqa: E402
                                  EnrichmentStatus as ES, MediaMatchOverride as MO)
 from src.services import anime_crossref as X, anime_mapping, anime_offline, kb_overview  # noqa: E402
-import src.routers.enrichment as R  # noqa: E402
+import src.services.match_override as R  # noqa: E402
 
 
 from _checks import memory_engine  # noqa: E402

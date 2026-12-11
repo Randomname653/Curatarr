@@ -127,7 +127,7 @@ async def run_anime_crossref(task=None) -> dict:
     """Custodian task: pin and re-enrich every anime finding the crossref
     settles. No model, no network - two local SQLite files."""
     from src.database.runner import run_read, run_write
-    from src.routers.enrichment import _purge_and_requeue_item
+    from src.services.match_override import _purge_and_requeue_item
     from src.services import kb_overview as _kb
 
     def _cands():
