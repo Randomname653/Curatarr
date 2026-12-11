@@ -91,8 +91,8 @@ check("an anime the archive lacks: none", asyncio.run(wo.opening(22, client=clie
 
 async def _no_wait():
     return None
-import src.services.media_enricher as me  # noqa: E402
-me._anilist_wait = _no_wait
+import src.services.anilist_client as ac  # noqa: E402
+ac._anilist_wait = _no_wait
 chars = asyncio.run(wo.characters(21, client=client))
 check("AniList's main characters, drawn: no placeholder image, no other host",
       [c["name"] for c in chars] == ["Person BQ", "Person BP"], chars)

@@ -22,6 +22,7 @@ import httpx
 conn = app_db()
 
 from src.config import settings  # noqa: E402
+from src.services import anilist_client as ac  # noqa: E402
 from src.services import key_health  # noqa: E402
 from src.services import media_enricher as me  # noqa: E402
 from src.services import reception  # noqa: E402
@@ -180,21 +181,21 @@ reset_keys()
 
 # ── AniList pacing ──────────────────────────────────────────────────────────
 print("\n-- AniList pacing --")
-me._ANILIST_MIN_INTERVAL = 0.75
-me._anilist_backoff_until = 0.0
-me._anilist_note(httpx.Headers({"X-RateLimit-Limit": "30", "X-RateLimit-Remaining": "20"}))
-check("limit 30/min -> about two seconds apart", abs(me._ANILIST_MIN_INTERVAL - 2.05) < 1e-9)
-check("plenty remaining -> no backoff", me._anilist_backoff_until == 0.0)
-me._anilist_note(httpx.Headers({"X-RateLimit-Limit": "90"}))
-check("limit 90/min -> never faster than 0.75 s", me._ANILIST_MIN_INTERVAL == 0.75)
+ac._ANILIST_MIN_INTERVAL = 0.75
+ac._anilist_backoff_until = 0.0
+ac._anilist_note(httpx.Headers({"X-RateLimit-Limit": "30", "X-RateLimit-Remaining": "20"}))
+check("limit 30/min -> about two seconds apart", abs(ac._ANILIST_MIN_INTERVAL - 2.05) < 1e-9)
+check("plenty remaining -> no backoff", ac._anilist_backoff_until == 0.0)
+ac._anilist_note(httpx.Headers({"X-RateLimit-Limit": "90"}))
+check("limit 90/min -> never faster than 0.75 s", ac._ANILIST_MIN_INTERVAL == 0.75)
 before = time.monotonic()
-me._anilist_note(httpx.Headers({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(time.time()) + 20)}))
-check("none remaining -> wait for the reset", 18 < me._anilist_backoff_until - before < 23)
-me._anilist_backoff_until = 0.0
-me._anilist_note(httpx.Headers({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(time.time()) + 86400)}))
-check("a reset a day away is not trusted", me._anilist_backoff_until == 0.0)
-me._anilist_note(httpx.Headers({}))
-check("no headers -> nothing changes", me._ANILIST_MIN_INTERVAL == 0.75 and me._anilist_backoff_until == 0.0)
+ac._anilist_note(httpx.Headers({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(time.time()) + 20)}))
+check("none remaining -> wait for the reset", 18 < ac._anilist_backoff_until - before < 23)
+ac._anilist_backoff_until = 0.0
+ac._anilist_note(httpx.Headers({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(time.time()) + 86400)}))
+check("a reset a day away is not trusted", ac._anilist_backoff_until == 0.0)
+ac._anilist_note(httpx.Headers({}))
+check("no headers -> nothing changes", ac._ANILIST_MIN_INTERVAL == 0.75 and ac._anilist_backoff_until == 0.0)
 
 print("\n-- reception: AniList --")
 anilist = {"status": 200, "calls": 0}
@@ -219,24 +220,24 @@ async def media(aid):
 
 anilist["status"] = 404
 check("a dead AniList id is a miss ({})", run(media(77)) == {})
-check("reception noted AniList's limit", abs(me._ANILIST_MIN_INTERVAL - 1.05) < 1e-9)
-me._ANILIST_MIN_INTERVAL = 0.75
+check("reception noted AniList's limit", abs(ac._ANILIST_MIN_INTERVAL - 1.05) < 1e-9)
+ac._ANILIST_MIN_INTERVAL = 0.75
 anilist["status"] = 500
 check("an AniList outage is no verdict (None)", run(media(77)) is None)
 anilist["status"] = 429
 check("a throttle is no verdict (None)", run(media(77)) is None)
-check("... and reception sets the shared backoff", me._anilist_backoff_until - time.monotonic() > 25)
-me._anilist_backoff_until = 0.0
-me._ANILIST_MIN_INTERVAL = 0.75
+check("... and reception sets the shared backoff", ac._anilist_backoff_until - time.monotonic() > 25)
+ac._anilist_backoff_until = 0.0
+ac._ANILIST_MIN_INTERVAL = 0.75
 anilist["status"] = 200
 check("an answer is read", (run(media(77)) or {}).get("id") == 77)
 
 anilist["status"] = 403                   # AniList switched its API off
 check("'API disabled' (403) is no verdict (None)", run(media(77)) is None)
-check("... and AniList rests", me._anilist_resting())
+check("... and AniList rests", ac._anilist_resting())
 n = anilist["calls"]
 check("... while it rests nobody asks", run(media(77)) is None and anilist["calls"] == n)
-me._anilist_off_until = 0.0
+ac._anilist_off_until = 0.0
 
 # The enricher's own calls: only a 404 by id is "not on AniList".
 _RealClient = httpx.AsyncClient
@@ -252,12 +253,12 @@ try:
     got = {}
     for code in (404, 403, 400, 500):
         anilist["status"] = code
-        me._anilist_off_until = 0.0
-        me._anilist_backoff_until = 0.0
+        ac._anilist_off_until = 0.0
+        ac._anilist_backoff_until = 0.0
         got[code] = (run(me.fetch_anilist_full(77)), run(me.search_anilist_by_title("Artist AM")))
 finally:
     httpx.AsyncClient = _RealClient
-    me._anilist_off_until = 0.0
+    ac._anilist_off_until = 0.0
 check("enricher: a dead id is {} ", got[404][0] == {})
 check("enricher: 403 / 400 / 500 by id are TRANSIENT, never a miss",
       all(got[c][0] is me.TRANSIENT for c in (403, 400, 500)))

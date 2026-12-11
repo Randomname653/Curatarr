@@ -136,9 +136,9 @@ def _clip(s: Optional[str], n: int) -> str:
 # ── fetchers ─────────────────────────────────────────────────────────────────
 
 async def _anilist_post(client: httpx.AsyncClient, body: dict) -> httpx.Response:
-    """One AniList call through the enricher's shared pacer: reception went
+    """One AniList call through the shared AniList pacer: reception went
     around it and its 429 backoff."""
-    from src.services.media_enricher import (_anilist_note, _anilist_resting, _anilist_set_backoff,
+    from src.services.anilist_client import (_anilist_note, _anilist_resting, _anilist_set_backoff,
                                              _anilist_status, _anilist_wait)
     if _anilist_resting():
         return httpx.Response(503)       # AniList switched its API off: ask nobody

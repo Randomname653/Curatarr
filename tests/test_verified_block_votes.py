@@ -85,8 +85,8 @@ check("build_verified_data passes vote_count through",
       and build_verified_data("Y", "movie", tmdb_id=78, cache=_cache)["vote_count"] == 51)
 _cache.close()
 
-src = (Path(__file__).resolve().parents[1]
-       / "src/services/media_enricher.py").read_text(encoding="utf-8")
+src = "".join((Path(__file__).resolve().parents[1] / "src/services" / f).read_text(encoding="utf-8")
+              for f in ("media_enricher.py", "anilist_client.py"))
 check("fetchers harvest the sweep fields",
       '"anilist_popularity": media.get("popularity")' in src
       and '"playcount":       data.get("playcount")' in src

@@ -114,7 +114,7 @@ async def season_entry(anilist_id: int, season: int, client: Optional[httpx.Asyn
             query = ("query ($id: Int) { Media(id: $id) { relations { edges { relationType(version: 2) "
                      "node { id type format } } } } }")       # fields checked against the live API
             try:
-                from src.services.media_enricher import _anilist_note, _anilist_set_backoff, _anilist_wait
+                from src.services.anilist_client import _anilist_note, _anilist_set_backoff, _anilist_wait
                 await _anilist_wait()
                 r = await _post(client, ANILIST_API, {"query": query, "variables": {"id": aid}},
                                 on_429=_anilist_set_backoff, on_headers=_anilist_note)
@@ -174,7 +174,7 @@ async def characters(anilist_id: int, n: int = 5, client: Optional[httpx.AsyncCl
     query = ("query ($id: Int) { Media(id: $id) { characters(role: MAIN, sort: FAVOURITES_DESC, perPage: 8) "
              "{ nodes { name { full } image { large } } } } }")
     try:
-        from src.services.media_enricher import _anilist_note, _anilist_set_backoff, _anilist_wait
+        from src.services.anilist_client import _anilist_note, _anilist_set_backoff, _anilist_wait
         await _anilist_wait()
         r = await _post(client, ANILIST_API, {"query": query, "variables": {"id": int(anilist_id)}},
                         on_429=_anilist_set_backoff, on_headers=_anilist_note)

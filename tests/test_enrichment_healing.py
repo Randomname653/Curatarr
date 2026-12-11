@@ -294,11 +294,12 @@ class _FakeClient:
 
 
 def test_upstream_fetchers_say_unavailable_not_missing():
+    import src.services.anilist_client as ac
     import src.services.media_enricher as me
     import src.services.music_metadata as mm
     from src.config import settings
     real_client = me.httpx.AsyncClient
-    real = (me._anilist_wait, me._anilist_set_backoff, mm._mb_request, mm.MetadataCache,
+    real = (ac._anilist_wait, ac._anilist_set_backoff, mm._mb_request, mm.MetadataCache,
             getattr(settings, "LASTFM_API_KEY", None))
 
     async def _nowait():
@@ -311,7 +312,7 @@ def test_upstream_fetchers_say_unavailable_not_missing():
         return _Resp(_FakeClient.status, _FakeClient.payload)
     try:
         me.httpx.AsyncClient = _FakeClient          # httpx is one shared module
-        me._anilist_wait, me._anilist_set_backoff = _nowait, _noback
+        ac._anilist_wait, ac._anilist_set_backoff = _nowait, _noback
         mm._mb_request, mm.MetadataCache = _mb, _FakeCache
         settings.LASTFM_API_KEY = "test-key"
         _FakeClient.status, _FakeClient.payload = 429, {}
@@ -329,7 +330,7 @@ def test_upstream_fetchers_say_unavailable_not_missing():
             "a definitive MB miss is still negative-cached"
     finally:
         me.httpx.AsyncClient = real_client
-        me._anilist_wait, me._anilist_set_backoff, mm._mb_request, mm.MetadataCache = real[:4]
+        ac._anilist_wait, ac._anilist_set_backoff, mm._mb_request, mm.MetadataCache = real[:4]
         settings.LASTFM_API_KEY = real[4]
 
 

@@ -127,6 +127,7 @@ def test_tmdb_search_skips_rejected_candidates():
 
 
 def test_anilist_skips_rejected():
+    import src.services.anilist_client as ac
     import src.services.media_enricher as me
     media = [{"id": 1, "title": {"english": "Anime A"}, "startDate": {"year": 2000}},
              {"id": 2, "title": {"english": "Anime A"}, "startDate": {"year": 2000}}]
@@ -155,13 +156,13 @@ def test_anilist_skips_rejected():
 
     async def _nowait():
         return None
-    real = (me.httpx.AsyncClient, me._anilist_wait)
-    me.httpx.AsyncClient, me._anilist_wait = Client, _nowait
+    real = (me.httpx.AsyncClient, ac._anilist_wait)
+    me.httpx.AsyncClient, ac._anilist_wait = Client, _nowait
     try:
         assert asyncio.run(me.search_anilist_by_title("Anime A"))["anilist_id"] == 1
         assert asyncio.run(me.search_anilist_by_title("Anime A", rejected={1}))["anilist_id"] == 2
     finally:
-        me.httpx.AsyncClient, me._anilist_wait = real
+        me.httpx.AsyncClient, ac._anilist_wait = real
 
 
 def test_musicbrainz_skips_rejected_and_replaces_a_wrong_cached_hit():
@@ -313,7 +314,8 @@ def test_page_endpoints_and_frontend_wiring():
     kb = (_ROOT / "src/services/kb_overview.py").read_text(encoding="utf-8")
     assert "async def classified_items" in kb and "def invalidate" in kb
     assert "attention_reasons(" in kb, "the sidebar badge counts what the Needs-attention page lists"
-    me = (_ROOT / "src/services/media_enricher.py").read_text(encoding="utf-8")
+    me = "".join((_ROOT / f).read_text(encoding="utf-8") for f in (
+        "src/services/media_enricher.py", "src/services/anilist_client.py"))
     assert 'ctx["rejected"]' in me and "async def anilist_candidates" in me
     assert '"_match_basis"' in me and '"_reason":        "low_confidence"' in me
     fe = _frontend_everything()
