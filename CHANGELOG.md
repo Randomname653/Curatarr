@@ -27,6 +27,8 @@ Condensed release history, newest first.
 - Single-item re-enrich logic moved from the library router into its own service (#15).
 - Move chat title recognition out of the chat router into its own service (#16).
 - Match-override candidate search, pin and unpin live in their own service module (#17).
+- **Fixed:** pinning a match with a non-numeric ID shows "must be a number" instead of a server
+  error (#18).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
