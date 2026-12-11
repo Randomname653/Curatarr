@@ -13,7 +13,8 @@ from _harness import check  # noqa: I001 - first: temp stores
 from pathlib import Path
 
 
-from src.services.media_enricher import format_verified_block
+from src.cache.metadata_cache import MetadataCache
+from src.services.media_enricher import build_verified_data, format_verified_block
 
 out = format_verified_block({"title": "X", "rating": 7.4, "vote_count": 24193})
 check("votes fold into the Rating line", "Rating: 7.4/10 (24,193 votes)" in out)
@@ -76,10 +77,16 @@ out = format_verified_block({"title": "X", "rating": 7.4,
 check("OMDb Rated renders next to the numeric score",
       "Rating: 7.4/10" in out and "Content rating: R" in out)
 
+_cache = MetadataCache()
+_cache.set_cache("raw:movie:77", {"title": "X", "rating": 7.4, "vote_count": 24193})
+_cache.set_cache("enriched:movie:78", {"title": "Y", "vote_count": 51})
+check("build_verified_data passes vote_count through",
+      build_verified_data("X", "movie", tmdb_id=77, cache=_cache)["vote_count"] == 24193
+      and build_verified_data("Y", "movie", tmdb_id=78, cache=_cache)["vote_count"] == 51)
+_cache.close()
+
 src = (Path(__file__).resolve().parents[1]
        / "src/services/media_enricher.py").read_text(encoding="utf-8")
-check("build_verified_data passes vote_count through",
-      '"vote_count":     pick(raw.get("vote_count")' in src)
 check("fetchers harvest the sweep fields",
       '"anilist_popularity": media.get("popularity")' in src
       and '"playcount":       data.get("playcount")' in src

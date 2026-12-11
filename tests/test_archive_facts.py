@@ -77,7 +77,7 @@ check("the query asks for the source and its author",
 
 # ── wiring ──────────────────────────────────────────────────────────────────
 
-me = (ROOT / "src/services/media_enricher.py").read_text(encoding="utf-8")
+me = (ROOT / "src/services/verified_data.py").read_text(encoding="utf-8")
 check("the facts reach the judge as their own line, beside the distilled prose",
       'add("On record"' in me and '"wikidata":             raw.get("wikidata")' in me)
 

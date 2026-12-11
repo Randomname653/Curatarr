@@ -1015,13 +1015,16 @@ transaction holds the single writer long.
 - `src/routers/enrichment.py`: `/api/enrichment`: the run, status, the audit
   and its triage, items, unmatched titles and findings.
 - `src/services/media_enricher.py`: the pipeline per title (above): the
-  sources, the summarizer's profile, the embedding, the verified data.
+  sources, the summarizer's profile, the embedding, the verified-data top-ups.
 - `src/services/omdb_client.py`: the OMDb lookup and its per-UTC-day call
   budget (`OMDB_DAILY_LIMIT`, counted in app_state); `{}` is a definitive
   miss, `None` anything transient.
 - `src/services/wikipedia_client.py`: the Wikipedia significance distiller
   (`fetch_significance`, its prompt and version stamp) and the raw article read
   for the deletion discussion (`fetch_wikipedia_summary`), behind the same-name guard.
+- `src/services/verified_data.py`: the cache-only verified dataset per title
+  (`build_verified_data`, no LLM, no network) and the prompt block it renders
+  as (`format_verified_block`).
 - `src/services/enrichment_state.py`: the one vocabulary for how far a title
   is (the 5.1 states), shared by the KB tile and the producer.
 - `src/services/corpus_repair.py`: deterministic rebuild of a vector doc
