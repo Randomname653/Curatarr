@@ -2213,32 +2213,26 @@ async def _build_discuss_context_block(
                     proposal.title, proposal.category or "movie", **_ids), timeout=20.0)
             except Exception as _e:
                 log_topup_failure(logger, "[chat] level-2 topups", proposal.title, _e)
-            # THE WORK ITSELF, not metadata about it. A feature's dialogue is
-            # ~13,000 tokens against a 16k context, so the batch judge only ever
-            # sees the derived numbers — but here it is ONE title and the owner
-            # pressed "look deeper", which is exactly the trade the Wikipedia
-            # deep read already makes. Sampled beginning/middle/end rather than
-            # truncated, so a late shift in register stays visible.
+            # THE WORK ITSELF, not metadata about it — read in a call of its
+            # own (services/dialogue_findings): the raw subtitle sample pushed
+            # the scan past its window and outweighed the plot. Only the
+            # short description enters this prompt; kept per title.
             try:
-                from src.services.subtitle_signals import (
-                    fetch_subtitle_transcript)
+                from src.services.dialogue_findings import dialogue_findings
                 from src.services.size_norms import tech_profile_for
                 _prof = await run_read(tech_profile_for, tmdb_id=proposal.tmdb_id,
                                          tvdb_id=proposal.tvdb_id,
                                          media_type=proposal.category or "movie")
                 _rk = (_prof or {}).get("plex_rating_key")
                 if _rk:
-                    _tx = await asyncio.wait_for(
-                        fetch_subtitle_transcript(str(_rk)), timeout=45.0)
-                    if _tx:
+                    _df = await dialogue_findings(str(_rk), proposal.title)
+                    if _df:
                         block += (
-                            f"\nDIALOGUE EXCERPT from '{proposal.title}' "
-                            f"(subtitle track, sampled beginning/middle/end; "
-                            f"condensed by design and possibly a translation — "
-                            f"read it as evidence of REGISTER and TEXTURE, not "
-                            f"as a transcript of record):\n{_tx}\n")
+                            f"\nDIALOGUE FINDINGS for '{proposal.title}' (a separate "
+                            f"read of its subtitle track, possibly a translation; "
+                            f"how it talks, not what happens):\n{_df}\n")
             except Exception as _e:
-                log_topup_failure(logger, "[chat] level-2 transcript", proposal.title, _e)
+                log_topup_failure(logger, "[chat] level-2 dialogue", proposal.title, _e)
         verified_payload = await _verified_for_chat(
             proposal.title, proposal.category or "movie",
             tvdb_id=proposal.tvdb_id, tmdb_id=proposal.tmdb_id,
@@ -2341,14 +2335,26 @@ async def _build_discuss_context_block(
         # let a Wikipedia hiccup break the discussion context.
         try:
             from src.services.media_enricher import fetch_wikipedia_summary
+            from src.services.wikipedia_client import split_wiki_plot
             # The verified record's id and year pick the right same-name work.
             _vp = verified_payload or {}
             _wiki = await fetch_wikipedia_summary(
                 proposal.title, proposal.category or "movie",
                 imdb_id=_vp.get("imdb_id"), year=_vp.get("year"))
             if _wiki:
-                block += ("\nWIKIPEDIA (article excerpt — verified grounding; reason "
-                          "from this and don't contradict it):\n" + _wiki + "\n")
+                _plot, _rest, _whole = split_wiki_plot(_wiki)
+                if _plot:
+                    block += ("\nPLOT (Wikipedia, " + (
+                        "complete, ending included" if _whole else "cut off before the end")
+                        + "; the story as it happens — reason from this, not "
+                        "from a synopsis):\n" + _plot + "\n")
+                    # One plot only: the metadata's teaser goes.
+                    if verified_payload and verified_payload.get("plot"):
+                        verified_block = await run_read(
+                            format_verified_block, dict(verified_payload, plot=None))
+                if _rest:
+                    block += ("\nWIKIPEDIA (article excerpt — verified grounding; reason "
+                              "from this and don't contradict it):\n" + _rest + "\n")
         except Exception as _e:
             log_topup_failure(logger, "[chat] wikipedia lead", proposal.title, _e)
         if verified_block:
