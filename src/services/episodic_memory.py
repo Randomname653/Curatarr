@@ -1714,7 +1714,6 @@ JSON:"""
         # early-outs above return before this) so idle catch-up ticks stay silent.
         # task_id per thread: a re-extraction replaces its old card.
         from src.services.task_monitor import task_monitor
-        from src.services.i18n import spec
         _mt = task_monitor.create(name=spec("task.memx.name"), category="memory",
                                   task_id=f"memx-{user_id}-{thread_id}")
         task_monitor.start(_mt)
