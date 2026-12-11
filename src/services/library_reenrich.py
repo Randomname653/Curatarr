@@ -36,7 +36,7 @@ async def reenrich_plex_artist(mode: str, row: dict) -> dict:
                 cache.conn.execute("DELETE FROM api_cache WHERE cache_key = ?", (f"{_CACHE_VERSION}:{k}",))
             # The embedding keys carry the model tag ({ver}:emb:{model}:{pid}),
             # so a bare {ver}:emb:{pid} would match nothing.
-            from src.routers.enrichment import _clear_emb_caches
+            from src.services.enrichment_write import _clear_emb_caches
             _clear_emb_caches(cache.conn, {key})
             cache.conn.commit()
         except Exception as e:
@@ -146,7 +146,7 @@ async def reenrich_arr_item(service: str, arr_id: int, mode: str, client,
                         # Keys carry the model tag ({ver}:emb:{model}:{pid}), so
                         # a bare {ver}:emb:{pid} would match nothing and the
                         # stale vector would survive every "re-fetch metadata".
-                        from src.routers.enrichment import _clear_emb_caches
+                        from src.services.enrichment_write import _clear_emb_caches
                         _clear_emb_caches(cache.conn, set(pids))
                         cleared_embs = len(pids)
 

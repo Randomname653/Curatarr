@@ -109,16 +109,18 @@ class _FakeCache:
 
 def _patched_writer():
     import src.routers.enrichment as en
+    import src.services.enrichment_write as ew
     import src.cache.metadata_cache as mcm
     fake, S = _mem_session()
-    real = (en.get_db_session, mcm.MetadataCache)
-    en.get_db_session, mcm.MetadataCache = fake, _FakeCache
+    real = (ew.get_db_session, mcm.MetadataCache)
+    ew.get_db_session, mcm.MetadataCache = fake, _FakeCache
     return en, S, real
 
 
 def _restore(en, real):
+    import src.services.enrichment_write as ew
     import src.cache.metadata_cache as mcm
-    en.get_db_session, mcm.MetadataCache = real
+    ew.get_db_session, mcm.MetadataCache = real
 
 
 def test_writer_counts_fresh_attempts_and_resets_on_success():
@@ -198,7 +200,8 @@ def test_not_found_sentinel_builder():
 
 
 def test_producer_dispatch_never_polishes_a_miss():
-    src = (_ROOT / "src/routers/enrichment.py").read_text(encoding="utf-8")
+    src = "".join((_ROOT / f).read_text(encoding="utf-8") for f in (
+        "src/routers/enrichment.py", "src/services/enrichment_write.py"))
     body = src[src.index("async def _process_one"):src.index("async def _producer")]
     assert 'elif raw is not None and not raw.get("_not_found"):' in body
     assert body.index('not raw.get("_not_found")') < body.index("cat_queues[pcat].put"), \
