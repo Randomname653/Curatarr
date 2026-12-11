@@ -314,11 +314,7 @@ print("chat pre-stream")
 check("every chat verified-data lookup skips the summariser steps",
       chat_src.count("await _verified_for_chat(") == 4
       and "allow_summarizer=False" in chat_src)
-ent = chat_src[chat_src.index("async def _extract_entity_llm("):
-               chat_src.index("async def _detect_media_in_query(")]
-check("entity extraction runs on the curator, never queueing behind the gate",
-      "curator_payload(" in ent and "if curator_busy():" in ent
-      and "SUMMARIZER" not in ent)
+# Entity extraction on the curator, never queueing: tests/test_chat_entity.py.
 check("the chat turn takes the gate as INTERACTIVE",
       'curator_start("chat", priority=INTERACTIVE)' in chat_src)
 check("the warm-up loads with the shared curator payload",

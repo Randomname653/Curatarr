@@ -79,7 +79,7 @@
   "test_launcher_interpreter.py": 16,
   "test_lidarr_optional.py": 10,
   "test_limbo_reconcile.py": 3,
-  "test_llm_gating.py": 13,
+  "test_llm_gating.py": 11,
   "test_llm_lane.py": 37,
   "test_loop_free_probes.py": 4,
   "test_loop_free_raw.py": 2,

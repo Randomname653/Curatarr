@@ -97,7 +97,8 @@ def roles_in(path):
 
 check("the deletion judge and its pitches are 'judge'", roles_in("src/services/pillars.py") == {"judge"})
 check("embeddings are 'embed'", roles_in("src/services/embed_service.py") == {"embed"})
-check("the chat router is 'chat'", roles_in("src/routers/chat.py") == {"chat"})
+check("the chat router is 'chat'",
+      roles_in("src/routers/chat.py") | roles_in("src/services/chat_entity.py") == {"chat"})
 check("enrichment is 'enrich'", roles_in("src/services/media_enricher.py")
       | roles_in("src/services/wikipedia_client.py") == {"enrich"})
 check("the recommendation chain is 'judge' only for a pitch bake",
