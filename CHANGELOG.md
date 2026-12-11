@@ -21,6 +21,7 @@ Condensed release history, newest first.
   `UnboundLocalError` when the memory pre-gate skips LLM extraction (#10).
 - Deletion candidates and "Just arrived" read Radarr, Sonarr and Lidarr through the shared arr
   client (#11).
+- Move the music wishes logic out of the library router into its own service (#12).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
