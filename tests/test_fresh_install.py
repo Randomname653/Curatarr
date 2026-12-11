@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 from src.config import settings
 from src.routers import enrichment as en
+from src.services import enrichment_items as ei
 
 
 def _it(title, cat, source="watch_history", series=None):
@@ -80,12 +81,12 @@ class _FakeAdapter:
 fake = _FakeAdapter()
 import src.services.media_server as ms  # noqa: E402
 
-_real_adapter, _real_sections, _real_cats = ms.get_adapter, en._library_sections, en._library_categories_without_arr
+_real_adapter, _real_sections, _real_cats = ms.get_adapter, ei._library_sections, ei._library_categories_without_arr
 ms.get_adapter = lambda *a, **k: fake
-en._library_sections = lambda cats: [("10", "movie"), ("11", "show")]
-en._library_categories_without_arr = lambda cats: ["movie", "show"]
+ei._library_sections = lambda cats: [("10", "movie"), ("11", "show")]
+ei._library_categories_without_arr = lambda cats: ["movie", "show"]
 got = asyncio.run(en._collect_library_items(["movie", "show"]))
-ms.get_adapter, en._library_sections, en._library_categories_without_arr = _real_adapter, _real_sections, _real_cats
+ms.get_adapter, ei._library_sections, ei._library_categories_without_arr = _real_adapter, _real_sections, _real_cats
 check("the library walk asks films for a film library, series for a series one",
       fake.kinds == [("10", ("movie",)), ("11", ("series",))], fake.kinds)
 check("a library film is one item with its ids, marked as library",
