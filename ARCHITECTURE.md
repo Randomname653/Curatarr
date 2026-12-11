@@ -1151,7 +1151,7 @@ coverage; the explicit flag is collected, not yet acted on.
 **Code:** `src/services/music_source.py` (`music_service`),
 `plex_artists`/`plex_artist_lookup`/`plex_artist_albums` in lyrics.py,
 `_plex_music_candidates` + `_plex_delete_artist` in recommendations.py,
-`_plex_music_library`/`_reenrich_plex_artist`/wishes in library.py,
+`_plex_music_library`/`_reenrich_plex_artist` in library.py, `src/services/wishes.py`,
 `plex_discography_summary`, `_plex_album` in album_dossier.py, `MusicWish`
 
 Three set-ups work (2026-09-15): Lidarr alone, Lidarr + SoulSync, none.
@@ -1255,6 +1255,8 @@ tab names the parked count so a bar short of 100 % explains itself.
   deletion veto) and the Liked Songs on the wishlist (a 4-star signal); its
   one write, `block_artist`, puts a deleted artist on the blocklist and
   never runs from a test process (`writes_allowed`).
+- `src/services/wishes.py`: the Wanted list (music wishes) behind the
+  `/api/library/wish*` routes, and a wish's push to SoulSync's wishlist.
 - `src/services/music_catalog_sync.py`: nightly SoulSync→Lidarr catalog sync,
   only with Lidarr configured
   (structure index only; never fights SoulSync over files).

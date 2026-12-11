@@ -20,9 +20,7 @@ setup_wizard write_env helper (re-using the file format the wizard owns).
 """
 
 import asyncio
-import json
 import logging
-from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -36,6 +34,8 @@ from src.routers.auth import get_current_user, require_admin
 from src.services.app_state import get_state, set_state
 from src.services.endpoint_policy import (
     resolved_refusal, secret_for_target, validate_service_url)
+from src.services import wishes
+from src.services.wishes import _soulsync_ready
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -1118,29 +1118,6 @@ class WishRequest(BaseModel):
     note: Optional[str] = Field(None, max_length=300)
 
 
-# None until the first warning: time.monotonic() counts from boot, so a 0.0
-# start swallowed the first one on a host up for less than the window.
-_wish_lookup_warned_at: Optional[float] = None
-
-
-def _wish_in_library(title: str, mbid: Optional[str]) -> Optional[bool]:
-    """True/False from the Plex artist index; None when the index could not
-    be read - "unknown", which the UI must not show as "not in library"."""
-    global _wish_lookup_warned_at
-    try:
-        from src.services.lyrics import plex_artist_lookup
-        return plex_artist_lookup(name=title, mbid=mbid) is not None
-    except Exception as e:
-        import time as _t
-        # once a minute: list_wishes looks up every row
-        now = _t.monotonic()
-        if _wish_lookup_warned_at is None or now - _wish_lookup_warned_at > 60:
-            _wish_lookup_warned_at = now
-            logger.warning("[wishes] Plex artist lookup failed for %r - "
-                           "in_library unknown: %s", title, e)
-        return None
-
-
 def _deleted_artist_check():
     """``(name, mbid) -> bool``: did the owner delete this artist? The
     backlog and the wish list offer an add for streamed-but-not-owned
@@ -1162,26 +1139,7 @@ def list_wishes(user: User = Depends(get_current_user)):
     """The wanted list: artists asked for while no arr is configured. Each
     row says whether Plex has the artist meanwhile — the owner fulfils
     wishes in SoulSync and the daily walk sees the result."""
-    from src.database.connection import get_db_session
-    from src.database.models import MusicWish
-    is_deleted = _deleted_artist_check()
-    with get_db_session() as db:
-        names = {uid: (n or f"user {uid}")
-                 for uid, n in db.query(User.id, User.plex_username).all()}
-        rows = (db.query(MusicWish).filter(MusicWish.resolved_at.is_(None))
-                .order_by(MusicWish.created_at.desc()).all())
-        wishes = [{"id": w.id, "title": w.title, "mbid": w.mbid, "source": w.source, "note": w.note,
-                   "created_at": w.created_at.isoformat() if w.created_at else None,
-                   "in_library": _wish_in_library(w.title, w.mbid),
-                   "deleted": is_deleted(w.title, w.mbid),
-                   # Household list: everyone sees who asked; the owner or
-                   # the one who asked may take a wish back.
-                   "wished_by": names.get(w.user_id, f"user {w.user_id}"),
-                   "own": w.user_id == user.id,
-                   "can_remove": bool(user.is_admin) or w.user_id == user.id,
-                   "soulsync": _json_or_none(w.soulsync)}
-                  for w in rows]
-    return {"wishes": wishes, "total": len(wishes), "soulsync_ready": _soulsync_ready()}
+    return wishes.list_wishes(user, _deleted_artist_check())
 
 
 @router.post("/wish")
@@ -1194,81 +1152,13 @@ def add_wish(req: WishRequest, user: User = Depends(get_current_user)):
     filed under their name, and the owner fulfils it in SoulSync. A wish
     acquires nothing by itself. Members have an hourly budget and a cap on
     open wishes, since every wish is work for the owner."""
-    from sqlalchemy import func
-    from src.database.connection import get_db_session
-    from src.database.models import MusicWish
-    from src.services import rate_limit as _rl
-    title = (req.title or "").strip()
-    if not title:
-        raise UserError(400, "err.arr.need_title")
-    member = not user.is_admin
-    in_lib = _wish_in_library(title, req.mbid)
-    with get_db_session() as db:
-        q = db.query(MusicWish).filter(MusicWish.resolved_at.is_(None))
-        dup = (q.filter(MusicWish.mbid == req.mbid).first() if req.mbid else None) \
-            or q.filter(func.lower(MusicWish.title) == title.lower()).first()
-        if dup:
-            return {"ok": True, "id": dup.id, "already": True, "in_library": in_lib}
-        if member:
-            open_n = q.filter(MusicWish.user_id == user.id).with_entities(func.count(MusicWish.id)).scalar() or 0
-            if open_n >= _rl.MEMBER_OPEN_WISHES:
-                raise UserError(429, "err.wish.too_many", count=open_n)
-            _rl.enforce("wish", user.id, _rl.MEMBER_WISHES_PER_HOUR, 3600,
-                        "err.rate.wishes")
-        w = MusicWish(user_id=user.id, title=title, mbid=req.mbid, source=req.source, note=req.note)
-        db.add(w)
-        db.flush()
-        wid = w.id
-    return {"ok": True, "id": wid, "already": False, "in_library": in_lib}
+    return wishes.add_wish(user, req.title, req.mbid, req.source, req.note)
 
 
 @router.delete("/wish/{wish_id}")
 def remove_wish(wish_id: int, user: User = Depends(get_current_user)):
     """The owner removes any wish; a member only their own."""
-    from src.database.connection import get_db_session
-    from src.database.models import MusicWish
-    with get_db_session() as db:
-        w = db.query(MusicWish).filter(MusicWish.id == wish_id).first()
-        # A member probing someone else's wish id learns nothing: 404 either way.
-        if not w or (not user.is_admin and w.user_id != user.id):
-            raise UserError(404, "err.wish.none")
-        w.resolved_at = datetime.utcnow()
-    return {"ok": True}
-
-
-def _soulsync_ready() -> bool:
-    """SoulSync is set up, so the owner's wishes can go to its wishlist."""
-    from src.services.soulsync_client import _configured
-    return _configured()
-
-
-def _json_or_none(raw):
-    try:
-        return json.loads(raw) if raw else None
-    except (TypeError, ValueError):
-        return None
-
-
-# A wish sends at most this many of the artist's streamed tracks.
-_WISH_TRACKS_MAX = 100
-
-
-def _wish_spotify_tracks(user_id: int, artist: str) -> list:
-    """What ``user_id`` streamed on Spotify by ``artist`` and the music
-    server does not have, as SoulSync wishlist entries, most played first."""
-    from sqlalchemy import func
-    from src.database.connection import get_db_session
-    from src.database.models import WatchHistoryEntry as W
-    from src.services.soulsync_client import spotify_track_data
-    with get_db_session() as db:
-        rows = (db.query(W.spotify_uri, func.max(W.title), func.max(W.album))
-                .filter(W.user_id == user_id, W.media_type == "music", W.source == "spotify",
-                        W.plex_item_id.like("spotify%"), W.spotify_uri.like("spotify:track:%"),
-                        func.lower(W.series_title) == (artist or "").strip().lower())
-                .group_by(W.spotify_uri)
-                .order_by(func.count(W.id).desc(), func.max(W.title))
-                .limit(_WISH_TRACKS_MAX).all())
-    return [d for d in (spotify_track_data(u, t, artist, a) for u, t, a in rows) if d]
+    return wishes.remove_wish(wish_id, user)
 
 
 @router.post("/wish/{wish_id}/soulsync")
@@ -1277,35 +1167,7 @@ async def send_wish_to_soulsync(wish_id: int, user: User = Depends(require_admin
     which SoulSync's Auto-Process Wishlist then fetches. Owner only - a
     member's wish waits for the owner's click, so nothing is downloaded on a
     member's say. A banned artist is refused by SoulSync's own gate."""
-    from src.database.connection import get_db_session
-    from src.database.models import MusicWish
-    from src.database.runner import run_read, run_write
-    from src.services.soulsync_client import wishlist_tracks
-
-    def _load():
-        with get_db_session() as db:
-            w = (db.query(MusicWish)
-                 .filter(MusicWish.id == wish_id, MusicWish.resolved_at.is_(None)).first())
-            return (w.user_id, w.title) if w else None
-
-    found = await run_read(_load)
-    if not found:
-        raise UserError(404, "err.wish.none_open")
-    if not _soulsync_ready():
-        raise UserError(409, "err.wish.no_soulsync")
-    tracks = await run_read(_wish_spotify_tracks, *found)
-    res = await wishlist_tracks(tracks)
-    if res.get("sent"):
-        note = {k: res[k] for k in ("sent", "added", "already", "refused", "rejected")}
-        note["at"] = datetime.utcnow().isoformat()
-
-        def _store():
-            with get_db_session() as db:
-                w = db.get(MusicWish, wish_id)
-                if w:
-                    w.soulsync = json.dumps(note)
-        await run_write(_store)
-    return res
+    return await wishes.send_wish_to_soulsync(wish_id)
 
 
 class ReEnrichRequest(BaseModel):
