@@ -1,0 +1,209 @@
+"""The discussion context a chat turn opens on (services/chat_discuss).
+
+Pins what each kind of server record turns into: the deletion proposal's
+block (header, Wikipedia plot split, owner-testimony rules on every turn, the
+Level-2 framing only on a reevaluate turn, the thread anchor it warms), the
+ownership and stale-id refusals, a proactive message, a starter, a curator
+principle and a wrap-up. No network: the verified data and the Wikipedia
+article are stubbed where the builder reads them at call time.
+
+Every title here is invented.
+
+    python tests/test_chat_discuss.py
+"""
+from _harness import app_db, check  # noqa: I001 - first: temp stores
+
+import asyncio
+import json
+from types import SimpleNamespace
+
+conn = app_db()
+
+import src.routers.chat as chat  # noqa: E402
+import src.services.chat_discuss as cd  # noqa: E402
+import src.services.media_enricher as me  # noqa: E402
+import src.services.reception as reception  # noqa: E402
+from src.database.models import (  # noqa: E402
+    ChatStarter, CuratorPrinciple, DeletionProposal, ProactiveMessage, User)
+
+with conn.get_db_session() as db:
+    a = User(plex_user_id="cd-1", plex_username="One")
+    b = User(plex_user_id="cd-2", plex_username="Two")
+    db.add_all([a, b])
+    db.commit()
+    A, B = a.id, b.id
+    db.add_all([
+        DeletionProposal(id=41, user_id=A, media_id="7", title="Film CD", service="radarr",
+                         reason="Unwatched for years.", confidence=0.82, storage_mb=20480.0,
+                         status="pending", category="movie", tmdb_id=9001),
+        DeletionProposal(id=42, user_id=B, media_id="8", title="Film Other", service="radarr",
+                         category="movie"),
+        DeletionProposal(id=43, user_id=A, media_id="9", title="Film Snapshot", service="radarr",
+                         category="movie", synopsis="A heist goes wrong.", genres="Crime"),
+        ProactiveMessage(id=51, user_id=A, trigger_type="rewatch",
+                         trigger_data=json.dumps({"title": "Series CD", "media_type": "show"}),
+                         message="Back to Series CD?", read=False),
+        ChatStarter(id=61, user_id=A, text="Still thinking about Film CD?",
+                    fact_used="played twice last month", anchor_title="Film CD",
+                    anchor_media_type="movie"),
+        CuratorPrinciple(id=71, user_id=A, text="Camp value protects cult films.",
+                         status="pending", novelty="new", basis="debate"),
+        CuratorPrinciple(id=72, user_id=A, text="Keep what the household rewatches.",
+                         status="active"),
+    ])
+    db.commit()
+
+wiki_calls, verified_calls, topups = [], [], []
+
+
+async def fake_verified(title, media_type, **ids):
+    verified_calls.append((title, media_type, ids))
+    if title == "Film CD":
+        return {"title": title, "plot": "Teaser plot.", "year": 1999, "imdb_id": "tt0000001"}
+    return None
+
+
+async def fake_wiki(title, media_type="movie", *, imdb_id=None, year=None, **kw):
+    wiki_calls.append((title, media_type, imdb_id, year))
+    if title != "Film CD":
+        return None
+    return "Film CD is a film.\n\n== Plot ==\nThe story unfolds.\n\n== Reception ==\nWell liked."
+
+
+async def fake_topup(title, media_type, **ids):
+    topups.append((title, media_type))
+
+
+def fake_format(vd):
+    if not vd:
+        return ""
+    return "VERIFIED: " + vd["title"] + (" | plot: " + vd["plot"] if vd.get("plot") else "")
+
+
+saved = (chat._verified_for_chat, me.fetch_wikipedia_summary, me.format_verified_block,
+         me.topup_significance, reception.topup_reception)
+chat._verified_for_chat = fake_verified
+me.fetch_wikipedia_summary = fake_wiki
+me.format_verified_block = fake_format
+me.topup_significance = fake_topup
+reception.topup_reception = fake_topup
+
+
+def ctx(**kw):
+    base = dict(kind=None, type=None, action=None, category=None, proposal_id=None,
+                message_id=None, title=None, reevaluate=False)
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def run(c, uid=A):
+    return asyncio.run(cd._build_discuss_context_block(c, uid))
+
+
+try:
+    check("router re-exports the builder", chat._build_discuss_context_block
+          is cd._build_discuss_context_block)
+
+    # -- empty and refused --------------------------------------------------------
+    check("no context → nothing", run(None) == ("", "", None))
+    check("unknown kind → nothing, category kept",
+          run(ctx(kind="mystery", category="anime")) == ("", "", "anime"))
+    check("another member's proposal → nothing",
+          run(ctx(kind="deletion_proposal", proposal_id=42, category="movie"))
+          == ("", "", "movie"))
+    check("stale id whose title differs → refused",
+          run(ctx(kind="deletion_proposal", proposal_id=41, title="Film Renamed",
+                  category="movie")) == ("", "", "movie"))
+
+    # -- deletion proposal ----------------------------------------------------------
+    block, anchor, dom = run(ctx(kind="deletion", proposal_id=41, title=" Film CD ",
+                                 category="movie"))
+    check("proposal anchors on its title and category", (anchor, dom) == ("Film CD", "movie"))
+    check("header carries reason, confidence, storage and status", block.startswith(
+        "[CURRENT DISCUSSION CONTEXT]\n"
+        "You previously suggested deleting 'Film CD'.\n"
+        "  Reason: Unwatched for years.\n"
+        "  Confidence: 82%\n"
+        "  Storage to free: 20.0 GB\n"
+        "  Status: pending\n"
+        "The user is now responding to that suggestion.\n"), block[:300])
+    check("verified data looked up by the arr doc key",
+          verified_calls[-1] == ("Film CD", "movie",
+                                 {"tvdb_id": None, "tmdb_id": 9001,
+                                  "plex_rating_key": "radarr:7"}), verified_calls[-1:])
+    check("Wikipedia asked with the verified id and year",
+          wiki_calls[-1] == ("Film CD", "movie", "tt0000001", 1999))
+    check("the plot section rides as PLOT, the rest as an excerpt",
+          "\nPLOT (Wikipedia, complete, ending included; the story as it happens — "
+          "reason from this, not from a synopsis):\nThe story unfolds.\n" in block
+          and "\nWIKIPEDIA (article excerpt — verified grounding; reason from this "
+              "and don't contradict it):\n" in block)
+    check("the teaser plot goes once the article's plot is there",
+          "\nVERIFIED: Film CD\n" in block and "Teaser plot." not in block)
+    check("watch status for an unseen title", "\nUSER WATCH STATUS for 'Film CD': " in block)
+    check("owner-testimony rules close a plain turn, no Level-2 framing",
+          block.endswith(cd._OWNER_TESTIMONY_RULES) and cd._LEVEL_2_REEVAL_FRAMING not in block)
+    check("no top-ups on a plain turn", topups == [])
+    warmed = chat._get_thread_active_title(A, "deletion_proposal:41")
+    check("the thread anchor is warmed with the verified payload",
+          warmed and warmed[0] == "Film CD" and warmed[2] == "movie"
+          and warmed[1]["imdb_id"] == "tt0000001", warmed)
+
+    block2, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
+                           reevaluate=True))
+    check("a reevaluate turn appends the Level-2 framing after the rules",
+          block2.endswith(cd._OWNER_TESTIMONY_RULES + cd._LEVEL_2_REEVAL_FRAMING))
+    check("a reevaluate turn tops up significance and reception",
+          topups == [("Film CD", "movie"), ("Film CD", "movie")], topups)
+
+    block3, anchor3, _ = run(ctx(kind="deletion_proposal", proposal_id=43, category="movie"))
+    check("no verified data → the proposal-time snapshot, labelled partial",
+          "\n[PARTIAL METADATA — proposal-time snapshot]\n" in block3
+          and "A heist goes wrong." in block3 and anchor3 == "Film Snapshot")
+    warmed3 = chat._get_thread_active_title(A, "deletion_proposal:43")
+    check("...and the snapshot warms the thread anchor",
+          warmed3 and warmed3[1] == {"title": "Film Snapshot", "synopsis": "A heist goes wrong.",
+                                     "genres": "Crime", "source": "deletion_proposal_db"},
+          warmed3)
+
+    # -- proactive message ------------------------------------------------------------
+    check("another member's message → nothing",
+          run(ctx(kind="proactive_message", message_id=51, category="show"), uid=B)
+          == ("", "", "show"))
+    pblock, panchor, pdom = run(ctx(kind="proactive_message", message_id=51, category="show"))
+    check("a message anchors on the entity in its trigger data",
+          panchor == "Series CD" and pblock.startswith("[CURRENT DISCUSSION CONTEXT]\n")
+          and "Back to Series CD?" in pblock, (panchor, pdom, pblock[:200]))
+    check("...and warms its own thread",
+          (chat._get_thread_active_title(A, "proactive_message:51") or ("",))[0] == "Series CD")
+
+    # -- starter ------------------------------------------------------------------------
+    sblock, sanchor, sdom = run(ctx(kind="starter", starter_id=61))
+    check("a starter re-injects the opener and its fact", sblock.startswith(
+        "[CURRENT DISCUSSION CONTEXT]\n"
+        "YOU (the curator) OPENED this conversation with: \"Still thinking about Film CD?\"\n"
+        "Your opener was anchored on this fact from the user's watch log: "
+        "played twice last month.\n"), sblock[:300])
+    check("...anchored on its title and medium", (sanchor, sdom) == ("Film CD", "movie"))
+    check("another member's starter → nothing",
+          run(ctx(kind="starter", starter_id=61), uid=B) == ("", "", None))
+
+    # -- principle ------------------------------------------------------------------------
+    rblock, ranchor, _ = run(ctx(kind="principle", principle_id=71))
+    check("a principle under review lists the active rule-set", rblock.startswith(
+        "[CURRENT DISCUSSION CONTEXT]\n"
+        "A learned curation principle is under review.\n"
+        "NEW PRINCIPLE (status: pending, novelty: new, basis: debate):\n"
+        "  \"Camp value protects cult films.\"\n"
+        "CURRENT ACTIVE PRINCIPLES (the rule-set it would join):\n"
+        "  - Keep what the household rewatches.\n") and ranchor == "", rblock[:400])
+
+    # -- wrap-up --------------------------------------------------------------------------
+    check("a missing wrap-up → nothing, category kept",
+          run(ctx(kind="wrapup", wrapup_scope="movie", wrapup_period="2026",
+                  category="movie")) == ("", "", "movie"))
+finally:
+    (chat._verified_for_chat, me.fetch_wikipedia_summary, me.format_verified_block,
+     me.topup_significance, reception.topup_reception) = saved
+
+check.done()

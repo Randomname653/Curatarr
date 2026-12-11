@@ -272,7 +272,8 @@ def test_starters_are_curator_openers_not_user_prompts():
     assert "Clicking one makes you SAY it" in cs._PROMPT
     assert "anchor_title" in cs._PROMPT
 
-    chat = _src("routers/chat.py")
+    # the discussion context builder lives in services/chat_discuss
+    chat = _src("routers/chat.py") + "\n" + _src("services/chat_discuss.py")
     assert 'return f"starter:{ctx.starter_id}"' in chat
     branch = chat[chat.index("Curator-opened conversation (starter chip)"):]
     branch = branch[:branch.index("Watched-title discussion")]

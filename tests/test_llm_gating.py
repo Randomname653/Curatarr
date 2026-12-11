@@ -274,7 +274,9 @@ for msg, want in [
 ]:
     check(f"memory pre-gate: {msg!r} -> {want}", bool(em._PREF_CUES.search(msg)) is want)
 
-chat_src = _src("src/routers/chat.py")
+# The discussion context builder lives in services/chat_discuss; the router
+# and it are read as one.
+chat_src = _src("src/routers/chat.py") + "\n" + _src("src/services/chat_discuss.py")
 post = chat_src[chat_src.index("def _schedule_post_turn("):chat_src.index("async def send_message(")]
 check("the post-turn scheduler gates the protection task before creating it",
       post.index("protection_gate(") < post.index("_check_protection_intent_bg("))

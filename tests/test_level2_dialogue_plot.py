@@ -43,7 +43,7 @@ p4, _, _ = split_wiki_plot("Lead.\n\n== Synopsis ==\nThe story.\n\n== Music ==\n
 check("Synopsis counts as the plot section", p4 == "The story.")
 
 # -- chat wiring --------------------------------------------------------------
-chat = open("src/routers/chat.py", encoding="utf-8").read()
+chat = open("src/services/chat_discuss.py", encoding="utf-8").read()
 check("the discussion adds a PLOT block from the article",
       "split_wiki_plot(_wiki)" in chat and '"\\nPLOT (Wikipedia, "' in chat)
 check("the teaser goes when the full plot is there",

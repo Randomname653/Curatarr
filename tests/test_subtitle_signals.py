@@ -239,6 +239,12 @@ _ENGINE = (_SRC / "services" / "recommendations_engine.py").read_text(encoding="
 _SIGNALS = (_SRC / "services" / "subtitle_signals.py").read_text(encoding="utf-8")
 
 
+def _chat_and_discuss() -> str:
+    # the discussion context builder lives in services/chat_discuss
+    return "\n".join((_SRC / rel).read_text(encoding="utf-8")
+                     for rel in ("routers/chat.py", "services/chat_discuss.py"))
+
+
 def test_evidence_block_asks_for_the_dialogue_line():
     assert "from src.services.subtitle_signals import subtitle_facts" in _PILLARS
     # The facts are assembled as budget sections (prompt_budget.fit); the
@@ -372,7 +378,7 @@ def test_transcript_samples_rather_than_truncates():
 
 
 def test_transcript_reaches_only_the_discussion():
-    chat = (_SRC / "routers" / "chat.py").read_text(encoding="utf-8")
+    chat = _chat_and_discuss()
     # The raw transcript never enters a prompt beside other context: the
     # discussion gets the separate read's findings (services/dialogue_findings).
     assert "fetch_subtitle_transcript" not in chat
@@ -385,7 +391,7 @@ def test_transcript_reaches_only_the_discussion():
 
 
 def test_dialogue_findings_declare_what_they_are():
-    chat = (_SRC / "routers" / "chat.py").read_text(encoding="utf-8")
+    chat = _chat_and_discuss()
     seg = " ".join(chat.split("DIALOGUE FINDINGS")[1][:300].split())
     assert "possibly a translation" in seg
     assert "not what happens" in seg
@@ -707,7 +713,7 @@ def test_the_discussion_carries_the_measured_numbers_not_just_the_transcript():
     full transcript, which is reevaluate-gated, quota-bound and 45s-capped;
     the derived numbers are a pure DB read and must ride on EVERY discussion
     turn, exactly as they ride on every batch verdict."""
-    chat = (_SRC / "routers" / "chat.py").read_text(encoding="utf-8")
+    chat = _chat_and_discuss()
     # (read off the event loop: ``await run_read(subtitle_facts, ...)``)
     assert "run_read(subtitle_facts," in chat, "discussion must attach the DIALOGUE line"
     # ...unconditionally, not inside the reevaluate-only transcript block:
