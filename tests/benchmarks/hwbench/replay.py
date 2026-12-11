@@ -143,7 +143,8 @@ RUBRIC = {
 }
 # A site that serves several families is graded by what it does.
 SITE_RUBRIC = {
-    "chat._extract_entity_llm": "entity",
+    "chat._extract_entity_llm": "entity",        # frozen before the move to chat_entity
+    "chat_entity._extract_entity_llm": "entity",
     "episodic_memory._call_protection_classifier": "protection",
     "episodic_memory.resolve_memory_conflicts": "conflict",
     "curator_principles._post": "principles",
@@ -769,9 +770,10 @@ def score_protection(case: dict, res: dict) -> dict:
 
 async def run_entity(case: dict, call: Caller) -> dict:
     from src.routers import chat
-    raw = await call([{"role": "system", "content": chat._ENTITY_SYSTEM},
+    from src.services import chat_entity
+    raw = await call([{"role": "system", "content": chat_entity._ENTITY_SYSTEM},
                       {"role": "user", "content": chat._normalize_typos(case["msg"])}],
-                     temperature=0.0, num_predict=80, fmt=chat._ENTITY_SCHEMA, family="entity")
+                     temperature=0.0, num_predict=80, fmt=chat_entity._ENTITY_SCHEMA, family="entity")
     j = parse_json(raw)
     title = (j.get("title") or "") if isinstance(j, dict) else None
     return {"raw": raw, "title": title}

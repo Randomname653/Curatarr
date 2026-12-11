@@ -441,7 +441,7 @@ def test_flush_keeps_the_scheduled_media_category():
 
 def test_an_empty_library_index_is_not_rebuilt_every_turn():
     import src.cache.metadata_cache as mcmod
-    import src.routers.chat as chat
+    import src.services.chat_entity as chat_entity
     builds = []
 
     class FakeCache:
@@ -456,17 +456,17 @@ def test_an_empty_library_index_is_not_rebuilt_every_turn():
 
     orig = mcmod.MetadataCache
     mcmod.MetadataCache = FakeCache
-    chat._LIB_TITLE_INDEX.update(ts=0.0, items=[])
+    chat_entity._LIB_TITLE_INDEX.update(ts=0.0, items=[])
     try:
         for _ in range(5):
-            assert chat._library_title_index() == []
+            assert chat_entity._library_title_index() == []
         assert len(builds) == 1, f"rebuilt {len(builds)}x for five chat turns"
-        chat._LIB_TITLE_INDEX["ts"] -= chat._LIB_TITLE_EMPTY_TTL_S + 1
-        chat._library_title_index()
+        chat_entity._LIB_TITLE_INDEX["ts"] -= chat_entity._LIB_TITLE_EMPTY_TTL_S + 1
+        chat_entity._library_title_index()
         assert len(builds) == 2, "an empty index is retried after its short TTL"
     finally:
         mcmod.MetadataCache = orig
-        chat._LIB_TITLE_INDEX.update(ts=0.0, items=[])
+        chat_entity._LIB_TITLE_INDEX.update(ts=0.0, items=[])
 
 
 # ── 9. the chat stream: heartbeat, one-commit turns, the guard to the end ───

@@ -1721,6 +1721,9 @@ link and watchlist add.
 
 - `src/routers/chat.py`: `/api/chat`: the streaming chat with retrieval,
   taste context and the conversation memory.
+- `src/services/chat_entity.py`: which library title a chat message names:
+  the exact and one-typo scan over the *arr library caches, and the
+  curator's JSON entity extraction.
 - `src/services/chat_prompt.py`: the chat's system prompt in one place; it
   replaced the baked persona, so what the curator says in chat is shaped
   here and in `curator_voice`.

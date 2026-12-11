@@ -1,4 +1,4 @@
-"""A library title named with one misspelled word is still found (routers/chat).
+"""A library title named with one misspelled word is still found (services/chat_entity).
 
 A member typed a series with one letter swapped; the exact scan found
 nothing, and the curator said there was no record of a series that was in the
@@ -14,16 +14,16 @@ from _harness import check  # noqa: I001 - first: temp stores
 
 import time
 
-from src.routers import chat
+from src.services import chat_entity
 
 LIBRARY = ["The Placeholder Anime AF", "Marker Film AJ", "Iron Series BL", "The Film BF",
            "The Film BF Returns", "Film JN", "Placeholder Film AE"]
-chat._LIB_TITLE_INDEX.update(ts=time.time() + 3600, items=[
-    (chat._norm_for_match(t), t, "anime" if "Anime" in t else "movie") for t in LIBRARY])
+chat_entity._LIB_TITLE_INDEX.update(ts=time.time() + 3600, items=[
+    (chat_entity._norm_for_match(t), t, "anime" if "Anime" in t else "movie") for t in LIBRARY])
 
 
 def match(msg):
-    hit = chat._match_library_title(msg)
+    hit = chat_entity._match_library_title(msg)
     return hit[0] if hit else None
 
 
