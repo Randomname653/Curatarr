@@ -119,12 +119,13 @@ check("...but one that CAN be looked up and has not been does not",
 check("the threshold is a real ceiling, not 100%", 50 < ab.THRESHOLD_PCT < 100)
 
 _router = (ROOT / "src/routers/enrichment.py").read_text(encoding="utf-8")
+_jobs = (ROOT / "src/services/enrichment_jobs.py").read_text(encoding="utf-8")
 for route in ("/backfill-status", "/backfill/{source}", "/backfill/{source}/stop"):
     check(f"endpoint {route} exists", f'"{route}"' in _router)
 check("starting a backfill is admin-only",
       "def start_backfill(" in _router and "require_admin" in _router)
 check("a running backfill can be asked to stop mid-run",
-      "should_stop=lambda: _backfill_running.get(source) is not token" in _router)
+      "should_stop=lambda: _backfill_running.get(source) is not token" in _jobs)
 
 _html = _frontend_everything()
 check("the panel exists and is refreshed with the page",

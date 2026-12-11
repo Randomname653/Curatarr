@@ -263,6 +263,7 @@ check("library re-enrich no longer builds bare {ver}:emb:{pid} keys (they matche
 # ── 5. backfill stop + quick restart: one worker, state kept ────────────────
 
 import src.services.archive_backfill as ab  # noqa: E402
+import src.services.enrichment_jobs as ejobs  # noqa: E402
 from fastapi import BackgroundTasks  # noqa: E402
 
 _SRC = next(iter(ab.SOURCES))
@@ -297,10 +298,10 @@ async def _backfill_scenario():
         w2 = _launch(bt2)
         await asyncio.sleep(0.1)
         r = {"old_exited": w1.done(), "one_worker": live["n"] == 1,
-             "still_running": _SRC in en._backfill_running and not w2.done()}
+             "still_running": _SRC in ejobs._backfill_running and not w2.done()}
         en.stop_backfill(_SRC, user=None)
         await asyncio.wait_for(w2, 2)
-        r["cleared_after_stop"] = _SRC not in en._backfill_running
+        r["cleared_after_stop"] = _SRC not in ejobs._backfill_running
         return r
     finally:
         ab.run_source = orig
