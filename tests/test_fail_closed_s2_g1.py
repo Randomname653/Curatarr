@@ -36,7 +36,7 @@ from _harness import check  # noqa: E402  (first: temp stores and .env, never th
 from _i18n_js import with_words  # noqa: E402
 os.environ["DATABASE_URL"] = f"sqlite:///{(_TMP / 'curatarr.db').as_posix()}"
 
-import httpx  # noqa: E402
+import aiohttp  # noqa: E402
 
 import src.database.connection as conn_mod  # noqa: E402
 from src.config import settings  # noqa: E402
@@ -46,6 +46,7 @@ from src.database.models import (Base, DeletionProposal,  # noqa: E402
 Base.metadata.create_all(conn_mod.engine)
 
 import src.routers.recommendations as recs  # noqa: E402
+import src.services.arr_client as ac  # noqa: E402
 import src.services.recommendations_engine as eng  # noqa: E402
 
 
@@ -68,15 +69,14 @@ def capture(logger):
     return h
 
 
-_RealClient = httpx.AsyncClient
+_RealRequest = ac.MediaService.request
 
 
-def mock_http(handler):
-    class _Client(_RealClient):
-        def __init__(self, *a, **k):
-            k.pop("verify", None)
-            super().__init__(*a, transport=httpx.MockTransport(handler), **k)
-    httpx.AsyncClient = _Client
+def mock_arr(answer):
+    """Every arr_client request answers with ``answer()`` (or what it raises)."""
+    async def _request(self, method, endpoint, **kw):
+        return answer()
+    ac.MediaService.request = _request
 
 
 with conn_mod.get_db_session() as db:
@@ -90,17 +90,19 @@ settings.SONARR_URL, settings.SONARR_API_KEY = "http://sonarr.test", "k"
 settings.RADARR_URL, settings.RADARR_API_KEY = "http://radarr.test", "k"
 log = capture(recs.logger)
 try:
-    mock_http(lambda req: httpx.Response(500))
+    def _500():
+        raise ac.ArrHTTPError(500, "")
+    mock_arr(_500)
     got_500 = asyncio.run(recs._fetch_arr_recent_imports("sonarr"))
 
-    def _down(req):
-        raise httpx.ConnectError("refused", request=req)
-    mock_http(_down)
+    def _down():
+        raise aiohttp.ClientConnectionError("refused")
+    mock_arr(_down)
     got_down = asyncio.run(recs._fetch_arr_recent_imports("sonarr"))
-    mock_http(lambda req: httpx.Response(200, json={"records": []}))
+    mock_arr(lambda: {"records": []})
     got_empty = asyncio.run(recs._fetch_arr_recent_imports("sonarr"))
 finally:
-    httpx.AsyncClient = _RealClient
+    ac.MediaService.request = _RealRequest
 check("HTTP 500 history is unknown (None), not 'no imports'", got_500 is None)
 check("an unreachable arr is unknown too", got_down is None)
 check("...and both are logged at WARNING", len(log.warnings("history")) >= 2)
