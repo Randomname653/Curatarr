@@ -13,6 +13,7 @@ Condensed release history, newest first.
 - Extract the OMDb client and its daily budget from media_enricher (#4).
 - Extract Wikipedia significance fetcher from media_enricher (#5).
 - Extract verified-data builder and formatter from media_enricher (#6).
+- Extract AniList client and its shared pacer from media_enricher (#7).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
