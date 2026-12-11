@@ -263,7 +263,8 @@ def test_vector_retried_and_crashes_logged():
     pas = inspect.getsource(me.process_and_save)
     check("process_and_save marks vector_pending before caching",
           pas.index('profile["vector_pending"] = True') < pas.index("cache.set_cache("))
-    enr = (ROOT / "src/routers/enrichment.py").read_text(encoding="utf-8")
+    enr = "".join((ROOT / f).read_text(encoding="utf-8") for f in (
+        "src/routers/enrichment.py", "src/services/enrichment_pipeline.py"))
     check("an already-enriched hit re-embeds a vector_pending profile",
           'cached_profile.get("vector_pending")' in enr and "store_profile_vector(" in enr)
 

@@ -57,10 +57,11 @@ settings.ENRICHMENT_CACHE = tmp / "cache.db"
 
 import src.routers.auth as auth  # noqa: E402
 import src.routers.enrichment as en  # noqa: E402
+import src.services.enrichment_pipeline as pipeline  # noqa: E402
 from src.cache.metadata_cache import MetadataCache  # noqa: E402
 
 MINE = ("src/routers/enrichment.py", "src/services/enrichment_items.py", "src/services/enrichment_write.py",
-        "src/routers/auth.py", "src/routers/history.py",
+        "src/services/enrichment_pipeline.py", "src/routers/auth.py", "src/routers/history.py",
         "src/routers/libraries.py", "src/routers/stats.py")
 
 
@@ -123,12 +124,12 @@ async def _no_taste(uid, cats=None):
     taste.append((uid, cats))
 
 
-real_taste = en._run_taste_computation
-en._run_taste_computation = _no_taste
+real_taste = pipeline._run_taste_computation
+pipeline._run_taste_computation = _no_taste
 try:
     _, err, sites = run_guarded(lambda: en._run_enrichment(1, ["movie"], "watch_history", None))
 finally:
-    en._run_taste_computation = real_taste
+    pipeline._run_taste_computation = real_taste
 check("runs without a statement on the loop", err is None and sites == [])
 check("the lock is released", app_state.get_state("enrichment_running") == "0")
 check("the run settings are persisted",

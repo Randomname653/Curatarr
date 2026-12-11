@@ -1018,6 +1018,10 @@ transaction holds the single writer long.
 - `src/services/enrichment_items.py`: what a run is handed: the *arr
   listings as item rows, the media server's library and music index where no
   *arr lists a category, the watched-first order and the category rotation.
+- `src/services/enrichment_pipeline.py`: one run: the items it is handed,
+  the pre-filter of live profiles, the per-category fetch lanes feeding the
+  summarizer, the outage abort per lane, its task cards and the taste
+  recompute after.
 - `src/services/enrichment_write.py`: what a finished item leaves behind:
   the status row and its not-found backoff, the *arr mirror, the series
   fan-out and the cached profile, plus the outage rollback of attempts.

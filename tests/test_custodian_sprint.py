@@ -320,8 +320,9 @@ def test_the_wiring():
     assert "_watched(\"custodian_sprint\")(custodian_sprint_tick),\n        IntervalTrigger(minutes=SPRINT_TICK_MINUTES)" in src
     router = (_ROOT / "src" / "routers" / "enrichment.py").read_text(encoding="utf-8")
     assert '@router.post("/custodian/sprint")' in router
-    cut = router.index('set_state, "enrichment_left", str(max(0, len(items) - limit) if limit else 0))')
-    assert cut < router.index("items = items[:limit]", cut)
+    pipe = (_ROOT / "src" / "services" / "enrichment_pipeline.py").read_text(encoding="utf-8")
+    cut = pipe.index('set_state, "enrichment_left", str(max(0, len(items) - limit) if limit else 0))')
+    assert cut < pipe.index("items = items[:limit]", cut)
     kb = (_ROOT / "frontend" / "js" / "kb.js").read_text(encoding="utf-8")
     assert "act('startSprint', EL)" in kb and "act('stopSprint', EL)" in kb
     assert "/api/enrichment/custodian/sprint?hours=" in kb

@@ -255,7 +255,8 @@ def test_the_wiring():
     assert '_save_message(user.id, "user"' in branch and '_save_message(user.id, "assistant"' in branch, \
         "the thread still reads as a normal exchange"
 
-    enr = (_ROOT / "src/routers/enrichment.py").read_text(encoding="utf-8")
+    enr = "".join((_ROOT / f).read_text(encoding="utf-8") for f in (
+        "src/routers/enrichment.py", "src/services/enrichment_pipeline.py"))
     assert "def _llm_yields() -> bool:" in enr and "if _llm_yields():" in enr
     assert "if is_game_running():" not in enr, "the bare gate is gone from the worker"
 

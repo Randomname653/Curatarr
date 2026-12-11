@@ -301,7 +301,8 @@ def test_media_enricher_merge_pin_jikan_topups():
 # ── 4. routers/enrichment (deep inside the runners: source pins) ─────────────
 
 def test_enrichment_router_prefilter_and_audit_pins():
-    src = (ROOT / "src/routers/enrichment.py").read_text(encoding="utf-8")
+    src = "".join((ROOT / f).read_text(encoding="utf-8") for f in (
+        "src/routers/enrichment.py", "src/services/enrichment_pipeline.py"))
     seg = src[src.index("kept, n_dead, n_changed, n_skipped"):
               src.index('"Pre-filter: %d -> %d items')]
     exc = seg[seg.index("except Exception"):]

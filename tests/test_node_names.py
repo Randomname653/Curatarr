@@ -195,7 +195,7 @@ credits = ["Person AM & Person BD", "90 Track NN feat. Artist DT", "Artist BC vs
 artists = ["Film HP", "Person BM", "ARTIST DY", "Device AB", "Device AD", "Artist GG"]
 check("credit lines and stray tags are recognised; single names are not",
       all(_looks_like_credit(n) for n in credits) and not any(_looks_like_credit(n) for n in artists))
-en_src = (ROOT / "src/routers/enrichment.py").read_text(encoding="utf-8")
+en_src = (ROOT / "src/services/enrichment_pipeline.py").read_text(encoding="utf-8")
 check("a missed credit keeps its attempt and does not count toward the abort ratio",
       'credit = pcat == "music" and _looks_like_credit(canonical)' in en_src
       and "expected = credit or _source_answered(raw)" in en_src
