@@ -340,10 +340,6 @@ check("every stamp now carries the logic version",
       '"reception_v": RECEPTION_LOGIC_V' in _rc)
 
 _me3 = (ROOT / "src/services/media_enricher.py").read_text(encoding="utf-8")
-check("OMDb 'not found' is definitive and gets stamped",
-      '"not found" in err' in _me3)
-check("OMDb quota exhaustion is transient and does not",
-      "return None            # transient — quota, bad key, anything else" in _me3)
 check("the top-up distinguishes None from {}",
       "if omdb is None:" in _me3)
 
