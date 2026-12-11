@@ -37,7 +37,7 @@ KeyNamespace = Literal["server", "arr", "spotify", "netflix", "ext-script", "unk
 # ── keys ─────────────────────────────────────────────────────────────────────
 
 # Same bound the deletion path has always applied to Plex keys
-# (routers/recommendations._MEDIA_ID): no leading zero, at most ten digits.
+# (deletion_actions._MEDIA_ID): no leading zero, at most ten digits.
 _PLEX_KEY = re.compile(r"[1-9][0-9]{0,9}")
 _JELLYFIN_KEY = re.compile(r"[0-9a-f]{32}")
 _JELLYFIN_ANY = re.compile(r"[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?"
