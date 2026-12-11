@@ -16,6 +16,7 @@ Condensed release history, newest first.
 - Extract AniList client and its shared pacer from media_enricher (#7).
 - **Fixed:** the Level-2 scan reads a title's dialogue in a separate pass and judges from the full
   Wikipedia plot, ending included, instead of a raw subtitle dump and the one-paragraph teaser (#8).
+- The bulk and on-demand enrichment paths share one id resolution (#9).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
