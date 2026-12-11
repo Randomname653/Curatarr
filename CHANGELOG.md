@@ -17,6 +17,8 @@ Condensed release history, newest first.
 - **Fixed:** the Level-2 scan reads a title's dialogue in a separate pass and judges from the full
   Wikipedia plot, ending included, instead of a raw subtitle dump and the one-paragraph teaser (#8).
 - The bulk and on-demand enrichment paths share one id resolution (#9).
+- **Fixed:** curator principle capture and recommendation follow-up feedback no longer fail with an
+  `UnboundLocalError` when the memory pre-gate skips LLM extraction (#10).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
