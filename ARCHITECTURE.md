@@ -1015,6 +1015,9 @@ transaction holds the single writer long.
 
 - `src/routers/enrichment.py`: `/api/enrichment`: the run, status, the audit
   and its triage, items, unmatched titles and findings.
+- `src/services/enrichment_items.py`: what a run is handed: the *arr
+  listings as item rows, the media server's library and music index where no
+  *arr lists a category, the watched-first order and the category rotation.
 - `src/services/match_override.py`: the owner's entity pins behind the
   match picker: the candidate search (arr lookup, TMDB, AniList), pin,
   exclusion and unpin, and the purge that rebuilds the item on the pin.

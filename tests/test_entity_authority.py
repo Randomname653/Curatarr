@@ -169,7 +169,7 @@ def test_the_refresher_reads_the_keys_collect_arr_items_actually_writes():
     """_collect_arr_items emits ``media_type`` and ``sonarr_series_type`` —
     reading a ``category`` key would silently type every series as whatever
     the stale blob claimed, which for a misfiled blob is the wrong thing."""
-    en = _read("routers/enrichment.py")
+    en = _read("routers/enrichment.py") + _read("services/enrichment_items.py")
     rr = _read("services/raw_refresh.py")
     for key in ('"media_type": cat', '"sonarr_series_type": series_type'):
         assert key in en

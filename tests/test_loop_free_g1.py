@@ -59,7 +59,7 @@ import src.routers.auth as auth  # noqa: E402
 import src.routers.enrichment as en  # noqa: E402
 from src.cache.metadata_cache import MetadataCache  # noqa: E402
 
-MINE = ("src/routers/enrichment.py", "src/routers/auth.py", "src/routers/history.py",
+MINE = ("src/routers/enrichment.py", "src/services/enrichment_items.py", "src/routers/auth.py", "src/routers/history.py",
         "src/routers/libraries.py", "src/routers/stats.py")
 
 
