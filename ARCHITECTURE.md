@@ -1151,7 +1151,7 @@ coverage; the explicit flag is collected, not yet acted on.
 **Code:** `src/services/music_source.py` (`music_service`),
 `plex_artists`/`plex_artist_lookup`/`plex_artist_albums` in lyrics.py,
 `_plex_music_candidates` + `_plex_delete_artist` in recommendations.py,
-`_plex_music_library`/`_reenrich_plex_artist` in library.py, `src/services/wishes.py`,
+`_plex_music_library` in library.py, `reenrich_plex_artist` in library_reenrich.py, `src/services/wishes.py`,
 `plex_discography_summary`, `_plex_album` in album_dossier.py, `MusicWish`
 
 Three set-ups work (2026-09-15): Lidarr alone, Lidarr + SoulSync, none.
@@ -2981,6 +2981,9 @@ so it has no ledger.
   Reclassify (above).
 - `src/routers/library.py`: `/api/library`: arr status and tests, library
   defaults, Reclassify, editions, semantic search.
+- `src/services/library_reenrich.py`: single-item re-enrich behind
+  `/api/library/reenrich`: drops the item's cached profile per mode and
+  queues `enrich_media_item`.
 - `src/routers/libraries.py`: `/api/libraries`: discovers the media server's
   libraries and what each one holds (music, anime, show, movie).
 - `src/services/editions.py`: which cut of a series is on disk and whether

@@ -83,7 +83,7 @@ def test_the_music_page_rows_come_from_the_index_in_lidarrs_shape():
 
 
 def test_reenrich_on_a_plex_artist_drops_the_right_cache_keys_and_queues():
-    from src.routers import library as lib
+    from src.services import library_reenrich as lr
     from src.cache.metadata_cache import MetadataCache, _CACHE_VERSION
 
     def run():
@@ -106,7 +106,7 @@ def test_reenrich_on_a_plex_artist_drops_the_right_cache_keys_and_queues():
             class Req:
                 service, arr_id, mode = "lidarr", 1, "summary"
             row = ly.plex_artist("a1")
-            res = asyncio.run(lib._reenrich_plex_artist(Req, row))
+            res = asyncio.run(lr.reenrich_plex_artist(Req.mode, row))
             assert res["queued"] and res["service"] == "plex" and res["title"] == "The Band"
             assert queued == ["library_reenrich:plex:a1"]
             cache = MetadataCache()
@@ -114,7 +114,7 @@ def test_reenrich_on_a_plex_artist_drops_the_right_cache_keys_and_queues():
                 assert cache.get_cache("enriched:music:The Band") is None, "summary mode drops the polished entry"
                 assert cache.get_cache("raw:music:The Band") is not None, "…and keeps the raw one"
                 Req.mode = "metadata"
-                asyncio.run(lib._reenrich_plex_artist(Req, row))
+                asyncio.run(lr.reenrich_plex_artist(Req.mode, row))
                 assert cache.get_cache("raw:music:The Band") is None, "metadata mode drops the raw entry too"
             finally:
                 cache.close()
@@ -150,7 +150,8 @@ def test_the_page_and_status_know_the_plex_source():
     assert "svcEl.textContent = viaPlex ? `· ${serverLabel()}`" in js, "the header says what the page runs on"
     lib = (_ROOT / "src/routers/library.py").read_text(encoding="utf-8")
     assert 'out[svc]["music_source"] = music_service()' in lib
-    assert "def _plex_music_library()" in lib and "def _reenrich_plex_artist(" in lib
+    reenrich = (_ROOT / "src/services/library_reenrich.py").read_text(encoding="utf-8")
+    assert "def _plex_music_library()" in lib and "def reenrich_plex_artist(" in reenrich
 
 
 if __name__ == "__main__":
