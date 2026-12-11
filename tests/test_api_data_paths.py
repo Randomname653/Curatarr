@@ -11,8 +11,6 @@ from _harness import check  # noqa: I001 - first: temp stores
 import asyncio
 from datetime import datetime, timedelta
 
-import httpx
-
 from src.config import settings
 from src.services.anime_mapping import _parse_xml
 
@@ -56,30 +54,25 @@ def page_of(page: int) -> list:
              "date": (now - timedelta(days=day, minutes=i)).isoformat() + "Z"} for i in range(250)]
 
 
-def sonarr(request: httpx.Request) -> httpx.Response:
-    p = dict(request.url.params)
+async def sonarr(self, method, endpoint, params=None, **kw):
+    p = dict(params)
     asked.append(p)
     page = int(p["page"])
-    return httpx.Response(200, json={"page": page, "pageSize": 250, "totalRecords": 1250,
-                                     "records": page_of(page) if page <= 5 else []})
+    return {"page": page, "pageSize": 250, "totalRecords": 1250,
+            "records": page_of(page) if page <= 5 else []}
 
 
-_Real = httpx.AsyncClient
+import src.services.arr_client as ac  # noqa: E402
 
-
-class _Mocked(_Real):
-    def __init__(self, *a, **k):
-        k.pop("verify", None)
-        super().__init__(*a, transport=httpx.MockTransport(sonarr), **k)
-
-httpx.AsyncClient = _Mocked
+_Real = ac.MediaService.request
+ac.MediaService.request = sonarr
 try:
     got = asyncio.run(recs._fetch_arr_recent_imports("sonarr", days=60))
 finally:
-    httpx.AsyncClient = _Real
+    ac.MediaService.request = _Real
 check("the walk goes on past the first page", len(asked) >= 3)
 check("... newest first", all(p.get("sortKey") == "date" and p.get("sortDirection") == "descending" for p in asked))
-check("... and stops at the page that reaches past 60 days", len(asked) == 4 and asked[-1]["page"] == "4")
+check("... and stops at the page that reaches past 60 days", len(asked) == 4 and asked[-1]["page"] == 4)
 check("imports from all three pages inside the window are kept",
       len(got) == 750 and 1000 in got and 2000 in got and 3000 in got)
 

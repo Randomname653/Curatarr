@@ -488,40 +488,24 @@ check("the night job is a model task that waits for a free card",
       and task.takes_deep)
 
 import src.routers.recommendations as rr  # noqa: E402
+import src.services.arr_client as ac  # noqa: E402
 
 
-class _Resp:
-    status_code = 200
-
-    def json(self):
-        return [{"id": 3, "title": "Series A Returns", "hasFile": True, "tmdbId": 9,
-                 "titleSlug": "series-a-returns", "genres": ["Drama"], "sizeOnDisk": 1,
-                 "collection": {"title": "Series A Collection", "tmdbId": 42}}]
+async def _movies(self, method, endpoint, **kw):
+    return [{"id": 3, "title": "Series A Returns", "hasFile": True, "tmdbId": 9,
+             "titleSlug": "series-a-returns", "genres": ["Drama"], "sizeOnDisk": 1,
+             "collection": {"title": "Series A Collection", "tmdbId": 42}}]
 
 
-class _Client:
-    def __init__(self, *a, **k):
-        pass
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *a):
-        return False
-
-    async def get(self, *a, **k):
-        return _Resp()
-
-
-saved = (rr.httpx.AsyncClient, rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY,
+saved = (ac.MediaService.request, rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY,
          rr.settings.SONARR_URL)
-rr.httpx.AsyncClient = _Client
+ac.MediaService.request = _movies
 rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY, rr.settings.SONARR_URL = "http://radarr:7878", "k", ""
 rr._ARR_CACHE.pop("radarr", None)
 try:
     got = run(rr._fetch_arr_candidates("movie"))
 finally:
-    rr.httpx.AsyncClient, rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY, rr.settings.SONARR_URL = saved
+    ac.MediaService.request, rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY, rr.settings.SONARR_URL = saved
     rr._ARR_CACHE.pop("radarr", None)
 movie = next((m for m in got if m.get("title") == "Series A Returns"), {})
 check("Radarr candidates carry their collection, as the franchise match needs",

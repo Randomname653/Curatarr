@@ -27,6 +27,7 @@ from src.database.models import (
 )
 from src.routers.auth import get_current_user, require_admin
 from src.config import settings
+from src.services.arr_client import ArrHTTPError, LidarrClient, MediaService, RadarrClient, SonarrClient
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import UA, tls_context
@@ -2635,16 +2636,19 @@ async def _fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[i
     # string we ALSO accept in the client-side defensive check.
     if svc == "sonarr":
         url_base, api_key = settings.SONARR_URL, settings.SONARR_API_KEY
+        client_cls = SonarrClient
         path = "/api/v3/history"
         event_type_int, event_type_name = 3, "downloadFolderImported"
         id_field = "seriesId"
     elif svc == "radarr":
         url_base, api_key = settings.RADARR_URL, settings.RADARR_API_KEY
+        client_cls = RadarrClient
         path = "/api/v3/history"
         event_type_int, event_type_name = 3, "downloadFolderImported"
         id_field = "movieId"
     elif svc == "lidarr":
         url_base, api_key = settings.LIDARR_URL, settings.LIDARR_API_KEY
+        client_cls = LidarrClient
         path = "/api/v1/history"
         event_type_int, event_type_name = 3, "trackFileImported"
         id_field = "artistId"
@@ -2663,25 +2667,24 @@ async def _fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[i
     cutoff = datetime.utcnow() - timedelta(days=days)
     records: list = []
     try:
-        async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
+        async with client_cls(url_base, api_key) as client:
             for page in range(1, _HISTORY_MAX_PAGES + 1):
-                r = await client.get(
-                    f"{url_base.rstrip('/')}{path}",
+                body = await client.request(
+                    "GET", path,
                     params={"pageSize": _HISTORY_PAGE, "page": page, "eventType": event_type_int,
                             "sortKey": "date", "sortDirection": "descending"},
-                    headers={"X-Api-Key": api_key},
-                )
-                if r.status_code != 200:
-                    logger.warning("[deletions] %s history → HTTP %d — activity timestamps "
-                                   "unknown this run", svc, r.status_code)
-                    return None
-                body = r.json() or {}
+                    timeout=30, max_timeout_retries=0,
+                ) or {}
                 got = body.get("records") or []
                 records.extend(got)
                 if len(got) < _HISTORY_PAGE or page * _HISTORY_PAGE >= int(body.get("totalRecords") or 0):
                     break
                 if _history_oldest(got) < cutoff:
                     break
+    except ArrHTTPError as e:
+        logger.warning("[deletions] %s history → HTTP %d — activity timestamps "
+                       "unknown this run", svc, e.status)
+        return None
     except Exception as e:
         logger.warning("[deletions] %s history unreadable — activity timestamps "
                        "unknown this run: %r", svc, e)
@@ -2830,6 +2833,17 @@ async def _plex_music_candidates() -> list:
     return items
 
 
+async def _arr_get(client: MediaService, endpoint: str, timeout: float) -> tuple:
+    """One GET of a full listing: ``(200, body)``, or ``(status, None)``
+    when the arr refused it. Unreachable, timed out or unparseable raises."""
+    try:
+        async with client as c:
+            return 200, await c.request("GET", endpoint, timeout=timeout,
+                                        max_timeout_retries=0, parse_in_thread=True)
+    except ArrHTTPError as e:
+        return e.status, None
+
+
 async def _fetch_arr_candidates(category: str = None) -> list:
     """
     Fetch all items from ARR services.
@@ -2850,12 +2864,11 @@ async def _fetch_arr_candidates(category: str = None) -> list:
             candidates.extend(hit["items"])
         else:
             try:
-                async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
-                    r = await client.get(f"{settings.RADARR_URL.rstrip('/')}/api/v3/movie",
-                        headers={"X-Api-Key": settings.RADARR_API_KEY})
-                if r.status_code == 200:
+                status, body = await _arr_get(
+                    RadarrClient(settings.RADARR_URL, settings.RADARR_API_KEY), "/api/v3/movie", 15)
+                if status == 200:
                     items = []
-                    for m in r.json():
+                    for m in body:
                         if not m.get("hasFile"): continue
                         items.append({
                             "title": m.get("title", ""), "year": m.get("year"),
@@ -2897,7 +2910,7 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                     logger.warning(
                         "Radarr: /api/v3/movie returned HTTP %d — no movie "
                         "candidates this cycle (check URL / API key)",
-                        r.status_code,
+                        status,
                     )
             except Exception as e:
                 logger.warning("Radarr fetch failed: %s", e)
@@ -2914,14 +2927,13 @@ async def _fetch_arr_candidates(category: str = None) -> list:
             candidates.extend(hit["items"])
         else:
             try:
-                async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
-                    r = await client.get(f"{settings.SONARR_URL.rstrip('/')}/api/v3/series",
-                        headers={"X-Api-Key": settings.SONARR_API_KEY})
-                if r.status_code == 200:
+                status, body = await _arr_get(
+                    SonarrClient(settings.SONARR_URL, settings.SONARR_API_KEY), "/api/v3/series", 15)
+                if status == 200:
                     from src.services.arr_client import classify_sonarr_category
                     items = []
                     size_zero = 0
-                    for s in r.json():
+                    for s in body:
                         # Pass 58: ``or {}`` — Sonarr returns "statistics":
                         # null for series with no episode files. The old
                         # ``.get("statistics", {})`` only substitutes when
@@ -2987,7 +2999,7 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                     logger.warning(
                         "Sonarr: /api/v3/series returned HTTP %d — no show/anime "
                         "candidates this cycle (check URL / API key)",
-                        r.status_code,
+                        status,
                     )
             except Exception as e:
                 logger.warning("Sonarr fetch failed: %s", e)
@@ -3012,14 +3024,13 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                 # a short connect timeout so a genuinely-down Lidarr still fails
                 # fast (→ stale-cache fallback below) instead of hanging.
                 from src.services.arr_client import listing_timeout
-                _lidarr_timeout = httpx.Timeout(listing_timeout(), connect=10.0)
-                async with httpx.AsyncClient(verify=tls_context(), timeout=_lidarr_timeout) as client:
-                    r = await client.get(f"{settings.LIDARR_URL.rstrip('/')}/api/v1/artist",
-                        headers={"X-Api-Key": settings.LIDARR_API_KEY})
-                if r.status_code == 200:
+                status, body = await _arr_get(
+                    LidarrClient(settings.LIDARR_URL, settings.LIDARR_API_KEY), "/api/v1/artist",
+                    listing_timeout())
+                if status == 200:
                     items = []
                     size_zero = 0
-                    for a in r.json():
+                    for a in body:
                         # Pass 58: THE music-deletion-proposals bug. Lidarr
                         # returns "statistics": null for artists with no
                         # track files. ``a.get("statistics", {})`` only
@@ -3085,10 +3096,10 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                     logger.warning(
                         "Lidarr: /api/v1/artist returned HTTP %d — no music "
                         "candidates this cycle (check URL / API key)",
-                        r.status_code,
+                        status,
                     )
             except Exception as e:
-                # Include the exception class — httpx.ReadTimeout str()s to ""
+                # Include the exception class — a timeout str()s to ""
                 # so the old message logged just "Lidarr fetch failed: " with
                 # nothing after it, hiding the real (timeout) cause.
                 logger.warning("Lidarr fetch failed: %s: %s",
