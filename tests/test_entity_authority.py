@@ -40,7 +40,7 @@ def _read(rel: str) -> str:
 def test_a_failed_lookup_never_repoints_an_entry():
     """Transient by contract. A TMDB outage that silently re-pointed items
     would be far worse than the bug being fixed."""
-    src = _read("services/media_enricher.py")
+    src = _read("services/tmdb_client.py")
     body = src[src.index("async def authoritative_tv_tmdb_id("):]
     body = body[:body.index("\nasync def fetch_tmdb_full")]
     # the except branch returns the caller's id unchanged, and does not cache

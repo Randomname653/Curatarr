@@ -874,7 +874,7 @@ entries.
 
 ### 5.5 Transient errors + abort thresholds (Pass 99)
 
-- **`TMDBTransientError`** (`media_enricher.py`): `_tmdb_get` raises this on
+- **`TMDBTransientError`** (`tmdb_client.py`): `_tmdb_get` raises this on
   429 / 5xx / network errors (NOT on 4xx-other-than-429, which is a real
   "not found"). The pre-99 silent `return {}` on any non-200 was
   indistinguishable from a real miss and poisoned thousands of movies during a
@@ -907,7 +907,8 @@ entries.
 Module-level in `media_enricher.py`, lazy-init via
 `_ensure_concurrency_primitives()`:
 
-- `_SEM_TMDB = 16`, `_SEM_OMDB = 10` (raised from 4 in Pass 99-fu11 when
+- `_SEM_TMDB = 16` (in `tmdb_client.py`, lazy-init via `_tmdb_semaphore()`),
+  `_SEM_OMDB = 10` (raised from 4 in Pass 99-fu11 when
   OMDb became primary for movie/show under a supporter key, 100 k req/day
   ≫ free-tier 1 k), `_SEM_JIKAN = 2`.
 - `_LOCK_ANILIST` (Lock, in `anilist_client.py`, lazy-init via
@@ -993,7 +994,7 @@ cache rows too), retry, ignore, dismiss.
 
 **Code:** `src/services/credits_index.py`, tables `media_works` /
 `media_credits` / `media_companies`, custodian task `credits_index` (daily,
-no model), `media_enricher.fetch_tmdb_full` (`credits` / `companies` /
+no model), `tmdb_client.fetch_tmdb_full` (`credits` / `companies` /
 `collection`)
 
 Directors, writers, cast, studios and networks lived only as JSON in the raw
@@ -1042,6 +1043,10 @@ transaction holds the single writer long.
 - `src/services/verified_data.py`: the cache-only verified dataset per title
   (`build_verified_data`, no LLM, no network) and the prompt block it renders
   as (`format_verified_block`).
+- `src/services/tmdb_client.py`: the TMDB call (`_tmdb_get`, 16 at once,
+  `TMDBTransientError` for a refused key, 429, 5xx or the network), the full
+  title profile (`fetch_tmdb_full`), the title and IMDb-id lookups and TMDB's
+  own TheTVDB mapping (`authoritative_tv_tmdb_id`).
 - `src/services/anilist_client.py`: the AniList by-id fetch, title search and
   owner's candidate list, and the one pacer and backoff every AniList caller
   shares (`_anilist_wait`, `_anilist_note`); `{}` is a dead id, `TRANSIENT`
