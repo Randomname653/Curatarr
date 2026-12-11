@@ -12,6 +12,7 @@ Condensed release history, newest first.
 - Wrap-Up openings test answers from its fake services instead of the live archive (#3).
 - Extract the OMDb client and its daily budget from media_enricher (#4).
 - Extract Wikipedia significance fetcher from media_enricher (#5).
+- Extract verified-data builder and formatter from media_enricher (#6).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
