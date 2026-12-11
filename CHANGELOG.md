@@ -19,6 +19,8 @@ Condensed release history, newest first.
 - The bulk and on-demand enrichment paths share one id resolution (#9).
 - **Fixed:** curator principle capture and recommendation follow-up feedback no longer fail with an
   `UnboundLocalError` when the memory pre-gate skips LLM extraction (#10).
+- Deletion candidates and "Just arrived" read Radarr, Sonarr and Lidarr through the shared arr
+  client (#11).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
