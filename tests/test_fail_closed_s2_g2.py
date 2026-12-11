@@ -68,7 +68,7 @@ import src.services.media_enricher as me  # noqa: E402
 
 _real_limit = settings.OMDB_DAILY_LIMIT
 settings.OMDB_DAILY_LIMIT = 1000
-h = _grab("src.services.media_enricher")
+h = _grab("src.services.omdb_client")
 app_state.get_state = _broken
 # A host booted 30 s ago: monotonic() counts from boot, and a "last warned at
 # 0.0" swallowed the first warning there (a fresh CI runner).

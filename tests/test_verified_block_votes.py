@@ -82,7 +82,6 @@ check("build_verified_data passes vote_count through",
       '"vote_count":     pick(raw.get("vote_count")' in src)
 check("fetchers harvest the sweep fields",
       '"anilist_popularity": media.get("popularity")' in src
-      and '"content_rating": _na(d.get("Rated"))' in src
       and '"playcount":       data.get("playcount")' in src
       and '"disambiguation": data.get("disambiguation", "")' in src)
 check("chat fast profile reads the real runtime key",

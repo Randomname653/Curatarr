@@ -1016,6 +1016,9 @@ transaction holds the single writer long.
   and its triage, items, unmatched titles and findings.
 - `src/services/media_enricher.py`: the pipeline per title (above): the
   sources, the summarizer's profile, the embedding, the verified data.
+- `src/services/omdb_client.py`: the OMDb lookup and its per-UTC-day call
+  budget (`OMDB_DAILY_LIMIT`, counted in app_state); `{}` is a definitive
+  miss, `None` anything transient.
 - `src/services/enrichment_state.py`: the one vocabulary for how far a title
   is (the 5.1 states), shared by the KB tile and the producer.
 - `src/services/corpus_repair.py`: deterministic rebuild of a vector doc

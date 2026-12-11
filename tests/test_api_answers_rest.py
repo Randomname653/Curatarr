@@ -18,6 +18,7 @@ conn = app_db()
 from src.config import settings  # noqa: E402
 from src.services import key_health  # noqa: E402
 from src.services import media_enricher as me  # noqa: E402
+from src.services import omdb_client  # noqa: E402
 from src.services import wikidata as wd  # noqa: E402
 
 _Real = httpx.AsyncClient
@@ -62,7 +63,7 @@ handler["fn"] = lambda req: httpx.Response(omdb["code"], json=omdb["body"])
 
 def omdb_say(code, body):
     omdb.update(code=code, body=body)
-    me._omdb_refused = ("", 0.0)
+    omdb_client._omdb_refused = ("", 0.0)
     return run(me.fetch_omdb_data("tt0000101"))
 
 reset()
