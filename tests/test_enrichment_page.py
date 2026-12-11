@@ -101,7 +101,7 @@ def test_fetch_source_treats_rejected_ids_as_absent():
 
 
 def test_tmdb_search_skips_rejected_candidates():
-    import src.services.media_enricher as me
+    import src.services.tmdb_client as tc
     from src.config import settings
     results = [{"id": 1, "title": "Film F", "release_date": "2025-10-01"},
                {"id": 2, "title": "Film F", "release_date": "2025-12-01"}]
@@ -113,17 +113,17 @@ def test_tmdb_search_skips_rejected_candidates():
     async def full(tmdb_id, mt):
         picked.append(tmdb_id)
         return {"tmdb_id": tmdb_id}
-    real = (me._tmdb_get, me.fetch_tmdb_full, settings.TMDB_API_KEY)
-    me._tmdb_get, me.fetch_tmdb_full = get, full
+    real = (tc._tmdb_get, tc.fetch_tmdb_full, settings.TMDB_API_KEY)
+    tc._tmdb_get, tc.fetch_tmdb_full = get, full
     settings.TMDB_API_KEY = "k"
     try:
-        asyncio.run(me._tmdb_search_and_fetch("Film F", "movie", year=2025))
+        asyncio.run(tc._tmdb_search_and_fetch("Film F", "movie", year=2025))
         assert picked == [1]
         picked.clear()
-        asyncio.run(me._tmdb_search_and_fetch("Film F", "movie", year=2025, rejected={1}))
+        asyncio.run(tc._tmdb_search_and_fetch("Film F", "movie", year=2025, rejected={1}))
         assert picked == [2], "the excluded twin is never picked again"
     finally:
-        me._tmdb_get, me.fetch_tmdb_full, settings.TMDB_API_KEY = real
+        tc._tmdb_get, tc.fetch_tmdb_full, settings.TMDB_API_KEY = real
 
 
 def test_anilist_skips_rejected():

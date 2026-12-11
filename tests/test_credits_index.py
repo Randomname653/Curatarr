@@ -18,7 +18,7 @@ from pathlib import Path
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 import src.services.credits_index as ci  # noqa: E402
-import src.services.media_enricher as me  # noqa: E402
+import src.services.tmdb_client as tc  # noqa: E402
 from src.cache.metadata_cache import MetadataCache  # noqa: E402
 from src.database.models import Base, MediaCompany, MediaCredit, MediaWork  # noqa: E402
 
@@ -49,8 +49,8 @@ async def fake_tmdb_get(client, path, params=None):
     return out
 
 
-me._tmdb_get = fake_tmdb_get
-raw = asyncio.run(me.fetch_tmdb_full(900001, "movie"))
+tc._tmdb_get = fake_tmdb_get
+raw = asyncio.run(tc.fetch_tmdb_full(900001, "movie"))
 roles = {(c["role"], c["name"]) for c in raw["credits"]}
 check("the fetch keeps directors, writers, the composer and the billed cast, with ids",
       {("director", "Person A"), ("writer", "Person A"), ("composer", "Person AJ"),
@@ -68,7 +68,7 @@ check("...and the flat fields stay as they were", raw["director"] == "Person A"
 PAYLOADS["/tv/1399"] = {"name": "Show", "created_by": [{"id": 9, "name": "Creator One"}],
                         "networks": [{"id": 49, "name": "HBO"}],
                         "belongs_to_collection": {"id": 7, "name": "Saga"}}
-tv = asyncio.run(me.fetch_tmdb_full(1399, "tv"))
+tv = asyncio.run(tc.fetch_tmdb_full(1399, "tv"))
 check("a show keeps its creators, its networks and a collection",
       {"role": "creator", "id": 9, "name": "Creator One"} in tv["credits"]
       and {"kind": "network", "id": 49, "name": "HBO"} in tv["companies"]
