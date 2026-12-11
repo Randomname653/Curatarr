@@ -61,8 +61,8 @@ import src.services.enrichment_pipeline as pipeline  # noqa: E402
 from src.cache.metadata_cache import MetadataCache  # noqa: E402
 
 MINE = ("src/routers/enrichment.py", "src/services/enrichment_items.py", "src/services/enrichment_write.py",
-        "src/services/enrichment_pipeline.py", "src/routers/auth.py", "src/routers/history.py",
-        "src/routers/libraries.py", "src/routers/stats.py")
+        "src/services/enrichment_pipeline.py", "src/services/enrichment_jobs.py", "src/routers/auth.py",
+        "src/routers/history.py", "src/routers/libraries.py", "src/routers/stats.py")
 
 
 def run_guarded(coro_fn):

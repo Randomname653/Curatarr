@@ -1018,6 +1018,9 @@ transaction holds the single writer long.
 - `src/services/enrichment_items.py`: what a run is handed: the *arr
   listings as item rows, the media server's library and music index where no
   *arr lists a category, the watched-first order and the category rotation.
+- `src/services/enrichment_jobs.py`: the jobs the page starts besides a run:
+  the OMDb backfill, the embedding migration, the archive backfill per
+  source and the re-summarise of stale summaries, with their run guards.
 - `src/services/enrichment_pipeline.py`: one run: the items it is handed,
   the pre-filter of live profiles, the per-category fetch lanes feeding the
   summarizer, the outage abort per lane, its task cards and the taste

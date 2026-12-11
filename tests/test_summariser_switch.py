@@ -26,6 +26,7 @@ from src.routers import enrichment as er
 from src.routers import setup as st
 from src.routers.auth import get_current_user, require_admin
 from src.services import archive_backfill as ab
+from src.services import enrichment_jobs as ejobs
 from src.services import host_advice as ha
 from src.services import llm_lane as L
 from src.services import llm_priority as lp
@@ -725,15 +726,15 @@ try:
 
         # Running only for the categories being redone.
         set_state("enrichment_running", "1")
-        er._resummarising.clear()
-        er._resummarising.add("movie")
+        ejobs._resummarising.clear()
+        ejobs._resummarising.add("movie")
         er.backfill_status.invalidate()
         rows = {s["key"]: s for s in client.get("/api/enrichment/backfill-status").json()["sources"]}
         check("a re-summarise of movies: the movie row runs, the others only wait",
               rows["summary:movie"]["running"] is True and rows["summary:movie"]["busy"] is False
               and rows["summary:show"]["running"] is False and rows["summary:show"]["busy"] is True,
               {k: (v.get("running"), v.get("busy")) for k, v in rows.items() if k.startswith("summary:")})
-        er._resummarising.clear()
+        ejobs._resummarising.clear()
         set_state("enrichment_running", "0")
         er.backfill_status.invalidate()
 
