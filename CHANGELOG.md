@@ -26,6 +26,7 @@ Condensed release history, newest first.
 - Radarr and Sonarr deletion-candidate listings read with the ARR_LISTING_TIMEOUT_S budget (#14).
 - Single-item re-enrich logic moved from the library router into its own service (#15).
 - Move chat title recognition out of the chat router into its own service (#16).
+- Match-override candidate search, pin and unpin live in their own service module (#17).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
