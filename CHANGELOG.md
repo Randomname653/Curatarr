@@ -33,6 +33,7 @@ Condensed release history, newest first.
 - Enrichment item collectors move from the enrichment router into their own service module (#20).
 - Extract the enrichment DB writer from routers/enrichment.py (#21).
 - Move the enrichment pipeline runner out of routers/enrichment.py (#22).
+- Extract the small enrichment job runners from routers/enrichment.py (#23).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
