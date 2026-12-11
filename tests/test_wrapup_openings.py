@@ -37,7 +37,7 @@ def fake(request: httpx.Request) -> httpx.Response:
     sent.append((request.url.host, request.url.path, dict(request.url.params), body))
     if request.url.host == "rs.animethemes.moe":
         ids = json.loads(body)["variables"]["id"]
-        hit = [{"themes": THEMES}] if ids == [20] else []
+        hit = [{"themes": THEMES}] if ids in ([20], [21]) else []
         return httpx.Response(200, json={"data": {"filterAnimeByExternalSite": hit}})
     if request.url.host == "v.animethemes.moe":
         assert set(request.headers) & {"authorization", "cookie", "x-plex-token"} == set()
@@ -57,6 +57,17 @@ def fake(request: httpx.Request) -> httpx.Response:
 
 
 client = httpx.AsyncClient(transport=httpx.MockTransport(fake))
+
+
+def _through_fake(real):
+    """The module's own network calls, with the fake service where a call names no client."""
+    async def call(c, *args, **kw):
+        return await real(c or client, *args, **kw)
+    return call
+
+
+wo._post = _through_fake(wo._post)   # ws._outside passes no client: without this it asks the real hosts
+wo._get = _through_fake(wo._get)
 
 # ── which opening ───────────────────────────────────────────────────────────
 v = wo.pick_video(THEMES)
