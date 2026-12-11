@@ -8,6 +8,7 @@ Pins what callers rely on, whatever client does the HTTP:
   * an arr that answers non-200 logs the status and gives no candidates
     from that service (no stale cache); an unreachable one falls back to
     the stale cache
+  * every full listing reads with the ARR_LISTING_TIMEOUT_S budget
   * the history walks pages newest first, stops past the window, keeps the
     latest import per item; unreadable is None, unconfigured or empty {}
 
@@ -27,6 +28,7 @@ from aiohttp import web
 
 from src.config import settings
 import src.routers.recommendations as recs
+import src.services.arr_client as ac
 
 KEY = "test-arr-key"
 MODE = {"status": 200}
@@ -231,6 +233,32 @@ check("an unreachable arr falls back to its stale cache",
       sorted(c["title"] for c in got) == ["Stale", "Stale Band"], got)
 check("... and says so", log.warned("Radarr fetch failed") and log.warned("Lidarr fetch failed")
       and log.warned("Sonarr fetch failed") and log.warned("falling back to stale cache"))
+recs._ARR_CACHE.clear()
+
+# ── listing read budget ──────────────────────────────────────────────────────
+print("\n-- listing timeout --")
+
+BUDGETS: dict = {}
+_real_request = ac.MediaService.request
+
+
+async def _spy_request(self, method, endpoint, *args, **kwargs):
+    BUDGETS[endpoint] = (kwargs.get("timeout"), kwargs.get("max_timeout_retries"))
+    return await _real_request(self, method, endpoint, *args, **kwargs)
+
+
+MODE["status"] = 200
+old_budget = settings.ARR_LISTING_TIMEOUT_S
+settings.ARR_LISTING_TIMEOUT_S = 77
+ac.MediaService.request = _spy_request
+try:
+    candidates()
+finally:
+    ac.MediaService.request = _real_request
+    settings.ARR_LISTING_TIMEOUT_S = old_budget
+check("every full listing gets ARR_LISTING_TIMEOUT_S, without timeout retries",
+      BUDGETS == {"/api/v3/movie": (77.0, 0), "/api/v3/series": (77.0, 0), "/api/v1/artist": (77.0, 0)},
+      BUDGETS)
 recs._ARR_CACHE.clear()
 
 # ── history ──────────────────────────────────────────────────────────────────

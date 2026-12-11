@@ -27,7 +27,9 @@ from src.database.models import (
 )
 from src.routers.auth import get_current_user, require_admin
 from src.config import settings
-from src.services.arr_client import ArrHTTPError, LidarrClient, MediaService, RadarrClient, SonarrClient
+from src.services.arr_client import (
+    ArrHTTPError, LidarrClient, MediaService, RadarrClient, SonarrClient, listing_timeout,
+)
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import UA, tls_context
@@ -2865,7 +2867,8 @@ async def _fetch_arr_candidates(category: str = None) -> list:
         else:
             try:
                 status, body = await _arr_get(
-                    RadarrClient(settings.RADARR_URL, settings.RADARR_API_KEY), "/api/v3/movie", 15)
+                    RadarrClient(settings.RADARR_URL, settings.RADARR_API_KEY), "/api/v3/movie",
+                    listing_timeout())
                 if status == 200:
                     items = []
                     for m in body:
@@ -2928,7 +2931,8 @@ async def _fetch_arr_candidates(category: str = None) -> list:
         else:
             try:
                 status, body = await _arr_get(
-                    SonarrClient(settings.SONARR_URL, settings.SONARR_API_KEY), "/api/v3/series", 15)
+                    SonarrClient(settings.SONARR_URL, settings.SONARR_API_KEY), "/api/v3/series",
+                    listing_timeout())
                 if status == 200:
                     from src.services.arr_client import classify_sonarr_category
                     items = []
@@ -3018,12 +3022,11 @@ async def _fetch_arr_candidates(category: str = None) -> list:
             try:
                 # Lidarr's /api/v1/artist computes per-artist statistics across
                 # the whole library; on a large collection (thousands of
-                # artists, tens of MB, minutes) it blows far past the 15 s the other
-                # ARRs need. The old flat 15 s timed out EVERY cycle, so music
-                # deletion proposals never appeared. Generous read timeout, but
-                # a short connect timeout so a genuinely-down Lidarr still fails
-                # fast (→ stale-cache fallback below) instead of hanging.
-                from src.services.arr_client import listing_timeout
+                # artists, tens of MB, minutes) a flat 15 s timed out every
+                # cycle, so music deletion proposals never appeared. Generous
+                # read timeout, but a short connect timeout so a genuinely-down
+                # Lidarr still fails fast (→ stale-cache fallback below)
+                # instead of hanging.
                 status, body = await _arr_get(
                     LidarrClient(settings.LIDARR_URL, settings.LIDARR_API_KEY), "/api/v1/artist",
                     listing_timeout())
