@@ -7,7 +7,7 @@
   "test_appsec_2026_10.py": 4,
   "test_archive_facts.py": 20,
   "test_arr_ledger.py": 3,
-  "test_attention_patterns.py": 4,
+  "test_attention_patterns.py": 3,
   "test_auth_hardening.py": 2,
   "test_auth_sessions.py": 2,
   "test_backend_leftovers_s2.py": 1,
