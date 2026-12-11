@@ -874,7 +874,8 @@ try:
 finally:
     mcs.music_tombstones = _saved_tomb
 arr_js = (ROOT / "frontend/js/arr.js").read_text(encoding="utf-8")
-lib_src = (ROOT / "src/routers/library.py").read_text(encoding="utf-8")
+lib_src = "".join((ROOT / f).read_text(encoding="utf-8")
+                  for f in ("src/routers/library.py", "src/services/wishes.py"))
 check("backlog cards and wishes show a 'deleted' badge",
       arr_js.count("DELETED_BADGE : ''") == 2
       and '"deleted":     is_deleted(r.series_title, r.mbid)' in lib_src
