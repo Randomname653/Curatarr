@@ -32,6 +32,7 @@ Condensed release history, newest first.
 - Move the deletion executor out of the recommendations router into its own service (#19).
 - Enrichment item collectors move from the enrichment router into their own service module (#20).
 - Extract the enrichment DB writer from routers/enrichment.py (#21).
+- Move the enrichment pipeline runner out of routers/enrichment.py (#22).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
