@@ -15,7 +15,6 @@ None = TRANSIENT (do NOT stamp — walker retries).
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
-from pathlib import Path
 
 
 import src.services.media_enricher as me
@@ -83,12 +82,56 @@ check("real significance: stamped AND stored",
       added is True and writes[0][1].get("significance") ==
       "Nominated for two Saturn Awards.")
 
-src = (Path(__file__).resolve().parents[1] / "src/services/media_enricher.py").read_text(encoding="utf-8")
-check("fetch_significance distinguishes definitive '' from transient None",
-      'return ""      # definitive' in src
-      and "return None    # transient" in src)
-check("no-match after a SUCCESSFUL search is definitive; failed search is not",
-      'return ""      # definitive — search worked, nothing matches' in src
-      and "transient — no search attempt succeeded" in src)
+# ── fetch_significance itself: which failures are transient ────────────────
+import httpx  # noqa: E402
+
+from src.services import wikidata  # noqa: E402
+from src.services import wikipedia_client as wc  # noqa: E402
+
+
+class _Resp:
+    def __init__(self, body, status=200):
+        self._b, self.status_code, self.headers = body, status, {}
+
+    def json(self):
+        return self._b
+
+
+class _Wiki:
+    search = 200          # status of every search call
+    hits: list = []
+    extract = 404         # status of the extracts call on a matched hit
+
+    def __init__(self, *a, **k): pass
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+
+    async def get(self, url, params=None):
+        if params.get("list") == "search":
+            return _Resp({"query": {"search": [{"title": t} for t in _Wiki.hits]}}, _Wiki.search)
+        if params["titles"] in _Wiki.hits:
+            return _Resp({"query": {"pages": {"1": {"extract": "Short."}}}}, _Wiki.extract)
+        return _Resp({"query": {"pages": {"1": {"extract": "Film B may refer to: a list"}}}})
+
+
+async def _no_id(imdb_id, **k):
+    return ""
+
+httpx.AsyncClient = _Wiki
+wikidata.resolve_enwiki_article = _no_id
+
+
+def sig():
+    return asyncio.run(wc.fetch_significance("Film B", "movie"))
+
+
+_Wiki.search, _Wiki.hits = 404, []
+check("no search attempt succeeded -> transient (None)", sig() is None)
+_Wiki.search, _Wiki.hits = 200, ["Film B (album)", "Other Film"]
+check("the search worked and nothing matches -> definitive ('')", sig() == "")
+_Wiki.hits, _Wiki.extract = ["Film B (film)"], 404
+check("the matched article's text did not come -> transient (None)", sig() is None)
+_Wiki.extract = 200
+check("the matched article has no substance -> definitive ('')", sig() == "")
 
 check.done()

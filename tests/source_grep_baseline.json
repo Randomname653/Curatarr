@@ -146,7 +146,6 @@
   "test_setup_coverage.py": 5,
   "test_setup_hardening.py": 17,
   "test_setup_minibench.py": 6,
-  "test_significance_tristate.py": 4,
   "test_silent_failures_2026_10.py": 15,
   "test_silent_failures_followup.py": 36,
   "test_silent_failures_r3_core.py": 8,

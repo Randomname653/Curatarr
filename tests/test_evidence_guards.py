@@ -204,8 +204,10 @@ check("plausibility is judged on the lead sentence, not the whole article",
       _SIG_LEAD_CHARS <= 400)
 _me2 = (Path(__file__).resolve().parents[1]
         / "src/services/media_enricher.py").read_text(encoding="utf-8")
+_wc = (Path(__file__).resolve().parents[1]
+       / "src/services/wikipedia_client.py").read_text(encoding="utf-8")
 check("the lead window is what the direct lookup actually uses",
-      "plaus.search(cand[:_SIG_LEAD_CHARS])" in _me2)
+      "plaus.search(cand[:_SIG_LEAD_CHARS])" in _wc)
 
 # The guard knew one phrasing. Wikipedia opens disambiguation pages several
 # ways, and two such pages were both distilled as though they were the work.
@@ -222,11 +224,11 @@ for lead in ("Film R is a 1984 science fiction film by Person A",
 # The tri-state exists because a transient failure once became a permanent
 # verdict. The search call learned that; the follow-up extracts call had not.
 check("a failed extracts fetch is transient, not definitive nothing",
-      "if ex is None or ex.status_code != 200:" in _me2)
+      "if ex is None or ex.status_code != 200:" in _wc)
 check("Wikipedia is given a chance to say slow down",
-      "async def _wiki_get" in _me2
-      and "Retry-After" in _me2
-      and _me2.count("await _wiki_get(client") == 6)   # the short summary goes through it too
+      "async def _wiki_get" in _wc
+      and "Retry-After" in _wc
+      and _wc.count("await _wiki_get(client") == 6)   # the short summary goes through it too
 
 # The walker re-offers a stale stamp; the just-in-time path used to gate on the
 # bare flag, so a verdict there kept an answer from rules since found wrong.
@@ -252,10 +254,10 @@ check("...but a numeric cache id is an id, not a name",
       "isdigit()" in _me2.split("aka = (str(cache_id),)")[0][-300:])
 check("names of OTHER works are never candidates — similar_titles is a "
       "recommendation list, not an alias list",
-      "similar_titles" not in _me2.split("def fetch_significance")[1]
-                                  .split("def fetch_wikipedia_summary")[0])
+      "similar_titles" not in _wc.split("def fetch_significance")[1]
+                                 .split("def fetch_wikipedia_summary")[0])
 check("the search-hit guard accepts a match on ANY of the work's names",
-      'any(_wiki_hit_matches(n, h["title"], media_type)' in _me2)
+      'any(_wiki_hit_matches(n, h["title"], media_type)' in _wc)
 
 # -- the article resolved by identity, not by name --------------------------
 # Wikidata's sitelink turns the IMDb id into the exact article title, which is
@@ -277,11 +279,11 @@ check("an all-zero placeholder id joins nothing — tt0000000 exists ON "
       "Wikidata, attached to a real film",
       'if not digits.strip("0"):' in _wd)
 check("significance tries the id join before any name",
-      "resolve_enwiki_article" in _me2.split("def fetch_significance")[1]
-                                      .split("for name in names")[0])
+      "resolve_enwiki_article" in _wc.split("def fetch_significance")[1]
+                                     .split("for name in names")[0])
 check("...and a resolved article skips the name guards on purpose — "
       "identity came from the id",
-      "resolve_enwiki_article(imdb_id)" in _me2)
+      "resolve_enwiki_article(imdb_id)" in _wc)
 check("the id rides in from the raw entries the topup already holds",
       'imdb = next((raw.get("imdb_id")' in _me2)
 
@@ -491,7 +493,7 @@ check("cross-medium disambiguators still reject",
 _me3 = (Path(__file__).resolve().parents[1]
         / "src/services/media_enricher.py").read_text(encoding="utf-8")
 check("the reorder rule changed retrieval, so the version stamp moved",
-      '_SIG_RETRIEVAL_VERSION = "5"' in _me3)
+      '_SIG_RETRIEVAL_VERSION = "5"' in _wc)
 
 # The sibling find: OMDb's one-line "full" plot displaced the richer TMDB
 # overview in the verified block because the pick trusted the SOURCE order.
