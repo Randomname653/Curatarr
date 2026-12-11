@@ -24,6 +24,7 @@ Condensed release history, newest first.
 - Move the music wishes logic out of the library router into its own service (#12).
 - The bulk and on-demand enrichment paths share one anime cross-reference lookup (#13).
 - Radarr and Sonarr deletion-candidate listings read with the ARR_LISTING_TIMEOUT_S budget (#14).
+- Single-item re-enrich logic moved from the library router into its own service (#15).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
