@@ -57,7 +57,7 @@ def test_only_an_outage_counts_toward_the_abort():
 
 
 def test_the_producer_skips_without_counting():
-    src = (_ROOT / "src" / "routers" / "enrichment.py").read_text(encoding="utf-8")
+    src = (_ROOT / "src" / "services" / "enrichment_pipeline.py").read_text(encoding="utf-8")
     block = src[src.index("except TMDBTransientError as te:"):]
     head = block[:block.index("_transient_streak[pcat] += 1")]
     assert "if not _counts_toward_abort(te):" in head and "return" in head

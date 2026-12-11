@@ -201,7 +201,8 @@ def test_not_found_sentinel_builder():
 
 def test_producer_dispatch_never_polishes_a_miss():
     src = "".join((_ROOT / f).read_text(encoding="utf-8") for f in (
-        "src/routers/enrichment.py", "src/services/enrichment_write.py"))
+        "src/routers/enrichment.py", "src/services/enrichment_pipeline.py",
+        "src/services/enrichment_write.py"))
     body = src[src.index("async def _process_one"):src.index("async def _producer")]
     assert 'elif raw is not None and not raw.get("_not_found"):' in body
     assert body.index('not raw.get("_not_found")') < body.index("cat_queues[pcat].put"), \

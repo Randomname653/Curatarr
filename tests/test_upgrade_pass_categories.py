@@ -18,6 +18,7 @@ import asyncio
 conn = app_db()
 from src.database.models import EnrichmentStatus, User  # noqa: E402
 from src.routers import enrichment as en  # noqa: E402
+from src.services import enrichment_pipeline as ep  # noqa: E402
 from src.services import app_state, taste_engine  # noqa: E402
 
 # ── 1. [] is "no category", None is "all" ──────────────────────────────────
@@ -59,8 +60,8 @@ def _capture(by_cat):
     seen.update({c: [i["plex_rating_key"] for i in v] for c, v in by_cat.items()})
     raise _Seen()
 
-real_interleave = en._interleave_by_cat
-en._interleave_by_cat = _capture
+real_interleave = ep._interleave_by_cat
+ep._interleave_by_cat = _capture
 app_state.set_state("enrichment_running", "1")   # the job hands over its lock
 try:
     try:
@@ -70,7 +71,7 @@ try:
     except _Seen:
         pass
 finally:
-    en._interleave_by_cat = real_interleave
+    ep._interleave_by_cat = real_interleave
 check("each targeted item lands in its own category's lane",
       seen == {"anime": ["a1"], "movie": ["m1"]}, seen)
 check("the run still releases the enrichment lock",
