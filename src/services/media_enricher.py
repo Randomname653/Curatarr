@@ -2731,6 +2731,61 @@ async def _offline_anilist_id(title: str, year, mal_id=None) -> Optional[int]:
     return got
 
 
+async def _resolve_item_ids(media_type: str, plex_rating_key, *, tmdb_id, anilist_id,
+                            anidb_id, tvdb_id, imdb_id, mal_id, mbid) -> tuple[dict, dict]:
+    """The ids an item is enriched under, and the owner's pin: ``(pin, ids)``.
+
+    Shared by ``fetch_and_prepare_raw`` (the nightly walk) and
+    ``enrich_media_item`` (judge, chat, re-eval). The two must agree on which
+    work an item is: they cache under it, and with two resolutions a pinned
+    title reverted whenever it was enriched live — whichever ran last won.
+    Raises ``TransientFetchError`` when the pin table cannot be read.
+    """
+    # ── OWNER MATCH OVERRIDE (highest authority, before ANY resolution) ──
+    # A pinned entity wins over arr-provided ids, MediaIdentity, and every
+    # title search. This is what makes a "Fix match" click durable across
+    # rescans and re-enrichments (the same-name-twins class — ported from
+    # SoulSync's match-override layer, MIT).
+    _pin = await run_read(_match_override_ids, plex_rating_key)
+    if _pin:
+        tmdb_id = _pin.get("tmdb_id") or tmdb_id
+        tvdb_id = _pin.get("tvdb_id") or tvdb_id
+        anilist_id = _pin.get("anilist_id") or anilist_id
+        mal_id = _pin.get("mal_id") or mal_id
+        imdb_id = _pin.get("imdb_id") or imdb_id
+        mbid = _pin.get("mbid") or mbid
+
+    # Resolve IDs from MediaIdentity
+    if plex_rating_key and not all([tmdb_id, anilist_id]):
+        try:
+            mi = await run_read(_identity_ids, plex_rating_key)
+            if mi:
+                tmdb_id    = tmdb_id    or mi["tmdb_id"]
+                anilist_id = anilist_id or mi["anilist_id"]
+                anidb_id   = anidb_id   or mi["anidb_id"]
+                tvdb_id    = tvdb_id    or mi["tvdb_id"]
+                imdb_id    = imdb_id    or mi["imdb_id"]
+                # plex_sync stores the mal_id from Plex Guid tags; without it
+                # the deterministic Jikan lookup falls back to a title search.
+                mal_id     = mal_id     or mi["mal_id"]
+        except Exception as _e:
+            # MediaIdentity is best-effort; missing ids are filled by direct
+            # API calls. WARNING, not DEBUG: without these ids the item falls
+            # back to a title search, which is where same-named wrong entities
+            # come from.
+            logger.warning("[enricher] MediaIdentity merge failed for %s: %r",
+                           plex_rating_key, _e)
+
+    # The arr handed us a tmdbId; TMDB's own tvdb index is the primary record
+    # of that cross-reference and overrules it. Not for a pinned entity — the
+    # owner's word is above every catalogue.
+    if media_type != "movie" and tvdb_id and not _pin.get("tmdb_id"):
+        tmdb_id = await authoritative_tv_tmdb_id(tvdb_id, tmdb_id)
+
+    return _pin, {"tmdb_id": tmdb_id, "anilist_id": anilist_id, "anidb_id": anidb_id,
+                  "tvdb_id": tvdb_id, "imdb_id": imdb_id, "mal_id": mal_id, "mbid": mbid}
+
+
 async def fetch_and_prepare_raw(
     title: str,
     media_type: str = "movie",
@@ -2781,49 +2836,11 @@ async def fetch_and_prepare_raw(
     _caller_ids = {"tmdb_id": tmdb_id, "tvdb_id": tvdb_id, "imdb_id": imdb_id,
                    "anilist_id": anilist_id, "mal_id": mal_id, "mbid": mbid}
 
-    # ── OWNER MATCH OVERRIDE (highest authority, before ANY resolution) ──
-    # A pinned entity wins over arr-provided ids, MediaIdentity, and every
-    # title search below. This is what makes a "Fix match" click durable
-    # across rescans and re-enrichments (the same-name-twins class — ported
-    # from SoulSync's match-override layer, MIT).
-    _pin = await run_read(_match_override_ids, plex_rating_key)
-    if _pin:
-        tmdb_id = _pin.get("tmdb_id") or tmdb_id
-        tvdb_id = _pin.get("tvdb_id") or tvdb_id
-        anilist_id = _pin.get("anilist_id") or anilist_id
-        mal_id = _pin.get("mal_id") or mal_id
-        imdb_id = _pin.get("imdb_id") or imdb_id
-        mbid = _pin.get("mbid") or mbid
-
-    # Resolve IDs from MediaIdentity
-    if plex_rating_key and not all([tmdb_id, anilist_id]):
-        try:
-            mi = await run_read(_identity_ids, plex_rating_key)
-            if mi:
-                tmdb_id    = tmdb_id    or mi["tmdb_id"]
-                anilist_id = anilist_id or mi["anilist_id"]
-                anidb_id   = anidb_id   or mi["anidb_id"]
-                tvdb_id    = tvdb_id    or mi["tvdb_id"]
-                imdb_id    = imdb_id    or mi["imdb_id"]
-                # Pass 73: mal_id was written by plex_sync (from Plex Guid
-                # tags) but never pulled here — so the deterministic Jikan
-                # lookup below never fired from the stored ID, it fell back
-                # to a fuzzy title search.
-                mal_id     = mal_id     or mi["mal_id"]
-        except Exception as _e:
-            # Pass 43 (B3): MediaIdentity lookup is best-effort; the
-            # caller fills missing IDs via direct API calls when this
-            # fast-path returns nothing. WARNING, not DEBUG: without these
-            # ids the item falls back to a title search, which is where
-            # same-named wrong entities come from.
-            logger.warning("[enricher] MediaIdentity merge failed for %s: %r",
-                           plex_rating_key, _e)
-
-    # The arr handed us a tmdbId; TMDB's own tvdb index is the primary record
-    # of that cross-reference and overrules it. Not for a pinned entity — the
-    # owner's word is above every catalogue.
-    if media_type != "movie" and tvdb_id and not _pin.get("tmdb_id"):
-        tmdb_id = await authoritative_tv_tmdb_id(tvdb_id, tmdb_id)
+    _pin, _ids = await _resolve_item_ids(
+        media_type, plex_rating_key, tmdb_id=tmdb_id, anilist_id=anilist_id,
+        anidb_id=anidb_id, tvdb_id=tvdb_id, imdb_id=imdb_id, mal_id=mal_id, mbid=mbid)
+    tmdb_id, anilist_id, anidb_id = _ids["tmdb_id"], _ids["anilist_id"], _ids["anidb_id"]
+    tvdb_id, imdb_id, mal_id, mbid = _ids["tvdb_id"], _ids["imdb_id"], _ids["mal_id"], _ids["mbid"]
 
     is_anime = _is_anime_item(media_type, sonarr_series_type)
 
@@ -3359,47 +3376,11 @@ async def enrich_media_item(
     Cache is bypassed for save (the partial profile would mask future full
     enrichments) but cache lookup still works (full profiles get returned).
     """
-    # The owner's pin outranks everything here too. Without this the on-demand
-    # path silently undid a "Fix match": the nightly walk resolved the pinned
-    # entity, the next live enrich (judge, chat, re-eval) resolved the arr's
-    # wrong id again, and whichever ran last won.
-    _pin = await run_read(_match_override_ids, plex_rating_key)
-    if _pin:
-        tmdb_id = _pin.get("tmdb_id") or tmdb_id
-        tvdb_id = _pin.get("tvdb_id") or tvdb_id
-        anilist_id = _pin.get("anilist_id") or anilist_id
-        mal_id = _pin.get("mal_id") or mal_id
-        imdb_id = _pin.get("imdb_id") or imdb_id
-        mbid = _pin.get("mbid") or mbid
-
-    # If we have a plex_rating_key, look up all known IDs from MediaIdentity
-    if plex_rating_key and not all([tmdb_id, anilist_id]):
-        try:
-            mi = await run_read(_identity_ids, plex_rating_key)
-            if mi:
-                tmdb_id    = tmdb_id    or mi["tmdb_id"]
-                anilist_id = anilist_id or mi["anilist_id"]
-                anidb_id   = anidb_id   or mi["anidb_id"]
-                tvdb_id    = tvdb_id    or mi["tvdb_id"]
-                imdb_id    = imdb_id    or mi["imdb_id"]
-                # Pass 73: mal_id was written by plex_sync (from Plex Guid
-                # tags) but never pulled here — so the deterministic Jikan
-                # lookup below never fired from the stored ID, it fell back
-                # to a fuzzy title search.
-                mal_id     = mal_id     or mi["mal_id"]
-        except Exception as _e:
-            # Pass 43 (B3): MediaIdentity lookup is best-effort; the
-            # caller fills missing IDs via direct API calls when this
-            # fast-path returns nothing. WARNING, not DEBUG: without these
-            # ids the item falls back to a title search, which is where
-            # same-named wrong entities come from.
-            logger.warning("[enricher] MediaIdentity merge failed for %s: %r",
-                           plex_rating_key, _e)
-
-    # Same id authority as the bulk path — otherwise the two disagree about
-    # which work this is, and the cache key they write under disagrees with it.
-    if media_type != "movie" and tvdb_id and not _pin.get("tmdb_id"):
-        tmdb_id = await authoritative_tv_tmdb_id(tvdb_id, tmdb_id)
+    _pin, _ids = await _resolve_item_ids(
+        media_type, plex_rating_key, tmdb_id=tmdb_id, anilist_id=anilist_id,
+        anidb_id=anidb_id, tvdb_id=tvdb_id, imdb_id=imdb_id, mal_id=mal_id, mbid=mbid)
+    tmdb_id, anilist_id, anidb_id = _ids["tmdb_id"], _ids["anilist_id"], _ids["anidb_id"]
+    tvdb_id, imdb_id, mal_id, mbid = _ids["tvdb_id"], _ids["imdb_id"], _ids["mal_id"], _ids["mbid"]
 
     # Cache key: prefer stable IDs, fall back to title
     # Determine if this is anime first — needed for cache key and routing

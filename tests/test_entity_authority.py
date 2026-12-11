@@ -32,34 +32,9 @@ def _read(rel: str) -> str:
 
 # ── 1. the id authority ───────────────────────────────────────────────────
 
-def test_both_enrichment_paths_prefer_tmdbs_own_tvdb_mapping():
-    """The arr's tmdbId is a secondary cross-reference; TMDB's index is
-    primary. Both the bulk walker and the on-demand path must consult it, or
-    the two disagree about which work an item is — and then write their
-    caches under that disagreement."""
-    src = _read("services/media_enricher.py")
-    assert "async def authoritative_tv_tmdb_id(" in src
-    # called from fetch_and_prepare_raw AND enrich_media_item
-    assert src.count("await authoritative_tv_tmdb_id(") == 2
-    # never for movies: Radarr is TMDB-native, its id IS the primary key
-    assert src.count('if media_type != "movie" and tvdb_id') == 2
-
-
-def test_the_owner_pin_is_never_overruled_by_the_authority_check():
-    """A "Fix match" click is the highest authority in the chain. If the tvdb
-    lookup ran on a pinned entity it would quietly undo the pin — the exact
-    repair the owner reached for when the wrong match appeared."""
-    src = _read("services/media_enricher.py")
-    assert src.count('not _pin.get("tmdb_id")') == 2
-
-
-def test_the_on_demand_path_honours_the_pin_at_all():
-    """It did not. The pin lived only in fetch_and_prepare_raw, so a pinned
-    title stayed pinned in the nightly walk and reverted whenever the judge,
-    the chat or a re-eval enriched it live — whichever ran last won."""
-    src = _read("services/media_enricher.py")
-    assert "def _match_override_ids(" in src
-    assert src.count("_pin = await run_read(_match_override_ids, plex_rating_key)") == 2
+# Which ids both enrichment paths resolve (pin, MediaIdentity, TMDB's tvdb
+# index, never over a pin) is run through both entry points in
+# tests/test_enrichment_identity.py.
 
 
 def test_a_failed_lookup_never_repoints_an_entry():
