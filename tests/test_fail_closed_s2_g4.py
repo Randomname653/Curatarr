@@ -361,6 +361,7 @@ check("...with a WARNING", any("unreadable after a CAS" in r.getMessage()
 # ── 8. wishes: a crashed Plex lookup is unknown, not "not in library" ─────
 print("wishes in_library")
 import src.services.lyrics as lyr  # noqa: E402
+import src.services.wishes as wishes  # noqa: E402
 
 
 def _lookup_down(**k):
@@ -368,14 +369,14 @@ def _lookup_down(**k):
 
 _real_lookup = lyr.plex_artist_lookup
 lyr.plex_artist_lookup = _lookup_down
-lib._wish_lookup_warned_at = None
+wishes._wish_lookup_warned_at = None
 # A host up for 30 s (fresh container, CI runner): time.monotonic() counts
 # from boot, and a throttle that started at 0.0 swallowed this first warning.
 _real_monotonic = time.monotonic
 time.monotonic = lambda: 30.0
-cap, undo = captured("src.routers.library")
+cap, undo = captured("src.services.wishes")
 try:
-    got = lib._wish_in_library("Low", None)
+    got = wishes._wish_in_library("Low", None)
 finally:
     lyr.plex_artist_lookup = _real_lookup
     time.monotonic = _real_monotonic
@@ -385,7 +386,7 @@ check("...with a WARNING", any("in_library unknown" in r.getMessage()
                                for r in cap.at(logging.WARNING)))
 lyr.plex_artist_lookup = lambda **k: None
 try:
-    check("a lookup that works still answers False", lib._wish_in_library("Low", None) is False)
+    check("a lookup that works still answers False", wishes._wish_in_library("Low", None) is False)
 finally:
     lyr.plex_artist_lookup = _real_lookup
 for f in ("arr.js", "recs.js"):
