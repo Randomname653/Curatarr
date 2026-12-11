@@ -1,5 +1,5 @@
 """The discussion's Wikipedia read picks the right one of two same-name works
-(media_enricher.fetch_wikipedia_summary): by IMDb id when there is one, else
+(wikipedia_client.fetch_wikipedia_summary): by IMDb id when there is one, else
 by year. The 2011 animated "Film EH" had been read for the 1962
 comedy, and the curator then refused a verdict on the mixed record.
 """
@@ -9,6 +9,7 @@ import asyncio
 
 from src.services import media_enricher as me  # noqa: E402
 from src.services import wikidata  # noqa: E402
+from src.services import wikipedia_client as wc  # noqa: E402
 
 OLD = ("Film EH is a 2011 American animated musical comedy film about a parrot "
        "who wants to run a school. " * 3)
@@ -142,7 +143,7 @@ class _Ollama:
 
 
 _Resp.status_code = 200
-me.ollama_client = _Ollama
+wc.ollama_client = _Ollama
 asyncio.run(me.fetch_significance("Series BV", "anime", imdb_id="tt0000001"))
 check("the significance distiller reads the series' section, not its siblings'",
       len(prompts) == 1 and "courier finds a map" in prompts[0] and "storm" not in prompts[0],
