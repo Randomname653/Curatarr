@@ -1153,7 +1153,7 @@ coverage; the explicit flag is collected, not yet acted on.
 
 **Code:** `src/services/music_source.py` (`music_service`),
 `plex_artists`/`plex_artist_lookup`/`plex_artist_albums` in lyrics.py,
-`_plex_music_candidates` + `_plex_delete_artist` in recommendations.py,
+`_plex_music_candidates` in recommendations.py, `_plex_delete_artist` in deletion_actions.py,
 `_plex_music_library` in library.py, `reenrich_plex_artist` in library_reenrich.py, `src/services/wishes.py`,
 `plex_discography_summary`, `_plex_album` in album_dossier.py, `MusicWish`
 
@@ -1530,6 +1530,9 @@ note the claim, and no real delete lasts a day.
   written pitch per title, cached in the DB, and the deletion scan (above).
 - `src/routers/recommendations.py`: `/api/recommendations`: the lanes, the
   deletion proposals and their actions, protections.
+- `src/services/deletion_actions.py`: the DELETE an approved proposal sends
+  to its arr or media server, the media-id check before it, and the
+  follow-up read that tells deleted, refused and unknown (limbo) apart.
 - `src/services/semantic_search.py`: the library search core, shared by the
   chat's retrieval and `GET /api/library/semantic-search` (Curated search v3
   above).

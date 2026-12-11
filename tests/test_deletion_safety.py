@@ -29,6 +29,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import src.routers.recommendations as recs
+import src.services.deletion_actions as da
 import src.services.episodic_memory as em
 from src.config import settings
 from src.database.models import (
@@ -260,8 +261,8 @@ def mock_http(handler):
 recs_fresh = recs                     # from here on: the REAL http paths
 recs._probe_arr = _real_probe
 recs._execute_arr_delete = _real_exec
-recs_fresh._DELETE_VERIFY_INTERVAL_S = 0
-recs_fresh._DELETE_VERIFY_POLLS = 3
+da._DELETE_VERIFY_INTERVAL_S = 0
+da._DELETE_VERIFY_POLLS = 3
 
 settings.PLEX_URL = None
 settings.PLEX_TOKEN = None
@@ -304,7 +305,7 @@ class _P:
 
 
 check("delete read timeout is generous (the old flat 15 s marked NAS deletes error)",
-      recs_fresh._DELETE_TIMEOUT.read >= 120)
+      da._DELETE_TIMEOUT.read >= 120)
 
 gets = []
 

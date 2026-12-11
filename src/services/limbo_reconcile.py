@@ -69,7 +69,7 @@ def _limbo_rows() -> list:
 def _item_url(service: str, media_id) -> tuple:
     """(url, headers) of the item a proposal deletes, or (None, None)."""
     from src.config import settings
-    from src.routers.recommendations import _require_media_id
+    from src.services.deletion_actions import _require_media_id
     from src.services.media_server.plex_http import plex_headers
     mid = _require_media_id(media_id, service)
     if mid is None:
@@ -97,7 +97,7 @@ async def item_gone(client, service: str, media_id):
     if service == "jellyfin":
         # Through the adapter: Jellyfin answers a deleted id with an empty
         # list, not a 404, and only the media-server package builds its URLs.
-        from src.routers.recommendations import _require_media_id
+        from src.services.deletion_actions import _require_media_id
         mid = _require_media_id(media_id, "jellyfin")
         if mid is None:
             return None

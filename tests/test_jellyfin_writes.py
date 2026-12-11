@@ -241,7 +241,8 @@ check("on Plex they do not (a token-less Plex user is skipped as before)",
       not calls and plex_answer == {"pushed": [], "skipped": "no_token"})
 for n, f in real.items():
     setattr(jw, n, f)
-rec = (ROOT / "src/routers/recommendations.py").read_text(encoding="utf-8")
+rec = "".join((ROOT / f).read_text(encoding="utf-8")
+              for f in ("src/routers/recommendations.py", "src/services/deletion_actions.py"))
 check("the delete path knows service 'jellyfin': configured check, probe, delete through the adapter",
       'if service == "jellyfin":\n        return bool(settings.JELLYFIN_URL' in rec
       and '.delete_item(media_id)' in rec and 'if service in ("plex", "jellyfin"):' in rec)

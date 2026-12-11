@@ -129,6 +129,7 @@ try:
 
     print("\n-- music deletion candidates without Lidarr --")
     from src.routers import recommendations as rec
+    from src.services import deletion_actions as da
     cands = asyncio.run(rec._plex_music_candidates())
     c = next((x for x in cands if x["plex_rating_key"] == ARTIST_E), {})
     check("Artist E is a candidate on service jellyfin", c.get("service") == "jellyfin" and c.get("category") == "music")
@@ -143,7 +144,7 @@ try:
     lyrics.mark_artist_gone(ARTIST_E)
     check("then the index forgets the artist", lyrics.plex_artist(ARTIST_E) is None)
     check("the delete path takes the artist branch for music",
-          "delete_artist(media_id)" in inspect.getsource(rec))
+          "delete_artist(media_id)" in inspect.getsource(da))
 
     print("\n-- moods and styles --")
     SRV.deleted.clear()
