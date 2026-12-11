@@ -294,11 +294,8 @@ def test_media_enricher_merge_pin_jikan_topups():
         timeout_warns = warned(recs, "[verified] significance")
     check("JIT top-up: a crash is a WARNING, a timeout stays DEBUG",
           crash_warns and not timeout_warns)
-
-    src = (ROOT / "src/services/media_enricher.py").read_text(encoding="utf-8")
-    check("MediaIdentity merge failures warn on both paths",
-          src.count('logger.warning("[enricher] MediaIdentity merge failed') == 2
-          and 'logger.debug("[enricher] MediaIdentity merge failed' not in src)
+    # MediaIdentity merge failures warning on both paths: run in
+    # tests/test_enrichment_identity.py.
 
 
 # ── 4. routers/enrichment (deep inside the runners: source pins) ─────────────
