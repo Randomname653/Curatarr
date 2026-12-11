@@ -373,20 +373,22 @@ def test_transcript_samples_rather_than_truncates():
 
 def test_transcript_reaches_only_the_discussion():
     chat = (_SRC / "routers" / "chat.py").read_text(encoding="utf-8")
-    assert "fetch_subtitle_transcript" in chat
+    # The raw transcript never enters a prompt beside other context: the
+    # discussion gets the separate read's findings (services/dialogue_findings).
+    assert "fetch_subtitle_transcript" not in chat
     # Never the batch judge: one feature is ~13k tokens against a 16k context.
     assert "fetch_subtitle_transcript" not in _PILLARS
     assert "fetch_subtitle_transcript" not in _ENGINE
     # ...and only behind the explicit "look deeper" gate.
     gate = chat.index('if getattr(ctx, "reevaluate", False):')
-    assert chat.index("fetch_subtitle_transcript") > gate
+    assert chat.index("dialogue_findings") > gate
 
 
-def test_transcript_excerpt_declares_what_it_is():
+def test_dialogue_findings_declare_what_they_are():
     chat = (_SRC / "routers" / "chat.py").read_text(encoding="utf-8")
-    seg = " ".join(chat.split("DIALOGUE EXCERPT")[1][:600].split())
-    assert "condensed by design" in seg
-    assert "transcript of record" in seg
+    seg = " ".join(chat.split("DIALOGUE FINDINGS")[1][:300].split())
+    assert "possibly a translation" in seg
+    assert "not what happens" in seg
 
 
 def test_sidecar_is_preferred_over_the_paid_fallback():

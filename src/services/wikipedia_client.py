@@ -474,6 +474,32 @@ def _page_extract(resp, fragment: str = "") -> str:
     return ""
 
 
+_PLOT_HEAD = re.compile(r"^==\s*(Plot|Plot summary|Synopsis|Story|Premise)\s*==\s*$",
+                        re.IGNORECASE | re.MULTILINE)
+_TOP_HEAD = re.compile(r"^==[^=].*==\s*$", re.MULTILINE)
+
+
+def split_wiki_plot(extract: str, max_chars: int = 6000) -> tuple[str, str, bool]:
+    """(plot, the article without it, plot_complete) from a plain-text
+    Wikipedia extract; ("", extract, False) when it has no plot section.
+
+    The discussion carried two plots: the metadata's one-paragraph teaser
+    (the setup) and the article's full plot inside a long excerpt. The
+    curator read the teaser as the story and judged a film without its
+    ending. The full plot becomes its own block; ``plot_complete`` is False
+    when the extract was cut inside it, so the label never claims an ending
+    that isn't there."""
+    m = _PLOT_HEAD.search(extract or "")
+    if not m:
+        return "", extract or "", False
+    nxt = _TOP_HEAD.search(extract, m.end())
+    end = nxt.start() if nxt else len(extract)
+    plot = extract[m.end():end].strip()
+    complete = bool(nxt) or len(extract) < max_chars
+    rest = (extract[:m.start()].rstrip() + "\n\n" + extract[end:].lstrip()).strip()
+    return plot, rest, complete
+
+
 async def fetch_wikipedia_summary(
     title: str, media_type: str = "movie", *, max_chars: int = 6000,
     imdb_id: Optional[str] = None, year: Optional[int] = None,
