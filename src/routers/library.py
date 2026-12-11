@@ -35,6 +35,7 @@ from src.services.app_state import get_state, set_state
 from src.services.endpoint_policy import (
     resolved_refusal, secret_for_target, validate_service_url)
 from src.services import wishes
+from src.services import library_reenrich as reenrich_svc
 from src.services.wishes import _soulsync_ready
 
 logger = logging.getLogger(__name__)
@@ -1049,50 +1050,6 @@ async def library_items(
     }
 
 
-async def _reenrich_plex_artist(req, row: dict) -> dict:
-    """Re-enrich one artist of the Plex music index (no Lidarr). The
-    enricher keys music by name[:40] (raw:music:<name>, enriched:music:<name>)
-    and the artist's Plex key; metadata mode drops both entries, summary mode
-    only the polished one, then the pipeline runs with the mbid pinned."""
-    title = row.get("name") or ""
-    mbid = row.get("mbid")
-    key = str(row.get("artist_key"))
-
-    def _drop_caches() -> None:
-        from src.cache.metadata_cache import MetadataCache, _CACHE_VERSION
-        cache = MetadataCache()
-        try:
-            drop = [f"enriched:music:{title[:40]}"]
-            if req.mode in ("metadata", "both"):
-                drop += [f"raw:music:{title[:40]}", f"raw:music:{key}", f"raw_prefetch:{key}"]
-            for k in drop:
-                cache.conn.execute("DELETE FROM api_cache WHERE cache_key = ?", (f"{_CACHE_VERSION}:{k}",))
-            # The embedding keys carry the model tag ({ver}:emb:{model}:{pid});
-            # the bare {ver}:emb:{pid} this used to delete matched nothing.
-            from src.routers.enrichment import _clear_emb_caches
-            _clear_emb_caches(cache.conn, {key})
-            cache.conn.commit()
-        except Exception as e:
-            logger.warning("[library] plex re-enrich cache clear failed: %s", e)
-        finally:
-            cache.close()
-    await asyncio.to_thread(_drop_caches)
-
-    async def _run():
-        try:
-            from src.services.media_enricher import enrich_media_item
-            from src.services.llm_priority import priority_enrichment
-            async with priority_enrichment():
-                await enrich_media_item(title=title, media_type="music", mbid=mbid, plex_rating_key=key)
-            logger.info("[library] re-enrich done: plex/%s mode=%s", title, req.mode)
-        except Exception as e:
-            logger.warning("[library] re-enrich failed for plex/%s: %s", title, e)
-
-    from src.services.bg_tasks import track_task
-    track_task(_run(), name=f"library_reenrich:plex:{key}")
-    return {"ok": True, "service": "plex", "title": title, "mode": req.mode, "queued": True}
-
-
 @router.get("/editions/{series_id}/releases")
 async def edition_releases(series_id: int, _user: User = Depends(require_admin)):
     """On demand: what the owner's indexers offer as uncensored for a series.
@@ -1197,157 +1154,12 @@ async def library_reenrich(
             from src.services.lyrics import plex_artist
             row = await asyncio.to_thread(plex_artist, str(req.arr_id))
             if row:
-                return await _reenrich_plex_artist(req, row)
+                return await reenrich_svc.reenrich_plex_artist(req.mode, row)
         raise UserError(400, "err.arr.not_set_up", service=req.service)
 
-    # Resolve arr-side IDs we need for the enrichment lookup
-    client = _make_client(req.service, url, api_key)
-    try:
-        async with client:
-            re_year = re_tvdb = re_mbid = None
-            if req.service == "sonarr":
-                series = await client.get_series_details(req.arr_id)
-                tmdb_id = series.get("tmdbId")
-                title = series.get("title", "")
-                # Was hardcoded "show" — anime then resolved via the wrong
-                # (TMDB) path. Use the shared classifier so anime re-enriches
-                # through AniList like the bulk run does.
-                from src.services.arr_client import classify_sonarr_category
-                media_type = classify_sonarr_category(series)
-                re_year = series.get("year")
-                re_tvdb = series.get("tvdbId")
-                ext_id = tmdb_id or re_tvdb     # anime often has no tmdbId
-            elif req.service == "radarr":
-                movie = await client.get_movie(req.arr_id)
-                tmdb_id = movie.get("tmdbId")
-                title = movie.get("title", "")
-                media_type = "movie"
-                ext_id = tmdb_id
-                re_year = movie.get("year")
-            else:
-                artist = await client.get_artist_details(req.arr_id)
-                title = artist.get("artistName", "")
-                ext_id = artist.get("foreignArtistId")   # the MusicBrainz id
-                media_type = "music"
-                tmdb_id = None
-                re_mbid = ext_id
-    except Exception as e:
-        raise _arr_unreachable(req.service, e)
-
-    if not ext_id:
-        raise UserError(400, "err.arr.no_external_id")
-
-    # mode=metadata or both → bust the cached profile so the next
-    # enrich_media_item call re-fetches
-    def _bust_caches() -> None:
-        from src.cache.metadata_cache import MetadataCache, _CACHE_VERSION
-        cache = MetadataCache()
-        try:
-            if req.mode in ("metadata", "both"):
-                cache_key = f"enriched:{media_type}:{ext_id}"
-                doc_id = f"{req.service}:{req.arr_id}"
-                try:
-                    # Direct DELETE — no helper for this; safe even if row absent.
-                    # Pass 16h: use _CACHE_VERSION instead of hardcoded "v2:" so a
-                    # version bump doesn't silently break re-enrich invalidation.
-                    cache.conn.execute("DELETE FROM api_cache WHERE cache_key = ?",
-                                       (f"{_CACHE_VERSION}:{cache_key}",))
-                    # Also bust EVERY doc-id-keyed entry (enriched / raw /
-                    # raw_prefetch under e.g. "sonarr:123") — those are what the
-                    # deletion discussion + pitch actually read, and a wrong-entity
-                    # resolution would poison exactly those.
-                    cache.conn.execute("DELETE FROM api_cache WHERE cache_key LIKE ?",
-                                       (f"%:{doc_id}",))
-
-                    # Pass 46 (Bug 4 / B7): bust the per-item embedding cache too.
-                    # The taste-vector recompute decides whether to re-embed by
-                    # comparing the stored ``emb_ts:{pid}`` against
-                    # ``EnrichmentStatus.enriched_at``. ``enrich_media_item`` on
-                    # this single-item path does NOT update ``enriched_at``
-                    # (only the bulk ``_run_enrichment`` does that), so without
-                    # an explicit emb-cache bust here the stored 90-day TTL
-                    # vector would keep representing the OLD profile long after
-                    # the user clicked "re-fetch metadata". Fix: look the
-                    # plex_rating_key up by title + category and DELETE both
-                    # ``emb:{pid}`` and ``emb_ts:{pid}``. Title-mismatch falls
-                    # back to the pre-existing TTL-based invalidation — safe
-                    # to miss, not safe to skip.
-                    from src.database.connection import get_db_session
-                    from src.database.models import EnrichmentStatus
-                    cleared_embs = 0
-                    with get_db_session() as _db:
-                        rows = _db.query(EnrichmentStatus).filter(
-                            EnrichmentStatus.title == title,
-                            EnrichmentStatus.media_category == media_type,
-                        ).all()
-                        pids = [r.plex_rating_key for r in rows if r.plex_rating_key]
-                    if pids:
-                        # Keys carry the model tag ({ver}:emb:{model}:{pid}); the
-                        # bare {ver}:emb:{pid} this built matched nothing, so the
-                        # stale vector survived every "re-fetch metadata".
-                        from src.routers.enrichment import _clear_emb_caches
-                        _clear_emb_caches(cache.conn, set(pids))
-                        cleared_embs = len(pids)
-
-                    cache.conn.commit()
-                    logger.info(
-                        "[library] re-enrich: cleared cache %s (+%d emb rows)",
-                        cache_key, cleared_embs,
-                    )
-                except Exception as e:
-                    logger.warning("[library] cache clear failed: %s", e)
-        finally:
-            cache.close()
-    await asyncio.to_thread(_bust_caches)
-
-    # Fire enrichment in the background — don't block the user
-    from src.services.media_enricher import enrich_media_item
-    from src.services.llm_priority import priority_enrichment
-
-    async def _run():
-        try:
-            kwargs = {
-                "title": title,
-                "media_type": media_type,
-                "year": re_year,     # disambiguates same-name title search
-                # Write the corrected profile under the doc-id the discussion +
-                # pitch read from — not only the resolved-id key.
-                "plex_rating_key": f"{req.service}:{req.arr_id}",
-            }
-            if req.service == "sonarr":
-                kwargs["tmdb_id"] = tmdb_id
-                kwargs["tvdb_id"] = re_tvdb
-            elif req.service == "radarr":
-                kwargs["tmdb_id"] = tmdb_id
-            else:  # lidarr — pin MusicBrainz to the exact artist
-                kwargs["mbid"] = re_mbid
-            #
-            # Pass 60: wrap in priority_enrichment() so this user-triggered
-            # re-enrich jumps ahead of an already-running bulk enrichment.
-            # The bulk consumer's wait_for_enrichment_slot() checkpoint
-            # pauses it after its current item until this finishes. The
-            # summarizer is NOT evicted (unlike curator priority) — this
-            # re-enrich needs it itself.
-            async with priority_enrichment():
-                await enrich_media_item(**kwargs)
-            logger.info("[library] re-enrich done: %s/%s mode=%s",
-                        req.service, title, req.mode)
-        except Exception as e:
-            logger.warning("[library] re-enrich failed for %s/%s: %s",
-                           req.service, title, e)
-
-    # Pass 41: track the re-enrich task so the user's "queued" status
-    # message isn't lying — the task can't be silently GC'd before it
-    # actually runs the enrichment pipeline.
-    from src.services.bg_tasks import track_task
-    track_task(_run(), name=f"library_reenrich:{req.service}:{req.arr_id}")
-    return {
-        "ok": True,
-        "service": req.service,
-        "title": title,
-        "mode": req.mode,
-        "queued": True,
-    }
+    return await reenrich_svc.reenrich_arr_item(
+        req.service, req.arr_id, req.mode,
+        _make_client(req.service, url, api_key), _arr_unreachable)
 
 
 # ── Pass 16e: Add New (live search + add with curatarr tag) ───────────────
