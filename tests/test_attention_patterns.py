@@ -94,9 +94,6 @@ try:
     names, year = ao.names_for(2001)
     check("names_for: title and synonyms, normalised, with the year",
           {"anime d", "alias d"} <= names and year == 2021)
-    src = (ROOT / "src/services/media_enricher.py").read_text(encoding="utf-8")
-    check("both anime resolution paths fall back to the snapshot after anime-lists",
-          src.count("anilist_id = await _offline_anilist_id(title, year, mal_id) or anilist_id") == 2)
 finally:
     ao.OFFLINE_DB_PATH = saved_offline
 

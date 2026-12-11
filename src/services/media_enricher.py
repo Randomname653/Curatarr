@@ -2786,6 +2786,33 @@ async def _resolve_item_ids(media_type: str, plex_rating_key, *, tmdb_id, anilis
                   "tvdb_id": tvdb_id, "imdb_id": imdb_id, "mal_id": mal_id, "mbid": mbid}
 
 
+async def _resolve_anime_ids(title: str, year, *, tvdb_id, anilist_id, anidb_id,
+                             mal_id) -> tuple[Optional[int], Optional[int]]:
+    """AniList and AniDB ids for an anime, shared by the bulk and on-demand
+    paths so both agree on which work an item is. Returns
+    ``(anilist_id, anidb_id)``.
+
+    With only a tvdb id, the anime-lists cross-reference maps it to AniDB
+    and AniList (far more reliable than a title search). Whatever is still
+    missing an AniList id then asks the offline snapshot."""
+    if tvdb_id and not anilist_id and not anidb_id:
+        try:
+            from src.services.anime_mapping import get_anime_mapping
+            mapping = await get_anime_mapping()
+            ids = mapping.lookup_tvdb(tvdb_id)
+            if ids.get("anidb_id"):
+                anidb_id = ids["anidb_id"]
+                logger.debug("Resolved tvdb:%d → anidb:%d via anime-lists", tvdb_id, anidb_id)
+            if ids.get("anilist_id"):
+                anilist_id = ids["anilist_id"]
+                logger.debug("Resolved tvdb:%d → anilist:%d via anime-lists", tvdb_id, anilist_id)
+        except Exception as e:
+            log_topup_failure(logger, "[anime-lists]", tvdb_id, e)
+    if not anilist_id:
+        anilist_id = await _offline_anilist_id(title, year, mal_id) or anilist_id
+    return anilist_id, anidb_id
+
+
 async def fetch_and_prepare_raw(
     title: str,
     media_type: str = "movie",
@@ -2977,20 +3004,10 @@ async def fetch_and_prepare_raw(
             raw_data["_provisional"] = (cached_tier == "fast")
             return raw_data
 
-    # Anime cross-ref ID resolution
-    if is_anime and tvdb_id and not anilist_id and not anidb_id:
-        try:
-            from src.services.anime_mapping import get_anime_mapping
-            mapping = await get_anime_mapping()
-            ids = mapping.lookup_tvdb(tvdb_id)
-            if ids.get("anidb_id"):
-                anidb_id = ids["anidb_id"]
-            if ids.get("anilist_id"):
-                anilist_id = ids["anilist_id"]
-        except Exception as e:
-            log_topup_failure(logger, "[anime-lists]", tvdb_id, e)
-    if is_anime and not anilist_id:
-        anilist_id = await _offline_anilist_id(title, year, mal_id) or anilist_id
+    if is_anime:
+        anilist_id, anidb_id = await _resolve_anime_ids(
+            title, year, tvdb_id=tvdb_id, anilist_id=anilist_id, anidb_id=anidb_id,
+            mal_id=mal_id)
 
     # Phase 2 #39: streaming-merge fetch.
     # All relevant per-source APIs fire IN PARALLEL via
@@ -3409,23 +3426,10 @@ async def enrich_media_item(
         if "+llm" in cached_source or cached_source == "llm" or cache_age_days < 7:
             return cached_profile
 
-    # For anime with tvdb_id: resolve via anime-lists crossref database
-    # tvdb_id → anidb_id → AniList search (much more reliable than title search)
-    if is_anime and tvdb_id and not anilist_id and not anidb_id:
-        try:
-            from src.services.anime_mapping import get_anime_mapping
-            mapping = await get_anime_mapping()
-            ids = mapping.lookup_tvdb(tvdb_id)
-            if ids.get("anidb_id"):
-                anidb_id = ids["anidb_id"]
-                logger.debug("Resolved tvdb:%d → anidb:%d via anime-lists", tvdb_id, anidb_id)
-            if ids.get("anilist_id"):
-                anilist_id = ids["anilist_id"]
-                logger.debug("Resolved tvdb:%d → anilist:%d via anime-lists", tvdb_id, anilist_id)
-        except Exception as e:
-            log_topup_failure(logger, "[anime-lists]", tvdb_id, e)
-    if is_anime and not anilist_id:
-        anilist_id = await _offline_anilist_id(title, year, mal_id) or anilist_id
+    if is_anime:
+        anilist_id, anidb_id = await _resolve_anime_ids(
+            title, year, tvdb_id=tvdb_id, anilist_id=anilist_id, anidb_id=anidb_id,
+            mal_id=mal_id)
 
     # ── MUSIC: fetch via MusicBrainz + Last.fm, then LLM-summarize ──────────
     if media_type == "music":
