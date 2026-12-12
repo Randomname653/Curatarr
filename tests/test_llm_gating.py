@@ -307,7 +307,7 @@ for rel in ("src/services/pillars.py", "src/services/curator_principles.py"):
 cp = _src("src/services/curator_principles.py")
 check("principle calls go through the gate, not past it",
       "background_curator_call(" in cp and "await wait_for_curator()" not in cp)
-ps = _src("src/services/plex_sync.py")
+ps = _src("src/services/taste_context.py")
 check("the taste summary's curator attempts go through the gate",
       "background_curator_call(\"taste summary\"" in ps and "options_for(model" in ps)
 
