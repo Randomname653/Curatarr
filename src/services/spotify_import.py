@@ -76,6 +76,31 @@ _BASIC_MSG = ("this is the BASIC account export, which lacks play durations "
               "Spotify's privacy page instead")
 
 
+# The fields _entry reads. An export entry also carries the Spotify account
+# name, the IP address, the client's user agent and connection country of
+# every play; the file outlives the import in imported/ (reread_file), so
+# nothing else of it is written to disk.
+_KEPT_FIELDS = (
+    "ts", "ms_played", "master_metadata_track_name", "master_metadata_album_artist_name",
+    "master_metadata_album_album_name", "spotify_track_uri", "episode_name", "audiobook_title",
+    "platform", "reason_end", "shuffle", "skipped",
+)
+
+
+def _trimmed(data: bytes) -> bytes:
+    """An extended-history file with only the fields the import reads. A
+    file that is not a JSON list stays as it came: the import reports it."""
+    try:
+        entries = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return data
+    if not isinstance(entries, list):
+        return data
+    slim = [{k: e[k] for k in _KEPT_FIELDS if k in e} if isinstance(e, dict) else e
+            for e in entries]
+    return json.dumps(slim, ensure_ascii=False).encode("utf-8")
+
+
 def save_upload(filename: str, content: bytes, import_dir: Path = None, *,
                 max_member_bytes: int = MAX_MEMBER_BYTES,
                 max_total_bytes: int = MAX_TOTAL_BYTES) -> dict:
@@ -96,7 +121,7 @@ def save_upload(filename: str, content: bytes, import_dir: Path = None, *,
         kind = _classify(name)
         if kind == "usable":
             target = import_dir / Path(name).name
-            target.write_bytes(data)
+            target.write_bytes(_trimmed(data))
             saved.append(target.name)
         elif kind == "basic":
             rejected.append((Path(name).name, _BASIC_MSG))
