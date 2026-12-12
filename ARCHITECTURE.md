@@ -1454,7 +1454,7 @@ apply. Add a guard per form, narrowly; a wrong yardstick is worse than none.
 
 **Code:** `deletion_actions._transition_if_open`, `_blocked_reason`,
 `_protection_for`, `_verify_arr_item_gone`,
-`episodic_memory._ground_protection_actions`
+`protection_intent._ground_protection_actions`
 
 Status and ProtectedMedia are re-read before the Lidarr guard and again
 right before the DELETE; the row is claimed with a conditional UPDATE
@@ -1648,7 +1648,7 @@ note the claim, and no real delete lasts a day.
   callers get English. The detected language is injected into curator/summarizer/pitch
   prompts so output matches the user's chat language.
 - **Protection-intent detection**: German + English keyword vocabularies in
-  `episodic_memory.py` + `llm_utils.py` are INTENTIONAL: they recognise a
+  `protection_intent.py` + `llm_utils.py` are INTENTIONAL: they recognise a
   German-speaking user's "behalten / nicht löschen" directives. Do not
   "translate" those to English.
 - **German keyboard typo handling** (chat.py): `ß → 0` near digits (a fast
@@ -1767,8 +1767,10 @@ link and watchlist add.
 - `src/services/curator_voice.py`: the per-user voice (friendly, neutral,
   elite) plus the shared guardrails.
 - `src/services/episodic_memory.py`: the curator's memory: events written as
-  summaries with embeddings, retrieved when a conversation needs them,
-  protection actions grounded.
+  summaries with embeddings, retrieved when a conversation needs them.
+- `src/services/protection_intent.py`: protection-intent detection on a chat
+  turn: the gate, the classifier, the delete-intent backstops, protection
+  actions grounded and written.
 - `src/services/chat_starters.py`: the pooled, expiring conversation openers
   (Conversation starters above).
 - `src/services/tonight.py`: what the member could start tonight, from data
@@ -2731,7 +2733,7 @@ own random `PLEX_CLIENT_ID` while established ones keep theirs (2026-09-25).
 ### Member view, budgets, parsers
 
 **Code:** `tasks._visible` / `_owner_of`, `library_status`,
-`media_enricher.omdb_quota_left`, `episodic_memory._split_action_line`,
+`media_enricher.omdb_quota_left`, `protection_intent._split_action_line`,
 `image_proxy._host_resolves_public`
 
 The 2026-09 audit residuals, closed 2026-09-25: a member's Activity view and

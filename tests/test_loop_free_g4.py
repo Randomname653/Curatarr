@@ -62,7 +62,8 @@ import src.services.size_norms as size_norms  # noqa: E402
 import src.services.studio_notes as sn  # noqa: E402
 
 MINE = ("plex_sync.py", "episodic_memory.py", "plex_playlists.py", "plex_collections.py",
-        "plex_watchlist.py", "listenbrainz.py", "studio_notes.py", "taste_context.py")
+        "plex_watchlist.py", "listenbrainz.py", "studio_notes.py", "taste_context.py",
+        "protection_intent.py")
 
 
 def run_guarded(coro_fn):

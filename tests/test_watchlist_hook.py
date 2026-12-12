@@ -51,7 +51,7 @@ check("different words never match",
 # ── the wiring: scanner → row → work list → watchlist ──────────────────────
 
 _em = (Path(__file__).resolve().parents[1]
-       / "src/services/episodic_memory.py").read_text(encoding="utf-8")
+       / "src/services/protection_intent.py").read_text(encoding="utf-8")
 check("the scanner knows a watch-declaration is a keep-directive",
       "DECLARED INTENTION TO WATCH" in _em
       and "WATCHLIST: yes" in _em)

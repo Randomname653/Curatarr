@@ -31,6 +31,7 @@ from sqlalchemy.pool import StaticPool
 import src.routers.recommendations as recs
 import src.services.deletion_actions as da
 import src.services.episodic_memory as em
+import src.services.protection_intent as pi
 from src.config import settings
 from src.database.models import (
     Base, CuratorResolutionLog, DeletionProposal, ProtectedMedia,
@@ -62,6 +63,7 @@ _real_exec = da._execute_arr_delete
 recs.get_db_session = fake_db_session
 da.get_db_session = fake_db_session
 em.get_db_session = fake_db_session
+pi.get_db_session = fake_db_session
 recs._latest_curator_stance_for_proposal = (
     lambda db, uid, pid, fallback_pitch=None: (fallback_pitch or "s", "CONFIRMED"))
 
@@ -435,8 +437,8 @@ async def fake_classifier(prompt):
             + L.format("Planted Title") + " | WATCHLIST: yes")
 
 
-em._call_protection_classifier = fake_classifier
-em._fetch_recent_thread_turns = lambda uid, tid: ""
+pi._call_protection_classifier = fake_classifier
+pi._fetch_recent_thread_turns = lambda uid, tid: ""
 res = asyncio.run(em.detect_and_handle_protection(
     1, "ok fine, keep it", "It stays.", anchor_title="Anchor Show",
     anchor_category="show", thread_id="deletion_proposal:1"))

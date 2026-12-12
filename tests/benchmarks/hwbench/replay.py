@@ -145,7 +145,8 @@ RUBRIC = {
 SITE_RUBRIC = {
     "chat._extract_entity_llm": "entity",        # frozen before the move to chat_entity
     "chat_entity._extract_entity_llm": "entity",
-    "episodic_memory._call_protection_classifier": "protection",
+    "episodic_memory._call_protection_classifier": "protection",  # frozen before the move
+    "protection_intent._call_protection_classifier": "protection",
     "episodic_memory.resolve_memory_conflicts": "conflict",
     "curator_principles._post": "principles",
 }
