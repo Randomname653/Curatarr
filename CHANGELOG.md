@@ -61,6 +61,8 @@ Condensed release history, newest first.
 - New: docs page on how keep and delete reasons work (docs/KEEP_REASONS.md) (#42).
 - **Fixed:** a keep reason from a memory you later contradicted no longer keeps protecting that
   title (#43).
+- New: the node's tray has Stop working (15 min to 4 hours, until restart, or until Resume working);
+  Curatarr leaves the card alone meanwhile and unloads its models (#41).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
