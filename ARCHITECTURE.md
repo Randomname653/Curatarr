@@ -1770,7 +1770,8 @@ link and watchlist add.
   summaries with embeddings, retrieved when a conversation needs them.
 - `src/services/protection_intent.py`: protection-intent detection on a chat
   turn: the gate, the classifier, the delete-intent backstops, protection
-  actions grounded and written.
+  actions grounded and written; plus the deletion-comment and
+  recommendation-feedback analysers that end in the same protection write.
 - `src/services/chat_starters.py`: the pooled, expiring conversation openers
   (Conversation starters above).
 - `src/services/tonight.py`: what the member could start tonight, from data

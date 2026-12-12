@@ -19,7 +19,9 @@ from src.database.runner import run_read, run_write
 from src.services.household import is_admin_user
 from src.services.ollama_hosts import host_for, ollama_for
 from src.services.pc_guard import ollama_client
-from src.services.llm_utils import ollama_options, strip_think_tags, SUMMARIZER_KEEP_ALIVE
+from src.services.llm_utils import (
+    object_schema, ollama_options, parse_llm_json, strip_think_tags, SUMMARIZER_KEEP_ALIVE,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -935,3 +937,374 @@ async def detect_and_handle_protection(
         assistant_held_delete_line=assistant_held_delete_line,
         thread_id=thread_id,
     )
+
+
+# ── DELETION-COMMENT AND RECOMMENDATION-FEEDBACK ANALYSIS ───────────────────
+
+# JSON schemas sent as Ollama's "format" on the summariser calls below: the
+# runner then emits exactly this object.
+_SENTIMENT3 = {"type": "string", "enum": ["positive", "negative", "neutral"]}
+_ASPECTS = {"type": "array", "items": {"type": "string"}}
+_DELETION_COMMENT_SCHEMA = object_schema(
+    action={"type": "string", "enum": ["KEEP", "DELETE"]},
+    reason={"type": "string"},
+    sentiment=_SENTIMENT3,
+    aspects=_ASPECTS,
+)
+_REC_FEEDBACK_SCHEMA = object_schema(
+    sentiment=_SENTIMENT3,
+    reason={"type": "string"},
+    aspects=_ASPECTS,
+)
+
+
+def _build_protection_intent_line(
+    user_id: int,
+    title: str,
+    user_reason: str,
+) -> str:
+    """Build the full ``ACTION: PROTECT_MEDIA | …`` protocol line for
+    ``handle_protection_intent``, including the classification fields
+    (``RESOLUTION``, ``CURATOR_STANCE``, ``OVERRIDE_REASON``).
+
+    A bare ``ACTION | TITLE | REASON`` triple makes the caller a
+    "synthetic caller" per ``handle_protection_intent``'s contract and
+    writes no ``CuratorResolutionLog`` row, which would leave card-button
+    keeps with a typed comment out of the year-in-review and stats.
+
+    Polarity is read from the latest assistant message in the proposal's
+    chat thread (same heuristic as
+    ``_latest_curator_stance_for_proposal``):
+
+      REVERSED  in latest curator message → ``consensus``
+      otherwise (CONFIRMED, no chat at all, ambiguous) → ``override``
+      with reason ``"Card-button keep with comment"``.
+
+    Curator stance text is the latest curator message capped at 200
+    chars (CuratorResolutionLog.curator_stance is Text but we keep the
+    line readable for the year-in-review template). Falls back to the
+    proposal's original pitch when no chat history exists.
+    """
+    from src.database.models import DeletionProposal, ConversationMessage
+
+    polarity   = None
+    stance_txt = ""
+    with get_db_session() as db:
+        p = (
+            db.query(DeletionProposal)
+            .filter(
+                DeletionProposal.user_id == user_id,
+                DeletionProposal.title == title,
+                DeletionProposal.status.in_(["pending", "limbo"]),
+            )
+            .order_by(DeletionProposal.id.desc())
+            .first()
+        )
+        if p:
+            stance_txt = (p.reason or "").strip()
+            # Latest assistant message in the proposal's discuss thread.
+            msg = (
+                db.query(ConversationMessage)
+                .filter(
+                    ConversationMessage.user_id == user_id,
+                    ConversationMessage.thread_id == f"deletion_proposal:{p.id}",
+                    ConversationMessage.role == "assistant",
+                )
+                .order_by(ConversationMessage.id.desc())
+                .first()
+            )
+            if msg and (msg.content or "").strip():
+                content = msg.content.strip()
+                upper = content.upper()
+                if "REVERSED" in upper:
+                    polarity = "REVERSED"
+                elif "CONFIRMED" in upper or "CONFIRM DELETION" in upper:
+                    polarity = "CONFIRMED"
+                stance_txt = content[:200]
+
+    if polarity == "REVERSED":
+        resolution = "consensus"
+        override_reason = "-"
+    else:
+        resolution = "override"
+        override_reason = "Card-button keep with comment"
+
+    # Sanitise: the protocol uses ``|`` as a delimiter, so any pipe in the
+    # user-typed reason or curator stance would break parts splitting.
+    def _strip_pipes(s: str) -> str:
+        return (s or "").replace("|", "/").strip()
+
+    return (
+        f"ACTION: PROTECT_MEDIA | TITLE: {title}"
+        f" | REASON: {_strip_pipes(user_reason)}"
+        f" | RESOLUTION: {resolution}"
+        f" | CURATOR_STANCE: {_strip_pipes(stance_txt)[:200] or '-'}"
+        f" | OVERRIDE_REASON: {override_reason}"
+    )
+
+
+async def analyze_deletion_comment(user_id: int, title: str, comment: str, media_category: str = "show") -> bool:
+    from src.services.episodic_memory import (
+        resolve_memory_conflicts, update_taste_profile_from_memory, write_memory,
+    )
+    logger.info(f"🧠 [COMMENT ANALYSIS] Evaluating note for '{title}'...")
+
+    # Short-circuit obvious auto-prefixed comments — no LLM needed when
+    # the action is already unambiguous from the prefix alone. Covers all
+    # three frontend paths that submit auto-comments:
+    #   - ``deleteFromDiscussion()``: exact "Deleted after in-chat discussion"
+    #   - ``approveDelete()``: "Deleted: <user reason>"
+    #   - ``rejectDelete()``: "Keeping: <user reason>"
+    # Skipping the summariser keeps these paths off a cold or busy model.
+    # Aspect extraction is given up here: the auto-prefix strings carry no
+    # user-typed reason (in-chat case) or a single short sentence with
+    # little to extract. The taste-vector, memory and protection-intent
+    # calls still fire with the minimal payload.
+    comment_norm = (comment or "").strip()
+    comment_lower = comment_norm.lower()
+    short_circuit_action: Optional[str] = None
+    short_circuit_reason: str = ""
+
+    if comment_lower == "deleted after in-chat discussion":
+        short_circuit_action = "DELETE"
+        short_circuit_reason = "User deleted via in-chat discussion thread"
+    elif comment_lower.startswith("deleted:"):
+        short_circuit_action = "DELETE"
+        short_circuit_reason = comment_norm[len("Deleted:"):].strip() or "User deleted"
+    elif comment_lower.startswith("keeping:"):
+        short_circuit_action = "KEEP"
+        short_circuit_reason = comment_norm[len("Keeping:"):].strip() or "User keeping"
+
+    if short_circuit_action:
+        is_kept = short_circuit_action == "KEEP"
+        logger.info(
+            "🧠 [COMMENT ANALYSIS] Short-circuit: prefix-based action=%s "
+            "(no Summarizer call) — reason=%r",
+            short_circuit_action, short_circuit_reason[:80],
+        )
+        verb = "decided to keep" if is_kept else "agreed to delete"
+        content = f"The user {verb} '{title}'. Reason: {short_circuit_reason}"
+        try:
+            mem_id = await write_memory(
+                user_id=user_id,
+                memory_type="explicit_statement" if is_kept else "feedback",
+                content=content,
+                metadata={"title": title, "source": "deletion_comment"},
+                media_category=media_category,
+            )
+            if mem_id:
+                await resolve_memory_conflicts(
+                    user_id=user_id,
+                    new_memory_id=mem_id,
+                    new_content=content,
+                    metadata={"title": title},
+                )
+            await update_taste_profile_from_memory(
+                user_id=user_id,
+                title=title,
+                sentiment="positive" if is_kept else "negative",
+                aspects=[],
+                reason=short_circuit_reason,
+                media_category=media_category,
+            )
+            if is_kept:
+                # Include RESOLUTION + CURATOR_STANCE + OVERRIDE_REASON so
+                # handle_protection_intent writes a ``CuratorResolutionLog``
+                # row and card-button keeps reach the year-in-review / stats.
+                await handle_protection_intent(
+                    user_id,
+                    await run_read(_build_protection_intent_line,
+                                   user_id, title, short_circuit_reason),
+                )
+        except Exception as e:
+            # Exception class + safe str, as in the summariser branch below.
+            logger.error(
+                "💥 [COMMENT ANALYSIS ERROR] (short-circuit path): %s: %s",
+                type(e).__name__, e or "(no message)",
+                exc_info=True,
+            )
+        return is_kept
+
+    prompt = f"""[MODE: DELETION COMMENT ANALYSIS]
+The user left a note on a deletion proposal for '{title}'.
+Comment: "{comment}"
+
+Task 1: Determine if the user intends to KEEP or DELETE the item. 
+*NOTE: If the user mentions hosting it for someone else, or that someone else watches it, that is ALWAYS a "KEEP" action, even if the user personally dislikes the show.*
+Task 2: Translate the core reason into ENGLISH.
+Task 3: Extract the genres, themes or qualities of the work the user explicitly likes or dislikes in this comment (e.g., ["sitcom", "dark narrative", "nostalgia"]); never the verdict words themselves ("awful", "boring"); [] when the comment names none.
+
+Output ONLY valid JSON:
+{{
+  "action": "KEEP" | "DELETE", 
+  "reason": "Brief reason in English",
+  "sentiment": "positive" | "negative" | "neutral",
+  "aspects": ["..."]
+}}"""
+
+    try:
+        async with ollama_client(timeout=20) as client:
+            r = await client.post(
+                f"{ollama_for("enrich")}/api/chat",
+                json={
+                    "model": settings.SUMMARIZER_MODEL,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "stream": False,
+                    "keep_alive": SUMMARIZER_KEEP_ALIVE,
+                    "format": _DELETION_COMMENT_SCHEMA,
+                    **ollama_options(temperature=0.1, num_predict=700),
+                },
+            )
+
+        if r.status_code == 200:
+            text = r.json().get("message", {}).get("content", "").strip()
+            data = parse_llm_json(text)
+            is_kept = data.get("action") == "KEEP"
+            reason_en = data.get("reason", "")
+            sentiment = data.get("sentiment", "positive" if is_kept else "negative")
+            aspects = data.get("aspects", [])
+            
+            # 1. Store the verdict as an episodic memory
+            mem_id = await write_memory(
+                user_id=user_id,
+                memory_type="explicit_statement" if is_kept else "feedback",
+                content=f"The user {'decided to keep' if is_kept else 'agreed to delete'} '{title}'. Reason: {reason_en}",
+                metadata={"title": title, "source": "deletion_comment"},
+                media_category=media_category,
+            )
+            
+            # 1.5 Resolve conflicts with older memories
+            if mem_id:
+                await resolve_memory_conflicts(
+                    user_id=user_id,
+                    new_memory_id=mem_id,
+                    new_content=f"The user {'decided to keep' if is_kept else 'agreed to delete'} '{title}'. Reason: {reason_en}",
+                    metadata={"title": title}
+                )
+            
+            # 2. Update the taste vector
+            await update_taste_profile_from_memory(
+                user_id=user_id,
+                title=title,
+                sentiment=sentiment,
+                aspects=aspects,
+                reason=reason_en,
+                media_category=media_category
+            )
+            
+            if is_kept:
+                # Same full protocol line as the short-circuit branch above,
+                # so the CuratorResolutionLog row is written.
+                await handle_protection_intent(
+                    user_id,
+                    await run_read(_build_protection_intent_line,
+                                   user_id, title, reason_en),
+                )
+
+            return is_kept
+
+    except Exception as e:
+        # A bare ``{e}`` formats to an empty string for httpx timeouts (the
+        # most common cause when the summariser is cold or overloaded),
+        # making the log line useless. Include the exception class so the
+        # failure mode is identifiable, and ``exc_info=True`` so the
+        # traceback shows WHICH step in this long try block actually raised
+        # (LLM POST, JSON parse, write_memory, resolve_memory_conflicts,
+        # taste vector update, or protection intent — they all sit under
+        # this single handler).
+        logger.error(
+            "💥 [COMMENT ANALYSIS ERROR]: %s: %s",
+            type(e).__name__, e or "(no message)",
+            exc_info=True,
+        )
+
+    return False
+
+async def analyze_recommendation_feedback(
+    user_id: int, title: str, category: str, user_msgs: list,
+) -> None:
+    """Turn the user's verdict from a recommendation-followup thread into an
+    ELEVATED-WEIGHT taste signal. Mirrors analyze_deletion_comment's
+    summarizer branch minus the KEEP/DELETE action — here the only question
+    is: did the recommendation land? Neutral/empty sentiment writes nothing
+    (better no signal than noise)."""
+    from src.services.episodic_memory import (
+        _POST_TURN_QUIET_S, resolve_memory_conflicts, update_taste_profile_from_memory,
+        write_memory,
+    )
+    if not user_msgs:
+        return
+    joined = "\n".join(f"- {m[:400]}" for m in user_msgs[-6:])
+    prompt = f"""[MODE: RECOMMENDATION FEEDBACK ANALYSIS]
+The curator recommended '{title}' ({category or 'title'}) and the user watched it.
+Below are the user's messages from the follow-up conversation.
+
+Task 1: Their overall verdict on THIS title: positive / negative / neutral.
+Task 2: The core reason, in ENGLISH, one sentence.
+Task 3: Aspects they explicitly liked or disliked (genres, themes, qualities).
+
+Output ONLY valid JSON:
+{{"sentiment": "positive" | "negative" | "neutral", "reason": "...", "aspects": ["..."]}}
+
+USER MESSAGES:
+{joined}"""
+    try:
+        # Background summariser call: wait out the user and clear the idle curator
+        # first (the extraction that schedules this may have skipped its own
+        # LLM call — and with it, this same make-room step).
+        from src.services.llm_priority import make_room_for_summarizer
+        await make_room_for_summarizer(_POST_TURN_QUIET_S)
+    except Exception as e:  # noqa: BLE001 - courtesy yield; the analysis still runs
+        logger.warning("[rec-feedback] curator yield failed: %s", e)
+    try:
+        async with ollama_client(timeout=30) as client:
+            r = await client.post(
+                f"{ollama_for("enrich")}/api/chat",
+                json={
+                    "model": settings.SUMMARIZER_MODEL,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "stream": False,
+                    "keep_alive": SUMMARIZER_KEEP_ALIVE,
+                    "format": _REC_FEEDBACK_SCHEMA,
+                    **ollama_options(temperature=0.1, num_predict=400),
+                },
+            )
+        if r.status_code != 200:
+            return
+        data = parse_llm_json(r.json().get("message", {}).get("content", "") or "")
+        sentiment = (data.get("sentiment") or "").lower()
+        if sentiment not in ("positive", "negative"):
+            logger.info("[rec-feedback] %r: neutral/unclear verdict — no signal stored.",
+                        title)
+            return
+        reason = data.get("reason") or ""
+        aspects = data.get("aspects") or []
+        content = (f"The user {'liked' if sentiment == 'positive' else 'disliked'} "
+                   f"the recommended title '{title}'. Reason: {reason}")
+        mem_id = await write_memory(
+            user_id=user_id,
+            memory_type="feedback",
+            content=content,
+            metadata={"title": title, "source": "curatarr_recommendation"},
+            media_category=category,
+        )
+        if mem_id:
+            await resolve_memory_conflicts(
+                user_id=user_id, new_memory_id=mem_id,
+                new_content=content, metadata={"title": title},
+            )
+            logger.info("🧠 [REC FEEDBACK] %s: %s — %s", title, sentiment, reason[:80])
+        # Asymmetric elevation: NEGATIVE verdicts on our own recommendations stay ×2 —
+        # they are self-correcting. Positive ones clamp to ×1: the system
+        # caused the exposure itself, and amplifying its own hits is the
+        # textbook degenerate-feedback-loop pattern (Chaney 2018).
+        await update_taste_profile_from_memory(
+            user_id=user_id, title=title, sentiment=sentiment,
+            aspects=aspects, reason=reason,
+            media_category=category or "show",
+            weight=2.0 if sentiment == "negative" else 1.0,
+            source="curatarr_recommendation",
+        )
+    except Exception as e:
+        logger.error("💥 [REC FEEDBACK ERROR]: %s: %s", type(e).__name__,
+                     e or "(no message)")

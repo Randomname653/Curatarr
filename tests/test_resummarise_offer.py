@@ -135,13 +135,14 @@ async def _no_wait(*a, **k):
     return None
 
 import src.services.llm_priority as lp                  # noqa: E402
-_real_client, _real_room = em.ollama_client, lp.make_room_for_summarizer
-em.ollama_client = lambda timeout=None: _Client()
+import src.services.protection_intent as pi             # noqa: E402
+_real_client, _real_room = pi.ollama_client, lp.make_room_for_summarizer
+pi.ollama_client = lambda timeout=None: _Client()
 lp.make_room_for_summarizer = _no_wait
 try:
     asyncio.run(em.analyze_recommendation_feedback(1, "A title", "movie", ["loved it"]))
 finally:
-    em.ollama_client, lp.make_room_for_summarizer = _real_client, _real_room
+    pi.ollama_client, lp.make_room_for_summarizer = _real_client, _real_room
 check("the recommendation-feedback call sends its schema as format",
       bool(sent) and sent[0].get("format") == em._REC_FEEDBACK_SCHEMA)
 
