@@ -37,6 +37,7 @@ Condensed release history, newest first.
 - Extract the chat discussion context builder from the chat router (#24).
 - Extract the TMDB client from media_enricher (#25).
 - Extract deletion scoring helpers from recommendations_engine (#26).
+- Extract Plex technical profiles from plex_sync (#27).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
