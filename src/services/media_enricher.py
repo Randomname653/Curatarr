@@ -2194,7 +2194,7 @@ async def _summarize_with_small_llm(raw_metadata: dict, *, model: Optional[str] 
         content = clean_llm_text(raw_content)
 
         try:
-            result = json.loads(content)
+            result = _loads_profile_json(content)
             raw_source = raw_metadata.get("source", "unknown")
             result["source"] = f"{raw_source}+llm"
 
@@ -2237,7 +2237,7 @@ async def _summarize_with_small_llm(raw_metadata: dict, *, model: Optional[str] 
                             _r2.json().get("message", {}).get("content", "").strip()
                         )
                         try:
-                            _result2 = json.loads(_content2)
+                            _result2 = _loads_profile_json(_content2)
                             if _numbers_preserved_in_profile(_title_nums, _result2):
                                 _result2["source"] = f"{raw_source}+llm"
                                 result = _result2
@@ -2324,6 +2324,28 @@ async def _summarize_with_small_llm(raw_metadata: dict, *, model: Optional[str] 
 # The source label of a music profile written without the model because
 # nothing but the artist's identity is known (_music_fallback).
 ID_ONLY = "id_only"
+
+
+# A valid escape is consumed whole, so only a backslash that starts no escape
+# (group "stray") is matched.
+_STRAY_BACKSLASH = re.compile(r'\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4})|(?P<stray>\\)')
+
+
+def _loads_profile_json(content: str):
+    """json.loads, retried once with stray backslashes doubled.
+
+    Models write ``\\'`` or copy a backslash out of a title; JSON allows only
+    a fixed set of escapes after a backslash, so the whole answer was lost.
+    The retry runs only after a clean parse failed, so valid escapes
+    (``\\\\``, ``\\n``) are never reinterpreted."""
+    try:
+        return json.loads(content)
+    except json.JSONDecodeError:
+        fixed = _STRAY_BACKSLASH.sub(
+            lambda m: "\\\\" if m.group("stray") else m.group(0), content)
+        if fixed == content:
+            raise
+        return json.loads(fixed)
 
 
 def _rule_based_profile(m: dict) -> dict:
