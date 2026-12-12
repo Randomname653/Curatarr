@@ -9,6 +9,7 @@ process is not root, and nothing secret or bulky is sent as build context.
 """
 from _harness import check  # noqa: I001 - first: temp stores
 
+import json
 import os
 import re
 from pathlib import Path
@@ -32,8 +33,75 @@ base = next(l for l in lines if l.startswith("FROM "))
 check("the base image is pinned to a digest", re.search(r"@sha256:[0-9a-f]{64}$", base))
 check("the install is the hash-checked lock",
       "pip install --require-hashes -r lock/requirements.txt" in df)
-user = next((l for l in lines if l.startswith("USER ")), "")
-check("the app does not run as root", user and user.split()[1].split(":")[0] not in ("0", "root"))
+# The instructions as (keyword, argument), continuation lines joined.
+instrs = [l.strip().split(None, 1) for l in re.sub(r"\\\n\s*", " ", df).splitlines()
+          if l.strip() and not l.strip().startswith("#")]
+image_env = {}
+for kw, arg in instrs:
+    if kw == "ENV":
+        image_env.update(p.split("=", 1) for p in arg.split() if "=" in p)
+check("no USER: the image starts as root only for the entrypoint, which drops to PUID:PGID",
+      [a for k, a in instrs if k == "USER"] == []
+      and [json.loads(a) for k, a in instrs if k == "ENTRYPOINT"] == [["/usr/local/bin/docker-entrypoint.sh"]])
+check("the entrypoint is copied in and made executable",
+      ["deploy/docker-entrypoint.sh", "/usr/local/bin/docker-entrypoint.sh"]
+      in [a.split() for k, a in instrs if k == "COPY"]
+      and any(a.startswith("chmod 0755 /usr/local/bin/docker-entrypoint.sh") for k, a in instrs if k == "RUN"))
+check("PUID/PGID default to TrueNAS's apps user", image_env.get("PUID") == image_env.get("PGID") == "568",
+      image_env)
+
+
+# The entrypoint, run rather than read: under sh with fakes for id, find,
+# chown and setpriv on PATH that log what they were asked.
+def _entry(uid: str, env: dict, chown_fails: bool = False):
+    import shutil
+    import subprocess
+    import tempfile
+    sh = shutil.which("sh") or shutil.which("bash")
+    if not sh:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "log"
+        fakes = {
+            "id": f'echo {uid}',
+            "find": f'echo "find $*" >> "{log.as_posix()}"; ' + ("exit 1" if chown_fails else "exit 0"),
+            "setpriv": f'echo "setpriv $*" >> "{log.as_posix()}"',
+            "app": f'echo "app $*" >> "{log.as_posix()}"',
+        }
+        for name, body in fakes.items():
+            p = Path(tmp) / name
+            p.write_bytes(f"#!/bin/sh\n{body}\n".encode())
+            p.chmod(0o755)
+        path = Path(tmp).as_posix() + os.pathsep + os.environ.get("PATH", "")
+        # The script as checked out: a CRLF copy would not start under sh.
+        r = subprocess.run([sh, (ROOT / "deploy" / "docker-entrypoint.sh").as_posix(), "app", "--x"],
+                           env={**os.environ, "PATH": path, **env}, capture_output=True, text=True)
+        logged = log.read_text() if log.exists() else ""
+        return r.returncode, logged, r.stderr
+
+
+if _entry("0", {}) is None:
+    print("  SKIP  the entrypoint runs: no sh on PATH (it runs in CI)")
+else:
+    rc, log, _ = _entry("0", {"PUID": "", "PGID": ""})
+    check("as root with no PUID/PGID: hands /app/data to 568:568, then setpriv runs the app as 568",
+          rc == 0 and "find /app/data" in log and "-user 568" in log
+          and "setpriv --reuid=568 --regid=568 --clear-groups --inh-caps=-all -- app --x" in log,
+          (rc, log))
+    rc, log, _ = _entry("0", {"PUID": "99", "PGID": "100"})
+    check("Unraid's ids: chown only what is not 99:100's, then the app as 99:100",
+          rc == 0 and "! -user 99 -o ! -group 100" in log and "chown -h 99:100" in log
+          and "setpriv --reuid=99 --regid=100" in log, (rc, log))
+    rc, log, err = _entry("0", {"PUID": "0"})
+    check("PUID=0 is refused before anything is touched", rc == 1 and log == "" and "root" in err, (rc, err))
+    rc, log, err = _entry("0", {"PUID": "abc"})
+    check("a PUID that is no number is refused", rc == 1 and log == "" and "number" in err, (rc, err))
+    rc, log, err = _entry("0", {"PUID": "99", "PGID": "100"}, chown_fails=True)
+    check("a share that refuses chown: a warning, the app still starts",
+          rc == 0 and "warning" in err and "setpriv --reuid=99" in log, (rc, log, err))
+    rc, log, _ = _entry("1000", {"PUID": "99"})
+    check("started as non-root (--user): no chown, no setpriv, the app runs as it is",
+          rc == 0 and log == "app --x\n", (rc, log))
 check("the .env path is inside the data volume",
       "CURATARR_ENV_FILE=/app/data/.env" in df and 'VOLUME ["/app/data"]' in df)
 copied = " ".join(l for l in lines if l.startswith("COPY "))

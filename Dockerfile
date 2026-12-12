@@ -5,6 +5,7 @@
 #
 #   docker build -t curatarr .
 #   docker run -d -p 8000:8000 -v /srv/curatarr:/app/data curatarr
+#   (another owner for the data: -e PUID=1000 -e PGID=1000)
 #
 # deploy/docker-compose.yml is the TrueNAS / compose version.
 
@@ -34,10 +35,16 @@ COPY frontend/ frontend/
 COPY assets/ assets/
 COPY build_models.py ./
 
-# 568:568 is TrueNAS SCALE's "apps" user; any uid works as long as it owns
-# the mounted data directory.
-RUN mkdir -p /app/data && chown -R 568:568 /app/data
-USER 568:568
+# The app runs as PUID:PGID, default 568:568 (TrueNAS SCALE's "apps" user;
+# Unraid: 99:100). The image starts as root only for the entrypoint: it hands
+# /app/data to that user and drops to it with setpriv before the app starts.
+# Started with --user, the entrypoint changes nothing and just runs the app.
+COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh \
+    && mkdir -p /app/data && chown -R 568:568 /app/data
+ENV PUID=568 \
+    PGID=568
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 
 # The commit this image was built from (the docker workflow passes it), for
 # the version under the sidebar and the "Update available" check. Late in

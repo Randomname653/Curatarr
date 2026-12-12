@@ -23,8 +23,12 @@ Install via YAML. TrueNAS then shows a blank icon and no description;
 
 - **One volume.** Mount it at `/app/data`. The database, the vector store,
   logs, caches, backups and the `.env` with every token all live there.
-- **The container runs as uid 568** (TrueNAS's *apps* user), so that user
-  has to own the dataset.
+- **The app runs as `PUID`:`PGID`**, 568:568 by default (TrueNAS's *apps*
+  user). At start the container hands the dataset to that user, then drops
+  root before the app starts. On Unraid set 99 and 100, the template
+  [deploy/unraid/curatarr.xml](../deploy/unraid/curatarr.xml) already does.
+  Started with `--user`, nothing is handed over: that user has to own the
+  dataset itself.
 - **Never run two instances** against the same Plex and arrs.
 
 To check how much RAM it actually holds, run this from the host shell. It
@@ -37,7 +41,7 @@ docker exec -i <container> python - < scripts/nas_rambench.py
 It prints the server's resident memory, and how much of a freed batch glibc
 keeps and `malloc_trim` gives back.
 
-> *TL;DR: one container, one volume, uid 568. Done. Usually under 2 GB of
+> *TL;DR: one container, one volume, PUID/PGID if not 568. Done. Usually under 2 GB of
 > RAM.*
 
 ## Ollama on another machine

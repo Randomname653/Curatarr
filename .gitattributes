@@ -1,0 +1,2 @@
+# Runs inside the Linux image: a Windows checkout must not give it CRLF.
+*.sh text eol=lf

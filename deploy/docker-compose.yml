@@ -21,7 +21,8 @@ services:
       # host:container - pick a free host port (TrueNAS apps live in 30xxx).
       - "30800:8000"
     volumes:
-      # ADJUST: a dataset owned by the apps user (568:568). Holds the database,
+      # ADJUST: a dataset for the app (owner: PUID:PGID below, 568:568 unless
+      # you change them; the container takes it over at start). Holds the database,
       # ChromaDB, logs, caches, backups and the .env with every token.
       - /mnt/POOL/apps/curatarr:/app/data
     environment:
@@ -29,8 +30,11 @@ services:
       # The machine that runs Ollama: inside the container, localhost is the
       # container itself. Left out, the setup wizard looks for one on the LAN.
       # OLLAMA_ENDPOINT: http://192.168.1.50:11434
-    # The image runs as 568:568 (TrueNAS "apps"); set user: to another uid if
-    # the dataset belongs to someone else.
+      # The app runs as PUID:PGID, default 568:568 (TrueNAS "apps"). Another
+      # owner for the dataset: set both (Unraid: 99 and 100). The container
+      # starts as root only to hand /app/data to that user, then drops to it.
+      # PUID: "568"
+      # PGID: "568"
     stop_grace_period: 30s
 
 # TrueNAS only: a "Web UI" button on the app's page. TrueNAS reads it when the
