@@ -27,6 +27,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from _checks import memory_engine, with_users  # noqa: E402
 import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_actions as da  # noqa: E402
 import src.services.deletion_returns as dr  # noqa: E402
 from src.database.models import Base, DeletionProposal  # noqa: E402
 
@@ -55,12 +56,12 @@ def _bound(db):
             s.commit()
         finally:
             s.close()
-    real = (conn.get_db_session, recs.get_db_session)
-    conn.get_db_session = recs.get_db_session = session
+    real = (conn.get_db_session, recs.get_db_session, da.get_db_session)
+    conn.get_db_session = recs.get_db_session = da.get_db_session = session
     try:
         yield
     finally:
-        conn.get_db_session, recs.get_db_session = real
+        conn.get_db_session, recs.get_db_session, da.get_db_session = real
 
 
 def _p(db, i, title, cat, service, **kw):
@@ -413,15 +414,15 @@ def test_a_successful_music_delete_bans_and_warns_when_the_ban_failed():
 
     async def failed_ban(p):
         p.soulsync_ban = json.dumps({"ok": False, "error": "SoulSync could not be reached (ConnectError)"})
-    real = (recs._probe_arr, recs._execute_arr_delete, dr.ban_deleted_artist,
+    real = (recs._probe_arr, da._execute_arr_delete, dr.ban_deleted_artist,
             recs._latest_curator_stance_for_proposal)
-    recs._probe_arr, recs._execute_arr_delete, dr.ban_deleted_artist = reachable, deleted, failed_ban
+    recs._probe_arr, da._execute_arr_delete, dr.ban_deleted_artist = reachable, deleted, failed_ban
     recs._latest_curator_stance_for_proposal = lambda *a, **k: ("pitch", "CONFIRMED")
     try:
         with _bound(db):
             out = asyncio.run(recs.approve_deletion(1, user=types.SimpleNamespace(id=1)))
     finally:
-        (recs._probe_arr, recs._execute_arr_delete, dr.ban_deleted_artist,
+        (recs._probe_arr, da._execute_arr_delete, dr.ban_deleted_artist,
          recs._latest_curator_stance_for_proposal) = real
     assert out["ok"] and out["status"] == "deleted", out
     from src.services.i18n import word

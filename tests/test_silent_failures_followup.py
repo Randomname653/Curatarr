@@ -291,6 +291,7 @@ def test_vector_retried_and_crashes_logged():
 
 def test_outcome_commit_and_plex_check():
     import src.routers.recommendations as recs
+    import src.services.deletion_actions as da
     with _session() as db:
         p = DeletionProposal(user_id=1, title="Gone", service="radarr",
                              media_id="5", status="deleting")
@@ -299,19 +300,19 @@ def test_outcome_commit_and_plex_check():
         pid = p.id
     # The delete path carries a copy of the row and writes the outcome in a
     # session of its own; the first (full) write fails here.
-    real = (recs.get_db_session, recs._write_outcome)
-    recs.get_db_session = _session
-    p = recs._load_proposal(1, pid)
+    real = (da.get_db_session, da._write_outcome)
+    da.get_db_session = _session
+    p = da._load_proposal(1, pid)
     p.status, p.resolved_at = "deleted", datetime(2026, 10, 15, 12, 0)
 
     def flaky(view):
         raise RuntimeError("database is locked")
 
-    recs._write_outcome = flaky
+    da._write_outcome = flaky
     try:
-        asyncio.run(recs._commit_outcome(p))
+        asyncio.run(da._commit_outcome(p))
     finally:
-        recs.get_db_session, recs._write_outcome = real
+        da.get_db_session, da._write_outcome = real
     with _session() as db2:
         st = db2.get(DeletionProposal, pid).status
         healthy = db2.query(DeletionProposal).count() >= 1

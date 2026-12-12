@@ -3,20 +3,29 @@ Curatarr - Deletion execution
 
 The one DELETE per approved proposal against the service that holds it
 (Radarr, Sonarr, Lidarr, Plex, Jellyfin), and the id check every such
-request passes first. The approve / bulk / limbo paths in
-routers/recommendations.py decide WHETHER to delete; this module only
-carries it out and says how it went: deleted, refused, or unknown.
+request passes first; it says how it went: deleted, refused, or unknown.
+
+Around it, the path from "approve one proposal" to "outcome written" that
+the approve / bulk routes in routers/recommendations.py and the limbo
+reconciler share: the fresh block re-check, the claim, the Lidarr
+freshness guard, the outcome and its resolution-log row.
 """
 
 import asyncio
 import logging
 import re
+import time
+from datetime import datetime
 from typing import Optional
 
 import httpx
+from sqlalchemy.orm import Session
 
 from src.config import settings
-from src.database.models import DeletionProposal
+from src.database.connection import get_db_session
+from src.database.models import CuratorResolutionLog, DeletionProposal
+from src.database.runner import run_read, run_write
+from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
 from src.services.media_server.plex_http import plex_headers
@@ -239,3 +248,419 @@ async def _execute_arr_delete(p: DeletionProposal) -> Optional[bool]:
     except Exception as e:
         logger.error("[arr] delete failed: %s", e)
     return False
+
+
+# Statuses a proposal can still be acted on from (approve / keep). Every
+# status write on the delete path is a CONDITIONAL update against this set:
+# the Lidarr freshness guard alone can hold an item for ~120 s, and a Keep
+# click, a chat "keep X" or a second approve landing in that window must not
+# be silently overwritten by the in-flight delete.
+_OPEN_STATUSES = ("pending", "limbo")
+
+
+def _transition_if_open(db: Session, p, new_status: str, **extra) -> bool:
+    """Atomically move ``p`` from an open status to ``new_status``.
+
+    A conditional UPDATE (not an ORM attribute write) so two sessions can
+    never both win — rowcount says who did. Commits at once so the claim is
+    visible to every other session before anything slow or destructive runs,
+    then refreshes ``p`` so the caller sees the row's REAL status either way.
+    Pending ORM edits (the Lidarr guard's storage_mb true-up, a comment) are
+    flushed FIRST — flushed after, a stale in-memory status would overwrite
+    the claim this just made.
+    """
+    db.flush()
+    n = (db.query(DeletionProposal)
+         .filter(DeletionProposal.id == p.id,
+                 DeletionProposal.status.in_(_OPEN_STATUSES))
+         .update({"status": new_status, **extra}, synchronize_session=False))
+    db.commit()
+    db.refresh(p)
+    return n == 1
+
+
+def _protection_for(db: Session, user_id: int, p):
+    """The ProtectedMedia row that covers this proposal, or None.
+
+    Identifiers are the exact title (discussion / manual keeps) or the TMDB
+    id string (judge protections — see _persist_judge_protection). Title
+    matches in any category: a false block costs a retry, a missed one costs
+    the files. TMDB ids are per-type (movie 1399 != tv 1399), so those only
+    count within the proposal's category."""
+    from sqlalchemy import func, or_
+    from src.database.models import ProtectedMedia
+    conds = []
+    if p.title:
+        conds.append(func.lower(ProtectedMedia.identifier) == p.title.lower())
+    if p.tmdb_id:
+        conds.append((ProtectedMedia.identifier == str(p.tmdb_id))
+                     & or_(ProtectedMedia.category == p.category,
+                           ProtectedMedia.category.is_(None)))
+    if not conds:
+        return None
+    return (db.query(ProtectedMedia)
+            .filter(ProtectedMedia.user_id == user_id, or_(*conds))
+            .first())
+
+
+def _blocked_reason(db: Session, user_id: int, p) -> Optional[str]:
+    """Fresh re-check right before a destructive step: None when the delete
+    may proceed, else why not. A protected title's proposal is closed as
+    rejected (same non-destructive outcome as the chat protection path)."""
+    # commit before refresh: a bare refresh would discard pending edits
+    # (the freshness guard's storage_mb true-up) along with the stale status
+    db.commit()
+    db.refresh(p)
+    if p.status not in _OPEN_STATUSES:
+        return f"proposal is {p.status}"
+    prot = _protection_for(db, user_id, p)
+    if prot is not None:
+        _transition_if_open(db, p, "rejected", resolved_at=datetime.utcnow(),
+                            user_comment="Auto-rejected by ProtectedMedia entry")
+        return "title is protected"
+    return None
+
+
+# ── The delete path, off the event loop ──────────────────────────────────────
+# approve / bulk await the arr, the Lidarr guard (~120 s) and SoulSync between
+# their DB steps, so they carry a plain copy of the proposal instead of a
+# session-bound row: each DB step runs on the DB writer thread in a session
+# of its own, against a fresh read of the row, and copies the row back. Like
+# the ORM row it stands in for, the copy writes back only what changed since
+# it was last read (the Lidarr guard's storage_mb true-up, the outcome).
+_PROPOSAL_COLS = ("id", "user_id", "title", "service", "media_id", "category", "status",
+                  "resolved_at", "reason", "storage_mb", "tmdb_id", "tvdb_id",
+                  "soulsync_ban", "user_comment", "arr_url", "confidence", "stagnant")
+
+
+class _Proposal:
+    def __init__(self, row):
+        self.pending_log = None    # the resolution-log row _commit_outcome writes
+        self._sync(row)
+
+    def _sync(self, row) -> None:
+        vals = {c: getattr(row, c) for c in _PROPOSAL_COLS}
+        self.__dict__.update(vals)
+        self._read = vals
+
+    def _revert(self) -> None:
+        """What a rollback did to the ORM row: back to the last read."""
+        self.__dict__.update(self._read)
+        self.pending_log = None
+
+    def changes(self) -> dict:
+        return {c: getattr(self, c) for c in _PROPOSAL_COLS
+                if getattr(self, c) != self._read[c]}
+
+
+def _load_proposal(user_id: int, proposal_id: int) -> Optional[_Proposal]:
+    with get_db_session() as db:
+        row = db.query(DeletionProposal).filter(
+            DeletionProposal.id == proposal_id,
+            DeletionProposal.user_id == user_id,
+        ).first()
+        return _Proposal(row) if row else None
+
+
+def _on_row(p: _Proposal, fn, *args, **kwargs):
+    """``fn(db, row, *args)`` against p's row, with p's unsaved changes applied
+    first (the ORM flushed them on the next commit), then the row copied back
+    into p. Every ``fn`` here commits. For run_write."""
+    with get_db_session() as db:
+        row = db.get(DeletionProposal, p.id)
+        if row is None:
+            raise RuntimeError(f"deletion proposal {p.id} is gone")
+        for col, val in p.changes().items():
+            setattr(row, col, val)
+        result = fn(db, row, *args, **kwargs)
+        p._sync(row)
+        return result
+
+
+def _blocked(db: Session, row, user_id: int) -> Optional[str]:
+    return _blocked_reason(db, user_id, row)
+
+
+def _save_changes(db: Session, row) -> None:
+    db.commit()
+
+
+def _curator_stance(user_id: int, proposal_id: int, fallback_pitch: Optional[str]):
+    # Lazy: the stance reader stays with the reject route and chat that also
+    # use it, and the router imports this module.
+    from src.routers.recommendations import _latest_curator_stance_for_proposal
+    with get_db_session() as db:
+        return _latest_curator_stance_for_proposal(
+            db, user_id, proposal_id, fallback_pitch=fallback_pitch)
+
+
+def _debate_fields(user_id: int, outcome: str, resolution_type: str, p) -> dict:
+    """The resolution row's link to the proposal and who moved (services/debate_outcome)."""
+    with get_db_session() as db:
+        return safe_fields_for(db, user_id, outcome, resolution_type, p)
+
+
+# Proposal id -> monotonic time this process claimed it ("deleting"), until
+# _commit_outcome has written the outcome. A row in "deleting" that is NOT in
+# here has no delete running for it — the limbo reconciler parks it in limbo
+# instead of leaving it hidden until the next boot (lifecycle audit).
+_DELETE_CLAIMS: dict[int, float] = {}
+
+
+async def _commit_outcome(p: _Proposal) -> None:
+    """Commit what ``_delete_one_and_log`` decided, AFTER the DELETE ran.
+
+    A plain ``db.commit()`` that fails here (database locked by a writer in
+    another process) leaves the row on the committed claim "deleting" -
+    hidden from every list until the next boot - and the session in
+    PendingRollbackError, so EVERY later item of a bulk run fails too.
+    So: roll back, then write just the outcome, conditional on the claim
+    this run still holds, a few times. The resolution-log row is the one
+    thing a failed first commit loses, and that is logged."""
+    try:
+        await _commit_outcome_inner(p)
+    finally:
+        _DELETE_CLAIMS.pop(p.id, None)
+
+
+async def _commit_outcome_inner(p: _Proposal) -> None:
+    pid, title = p.id, p.title
+    status, resolved_at = p.status, p.resolved_at
+    try:
+        await run_write(_write_outcome, p)
+        return
+    except Exception as e:
+        p._revert()
+        logger.error("[deletion] could not record %r as %s (%s) — retrying the "
+                     "status alone", title, status, e)
+    for attempt in range(3):
+        try:
+            await run_write(_write_status, p, pid, status, resolved_at)
+            return
+        except Exception as e:
+            logger.error("[deletion] status write for %r failed (attempt %d): %s",
+                         title, attempt + 1, e)
+            await asyncio.sleep(2 * (attempt + 1))
+    logger.error("[deletion] %r stays 'deleting' — the daily limbo reconcile (or "
+                 "the next start) parks it in limbo", title)
+
+
+def _write_outcome(p: _Proposal) -> None:
+    """The outcome and the resolution-log row in one transaction."""
+    changes = p.changes()
+    if not changes and p.pending_log is None:
+        return
+    with get_db_session() as db:
+        row = db.get(DeletionProposal, p.id)
+        for col, val in changes.items():
+            setattr(row, col, val)
+        if p.pending_log is not None:
+            db.add(CuratorResolutionLog(**p.pending_log))
+        db.commit()
+        p._sync(row)
+    p.pending_log = None
+
+
+def _write_status(p: _Proposal, pid: int, status: str, resolved_at) -> None:
+    with get_db_session() as db:
+        (db.query(DeletionProposal)
+         .filter(DeletionProposal.id == pid, DeletionProposal.status == "deleting")
+         .update({"status": status, "resolved_at": resolved_at},
+                 synchronize_session=False))
+        db.commit()
+        p._sync(db.get(DeletionProposal, pid))
+
+
+async def _delete_one_and_log(user_id: int, p: _Proposal) -> bool:
+    """Execute the arr delete for ONE proposal: status/resolved_at plus the
+    CuratorResolutionLog row. Shared by the single-approve endpoint and the
+    bulk runner so both paths stay behaviourally identical.
+
+    Race safety: status + ProtectedMedia are re-read from the DB right
+    before the (slow) Lidarr guard AND again right before the DELETE, and
+    the row is then CLAIMED ("deleting") with a conditional UPDATE that is
+    committed immediately — so a Keep / chat keep / second approve that
+    lands mid-run wins instead of being overwritten, and two concurrent
+    approvals can never both send a DELETE. The claim commit is the only
+    commit in here; the final status + log row are left for the caller.
+    Returns False with ``p.status`` telling why (limbo / rejected / error /
+    whatever another path set) when nothing was deleted.
+
+    Resolution logging: after a Level-2 reevaluation the curator's last
+    word can be a CONFIRM (still wants delete — consensus) or a REVERSAL
+    (now wants to keep — deleting anyway is an OVERRIDE), which the static
+    pitch ``p.reason`` can't represent. So the latest assistant message of
+    the deletion_proposal thread is the stance and its verdict polarity
+    classifies the row; no chat history → ``p.reason`` + ``"consensus"``."""
+    # Catalog-mode freshness contract: SoulSync
+    # OWNS the music files and may move/rename them; Lidarr is only the
+    # passive index. Deleting against a stale index "succeeds" while the
+    # file stays on disk — so refresh the ONE artist, wait, then require
+    # actual track files. Drift parks the proposal in LIMBO (retryable
+    # after a refresh), never in error.
+    blocked = await run_write(_on_row, p, _blocked, user_id)
+    if blocked:
+        logger.info("[deletion] %r not deleted: %s", p.title, blocked)
+        return False
+    # A Retry from limbo: the first attempt may have deleted the item before
+    # its outcome got lost. There a 404 is the answer we were waiting for,
+    # not a failure — as "error" the row is a dead end that is never banned,
+    # so SoulSync could fetch the artist straight back.
+    # Carried on the proposal (never saved: not a column) so the guard and
+    # the executor both see it.
+    p.retry_delete = p.status == "limbo"
+    p.already_gone = False
+    if p.service == "lidarr":
+        drift = await _lidarr_freshness_guard(p)
+        if drift:
+            logger.warning("[deletion] lidarr delete BLOCKED for %r: %s",
+                           p.title, drift)
+            await run_write(_on_row, p, _transition_if_open, "limbo")
+            return False
+        # The guard can take ~120 s — long enough for a Keep to land.
+        blocked = await run_write(_on_row, p, _blocked, user_id)
+        if blocked:
+            logger.info("[deletion] %r not deleted (changed during the "
+                        "freshness check): %s", p.title, blocked)
+            return False
+
+    if not await run_write(_on_row, p, _transition_if_open, "deleting"):
+        logger.info("[deletion] %r already claimed (%s) — not deleting twice",
+                    p.title, p.status)
+        return False
+    _DELETE_CLAIMS[p.id] = time.monotonic()
+    try:
+        if p.already_gone:
+            logger.info("[deletion] %r is already gone from Lidarr — the earlier "
+                        "attempt deleted it", p.title)
+            result = True
+        else:
+            result = await _execute_arr_delete(p)
+    except Exception as e:
+        # Never leave the claim hanging in "deleting" (invisible, unactionable).
+        logger.error("[deletion] delete raised for %r: %s", p.title, e)
+        result = False
+    success = result is True
+    if result is None:
+        # Outcome unknown (arr accepted the connection then went silent and
+        # the follow-up check could not confirm either way): limbo, which
+        # the list shows with a Retry button — "error" is a dead end.
+        p.status = "limbo"
+    else:
+        p.status = "deleted" if success else "error"
+        p.resolved_at = datetime.utcnow()
+
+    if success:
+        try:
+            stance, polarity = await run_read(_curator_stance, user_id, p.id, p.reason)
+            if polarity == "REVERSED":
+                resolution_type = "override"
+                override_reason = "Deleted despite Level-2 curator reversal"
+            else:
+                resolution_type = "consensus"
+                override_reason = None
+            debate = await run_read(_debate_fields, user_id, "deleted", resolution_type, p)
+            p.pending_log = dict(
+                user_id=user_id,
+                title=p.title,
+                category=p.category,
+                outcome="deleted",
+                resolution_type=resolution_type,
+                curator_stance=stance,
+                override_reason=override_reason,
+                **debate,
+            )
+            logger.info(
+                "📒 [RESOLUTION LOG] user=%d '%s' deleted (%s)%s",
+                user_id, p.title, resolution_type,
+                f" — {override_reason}" if override_reason else "",
+            )
+        except Exception as e:
+            logger.warning("[deletion] resolution-log write failed: %s", e)
+        # Music: SoulSync's playlist sync compares against Plex and would
+        # fetch a liked song of the artist again within the hour.
+        from src.services.deletion_returns import ban_deleted_artist
+        await ban_deleted_artist(p)
+    return success
+
+
+async def _lidarr_artist_present(p) -> Optional[bool]:
+    """True when Lidarr has the proposal's artist (and then ``p.lidarr_mbid``
+    holds its foreignArtistId — the SoulSync ban's MBID, which a name search
+    misses for "Band, The" vs "The Band"), False on a 404, None when
+    Lidarr could not say."""
+    if not (settings.LIDARR_URL and settings.LIDARR_API_KEY):
+        return None
+    media_id = _require_media_id(p.media_id)
+    if media_id is None:
+        return None
+    base = str(settings.effective_lidarr_url).rstrip("/")
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=20) as client:
+            r = await client.get(f"{base}/api/v1/artist/{media_id}",
+                                 headers={"X-Api-Key": settings.LIDARR_API_KEY})
+        if r.status_code == 404:
+            return False
+        if r.status_code != 200:
+            return None
+        p.lidarr_mbid = (r.json() or {}).get("foreignArtistId") or None
+        return True
+    except Exception as e:
+        log_topup_failure(logger, "[deletion] lidarr artist lookup", p.title, e)
+        return None
+
+
+async def _lidarr_freshness_guard(p) -> Optional[str]:
+    """Refresh ONE artist, wait for the command, then require real track
+    files (per-file API — the aggregated sizeOnDisk is exactly the field
+    that lies when stale). Returns None when the delete is safe, else the
+    drift reason. Also trues up storage_mb from the actual file bytes so
+    the "GB freed" stats are exact. Conservative on ANY doubt: a blocked
+    delete costs a retry, a stale delete silently strands files."""
+    if not (settings.LIDARR_URL and settings.LIDARR_API_KEY):
+        return "lidarr not configured"
+    # Read the artist first: its MBID goes to the SoulSync ban, and on a
+    # Retry a 404 means the earlier attempt already deleted it — refreshing
+    # an artist that no longer exists would park it in limbo for good.
+    present = await _lidarr_artist_present(p)
+    if present is False and getattr(p, "retry_delete", False):
+        p.already_gone = True
+        return None
+    base = str(settings.effective_lidarr_url).rstrip("/")
+    headers = {"X-Api-Key": settings.LIDARR_API_KEY}
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=20) as client:
+            r = await client.post(f"{base}/api/v1/command", headers=headers,
+                                  json={"name": "RefreshArtist",
+                                        "artistId": int(p.media_id)})
+            if r.status_code not in (200, 201):
+                return f"RefreshArtist rejected (HTTP {r.status_code})"
+            cmd_id = r.json().get("id")
+            state = "queued"
+            # A small artist's refresh (MB roundtrip + disk
+            # scan) ran >40 s — a short window would block every delete.
+            for _ in range(60):                      # ≤ ~120 s
+                await asyncio.sleep(2)
+                cr = await client.get(f"{base}/api/v1/command/{cmd_id}",
+                                      headers=headers)
+                state = (cr.json() or {}).get("status", "?")
+                if state in ("completed", "failed"):
+                    break
+            if state != "completed":
+                return f"refresh did not complete (status={state})"
+            tf = await client.get(f"{base}/api/v1/trackfile", headers=headers,
+                                  params={"artistId": int(p.media_id)})
+            files = tf.json() if tf.status_code == 200 else []
+            if not files:
+                return ("no track files after refresh — SoulSync likely "
+                        "moved/renamed the folder; fix the artist Path in "
+                        "Lidarr, then retry")
+            true_mb = sum(f.get("size") or 0 for f in files) / 1048576
+            if true_mb > 0:
+                p.storage_mb = true_mb
+    except Exception as e:
+        # fails closed: the reason string blocks the delete
+        logger.warning("[deletions] lidarr freshness check failed for %r: %r",
+                       p.title, e)
+        return f"freshness check failed: {e}"
+    return None

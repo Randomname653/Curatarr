@@ -60,7 +60,7 @@ def _adopt_orphaned_claims(held: set, seen: set) -> tuple:
 def _limbo_rows() -> list:
     from src.database.connection import get_db_session
     from src.database.models import DeletionProposal as DP
-    from src.routers.recommendations import _Proposal
+    from src.services.deletion_actions import _Proposal
     with get_db_session() as db:
         return [(r.user_id, _Proposal(r)) for r in
                 db.query(DP).filter(DP.status == "limbo").order_by(DP.id.asc()).all()]
@@ -155,11 +155,12 @@ async def reconcile_limbo(task=None) -> dict:
     import httpx
     from src.database.runner import run_read, run_write
     from src.routers import recommendations as recs
+    from src.services import deletion_actions as da
     from src.services.http_client import tls_context
     from src.services.task_monitor import task_monitor
 
     now = time.monotonic()
-    held = {pid for pid, at in recs._DELETE_CLAIMS.items() if now - at < _CLAIM_STALE_S}
+    held = {pid for pid, at in da._DELETE_CLAIMS.items() if now - at < _CLAIM_STALE_S}
     adopted, still = await run_write(_adopt_orphaned_claims, held, set(_SEEN_DELETING))
     _SEEN_DELETING.clear()
     _SEEN_DELETING.update(still)
@@ -173,8 +174,8 @@ async def reconcile_limbo(task=None) -> dict:
         for i, (user_id, p) in enumerate(rows, 1):
             gone = await item_gone(client, p.service, p.media_id) if reachable.get(p.service) else None
             if gone is True:
-                ok = await recs._delete_one_and_log(user_id, p)
-                await recs._commit_outcome(p)
+                ok = await da._delete_one_and_log(user_id, p)
+                await da._commit_outcome(p)
                 if ok:
                     stats["resolved"] += 1
                     logger.info("[limbo] %r was already gone from %s — recorded as deleted",

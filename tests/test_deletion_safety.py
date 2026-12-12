@@ -58,8 +58,9 @@ def fake_db_session():
 
 
 _real_probe = recs._probe_arr
-_real_exec = recs._execute_arr_delete
+_real_exec = da._execute_arr_delete
 recs.get_db_session = fake_db_session
+da.get_db_session = fake_db_session
 em.get_db_session = fake_db_session
 recs._latest_curator_stance_for_proposal = (
     lambda db, uid, pid, fallback_pitch=None: (fallback_pitch or "s", "CONFIRMED"))
@@ -100,7 +101,7 @@ async def fake_exec(p):
     return True
 
 
-recs._execute_arr_delete = fake_exec
+da._execute_arr_delete = fake_exec
 
 # ── 1. Keep / protection landing DURING the Lidarr freshness guard ───────────
 
@@ -118,7 +119,7 @@ async def guard_then_keep(p):
     return None
 
 
-recs._lidarr_freshness_guard = guard_then_keep
+da._lidarr_freshness_guard = guard_then_keep
 ok = delete_and_commit(pid)
 check("Keep during freshness guard -> NOT deleted, arr never called",
       ok is False and exec_calls == [] and status_of(pid) == "rejected")
@@ -138,7 +139,7 @@ async def guard_then_protect(p):
     return None
 
 
-recs._lidarr_freshness_guard = guard_then_protect
+da._lidarr_freshness_guard = guard_then_protect
 ok = delete_and_commit(pid)
 check("protection added during guard -> NOT deleted, proposal closed as rejected",
       ok is False and exec_calls == [] and status_of(pid) == "rejected")
@@ -171,7 +172,7 @@ async def slow_exec(p):
     return True
 
 
-recs._execute_arr_delete = slow_exec
+da._execute_arr_delete = slow_exec
 
 
 async def _two_approvals():
@@ -190,7 +191,7 @@ check("...one wins, the loser reports failure without touching status",
 with fake_db_session() as s:
     n_logs = s.query(CuratorResolutionLog).filter_by(title="Double Click").count()
 check("...and only one resolution-log row", n_logs == 1)
-recs._execute_arr_delete = fake_exec
+da._execute_arr_delete = fake_exec
 
 # approve endpoint on an already-claimed / closed proposal -> 409, no probe
 probed = []
@@ -260,7 +261,7 @@ def mock_http(handler):
 
 recs_fresh = recs                     # from here on: the REAL http paths
 recs._probe_arr = _real_probe
-recs._execute_arr_delete = _real_exec
+da._execute_arr_delete = _real_exec
 da._DELETE_VERIFY_INTERVAL_S = 0
 da._DELETE_VERIFY_POLLS = 3
 
