@@ -134,8 +134,8 @@ def test_a_set_up_but_unreachable_arr_still_parks_in_limbo():
 
 def test_the_wiring():
     src = (_ROOT / "src" / "routers" / "recommendations.py").read_text(encoding="utf-8")
-    bulk = src[src.index("async def _bulk_delete_worker") if "async def _bulk_delete_worker" in src
-               else src.index("ONE reachability probe per distinct arr"):]
+    da_src = (_ROOT / "src" / "services" / "deletion_actions.py").read_text(encoding="utf-8")
+    bulk = da_src[da_src.index("ONE reachability probe per distinct arr"):]
     assert "if not reachable.get(p.service) and not _service_configured(p.service):" in bulk
     assert "_retire_switched_off(dbs, user.id)" in src
     sched = (_ROOT / "src" / "services" / "scheduler.py").read_text(encoding="utf-8")

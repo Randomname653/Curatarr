@@ -9,8 +9,8 @@ no network, no Ollama, no real data touched.
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
+import types
 from contextlib import contextmanager
-from pathlib import Path
 
 from tests.frontend_files import everything as _frontend_everything  # index.html + js/app.js
 
@@ -132,7 +132,7 @@ check("no resolution log for failed/limbo items",
       _shared.query(CuratorResolutionLog).filter(
           CuratorResolutionLog.title.in_(["Gamma", "FailMe"])).count() == 0)
 check("unknown id ignored without crash", True)
-check("run guard reset after run", recs._bulk_delete_running is False)
+check("run guard reset after run", da._bulk_delete_running is False)
 check("task finished with summary log",
       task.status.value == "done"
       and "1 deleted" in task.logs[-1].message
@@ -140,13 +140,34 @@ check("task finished with summary log",
 
 # ── wiring asserts ───────────────────────────────────────────────────────────
 
-root = Path(__file__).resolve().parents[1]
-src = (root / "src/routers/recommendations.py").read_text(encoding="utf-8")
+from src.routers.auth import require_admin  # noqa: E402
+
+routes = {(r.path, m): r for r in recs.router.routes for m in r.methods}
+bulk_route = routes.get(("/deletions/bulk-approve", "POST"))
 check("endpoint registered admin-only",
-      '@router.post("/deletions/bulk-approve")' in src
-      and src.split('bulk-approve')[1].split("def _run_bulk")[0].count("require_admin") == 1)
+      bulk_route is not None and bulk_route.endpoint is recs.bulk_approve_deletions
+      and [d.call for d in bulk_route.dependant.dependencies].count(require_admin) == 1)
+
+helper_calls = []
+_real_helper = recs._delete_one_and_log
+
+
+async def spy_helper(user_id, p):
+    helper_calls.append(p.title)
+    return await _real_helper(user_id, p)
+
+
+_shared.add(DeletionProposal(id=5, user_id=1, title="Delta", service="radarr",
+                             media_id=5, reason="pitch", confidence=0.8,
+                             storage_mb=256, status="pending", category="movie"))
+_shared.commit()
+recs._delete_one_and_log = spy_helper
+try:
+    out = asyncio.run(recs.approve_deletion(5, user=types.SimpleNamespace(id=1)))
+finally:
+    recs._delete_one_and_log = _real_helper
 check("single approve uses the shared helper",
-      src.count("_delete_one_and_log(") >= 2)
+      helper_calls == ["Delta"] and out["ok"] and out["status"] == "deleted")
 
 html = _frontend_everything()
 for frag in ["del-cb", "del-bulk-btn", "del-select-all",

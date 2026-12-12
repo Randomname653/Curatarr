@@ -8,7 +8,8 @@ request passes first; it says how it went: deleted, refused, or unknown.
 Around it, the path from "approve one proposal" to "outcome written" that
 the approve / bulk routes in routers/recommendations.py and the limbo
 reconciler share: the fresh block re-check, the claim, the Lidarr
-freshness guard, the outcome and its resolution-log row.
+freshness guard, the outcome and its resolution-log row. And the bulk-delete
+runner that replays that path per item, one run at a time.
 """
 
 import asyncio
@@ -28,6 +29,7 @@ from src.database.runner import run_read, run_write
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
+from src.services.i18n import num, spec
 from src.services.media_server.plex_http import plex_headers
 
 logger = logging.getLogger(__name__)
@@ -664,3 +666,160 @@ async def _lidarr_freshness_guard(p) -> Optional[str]:
                        p.title, e)
         return f"freshness check failed: {e}"
     return None
+
+
+# In-memory run guard for bulk delete — deliberately NOT a DB lock (same
+# rationale as the OMDb-backfill guard in enrichment_jobs.py: a --reload mid-run
+# would strand a DB lock forever; a module flag self-heals on reload).
+_bulk_delete_running = False
+
+
+def bulk_delete_running() -> bool:
+    """Whether a bulk delete is under way (one at a time)."""
+    return _bulk_delete_running
+
+
+def start_bulk_delete(user_id: int, ids: list[int], comment: str, n: int):
+    """Take the run guard, open the task card and start the runner in the
+    background; the runner releases the guard when it ends. Returns the task."""
+    global _bulk_delete_running
+    from src.services.bg_tasks import track_task
+    from src.services.task_monitor import task_monitor
+    _bulk_delete_running = True
+    task = task_monitor.create(name=spec("task.bulk.name", n=n, count=num(n)),
+                               category="curation", total=n)
+    track_task(
+        _run_bulk_delete_bg(task, user_id, ids, comment),
+        name="bulk-delete",
+    )
+    return task
+
+
+async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str) -> None:
+    """Background bulk-delete runner (wiring mirrors _run_omdb_backfill_bg).
+
+    Per item this replays exactly what the two single-item requests do —
+    optional comment via the "Deleted: " prefix fast path (NO summarizer
+    call), then _delete_one_and_log — committing after each item so a
+    mid-run crash loses nothing. Honors task cancellation between items."""
+    global _bulk_delete_running
+    from src.services.task_monitor import task_monitor, TaskStatus
+    from src.services.episodic_memory import analyze_deletion_comment
+    task_monitor.start(task)
+    ok = failed = limbo = skipped = 0
+    drift_hits = 0          # lidarr freshness-guard blocks this run
+    freed_mb = 0.0
+    try:
+        # Router-resident probes, resolved at call time so patches on the
+        # router module still intercept.
+        from src.routers.recommendations import _probe_arr, _service_configured
+
+        def _load() -> list:
+            with get_db_session() as db:
+                return [_Proposal(r) for r in db.query(DeletionProposal).filter(
+                    DeletionProposal.id.in_(ids),
+                    DeletionProposal.user_id == user_id,
+                    DeletionProposal.status.in_(["pending", "limbo"]),
+                ).order_by(DeletionProposal.id.asc()).all()]
+        props = await run_read(_load)
+        task_monitor.update(task, total=len(props))
+
+        # ONE reachability probe per distinct arr, not per item.
+        reachable = {svc: await _probe_arr(svc)
+                     for svc in {p.service for p in props}}
+
+        for i, p in enumerate(props, 1):
+            if task.status == TaskStatus.SKIPPED:   # user hit cancel
+                task_monitor.update(task, message=spec("task.bulk.cancelled"), level="warn")
+                break
+            title = p.title
+            # Fresh re-read per item: the run can take minutes (Lidarr
+            # guard ~120 s each), and a Keep / chat keep / single approve
+            # that landed since the list was loaded must win.
+            blocked = await run_write(_on_row, p, _blocked, user_id)
+            if blocked:
+                skipped += 1
+                task_monitor.update(task, processed=i,
+                                    message=f"{title}: skipped — {blocked}",
+                                    level="warn")
+                continue
+            if not reachable.get(p.service) and not _service_configured(p.service):
+                await run_write(_on_row, p, _transition_if_open, "superseded",
+                                resolved_at=datetime.utcnow())
+                skipped += 1
+                task_monitor.update(task, processed=i,
+                                    message=spec("task.bulk.service_off", title=title, service=p.service),
+                                    level="warn")
+                continue
+            if not reachable.get(p.service):
+                await run_write(_on_row, p, _transition_if_open, "limbo")
+                limbo += 1
+                task_monitor.update(task, processed=i,
+                                    message=f"{title}: {p.service} unreachable → limbo",
+                                    level="warn")
+                continue
+            # Mass-drift breaker: several file-less lidarr artists in
+            # one run = a SoulSync reorganize just moved folders under
+            # the index. Stop touching music, tell the owner to run a
+            # full Lidarr refresh first.
+            if p.service == "lidarr" and drift_hits >= 3:
+                await run_write(_on_row, p, _transition_if_open, "limbo")
+                limbo += 1
+                task_monitor.update(task, processed=i,
+                                    message=spec("task.bulk.drift", title=title),
+                                    level="warn")
+                continue
+            try:
+                if comment:
+                    p.user_comment = f"Deleted: {comment}"
+                    await run_write(_on_row, p, _save_changes)
+                    try:
+                        # Prefix fast path in analyze_deletion_comment —
+                        # taste/memory learning without any LLM call.
+                        await analyze_deletion_comment(
+                            user_id, title, f"Deleted: {comment}",
+                            media_category=p.category or "show")
+                    except Exception as e:
+                        log_topup_failure(logger, "[bulk-delete] comment learn",
+                                          title, e)
+                success = await _delete_one_and_log(user_id, p)
+                await _commit_outcome(p)
+                if success:
+                    ok += 1
+                    freed_mb += float(p.storage_mb or 0)
+                    task_monitor.update(task, processed=i, message=f"Deleted {title}")
+                elif p.status == "limbo":
+                    # freshness guard parked it (stale index / drift), or
+                    # the delete's outcome could not be confirmed
+                    limbo += 1
+                    if p.service == "lidarr":
+                        drift_hits += 1
+                    task_monitor.update(task, processed=i,
+                                        message=spec("task.bulk.limbo", title=title),
+                                        level="warn")
+                elif p.status != "error":
+                    # kept / protected / claimed by another approve while
+                    # this run was busy — not a failure, nothing deleted
+                    skipped += 1
+                    task_monitor.update(task, processed=i,
+                                        message=spec("task.bulk.now", title=title, status=p.status),
+                                        level="warn")
+                else:
+                    failed += 1
+                    task_monitor.update(task, processed=i,
+                                        message=spec("task.bulk.failed_one", title=title),
+                                        level="error")
+            except Exception as e:
+                failed += 1
+                logger.error("[bulk-delete] %r failed: %s", title, e)
+                task_monitor.update(task, processed=i,
+                                    message=f"{title}: {e}", level="error")
+        task_monitor.done(task, spec(
+            "task.bulk.done_skipped" if skipped else "task.bulk.done", ok=num(ok),
+            failed=num(failed), limbo=num(limbo), skipped=num(skipped),
+            gb=f"{freed_mb / 1024:.1f}"))
+    except Exception as e:
+        logger.error("[bulk-delete] run failed: %s", e)
+        task_monitor.done(task, spec("task.bulk.run_failed", error=str(e)))
+    finally:
+        _bulk_delete_running = False
