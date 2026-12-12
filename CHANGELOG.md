@@ -46,6 +46,7 @@ Condensed release history, newest first.
 - Move the bulk-delete runner into the deletion actions service (#31).
 - Tests pin a whole deletion-proposal run end to end (#32).
 - Move the taste summary and chat taste context out of plex_sync (#33).
+- Protection-intent detection moves out of episodic_memory into its own module (#34).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
