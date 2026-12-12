@@ -41,6 +41,8 @@ Condensed release history, newest first.
 - **Fixed:** an uploaded Spotify history is stored without the account name and IP address of each
   play (#28).
 - Wrap-Up sound test no longer depends on live AniList and fanart.tv answers (#29).
+- Move the single-delete orchestration out of the recommendations router into deletion_actions
+  (#30).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
