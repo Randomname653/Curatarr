@@ -1371,6 +1371,8 @@ enriched rows have a doc, the owner is told weekly.
   taste blob, temporal patterns and feedback merging. The table is called
   `encrypted_taste_vectors`, but the blob is plain text.
 - `src/services/taste_snapshots.py`: the monthly taste history.
+- `src/services/taste_context.py`: the per-category taste summary the
+  curator writes on recompute, and the chat's taste block from the vectors.
 - `src/services/facet_index.py`: one vector per theme phrase instead of one
   per title (Multi-vector facets above).
 - `src/services/nanogenres.py`: titles whose theme phrases sit together,
