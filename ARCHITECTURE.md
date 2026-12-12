@@ -1450,7 +1450,7 @@ apply. Add a guard per form, narrowly; a wrong yardstick is worse than none.
 
 ### Deletion claim + verify
 
-**Code:** `recommendations._transition_if_open`, `_blocked_reason`,
+**Code:** `deletion_actions._transition_if_open`, `_blocked_reason`,
 `_protection_for`, `_verify_arr_item_gone`,
 `episodic_memory._ground_protection_actions`
 
@@ -1525,7 +1525,7 @@ titles that moved, so the UI only claims what happened.
 ### Limbo reconcile
 
 **Code:** `src/services/limbo_reconcile.py`, custodian task
-`limbo_reconcile` (daily), `recommendations._delete_one_and_log` /
+`limbo_reconcile` (daily), `deletion_actions._delete_one_and_log` /
 `_DELETE_CLAIMS`
 
 `limbo` means a delete was sent (or due) and nobody knows how it ended. A
@@ -1553,7 +1553,10 @@ note the claim, and no real delete lasts a day.
   deletion proposals and their actions, protections.
 - `src/services/deletion_actions.py`: the DELETE an approved proposal sends
   to its arr or media server, the media-id check before it, and the
-  follow-up read that tells deleted, refused and unknown (limbo) apart.
+  follow-up read that tells deleted, refused and unknown (limbo) apart; and
+  the single-delete path around it (block re-check, claim, Lidarr freshness
+  guard, outcome + resolution-log row) the approve / bulk routes and the
+  limbo reconciler share.
 - `src/services/semantic_search.py`: the library search core, shared by the
   chat's retrieval and `GET /api/library/semantic-search` (Curated search v3
   above).

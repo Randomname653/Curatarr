@@ -23,6 +23,7 @@ from sqlalchemy.orm import sessionmaker
 
 import src.database.connection as conn_mod
 import src.routers.recommendations as recs
+import src.services.deletion_actions as da
 import src.services.episodic_memory as em
 import src.services.limbo_reconcile as lr
 import src.services.lyrics as lyrics
@@ -49,6 +50,7 @@ def fake_db_session():
 
 
 recs.get_db_session = fake_db_session
+da.get_db_session = fake_db_session
 conn_mod.get_db_session = fake_db_session
 settings.RADARR_URL, settings.RADARR_API_KEY = "http://radarr.test", "rk"
 settings.PLEX_URL, settings.PLEX_TOKEN, settings.PLEX_AUTH_TOKEN = "http://plex.test", None, "pt"
@@ -110,8 +112,8 @@ with fake_db_session() as db:
                                 storage_mb=1024, status=status,
                                 category="music" if svc == "plex" else "movie"))
 
-recs._DELETE_CLAIMS.clear()
-recs._DELETE_CLAIMS[5] = time.monotonic()      # a delete of this process is running
+da._DELETE_CLAIMS.clear()
+da._DELETE_CLAIMS[5] = time.monotonic()      # a delete of this process is running
 lr._SEEN_DELETING.clear()
 
 stats = asyncio.run(lr.reconcile_limbo())
@@ -144,7 +146,7 @@ check("stats count every outcome",
       stats["resolved"] == 2 and stats["still_present"] == 1
       and stats["unanswered"] == 1)
 check("the claim map is cleared once outcomes are committed",
-      not ({1, 3} & set(recs._DELETE_CLAIMS)))
+      not ({1, 3} & set(da._DELETE_CLAIMS)))
 
 with fake_db_session() as db:
     bubbles = [m.message for m in
@@ -161,7 +163,7 @@ check("next pass: the 'deleting' row no delete holds is parked in limbo and "
 check("... the held one still is not", status(5) == "deleting")
 
 # A stale claim (older than any real delete) is adopted too.
-recs._DELETE_CLAIMS[5] = time.monotonic() - 2 * lr._CLAIM_STALE_S
+da._DELETE_CLAIMS[5] = time.monotonic() - 2 * lr._CLAIM_STALE_S
 asyncio.run(lr.reconcile_limbo())
 check("a claim older than any delete can run is adopted", status(5) != "deleting")
 
@@ -172,7 +174,7 @@ from src.services.data_custodian import _registry  # noqa: E402
 t = next((t for t in _registry() if t.job_id == "limbo_reconcile"), None)
 check("registered daily as a background wrapper task",
       t is not None and t.cadence_h == 24.0 and t.takes_task and not t.needs_llm)
-src = (Path(__file__).resolve().parents[1] / "src/routers/recommendations.py").read_text(encoding="utf-8")
+src = (Path(__file__).resolve().parents[1] / "src/services/deletion_actions.py").read_text(encoding="utf-8")
 check("the claim is recorded right after the conditional 'deleting' UPDATE",
       src.index('_transition_if_open, "deleting")') < src.index("_DELETE_CLAIMS[p.id] = "))
 check("_commit_outcome releases the claim even when its writes fail",

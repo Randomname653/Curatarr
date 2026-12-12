@@ -23,6 +23,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 import src.routers.recommendations as recs  # noqa: E402
 import src.services.debate_outcome as do  # noqa: E402
+import src.services.deletion_actions as da  # noqa: E402
 import src.services.episodic_memory as em  # noqa: E402
 from src.database.models import (Base, ConversationMessage, CuratorResolutionLog,  # noqa: E402
                                  DeletionProposal)
@@ -49,6 +50,7 @@ def fake_db_session():
 
 
 recs.get_db_session = fake_db_session
+da.get_db_session = fake_db_session
 em.get_db_session = fake_db_session
 do.get_db_session = fake_db_session
 stance = {"polarity": "CONFIRMED"}
@@ -64,8 +66,8 @@ async def _no_guard(p):
     return None
 
 
-recs._execute_arr_delete = _deleted
-recs._lidarr_freshness_guard = _no_guard
+da._execute_arr_delete = _deleted
+da._lidarr_freshness_guard = _no_guard
 _next = [100]
 
 

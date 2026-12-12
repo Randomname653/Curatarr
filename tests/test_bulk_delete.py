@@ -18,6 +18,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import src.routers.recommendations as recs
+import src.services.deletion_actions as da
 import src.services.episodic_memory as em
 from src.database.models import Base, CuratorResolutionLog, DeletionProposal
 
@@ -70,13 +71,14 @@ async def fake_analyze(user_id, title, comment, media_category="show"):
 
 
 recs.get_db_session = fake_db_session
+da.get_db_session = fake_db_session
 recs._probe_arr = fake_probe
 # "Unreachable" means set up but not answering: an arr with no URL at all is
 # switched off and retires its proposals instead, so the
 # scenario sets sonarr up, the same on every machine.
 from src.config import settings  # noqa: E402
 settings.SONARR_URL, settings.SONARR_API_KEY = "http://sonarr.test", "test-key"
-recs._execute_arr_delete = fake_execute
+da._execute_arr_delete = fake_execute
 recs._latest_curator_stance_for_proposal = fake_stance
 em.analyze_deletion_comment = fake_analyze   # runner imports it lazily
 

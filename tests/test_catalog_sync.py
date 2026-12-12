@@ -12,6 +12,7 @@ from pathlib import Path
 
 import src.routers.library as lib
 import src.routers.recommendations as recs
+import src.services.deletion_actions as da
 import src.services.app_state as app_state
 import src.services.music_catalog_sync as mcs
 import src.services.soulsync_client as sc
@@ -163,7 +164,7 @@ def _test_session():
 
 
 _real_session = recs.get_db_session
-recs.get_db_session = _test_session
+recs.get_db_session = da.get_db_session = _test_session
 
 exec_calls = []
 
@@ -177,7 +178,7 @@ def fake_stance(dbx, uid, pid, fallback_pitch=None):
     return (fallback_pitch or "s", "CONFIRMED")
 
 
-recs._execute_arr_delete = fake_exec
+da._execute_arr_delete = fake_exec
 recs._latest_curator_stance_for_proposal = fake_stance
 
 
@@ -185,7 +186,7 @@ async def guard_drift(p):
     return "no track files after refresh"
 
 
-recs._lidarr_freshness_guard = guard_drift
+da._lidarr_freshness_guard = guard_drift
 p = recs._load_proposal(1, 1)
 ok = asyncio.run(recs._delete_one_and_log(1, p))
 check("drift -> delete BLOCKED, parked in limbo, arr never called",
@@ -197,13 +198,13 @@ async def guard_ok(p):
     return None
 
 
-recs._lidarr_freshness_guard = guard_ok
+da._lidarr_freshness_guard = guard_ok
 p.status = "pending"
 ok = asyncio.run(recs._delete_one_and_log(1, p))
 check("clean guard -> delete proceeds with trued-up size",
       ok is True and p.status == "deleted" and exec_calls == ["Stale Band"]
       and p.storage_mb == 512.0)
-recs.get_db_session = _real_session
+recs.get_db_session = da.get_db_session = _real_session
 
 # ── wiring asserts ───────────────────────────────────────────────────────────
 

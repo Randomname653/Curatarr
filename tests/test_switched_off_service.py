@@ -24,6 +24,7 @@ from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from _checks import memory_engine, with_users  # noqa: E402
 import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_actions as da  # noqa: E402
 from src.database.models import Base, DeletionProposal  # noqa: E402
 
 _LIVE = types.SimpleNamespace(
@@ -63,14 +64,14 @@ def _with_settings(fn, db=None):
             s.commit()
         finally:
             s.close()
-    real = (recs.settings, recs.get_db_session)
+    real = (recs.settings, recs.get_db_session, da.get_db_session)
     recs.settings = _LIVE
     if make is not None:
-        recs.get_db_session = session
+        recs.get_db_session = da.get_db_session = session
     try:
         return fn()
     finally:
-        recs.settings, recs.get_db_session = real
+        recs.settings, recs.get_db_session, da.get_db_session = real
 
 
 def test_which_services_are_set_up():

@@ -82,6 +82,7 @@ def proposal(title, **kw):
 
 
 import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_actions as da  # noqa: E402
 
 deleted_at_arr = []
 
@@ -96,7 +97,7 @@ async def _arr_delete(p):
 
 
 recs._probe_arr = _reachable
-recs._execute_arr_delete = _arr_delete
+da._execute_arr_delete = _arr_delete
 _U = types.SimpleNamespace(id=1, is_admin=True)
 
 # ── 1. single approve (deletion path) ───────────────────────────────────────
