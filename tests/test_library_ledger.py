@@ -20,7 +20,7 @@ from datetime import datetime
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 import src.services.library_ledger as ll  # noqa: E402
-import src.services.plex_sync as ps  # noqa: E402
+import src.services.plex_tech_profiles as tp  # noqa: E402
 from src.database.models import Base, LibraryConfig, LibraryEvent, LibraryItem, MediaTechProfile  # noqa: E402
 
 
@@ -172,13 +172,13 @@ class FakeClient:
 
 
 state: dict = {}
-ps.settings = types.SimpleNamespace(effective_plex_url="http://plex",
+tp.settings = types.SimpleNamespace(effective_plex_url="http://plex",
                                     effective_plex_token="tok", PLEX_CLIENT_ID="test")
-ps.get_db_session = fake_db_session
-ps.httpx = types.SimpleNamespace(AsyncClient=FakeClient)
-ps.get_datetime = lambda k: state.get(k)
-ps.set_datetime = lambda k, v: state.__setitem__(k, v)
-asyncio.run(ps.sync_tech_profiles(force=True))
+tp.get_db_session = fake_db_session
+tp.httpx = types.SimpleNamespace(AsyncClient=FakeClient)
+tp.get_datetime = lambda k: state.get(k)
+tp.set_datetime = lambda k, v: state.__setitem__(k, v)
+asyncio.run(tp.sync_tech_profiles(force=True))
 with fake_db_session() as db:
     prof = db.query(MediaTechProfile).filter_by(plex_rating_key="30").count()
 check("the tech walk writes the ledger next to the profiles",
