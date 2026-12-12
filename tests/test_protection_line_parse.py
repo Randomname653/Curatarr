@@ -13,6 +13,7 @@ from pathlib import Path
 from sqlalchemy.orm import sessionmaker
 
 import src.services.episodic_memory as em
+import src.services.protection_intent as pi
 from src.database.models import Base, ProtectedMedia
 
 
@@ -58,14 +59,14 @@ def fake_db_session():
         s.close()
 
 
-em.get_db_session = fake_db_session
+pi.get_db_session = fake_db_session
 res = asyncio.run(em.handle_protection_intent(1, LINE))
 from src.services.i18n import word  # noqa: E402
 with fake_db_session() as s:
     rows = [r.identifier for r in s.query(ProtectedMedia).all()]
 check("handle_protection_intent protects the whole title", rows == [TITLE] and res and TITLE in word(res, "en"))
 
-src = (Path(__file__).resolve().parents[1] / "src/services/episodic_memory.py").read_text(encoding="utf-8")
+src = (Path(__file__).resolve().parents[1] / "src/services/protection_intent.py").read_text(encoding="utf-8")
 check("no bare split on the pipe is left in the parser", 'line.split("|")' not in src
       and src.count("_split_action_line(") == 3)
 

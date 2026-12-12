@@ -179,7 +179,8 @@ check("the deletion loop floors any household_claim CUT at STAGNANT",
       'if v == "CUT" and _claim:' in eng and '"verdict": "STAGNANT"' in eng)
 
 # ── principle capture: owner only ───────────────────────────────────────────
-em_src = (ROOT / "src/services/episodic_memory.py").read_text(encoding="utf-8")
+em_src = "\n".join((ROOT / f"src/services/{f}.py").read_text(encoding="utf-8")
+                   for f in ("episodic_memory", "protection_intent"))
 _cap = em_src[em_src.index('(thread_id or "").startswith("deletion_proposal:")'):
               em_src.index("capture_principles_from_thread(user_id")]
 check("principle capture from deletion debates is gated on the owner",

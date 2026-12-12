@@ -25,6 +25,7 @@ import src.routers.recommendations as recs  # noqa: E402
 import src.services.debate_outcome as do  # noqa: E402
 import src.services.deletion_actions as da  # noqa: E402
 import src.services.episodic_memory as em  # noqa: E402
+import src.services.protection_intent as pi  # noqa: E402
 from src.database.models import (Base, ConversationMessage, CuratorResolutionLog,  # noqa: E402
                                  DeletionProposal)
 
@@ -52,6 +53,7 @@ def fake_db_session():
 recs.get_db_session = fake_db_session
 da.get_db_session = fake_db_session
 em.get_db_session = fake_db_session
+pi.get_db_session = fake_db_session
 do.get_db_session = fake_db_session
 stance = {"polarity": "CONFIRMED"}
 recs._latest_curator_stance_for_proposal = (
