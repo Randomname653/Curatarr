@@ -47,6 +47,7 @@ Condensed release history, newest first.
 - Tests pin a whole deletion-proposal run end to end (#32).
 - Move the taste summary and chat taste context out of plex_sync (#33).
 - Protection-intent detection moves out of episodic_memory into its own module (#34).
+- Move the deletion-comment and recommendation-feedback analysers into protection_intent (#35).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
