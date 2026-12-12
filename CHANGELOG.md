@@ -59,6 +59,8 @@ Condensed release history, newest first.
 - **Fixed:** Delete data on a member also deletes the Spotify and Netflix history files imported for
   them (#40).
 - New: docs page on how keep and delete reasons work (docs/KEEP_REASONS.md) (#42).
+- **Fixed:** a keep reason from a memory you later contradicted no longer keeps protecting that
+  title (#43).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
