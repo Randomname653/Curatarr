@@ -215,8 +215,9 @@ export async function condensePrinciples(btn) {
       note = `<div class="banner ok"><span class="banner-icon">${SVG_CHECK}</span><div class="banner-text">${th('cur.no_duplicates', {n: r.active_before})}</div></div>`;
     } else {
       // The merge report outlives a toast: it stays above the list until the next load.
-      note = `<div class="banner ok"><div class="banner-text"><b>${th('cur.consolidated', {n: merges.length})}</b> · ${th('cur.active_rules_change', {before: r.active_before, after: r.active_after})}
-        ${merges.map(m => `<div class="mt-8">${(m.sources || []).map(s => `<div class="t3">– ${esc(s.text)}</div>`).join('')}<div>→ ${esc(m.text)}</div></div>`).join('')}</div></div>`;
+      // Per group: the rules that said the same thing, then the one that replaces them.
+      note = `<div class="banner ok"><div class="banner-text"><b>${th('cur.merge_summary', {before: r.active_before, after: r.active_after})}</b>
+        ${merges.map(m => `<div class="mt-8"><div class="t3">${th('cur.merge_sources', {n: (m.sources || []).length})}</div>${(m.sources || []).map(s => `<div class="t3">– ${esc(s.text)}</div>`).join('')}<div class="mt-4"><b>${th('cur.merge_result')}</b> ${esc(m.text)}</div></div>`).join('')}</div></div>`;
     }
   } catch (e) {
     toast(t('cur.condense_failed', {error: _errMsg(e)}), 'danger');

@@ -793,7 +793,6 @@
   "one": "{n} aktive Regel",
   "other": "{n} aktive Regeln"
  },
- "cur.active_rules_change": "aktive Regeln {before} → {after}",
  "cur.badge_asked": "Im Chat gewünscht",
  "cur.badge_keep_downscale": "Behalten · verkleinern",
  "cur.badge_protected": "Geschützt",
@@ -806,10 +805,6 @@
  "cur.condense_btn": "Zusammenführen",
  "cur.condense_failed": "Zusammenführen fehlgeschlagen: {error}",
  "cur.condense_title": "Den Curator fast doppelte aktive Regeln zusammenführen lassen (vorsichtig – findet bei einem sauberen Satz meist nichts)",
- "cur.consolidated": {
-  "one": "{n} Gruppe zusammengeführt",
-  "other": "{n} Gruppen zusammengeführt"
- },
  "cur.contradiction": "Widerspruch",
  "cur.contradiction_title": "Widerspricht einem bestehenden Prinzip – du entscheidest",
  "cur.copies": {
@@ -833,6 +828,9 @@
  "cur.loading_upgrades": "Suche nach geliebten Titeln in dürftiger Qualität…",
  "cur.marked_done": "Als erledigt markiert – der Schutz bleibt",
  "cur.media": "Medium",
+ "cur.merge_result": "Jetzt eine Regel:",
+ "cur.merge_sources": "Diese {n} Regeln sagten dasselbe:",
+ "cur.merge_summary": "Regeln mit gleicher Aussage zusammengeführt: {before} aktive Regeln → {after}",
  "cur.n_found": "{n} gefunden",
  "cur.no_downscale": "Keine Kandidaten zum Verkleinern. Titel, die behalten, aber wegen einer zu großen Datei markiert wurden, erscheinen hier nach dem nächsten Scan.",
  "cur.no_duplicates": {
