@@ -293,6 +293,10 @@ class DeletionProposal(Base):
     # ollama_hosts.OllamaHost.profile). A split install's PC re-judges what
     # the first host judged while it was away. NULL on older rows: they stand.
     judged_on = Column(String(16), nullable=True)
+    # Where it lives and since when, as the arr said at analysis time: the
+    # card's fact line (services/deletion_facts).
+    file_path = Column(String(1024), nullable=True)
+    added_at = Column(DateTime, nullable=True)
 
     __table_args__ = (
         Index("idx_dp_user_status", "user_id", "status"),

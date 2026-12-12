@@ -1643,6 +1643,8 @@ body {
 .del-comment:placeholder-shown:not(:focus) { height: 34px; min-height: 34px; resize: none; background: transparent; border-style: dashed; border-color: var(--border2); }
 .meta-quiet { font-size: var(--fs-xs); color: var(--text3); letter-spacing: .02em; }
 .meta-quiet b { color: var(--text2); font-weight: 600; }
+/* A Deletions card's folder (the fact line): one line, the full path on hover, selectable. */
+.del-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
 .meta-quiet a { color: var(--text2); text-decoration: underline dotted; text-underline-offset: 3px; }
 .meta-quiet a:hover { color: var(--amber); }
 

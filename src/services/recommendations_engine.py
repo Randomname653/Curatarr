@@ -2724,6 +2724,7 @@ async def generate_deletion_proposals(
                         "arr_id": item.get("arr_id"),
                         "service": item.get("service", ""),
                         "arr_url": item.get("arr_url", ""),
+                        "path": item.get("path"), "added": item.get("added"),
                         "tvdb_id": item.get("tvdb_id"),
                         "tmdb_id": item.get("tmdb_id"),
                         "latest_activity_at": item.get("latest_activity_at"),
@@ -3128,6 +3129,7 @@ CRITICAL RULES AND GUARDRAILS:
                 "arr_id": item.get("arr_id"),
                 "service": item.get("service", ""),
                 "arr_url": item.get("arr_url", ""),
+                "path": item.get("path"), "added": item.get("added"),
                 # Resolving IDs persisted on the proposal so the discussion path
                 # can on-demand fast-enrich + cache an un-enriched title later.
                 "tvdb_id": item.get("tvdb_id"),

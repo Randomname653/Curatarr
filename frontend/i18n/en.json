@@ -4821,6 +4821,7 @@
   "other": "{n} tracks"
  },
  "del.facts.played": "Plays:",
+ "del.facts.added": "added {day}",
  "del.facts.member_plays": "{name} {n}×",
  "del.facts.member_episodes": {
   "one": "{name} {n} episode",

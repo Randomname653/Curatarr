@@ -290,6 +290,9 @@ def _migrate_columns() -> None:
         ("deletion_proposals",    "returned_info", "TEXT"),
         # Which profile's model judged it: the PC re-judges the NAS's verdicts.
         ("deletion_proposals",    "judged_on", "VARCHAR(16)"),
+        # The arr's path and import date for the card's fact line.
+        ("deletion_proposals",    "file_path", "VARCHAR(1024)"),
+        ("deletion_proposals",    "added_at", "DATETIME"),
         # A wish sent to SoulSync's wishlist, and what SoulSync said.
         ("music_wishes",          "soulsync", "TEXT"),
         # Redundant-version (duplicate) tracking on the tech profile.
