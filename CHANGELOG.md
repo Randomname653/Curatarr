@@ -38,6 +38,8 @@ Condensed release history, newest first.
 - Extract the TMDB client from media_enricher (#25).
 - Extract deletion scoring helpers from recommendations_engine (#26).
 - Extract Plex technical profiles from plex_sync (#27).
+- **Fixed:** an uploaded Spotify history is stored without the account name and IP address of each
+  play (#28).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
