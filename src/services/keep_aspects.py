@@ -332,6 +332,7 @@ async def run_keep_reasons(task=None, deep: bool = False) -> bool:
     from src.services.task_monitor import task_monitor
     budget = RUN_BUDGET_DEEP_S if deep else RUN_BUDGET_S
     started = time.monotonic()
+    await run_write(retire_superseded)
     total = await run_read(pending_count)
     got = asked = marked = 0
     stopped = False
@@ -364,6 +365,25 @@ async def run_keep_reasons(task=None, deep: bool = False) -> bool:
 
 
 # ── matching ──────────────────────────
+
+def retire_superseded(memory_id: Optional[int] = None) -> int:
+    """Retire the active aspects read from superseded memories (all of them,
+    or one memory's): the memory keeps its text for the audit trail, but its
+    old reason must stop moving scores. Idempotent. Blocking: run_write."""
+    from src.database.connection import get_db_session
+    from src.database.models import EpisodicMemory as E, KeepAspect as K
+    from src.services.episodic_memory import not_superseded_sql
+    with get_db_session() as db:
+        ids = db.query(E.id).filter(~not_superseded_sql(E.metadata_json))
+        if memory_id is not None:
+            ids = ids.filter(E.id == memory_id)
+        n = (db.query(K).filter(K.source_kind == "memory", K.status == "active",
+                                K.source_id.in_(ids.scalar_subquery()))
+             .update({K.status: "superseded", K.invalid_at: datetime.utcnow()},
+                     synchronize_session=False))
+        db.commit()
+    return n
+
 
 def consolidated(user_id: int, category: Optional[str] = None) -> list[dict]:
     """The active aspects of one user, one entry per (kind, value, polarity),

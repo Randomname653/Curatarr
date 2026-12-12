@@ -364,6 +364,12 @@ def _apply_conflict_verdict(user_id: int, new_memory_id: int, old_id: int, statu
             meta["superseded_at"] = datetime.utcnow().isoformat()
             old_mem.metadata_json = json.dumps(meta)
             old_mem.importance = _SUPERSEDED_IMPORTANCE
+            from src.database.models import KeepAspect
+            db.query(KeepAspect).filter(
+                KeepAspect.source_kind == "memory", KeepAspect.source_id == old_mem.id,
+                KeepAspect.status == "active").update(
+                {KeepAspect.status: "superseded", KeepAspect.invalid_at: datetime.utcnow()},
+                synchronize_session=False)
             logger.info(f"🧹 [MEMORY RESOLUTION] Contradiction found — old memory ID {old_mem.id} "
                         f"superseded by {new_memory_id} (kept, no longer retrieved).")
             return False
