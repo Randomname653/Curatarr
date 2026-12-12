@@ -13,6 +13,7 @@ agent runs on the PC (started by the tray) and reports the raw readings:
                         "same_code": {"server", "head", "same"} | null,  # vs the poll's X-Curatarr-Server
                         "build": {"head", "latest", "behind", "can_update", "reason"} | null,
                         "node": {"name"},                 # PC_AGENT_NAME, else the computer name
+                        "paused": bool, "paused_until": epoch s | null,  # the tray's Stop working
                         "shutting_down": bool}
     POST /update  ->  move this checkout to the server's commit (src/self_update)
                       and restart the tray: {"ok", "updated", "from", "to", "reason"}.
@@ -31,6 +32,12 @@ says so twice: ``shutting_down`` in the next /status, and right away a POST
 to Curatarr's /api/hosts/pc/goodbye (PC_AGENT_NOTIFY_URL), so work stops
 being sent before the poll would notice. A hard power-off sends nothing;
 Curatarr then sees two missed polls.
+
+The tray's "Stop working" pauses the card for a while (``pause``): the
+report says ``paused`` and Curatarr treats the node as outside its working
+hours - no new work, a running call cut off, its models unloaded by the
+game watcher. Three kinds: for some minutes, until the tray restarts, or
+until "Resume working" (kept in PAUSE_FILE, so it survives a restart).
 
 Every request carries PC_AGENT_TOKEN in X-Agent-Token (compared in constant
 time); without a token configured the agent does not start. A poll may say
@@ -72,6 +79,10 @@ DEFAULT_PORT = 11435
 # Programs smaller than this are never games and never worth asking about;
 # leaving them out keeps the report small (a desktop runs 300+ processes).
 MIN_RSS_MB = 50
+# The tray's pause kinds besides a number of minutes.
+PAUSE_RESTART = "restart"    # until the tray starts again
+PAUSE_RESUME = "resume"      # until "Resume working", across restarts
+PAUSE_FILE = "node_pause.json"   # in DATA_DIR, only while PAUSE_RESUME holds
 
 
 def _process_list() -> list[dict]:
@@ -163,7 +174,8 @@ class Agent:
                  on_updated: Optional[Callable[[dict], None]] = None, name: str = "",
                  ram: Callable[[], object] = _ram_total_mb,
                  head: Callable[[], Optional[str]] = _git_head,
-                 same_code: Optional[Callable[[str, str], Optional[bool]]] = None):
+                 same_code: Optional[Callable[[str, str], Optional[bool]]] = None,
+                 pause_file=None, clock: Callable[[], float] = time.time):
         if not token or len(token) < 16:
             raise ValueError("PC_AGENT_TOKEN must be set (16+ characters)")
         self.token = token
@@ -193,6 +205,59 @@ class Agent:
         self._same_code = same_code or _same_code
         self._server_sha: Optional[str] = None
         self._same: dict = {"key": None, "value": None}
+        # The tray's pause: {"kind": minutes | PAUSE_RESTART | PAUSE_RESUME,
+        # "until": epoch s | None}, or None. Only PAUSE_RESUME is written down.
+        self._clock = clock
+        self._pause_file = pause_file
+        self._pause: Optional[dict] = None
+        if pause_file is not None:
+            try:
+                if json.loads(pause_file.read_text(encoding="utf-8")).get("kind") == PAUSE_RESUME:
+                    self._pause = {"kind": PAUSE_RESUME, "until": None}
+                    logger.info("[agent] paused until Resume working (from before the restart)")
+            except (OSError, ValueError, AttributeError):
+                pass
+
+    def pause(self, kind) -> None:
+        """Stop taking work: ``kind`` minutes, PAUSE_RESTART or PAUSE_RESUME."""
+        if kind in (PAUSE_RESTART, PAUSE_RESUME):
+            self._pause = {"kind": kind, "until": None}
+        else:
+            minutes = float(kind)
+            if minutes <= 0:
+                raise ValueError("a pause needs minutes > 0")
+            self._pause = {"kind": int(minutes), "until": self._clock() + minutes * 60}
+        self._write_pause()
+        logger.info("[agent] paused (%s)", kind if not isinstance(kind, (int, float))
+                    else f"{int(kind)} min")
+
+    def resume(self) -> None:
+        if self._pause is not None:
+            logger.info("[agent] working again")
+        self._pause = None
+        self._write_pause()
+
+    def paused(self) -> Optional[dict]:
+        """The pause in force ({"kind", "until"}), or None; a timed one that
+        ran out is gone."""
+        p = self._pause
+        if p is not None and p["until"] is not None and self._clock() >= p["until"]:
+            self._pause = None
+            logger.info("[agent] pause over - working again")
+            return None
+        return dict(p) if p else None
+
+    def _write_pause(self) -> None:
+        if self._pause_file is None:
+            return
+        try:
+            if self._pause and self._pause["kind"] == PAUSE_RESUME:
+                self._pause_file.parent.mkdir(parents=True, exist_ok=True)
+                self._pause_file.write_text(json.dumps({"kind": PAUSE_RESUME}), encoding="utf-8")
+            else:
+                self._pause_file.unlink(missing_ok=True)
+        except OSError as e:
+            logger.warning("[agent] pause not saved: %s", e)
 
     def note_server(self, sha: Optional[str]) -> None:
         """The commit the polling server was built from (SERVER_HEADER)."""
@@ -261,7 +326,9 @@ class Agent:
                 build = self._updates.report()
             except Exception as e:  # noqa: BLE001 - the update state is a hint, never fatal
                 logger.warning("[agent] update state unreadable: %s", e)
+        pause = self.paused()
         return {"v": AGENT_VERSION, "time": time.time(), "processes": procs,
+                "paused": pause is not None, "paused_until": pause and pause["until"],
                 "gpu": gpu, "gpu_procs": gpu_procs, "head": head, "build": build, "ram_mb": ram_mb,
                 "same_code": self.same_code(head),
                 # this process (the tray it runs in): a python.exe on the card
@@ -406,11 +473,13 @@ def start_from_settings(settings, on_updated: Optional[Callable[[dict], None]] =
         return None
     try:
         from src import self_update
+        from src.paths import DATA_DIR
         agent = Agent(token.strip(), notify_url=getattr(settings, "PC_AGENT_NOTIFY_URL", "") or "",
                       updates=self_update.Checker(),
                       apply_update=self_update.apply if on_updated else None,
                       on_updated=on_updated,
-                      name=getattr(settings, "PC_AGENT_NAME", "") or "")
+                      name=getattr(settings, "PC_AGENT_NAME", "") or "",
+                      pause_file=DATA_DIR / PAUSE_FILE)
         agent.serve(port=int(getattr(settings, "PC_AGENT_PORT", DEFAULT_PORT) or DEFAULT_PORT))
         return agent
     except Exception as e:  # noqa: BLE001 - a busy port or a short token must not stop the tray

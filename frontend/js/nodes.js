@@ -14,6 +14,9 @@ import { t, th, word } from './i18n.js';
 function _nodeState(pc) {
   if (pc.available && !pc.busy && !pc.draining && !pc.off_hours) return ['success', t('nodes.free')];
   if (pc.available && pc.busy) return ['amber', t('nodes.busy', {reason: pc.busy_reason || t('nodes.card_taken')})];
+  if (pc.available && pc.paused) return ['muted', pc.paused_until
+    ? t('nodes.paused_until', {time: new Date(pc.paused_until * 1000).toLocaleTimeString(loc(), {hour: '2-digit', minute: '2-digit'})})
+    : t('nodes.paused')];
   if (pc.available && pc.off_hours) return ['muted', t('nodes.off_hours')];
   if (pc.draining) return ['amber', t('nodes.going_away')];
   return ['muted', `${t('nodes.away')}${pc.reason ? ` — ${pc.reason}` : ''}`];

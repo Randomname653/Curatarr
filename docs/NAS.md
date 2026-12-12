@@ -93,6 +93,13 @@ on the node takes it out of the rotation and the models leave its card.
 that doesn't answer for two polls counts as gone. Either way, nothing is
 sent to it any more.
 
+**Taking the card back for a while.** The node's tray has **Stop working**:
+for 15 or 30 minutes, 1, 2 or 4 hours, until the agent restarts, or until
+you pick **Resume working** (that one survives a restart). While paused the
+node gets no work, a call running on it stops and is retried on the server,
+the models leave its card, and the tray icon turns grey. The node card on
+the server says "paused on the PC".
+
 Settings → Maintenance → **Compute nodes** shows the node's state and its
 update status, and lets you rename it.
 
