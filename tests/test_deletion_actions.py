@@ -76,6 +76,12 @@ try:
             ok = run(SimpleNamespace(service=svc, media_id=" 7 ", title="T"))
         check(f"{svc}: one DELETE with files and the import-list exclusion",
               ok is True and sent == [("DELETE", path, params, key)])
+        sent.clear()
+        with mock_http(record()):
+            ok = run(SimpleNamespace(service=svc, media_id="7", title="T", add_exclusion=False))
+        check(f"{svc}: \"Block re-import\" unticked: files go, no exclusion",
+              ok is True and sent == [("DELETE", path, {**params, next(k for k in params if k != "deleteFiles"):
+                                                         "false"}, key)], sent)
 
     for status, want in ((204, True), (404, False), (403, False), (500, False)):
         with mock_http(record(status)):

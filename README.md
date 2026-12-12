@@ -364,8 +364,9 @@ Any Ollama model can be swapped in, see
 > code path for it. The model can only propose. A delete needs your click and then a three-second confirm, and it
 > goes through Radarr, Sonarr or Lidarr. The dialog tells you whether their
 > recycle bin keeps the files and for how many days. Deletes through Plex or
-> Jellyfin are final. Every arr delete also adds an import list exclusion,
-> so a list doesn't grab the title again, and a deleted artist is blocked in
+> Jellyfin are final. An arr delete also adds an import list exclusion,
+> so a list doesn't grab the title again (untick "Block re-import" in the
+> dialog if you want it back later), and a deleted artist is blocked in
 > SoulSync. The software comes as-is, without warranty.
 
 > *TL;DR: a GPU, Docker or Python, and some patience.*

@@ -319,13 +319,14 @@ function _closeModal(restoreFocus) {
 
 // confirmDialog({title, body, confirmLabel, cancelLabel, danger, countdown,
 //                reason: {label, placeholder, value},
-//                check: {label, hint}}) → Promise<{ok, reason, checked}>
+//                check: {label, hint, checked}}) → Promise<{ok, reason, checked}>
 // Every destructive action goes through here. countdown: N keeps the confirm
 // button disabled for N seconds ("Delete (3)") — the deliberate pause the
 // delete flow always had. reason renders a free-text field whose value comes
 // back trimmed (Curatarr learns from it). check renders one opt-in checkbox
-// (unticked by default) for a stronger variant of the same decision — Keep's
-// "Protect permanently" — so the choice stays one dialog, not two.
+// (unticked unless check.checked) for a variant of the same decision — Keep's
+// "Protect permanently", Delete's "Block re-import" — so the choice stays
+// one dialog, not two.
 export function confirmDialog(o = {}) {
   return new Promise(resolve => {
     let timer = null, done = false;
@@ -344,7 +345,7 @@ export function confirmDialog(o = {}) {
            <input id="confirm-reason" class="w-full input" placeholder="${escAttr(o.reason.placeholder || '')}" value="${escAttr(o.reason.value || '')}"></label>`
       : '';
     const checkHtml = o.check
-      ? `<label class="row mt-12 fs-13" for="confirm-check"><input type="checkbox" id="confirm-check"> ${esc(o.check.label)}</label>${o.check.hint ? `<div class="fs-12 t3 mt-4">${esc(o.check.hint)}</div>` : ''}`
+      ? `<label class="row mt-12 fs-13" for="confirm-check"><input type="checkbox" id="confirm-check"${o.check.checked ? ' checked' : ''}> ${esc(o.check.label)}</label>${o.check.hint ? `<div class="fs-12 t3 mt-4">${esc(o.check.hint)}</div>` : ''}`
       : '';
     openModal({
       title: o.title || t('common.are_you_sure'), size: 'narrow', danger: !!o.danger,

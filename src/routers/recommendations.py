@@ -1577,11 +1577,13 @@ def _retire_switched_off(db: Session, user_id: int) -> int:
 @router.post("/deletions/{proposal_id}/approve")
 async def approve_deletion(
     proposal_id: int,
+    exclude: bool = True,                  # the dialog's "Block re-import" box
     user: User = Depends(require_admin),   # deletions = admin curation only
 ):
     p = await run_read(_load_proposal, user.id, proposal_id)
     if not p:
         raise UserError(404, "err.not_found")
+    p.add_exclusion = exclude
     if p.status not in _OPEN_STATUSES:
         # Double click / approve during a bulk run: the first request owns
         # the delete; a second DELETE would 404 at the arr and overwrite
@@ -1746,6 +1748,7 @@ def dismiss_returned(
 @router.post("/deletions/{proposal_id}/returned/delete")
 async def delete_returned(
     proposal_id: int,
+    exclude: bool = True,
     user: User = Depends(require_admin),
 ):
     """Delete a returned title again: a new proposal for the item the library
@@ -1773,12 +1776,13 @@ async def delete_returned(
             db.commit()
             return new.id
     new_id = await run_write(_reopen)
-    return await approve_deletion(new_id, user=user)
+    return await approve_deletion(new_id, exclude=exclude, user=user)
 
 
 class BulkApproveRequest(BaseModel):
     ids: list[int]
     comment: Optional[str] = None   # plain reason — server prefixes "Deleted: "
+    exclude: bool = True            # the dialog's "Block re-import" box, for every item
 
 
 @router.post("/deletions/bulk-approve")
@@ -1809,7 +1813,8 @@ async def bulk_approve_deletions(
     if not n:
         raise UserError(404, "err.recs.no_match")
 
-    task = deletion_actions.start_bulk_delete(user.id, ids, (req.comment or "").strip(), n)
+    task = deletion_actions.start_bulk_delete(user.id, ids, (req.comment or "").strip(), n,
+                                              add_exclusion=req.exclude)
     return {"status": "started", "task_id": task.id, "count": n}
 
 
