@@ -1546,6 +1546,9 @@ note the claim, and no real delete lasts a day.
 
 - `src/services/recommendations_engine.py`: the recommendation lanes with a
   written pitch per title, cached in the DB, and the deletion scan (above).
+- `src/services/deletion_scoring.py`: the deletion scan's pure scoring:
+  the owner-rating floor, the proposal pool plan and caps, household taste,
+  the score's "Why?" factors, play protection and the cached / Arr ratings.
 - `src/routers/recommendations.py`: `/api/recommendations`: the lanes, the
   deletion proposals and their actions, protections.
 - `src/services/deletion_actions.py`: the DELETE an approved proposal sends

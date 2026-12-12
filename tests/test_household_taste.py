@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from src.services.i18n import word  # noqa: E402
+import src.services.deletion_scoring as ds  # noqa: E402
 import src.services.recommendations_engine as eng  # noqa: E402
 from src.database.models import Base, EncryptedTasteVector, User  # noqa: E402
 
@@ -81,12 +82,12 @@ with fake_session() as db:
         EncryptedTasteVector(user_id=2, media_category="anime", salt="", encrypted_blob=blob(A)),
     ])
 
-_real = eng.get_db_session
-eng.get_db_session = fake_session
+_real = ds.get_db_session
+ds.get_db_session = fake_session
 try:
     house = eng._load_household_tastes(1, "show")
 finally:
-    eng.get_db_session = _real
+    ds.get_db_session = _real
 check("only other ACTIVE users with a calibrated, current profile count",
       [h["name"] for h in house] == ["member"])
 check("...for this category only, with its size", house and house[0]["items"] == 5)
