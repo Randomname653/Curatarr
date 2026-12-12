@@ -8,8 +8,10 @@ mark turns grey.
 """
 from _harness import app_db, check  # noqa: I001 - first: temp stores
 
+import sys
 import tempfile
 import time
+import types
 from pathlib import Path
 
 from PIL import Image
@@ -84,6 +86,35 @@ pc_host.record({})
 check("an older agent says nothing: not paused", not pc_host.paused())
 
 # ── the tray ─────────────────────────────────────────────────────────────────
+# pystray needs a display on Linux (CI has none): a stand-in with the same
+# MenuItem / Menu surface there, the real one on Windows.
+try:
+    import pystray  # noqa: F401
+except Exception:  # noqa: BLE001 - Xlib.error.DisplayNameError and friends
+    class _Item:
+        def __init__(self, text, action, checked=None, radio=False, enabled=True, **_kw):
+            self.text, self._action, self._checked, self._enabled = text, action, checked, enabled
+            self.submenu = action if isinstance(action, _Menu) else None
+
+        @property
+        def checked(self):
+            return self._checked(self) if callable(self._checked) else self._checked
+
+        @property
+        def enabled(self):
+            return self._enabled(self) if callable(self._enabled) else self._enabled
+
+        def __call__(self, icon):
+            return self._action(icon, self)
+
+    class _Menu:
+        SEPARATOR = object()
+
+        def __init__(self, *items):
+            self.items = tuple(items)
+
+    sys.modules["pystray"] = types.SimpleNamespace(MenuItem=_Item, Menu=_Menu)
+
 agent = make()
 redrawn = []
 items = tray_app._pause_items(agent, lambda: redrawn.append(1))
