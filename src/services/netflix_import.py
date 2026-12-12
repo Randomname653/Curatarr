@@ -362,6 +362,39 @@ def insert(entries_by_user: dict) -> dict:
     return {"imported": imported, "duplicates": dupes}
 
 
+def _keep_by_member(path: Path, assign: dict, users: dict, done: Path) -> None:
+    """Keep an imported file as one copy per member under ``done/<user
+    id>/``, each with only that member's rows, so Delete data can remove a
+    member's part of a full export that holds every profile. Rows of a
+    profile nobody was assigned to were not imported and are not kept."""
+    def _owner(profile):
+        uid = assign.get(profile)
+        return int(uid) if uid is not None and int(uid) in users else None
+
+    text = path.read_text(encoding="utf-8-sig", errors="replace")
+    if kind_of(text) == SIMPLE:
+        uid = _owner(path.name)
+        groups = {uid: None} if uid is not None else {}
+    else:
+        reader = csv.reader(io.StringIO(text))
+        header = next(reader, [])
+        col = header.index("Profile Name") if "Profile Name" in header else None
+        groups = {}
+        for row in reader:
+            profile = (row[col].strip() if col is not None and col < len(row) else "") or "(no profile)"
+            uid = _owner(profile)
+            if uid is not None:
+                groups.setdefault(uid, [header]).append(row)
+    for uid, rows in groups.items():
+        target = done / str(uid) / path.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if rows is None:
+            target.write_text(text, encoding="utf-8")
+        else:
+            with target.open("w", encoding="utf-8", newline="") as fh:
+                csv.writer(fh).writerows(rows)
+
+
 async def run_import(assign: dict, import_dir: Path = None, task=None, find=None,
                      episodes=None, seasons=None) -> dict:
     """Import the pending files. ``assign``: {profile: user_id} - a full
@@ -442,10 +475,9 @@ async def run_import(assign: dict, import_dir: Path = None, task=None, find=None
             r = nm.number_episode(r, season_lists[sk])
         by_user.setdefault(r["user_id"], []).append(to_entry(r, r["user_id"], users[r["user_id"]]))
     stats = await run_write(insert, by_user)
-    done = import_dir / "imported"
-    done.mkdir(exist_ok=True)
     for f in files:
-        f.replace(done / f.name)
+        _keep_by_member(f, assign, users, import_dir / "imported")
+        f.unlink()
     titles = {nm.name_of(r) for r in rows}
     stats.update({"files": len(files), "plays": len(rows), "not_assigned": skipped, "dropped": dropped,
                   "titles": len(titles), "titles_in_library": sum(1 for t in titles if matches[t][0]),
