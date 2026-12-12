@@ -68,7 +68,7 @@ check("scorer order: negative -> positive -> bare dislike list (latest wins)",
 check("bare-dislike branch no longer ORed with sentiment",
       '_sent == "negative" or _tl in disliked_lc' not in re_src)
 
-em = (root / "src/services/episodic_memory.py").read_text(encoding="utf-8")
+em = (root / "src/services/protection_intent.py").read_text(encoding="utf-8")
 check("elevation is asymmetric (x2 only for negative verdicts)",
       'weight=2.0 if sentiment == "negative" else 1.0' in em)
 
