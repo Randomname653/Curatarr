@@ -33,6 +33,7 @@ import numpy as np  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 import src.database.connection as conn  # noqa: E402
+import src.services.deletion_scoring as ds  # noqa: E402
 import src.services.episodic_memory as epm  # noqa: E402
 import src.services.library_memory as lm  # noqa: E402
 import src.services.llm_priority as llp  # noqa: E402
@@ -123,6 +124,7 @@ def _session():
 
 conn.get_db_session = _session
 eng.get_db_session = _session
+ds.get_db_session = _session
 
 DIM = 8
 

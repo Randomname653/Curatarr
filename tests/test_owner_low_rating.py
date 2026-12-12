@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from sqlalchemy.orm import sessionmaker
 
 import src.database.connection as conn
+import src.services.deletion_scoring as ds
 import src.services.episodic_memory as epm
 import src.services.llm_priority as llp
 import src.services.recommendations_engine as eng
@@ -92,6 +93,7 @@ def _session():
 
 conn.get_db_session = _session
 eng.get_db_session = _session
+ds.get_db_session = _session
 
 DIM = 8
 
