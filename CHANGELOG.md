@@ -63,6 +63,8 @@ Condensed release history, newest first.
   title (#43).
 - New: the node's tray has Stop working (15 min to 4 hours, until restart, or until Resume working);
   Curatarr leaves the card alone meanwhile and unloads its models (#41).
+- **Fixed:** a title whose model answer contains a stray backslash keeps its full profile instead of
+  the thin fallback (#44).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
