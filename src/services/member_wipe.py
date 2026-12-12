@@ -15,6 +15,10 @@ What it does, in one transaction:
 * ``protection_history.by_user_id`` (no foreign key) is set to NULL;
 * the member's media-server id mapping and their ``app_state`` rows (the two
   key styles in use: ``…:user_id=<id>`` and ``<prefix>:<id>[:…]``);
+* after the commit, the uploaded Spotify and Netflix files imported for
+  the member (``data/imports/*/imported/<user id>/``, remove_member_files).
+  Files imported before those per-member folders existed sit directly in
+  ``imported/`` and say no owner, so they stay;
 * the account itself stays as a switched-off row with only its server id
   and name: the syncs skip it, sign-in answers "Account deactivated", and
   the admin can switch it on again, which starts from nothing.
@@ -138,3 +142,19 @@ def wipe_member(db: Session, user_id: int) -> dict:
     logger.info("[users] data of user %s deleted: %s", user_id,
                 ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "nothing stored")
     return counts
+
+
+def remove_member_files(user_id: int) -> int:
+    """Delete the uploads imported for the member. Files are not part of
+    the transaction, so this runs after the commit: a wipe that rolls back
+    keeps them. Returns how many files went."""
+    import shutil
+
+    from src.services import netflix_import, spotify_import
+    removed = 0
+    for base in (spotify_import.IMPORT_DIR, netflix_import.IMPORT_DIR):
+        folder = base / "imported" / str(int(user_id))
+        if folder.is_dir():
+            removed += sum(1 for f in folder.rglob("*") if f.is_file())
+            shutil.rmtree(folder)
+    return removed

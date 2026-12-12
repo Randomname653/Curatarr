@@ -192,7 +192,7 @@ check("files are moved out of pending once imported", ni.pending_files(tmp) == [
 db.close()
 
 # re-import: nothing twice
-for f in (tmp / "imported").glob("*.csv"):
+for f in (tmp / "imported").rglob("*.csv"):
     shutil.copy(f, tmp / f.name)
 stats2 = asyncio.run(ni.run_import({"Guest": 2, h_name: 2}, import_dir=tmp, find=fake_find, episodes=fake_episodes, seasons=fake_seasons))
 check("importing the same files again adds nothing", stats2["imported"] == 0 and stats2["duplicates"] == 6)

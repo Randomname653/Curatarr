@@ -105,7 +105,7 @@ def delete_user_data(
     """Delete everything Curatarr stored about a member and switch the
     account off (services/member_wipe). Not for admins, not for yourself:
     an admin's history is what the household's curation stands on."""
-    from src.services.member_wipe import wipe_member
+    from src.services.member_wipe import remove_member_files, wipe_member
     if user_id == _admin.id:
         raise UserError(400, "err.users.own_data")
     try:
@@ -115,6 +115,9 @@ def delete_user_data(
     except PermissionError:
         raise UserError(400, "err.users.admin_data")
     db.commit()
+    files = remove_member_files(user_id)
+    if files:
+        counts["import_files"] = files
     return {"ok": True, "deleted": counts}
 
 

@@ -57,7 +57,7 @@ Everything lives in `data/` and `.env`, in plain files:
 | Last.fm's answers (only if you switched it on) | metadata cache | temporary, 50 MB at most (Last.fm's terms) |
 | OpenSubtitles | SQLite | only the figures (words per minute, quiet stretches), never the subtitle file |
 | Pictures for the cards | `data/cache/images/` | up to `IMAGE_CACHE_MAX_MB` (1 GB), oldest first. Deezer pictures are never stored, its terms bar local copies |
-| Uploaded Spotify and Netflix histories | `data/imports/` | kept after the import, so a later version can read them again. A Spotify file keeps only what the import reads, not the account name, IP address or client of each play |
+| Uploaded Spotify and Netflix histories | `data/imports/` | kept after the import, so a later version can read them again, in one folder per member: a Netflix export with several profiles keeps only the rows of the profiles you assigned, each member's in their own copy. A Spotify file keeps only what the import reads, not the account name, IP address or client of each play |
 | Logs | `data/logs/` | rotating, 5 MB × 3. Keys and tokens in URLs and query strings are blanked before a line is written |
 | Backups | `data/backups/` | nightly copies, rotated. Tokens and sessions are blanked in them. The one exception is the copy made right before a switch between Plex and Jellyfin: it keeps them, so you can switch back |
 
@@ -118,7 +118,10 @@ data. The project can't.
   sessions. What Curatarr stored about them stays, so the account can come
   back as it was.
 - **Delete data** next to it deletes everything Curatarr stored about that
-  member: history, ratings, taste, chats, memories, picks and protections.
+  member: history, ratings, taste, chats, memories, picks and protections,
+  and the Spotify and Netflix files imported for them. Files imported
+  before an install had the per-member folders don't say whose they are
+  and stay in `data/imports/*/imported/`.
   The account stays switched off, and if you switch it on again it starts
   from nothing. Plex or Jellyfin still have their own history and hand the
   plays back with the next sync. Playlists in the member's own server

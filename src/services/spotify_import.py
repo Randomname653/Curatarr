@@ -276,7 +276,8 @@ def run_import(user_id: int, import_dir: Path = None, task=None) -> dict:
     imported = skipped = dupes = bad_ts = skips = 0
     buffer: list = []
     skip_buffer: list = []
-    done_dir = import_dir / "imported"
+    # one folder per member: Delete data removes that member's files
+    done_dir = import_dir / "imported" / str(user_id)
 
     def _flush_buffer(db):
         nonlocal imported, dupes, skips
@@ -336,7 +337,7 @@ def run_import(user_id: int, import_dir: Path = None, task=None) -> dict:
             # the file would no longer be pending.
             _flush_buffer(db)
 
-            done_dir.mkdir(exist_ok=True)
+            done_dir.mkdir(parents=True, exist_ok=True)
             # replace, not rename: on Windows rename refuses an existing
             # target (the same export uploaded twice), on Linux both overwrite.
             file_path.replace(done_dir / file_path.name)
@@ -370,7 +371,9 @@ def imported_files(import_dir: Path = None) -> list:
     done_dir = (import_dir or IMPORT_DIR) / "imported"
     if not done_dir.exists():
         return []
-    return [f for f in sorted(done_dir.glob("*.json")) if _classify(f.name) == "usable"]
+    # imported/<user id>/, and files of imports from before the per-member
+    # folders directly in imported/
+    return [f for f in sorted(done_dir.rglob("*.json")) if _classify(f.name) == "usable"]
 
 
 def reread_file(path: Path) -> dict:
