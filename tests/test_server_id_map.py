@@ -158,7 +158,7 @@ nameless = b.MediaItem(key="77", kind="movie", title="x", library_key="unknown",
 check("a file key needs the library's roots", id_map.item_rows([nameless], {}) == [])
 
 print("\n-- the tech walk feeds it --")
-src = (ROOT / "src/services/plex_sync.py").read_text(encoding="utf-8")
+src = (ROOT / "src/services/plex_tech_profiles.py").read_text(encoding="utf-8")
 hook = src[src.index("async def sync_tech_profiles"):]
 check("sync_tech_profiles files its items and its show items",
       hook.count("id_items.append(mi)") == 2 and 'id_map.record_walk("plex", id_items)' in hook)

@@ -23,7 +23,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from src.database.models import Base, MediaTechProfile  # noqa: E402
 import src.database.connection as _conn  # noqa: E402
 import src.services.size_norms as sn  # noqa: E402
-import src.services.plex_sync as ps  # noqa: E402
+import src.services.plex_tech_profiles as tp  # noqa: E402
 
 from _checks import memory_engine  # noqa: E402
 _engine = memory_engine()
@@ -46,7 +46,7 @@ def _sess():
 
 _conn.get_db_session = _sess
 sn.get_db_session = _sess
-ps.get_db_session = _sess
+tp.get_db_session = _sess
 
 
 def _reset(*rows):
@@ -79,11 +79,11 @@ def test_identical_rows_under_stale_keys_are_one_copy():
 
 def test_prune_deletes_only_stale_rows_of_the_categories_given():
     _reset(_prof("A"), _prof("B"), _prof("M", media_type="movie", tvdb_id=None, tmdb_id=1001, title="Film B"))
-    assert ps._prune_stale_tech_profiles({"A"}, {"anime"}) == 1
+    assert tp._prune_stale_tech_profiles({"A"}, {"anime"}) == 1
     with _sess() as db:
         left = sorted(r.plex_rating_key for r in db.query(MediaTechProfile).all())
     assert left == ["A", "M"], left            # B gone, the movie untouched
-    assert ps._prune_stale_tech_profiles(set(), set()) == 0, "no category, no prune"
+    assert tp._prune_stale_tech_profiles(set(), set()) == 0, "no category, no prune"
     with _sess() as db:
         assert db.query(MediaTechProfile).count() == 2
 
@@ -109,14 +109,14 @@ class _Client:
 
 def test_fetch_completeness_is_recorded_so_a_broken_walk_never_prunes():
     ok = _Client([_Resp(200, [{"ratingKey": "1"}])])           # one short page = complete
-    items = asyncio.run(ps._fetch_section_all(ok, "http://plex", {}, "12", "4"))
-    assert len(items) == 1 and ps._LAST_FETCH_COMPLETE[("12", "4")] is True
+    items = asyncio.run(tp._fetch_section_all(ok, "http://plex", {}, "12", "4"))
+    assert len(items) == 1 and tp._LAST_FETCH_COMPLETE[("12", "4")] is True
     broken = _Client([_Resp(200, [{"ratingKey": str(i)} for i in range(400)]), ConnectionError("plex down")])
-    items = asyncio.run(ps._fetch_section_all(broken, "http://plex", {}, "12", "4"))
-    assert len(items) == 400 and ps._LAST_FETCH_COMPLETE[("12", "4")] is False, "page 2 failed: partial"
+    items = asyncio.run(tp._fetch_section_all(broken, "http://plex", {}, "12", "4"))
+    assert len(items) == 400 and tp._LAST_FETCH_COMPLETE[("12", "4")] is False, "page 2 failed: partial"
     denied = _Client([_Resp(503, [])])
-    asyncio.run(ps._fetch_section_all(denied, "http://plex", {}, "12", "4"))
-    assert ps._LAST_FETCH_COMPLETE[("12", "4")] is False
+    asyncio.run(tp._fetch_section_all(denied, "http://plex", {}, "12", "4"))
+    assert tp._LAST_FETCH_COMPLETE[("12", "4")] is False
 
 
 def test_the_curator_is_told_it_executes_nothing():

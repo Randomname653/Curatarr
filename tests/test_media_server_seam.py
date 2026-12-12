@@ -198,7 +198,8 @@ RATCHET = {
     "src/services/orphan_repair.py": 2,
     "src/services/plex_players.py": 1,
     "src/services/plex_playlists.py": 8,
-    "src/services/plex_sync.py": 10,
+    "src/services/plex_sync.py": 9,
+    "src/services/plex_tech_profiles.py": 1,
     "src/services/plex_watchlist.py": 1,
     "src/services/subtitle_signals.py": 5,
 }

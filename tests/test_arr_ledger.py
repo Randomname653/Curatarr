@@ -271,7 +271,7 @@ from src.services.data_custodian import _registry  # noqa: E402
 
 job = next((t for t in _registry() if t.job_id == "arr_ledger"), None)
 check("the custodian reads the history (no model)", job is not None and not job.needs_llm)
-src = (ROOT / "src/services/plex_sync.py").read_text(encoding="utf-8")
+src = (ROOT / "src/services/plex_tech_profiles.py").read_text(encoding="utf-8")
 check("the tech walk reads what the arrs recorded first, then writes the ledger with their coverage",
       "await arr_ledger.run_arr_ledger(since_only=True)" in src
       and src.index("run_arr_ledger(since_only=True)") < src.index("persist_ledger, agg, scanned - incomplete, None, arr_cov"))

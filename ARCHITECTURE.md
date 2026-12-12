@@ -413,8 +413,8 @@ with write-back; music stays delete+recreate (album→track expansion).
 
 ### Tech-profile liveness
 
-**Code:** `plex_sync._prune_stale_tech_profiles`,
-`plex_sync._LAST_FETCH_COMPLETE`, `size_norms._copy_fingerprint`,
+**Code:** `plex_tech_profiles._prune_stale_tech_profiles`,
+`plex_tech_profiles._LAST_FETCH_COMPLETE`, `size_norms._copy_fingerprint`,
 `chat._check_protection_intent_bg`
 
 A MediaTechProfile row lives only as long as Plex has its rating key: the
@@ -482,7 +482,7 @@ backup run in worker threads; the Pass-90c rebuild had lost the two
 - `src/services/media_server/jellyfin_music.py`: the music index
   (`services/lyrics.py`'s SQLite) filled from Jellyfin.
 - `src/services/media_server/jellyfin_tech.py`: the Jellyfin library walk,
-  the counterpart of `plex_sync.sync_tech_profiles`, writing the same tables
+  the counterpart of `plex_tech_profiles.sync_tech_profiles`, writing the same tables
   in the same shape.
 - `src/services/media_server/jellyfin_writes.py`: the Jellyfin side of
   playlists, collections and the watchlist: the Plex write modules hand over
@@ -498,9 +498,9 @@ backup run in worker threads; the Pass-90c rebuild had lost the two
   live process holds off everything that writes server keys while the rebind
   runs.
 - `src/routers/jellyfin.py`: Jellyfin webhook and setup routes.
-- `src/services/plex_sync.py`: the Plex history sync for every member and
-  the tech walk (`sync_tech_profiles`: `MediaTechProfile` and the library
-  ledger).
+- `src/services/plex_sync.py`: the Plex history sync for every member.
+- `src/services/plex_tech_profiles.py`: the Plex tech walk
+  (`sync_tech_profiles`: `MediaTechProfile` and the library ledger).
 - `src/services/plex_sessions.py`: picks up a finished play right away
   instead of at the daily sync.
 - `src/services/plex_playlists.py`: the per-member "Curatarr Recommended"
@@ -2994,7 +2994,7 @@ from a Blu-ray/DVD source). Radarr editions (unrated cuts) are not covered.
 ### Library ledger
 
 **Code:** `src/services/library_ledger.py`, tables `library_items` /
-`library_events`, written by the 12-hourly tech walk in `plex_sync`
+`library_events`, written by the 12-hourly tech walk in `plex_tech_profiles`
 
 `MediaTechProfile` is a snapshot (overwritten, pruned when a title leaves);
 the ledger is the history on both sides of the storage balance, titles

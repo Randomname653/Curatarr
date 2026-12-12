@@ -1,6 +1,6 @@
 """The library walk on Jellyfin (docs/JELLYFIN_DESIGN.md §6.3, phase 4).
 
-The counterpart of ``plex_sync.sync_tech_profiles``: one walk of the mapped
+The counterpart of ``plex_tech_profiles.sync_tech_profiles``: one walk of the mapped
 libraries fills the tables everything downstream reads, in the same shape
 the Plex walk writes them:
 
@@ -49,7 +49,7 @@ def _res_bucket(height) -> Optional[str]:
 
 
 def media_of(raw: dict) -> dict:
-    """``plex_sync._parse_media``'s answer from a BaseItemDto's MediaSources:
+    """``plex_tech_profiles._parse_media``'s answer from a BaseItemDto's MediaSources:
     total size of every version, codec / resolution / HDR / bitrate basis
     from the largest one."""
     sources = raw.get("MediaSources") or []
@@ -153,7 +153,7 @@ async def sync_tech_profiles(force: bool = False, include_music: bool = False, *
     from src.services.library_ledger import persist_ledger
     from src.services.media_server import get_adapter, id_map
     from src.services.media_server.jellyfin_adapter import to_media_item
-    from src.services.plex_sync import _persist_tech_profiles, _prune_stale_tech_profiles
+    from src.services.plex_tech_profiles import _persist_tech_profiles, _prune_stale_tech_profiles
 
     last = await run_read(get_datetime, "last_tech_sync_at")
     if not force and last and (datetime.utcnow() - last).total_seconds() < 12 * 3600:
