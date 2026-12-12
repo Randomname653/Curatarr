@@ -52,6 +52,8 @@ Condensed release history, newest first.
   and which one replaced them (#36).
 - **New:** the first enrichment run takes the biggest unwatched files first, so the first deletion
   suggestions come sooner (#37).
+- **New:** the container takes `PUID`/`PGID` (default 568:568) and hands its data folder to that
+  user; an Unraid template is in `deploy/unraid/` (#38).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
