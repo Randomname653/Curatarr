@@ -54,6 +54,8 @@ Condensed release history, newest first.
   suggestions come sooner (#37).
 - **New:** the container takes `PUID`/`PGID` (default 568:568) and hands its data folder to that
   user; an Unraid template is in `deploy/unraid/` (#38).
+- **New:** the delete dialog has a "Block re-import" box: untick it and an Arr import list may add
+  the title again (#39).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
