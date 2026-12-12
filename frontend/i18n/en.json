@@ -793,7 +793,6 @@
   "one": "{n} active rule",
   "other": "{n} active rules"
  },
- "cur.active_rules_change": "active rules {before} → {after}",
  "cur.badge_asked": "Asked in chat",
  "cur.badge_keep_downscale": "Keep · downscale",
  "cur.badge_protected": "Protected",
@@ -806,10 +805,6 @@
  "cur.condense_btn": "Condense",
  "cur.condense_failed": "Condense failed: {error}",
  "cur.condense_title": "Let the curator consolidate near-duplicate active rules (conservative — usually finds nothing on a clean set)",
- "cur.consolidated": {
-  "one": "Consolidated {n} group",
-  "other": "Consolidated {n} groups"
- },
  "cur.contradiction": "contradiction",
  "cur.contradiction_title": "Conflicts with an existing principle — your call",
  "cur.copies": {
@@ -833,6 +828,9 @@
  "cur.loading_upgrades": "Scanning for loved-but-lean titles…",
  "cur.marked_done": "Marked done — the protection stays",
  "cur.media": "media",
+ "cur.merge_result": "Now one rule:",
+ "cur.merge_sources": "These {n} rules said the same thing:",
+ "cur.merge_summary": "Merged rules that said the same thing: {before} active rules → {after}",
  "cur.n_found": "{n} found",
  "cur.no_downscale": "No downscale candidates. Titles that are kept but flagged for an oversized file appear here after the next scan.",
  "cur.no_duplicates": {
