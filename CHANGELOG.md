@@ -48,6 +48,8 @@ Condensed release history, newest first.
 - Move the taste summary and chat taste context out of plex_sync (#33).
 - Protection-intent detection moves out of episodic_memory into its own module (#34).
 - Move the deletion-comment and recommendation-feedback analysers into protection_intent (#35).
+- **Fixed:** after condensing learned principles, the report says which rules said the same thing
+  and which one replaced them (#36).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
