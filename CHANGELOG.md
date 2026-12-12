@@ -56,6 +56,8 @@ Condensed release history, newest first.
   user; an Unraid template is in `deploy/unraid/` (#38).
 - **New:** the delete dialog has a "Block re-import" box: untick it and an Arr import list may add
   the title again (#39).
+- **Fixed:** Delete data on a member also deletes the Spotify and Netflix history files imported for
+  them (#40).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
