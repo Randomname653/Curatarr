@@ -44,6 +44,7 @@ Condensed release history, newest first.
 - Move the single-delete orchestration out of the recommendations router into deletion_actions
   (#30).
 - Move the bulk-delete runner into the deletion actions service (#31).
+- Tests pin a whole deletion-proposal run end to end (#32).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
