@@ -44,6 +44,8 @@ const document = { getElementById: id => (id === 'discuss-delete-btn' ? btn : nu
 async function confirmDialog() { return { ok: true }; }
 async function deleteFateLines() { return []; }
 function _deleteBody() { return ''; }
+function exclusionCheck() { return null; }
+function exclusionChoice() { return true; }
 function _flushThreadMemories(t) { calls.flushed.push(t); }
 function addMsg(t) { calls.msgs.push(t); }
 function toast(t, tone) { calls.toasts.push([t, tone]); }

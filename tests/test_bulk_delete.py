@@ -53,7 +53,11 @@ async def fake_probe(service):
     return service != "sonarr"          # sonarr plays unreachable
 
 
+excluded = {}   # title -> the "Block re-import" choice the executor saw
+
+
 async def fake_execute(p):
+    excluded[p.title] = getattr(p, "add_exclusion", True)
     return p.title != "FailMe"          # one title fails at the arr
 
 
@@ -168,6 +172,32 @@ finally:
     recs._delete_one_and_log = _real_helper
 check("single approve uses the shared helper",
       helper_calls == ["Delta"] and out["ok"] and out["status"] == "deleted")
+check("without a choice every delete blocks re-import (bulk and single)",
+      excluded.get("Beta") is True and excluded.get("Delta") is True, excluded)
+
+# ── "Block re-import" unticked ───────────────────────────────────────────────
+for i, title in ((6, "Epsilon"), (7, "Zeta"), (8, "Eta")):
+    _shared.add(DeletionProposal(id=i, user_id=1, title=title, service="radarr",
+                                 media_id=i, reason="pitch", confidence=0.8,
+                                 storage_mb=128, status="pending", category="movie"))
+_shared.commit()
+asyncio.run(recs.approve_deletion(6, exclude=False, user=types.SimpleNamespace(id=1)))
+task = task_monitor.create(name="Bulk delete (test)", category="curation", total=1)
+asyncio.run(recs._run_bulk_delete_bg(task, 1, [7], "", False))
+check("unticked: the single delete and every bulk item go without an exclusion",
+      excluded.get("Epsilon") is False and excluded.get("Zeta") is False, excluded)
+started = []
+_real_start = da.start_bulk_delete
+da.start_bulk_delete = lambda *a, **k: started.append(k) or types.SimpleNamespace(id="t")
+try:
+    asyncio.run(recs.bulk_approve_deletions(recs.BulkApproveRequest(ids=[8], exclude=False),
+                                            user=types.SimpleNamespace(id=1)))
+    asyncio.run(recs.bulk_approve_deletions(recs.BulkApproveRequest(ids=[8]),
+                                            user=types.SimpleNamespace(id=1)))
+finally:
+    da.start_bulk_delete = _real_start
+check("the bulk route hands the box to the runner; left out, it is on",
+      started == [{"add_exclusion": False}, {"add_exclusion": True}], started)
 
 html = _frontend_everything()
 for frag in ["del-cb", "del-bulk-btn", "del-select-all",

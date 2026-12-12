@@ -170,23 +170,24 @@ async def _execute_arr_delete(p: DeletionProposal) -> Optional[bool]:
         logger.error("[%s] delete HTTP %s — %s", label, r.status_code, r.text[:300])
         return False
 
-    # Every delete also adds an import-list exclusion. Without it,
-    # an item managed by an *arr import list comes straight back on the
-    # next list sync — Curatarr deletes it, the list re-adds it, forever.
-    # Otherwise the two just keep fighting each other.
+    # A delete adds an import-list exclusion unless the owner unticked
+    # "Block re-import" in the delete dialog (``p.add_exclusion``, default
+    # on). Without it, an item managed by an *arr import list comes straight
+    # back on the next list sync — Curatarr deletes it, the list re-adds it.
     # NOTE: the parameter name differs by service — Radarr calls it
     # ``addImportExclusion``, Sonarr and Lidarr ``addImportListExclusion``
     # (verified against each project's OpenAPI spec, not guessed).
+    exclude = "true" if getattr(p, "add_exclusion", True) else "false"
     _ARRS = {
         "radarr": (settings.RADARR_URL, settings.RADARR_API_KEY,
                    settings.effective_radarr_url, "api/v3/movie",
-                   {"deleteFiles": "true", "addImportExclusion": "true"}),
+                   {"deleteFiles": "true", "addImportExclusion": exclude}),
         "sonarr": (settings.SONARR_URL, settings.SONARR_API_KEY,
                    settings.effective_sonarr_url, "api/v3/series",
-                   {"deleteFiles": "true", "addImportListExclusion": "true"}),
+                   {"deleteFiles": "true", "addImportListExclusion": exclude}),
         "lidarr": (settings.LIDARR_URL, settings.LIDARR_API_KEY,
                    settings.effective_lidarr_url, "api/v1/artist",
-                   {"deleteFiles": "true", "addImportListExclusion": "true"}),
+                   {"deleteFiles": "true", "addImportListExclusion": exclude}),
     }
     try:
         if p.service in _ARRS:
@@ -679,9 +680,11 @@ def bulk_delete_running() -> bool:
     return _bulk_delete_running
 
 
-def start_bulk_delete(user_id: int, ids: list[int], comment: str, n: int):
+def start_bulk_delete(user_id: int, ids: list[int], comment: str, n: int,
+                      add_exclusion: bool = True):
     """Take the run guard, open the task card and start the runner in the
-    background; the runner releases the guard when it ends. Returns the task."""
+    background; the runner releases the guard when it ends. Returns the task.
+    ``add_exclusion``: the dialog's "Block re-import" box, for every item."""
     global _bulk_delete_running
     from src.services.bg_tasks import track_task
     from src.services.task_monitor import task_monitor
@@ -689,13 +692,14 @@ def start_bulk_delete(user_id: int, ids: list[int], comment: str, n: int):
     task = task_monitor.create(name=spec("task.bulk.name", n=n, count=num(n)),
                                category="curation", total=n)
     track_task(
-        _run_bulk_delete_bg(task, user_id, ids, comment),
+        _run_bulk_delete_bg(task, user_id, ids, comment, add_exclusion),
         name="bulk-delete",
     )
     return task
 
 
-async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str) -> None:
+async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str,
+                              add_exclusion: bool = True) -> None:
     """Background bulk-delete runner (wiring mirrors _run_omdb_backfill_bg).
 
     Per item this replays exactly what the two single-item requests do —
@@ -782,6 +786,7 @@ async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str) 
                     except Exception as e:
                         log_topup_failure(logger, "[bulk-delete] comment learn",
                                           title, e)
+                p.add_exclusion = add_exclusion
                 success = await _delete_one_and_log(user_id, p)
                 await _commit_outcome(p)
                 if success:

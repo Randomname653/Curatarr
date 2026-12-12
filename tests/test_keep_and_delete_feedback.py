@@ -143,8 +143,8 @@ check("no delete dialog claims 'cannot be undone' unconditionally any more",
 fate = with_words(ui.split("export async function deleteFateLines")[1].split("\n}\n")[0])
 check("the dialog names the unknown case instead of guessing",
       "Couldn't check whether" in fate and "Recycle Bin" in fate)
-check("the dialog mentions the import-list exclusion every arr delete adds",
-      "import lists" in fate)
+check("an arr delete dialog offers the import list exclusion as a box",
+      "import list exclusion" in with_words(ui.split("export function exclusionCheck")[1][:400]))
 bulk = ui.split("export async function bulkDelete")[1][:1500]
 check("bulk delete lists every selected title", "boxes.map(b => b.closest('.card')?.dataset.title" in bulk)
 

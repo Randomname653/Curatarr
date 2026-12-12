@@ -6,7 +6,7 @@ import { serverLabel, state } from './state.js';
 import { _updateKbBadge } from './kb.js';
 import { playlistCardHtml } from './wrapup.js';
 import { showView } from './nav.js';
-import { _deleteBody, deleteFateLines } from './deletions.js';
+import { _deleteBody, deleteFateLines, exclusionCheck, exclusionChoice } from './deletions.js';
 import { applyOrphanRepair } from './libraries.js';
 import { loadUnreadMessages } from './notifications.js';
 import { modelWorkEnded, modelWorkStarted, thinkingIndicator } from './brand.js';
@@ -1250,11 +1250,17 @@ export async function deleteFromDiscussion() {
 
   // Deletion is irreversible — keep the 3-second-countdown confirm. No
   // reason field here: the discussion thread itself IS the reasoning.
+  // The service is only known once the deletion list was loaded; unknown,
+  // there is no box and the delete keeps its default (re-import blocked).
+  const service = (state._delProposalsAll || []).find(p => String(p.id) === String(id))?.service;
+  const check = exclusionCheck([service]);
   const res = await confirmDialog({
     title: t('del.delete_from_library'), danger: true, countdown: 3, confirmLabel: t('del.delete'),
-    body: _deleteBody(title, await deleteFateLines([(state._delProposalsAll || []).find(p => String(p.id) === String(id))?.service])),
+    body: _deleteBody(title, await deleteFateLines([service])),
+    check,
   });
   if (!res.ok) return;
+  const exclude = exclusionChoice(check, res);
 
   const btn = document.getElementById('discuss-delete-btn');
   if (btn) { btn.disabled = true; btn.textContent = t('del.deleting'); }
@@ -1267,7 +1273,7 @@ export async function deleteFromDiscussion() {
       'POST',
     ).catch(e => console.warn('[chat] deletion audit comment failed', id, e));
 
-    const r = await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/approve`, 'POST');
+    const r = await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/approve?exclude=${exclude}`, 'POST');
     // The banner re-arms its button for whichever discussion opened since.
     const rearm = () => { if (btn && stillHere()) { btn.disabled = false; btn.textContent = t('disc.delete_exit'); } };
 

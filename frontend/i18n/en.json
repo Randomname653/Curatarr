@@ -938,13 +938,13 @@
  "del.empty_pre": "No proposals yet —",
  "del.enrich_failed": "Failed to start enrichment",
  "del.enrich_started": "Arr app enrichment started — progress shows in Activity",
+ "del.exclude_hint": "Unticked, an Arr import list can add it again.",
+ "del.exclude_label": "Block re-import (Arr import list exclusion)",
  "del.fate.bin": "{name} moves the files to its Recycle Bin, where they stay until you empty it.",
  "del.fate.bin_days": {
   "one": "{name} moves the files to its Recycle Bin and empties it after {n} days.",
   "other": "{name} moves the files to its Recycle Bin and empties it after {n} days."
  },
- "del.fate.excluded_many": "They are also excluded from the Arr apps' import lists, so a list won't add them back.",
- "del.fate.excluded_one": "It is also excluded from the Arr app's import lists, so a list won't add it back.",
  "del.fate.none": "The files are deleted. Check your Arr app's Recycle Bin setting to know whether they can be restored.",
  "del.fate.permanent": "{name} deletes the files permanently.",
  "del.fate.soulsync_many": "Deleted artists are also blocked in SoulSync, so its playlist sync won't download them again.",

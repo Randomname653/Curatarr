@@ -655,14 +655,17 @@ function _returnedRowGone(row) {
 export async function deleteReturned(id, btn) {
   const row = btn.closest('.panel-item');
   const title = row?.dataset.title || t('del.this_item');
+  const check = exclusionCheck([row?.dataset.service]);
   const res = await confirmDialog({
     title: t('del.delete_again'), danger: true, countdown: 3, confirmLabel: t('del.delete'),
     body: _deleteBody(title, [t('del.ret.came_back'), ...await deleteFateLines([row?.dataset.service])]),
+    check,
   });
   if (!res.ok) return;
+  const exclude = exclusionChoice(check, res);
   btnBusy(btn, t('del.deleting'));
   try {
-    const r = await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/returned/delete`, 'POST');
+    const r = await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/returned/delete?exclude=${exclude}`, 'POST');
     _returnedRowGone(row);
     if (!r.ok) {
       // The new proposal stays in the list (parked, protected, or failed).
@@ -734,11 +737,26 @@ export async function deleteFateLines(services, plural = false) {
                           : t('del.fate.bin', {name});
   });
   if (!svcs.length) lines.push(t('del.fate.none'));
-  if (svcs.some(s => !_MEDIA_SERVERS.has(s))) lines.push(t(plural ? 'del.fate.excluded_many' : 'del.fate.excluded_one'));
   // Music: the delete also bans the artist in SoulSync, whose playlist sync
   // would otherwise fetch a liked song again (deletion_returns.py).
   if (svcs.some(s => _fate[s]?.soulsync_ban)) lines.push(t(plural ? 'del.fate.soulsync_many' : 'del.fate.soulsync_one'));
   return lines;
+}
+
+// "Block re-import": an Arr delete adds an import list exclusion unless the
+// box is unticked. On by default; the last choice is remembered on this
+// device. Media server deletes have no exclusion, so no box there.
+const _EXCLUDE_KEY = 'curatarr_del_exclude';
+export function exclusionCheck(services) {
+  if (!(services || []).some(s => s && !_MEDIA_SERVERS.has(s))) return null;
+  return {label: t('del.exclude_label'), hint: t('del.exclude_hint'),
+          checked: localStorage.getItem(_EXCLUDE_KEY) !== '0'};
+}
+// The choice to send (true when there was no box) and remember.
+export function exclusionChoice(check, res) {
+  if (!check) return true;
+  localStorage.setItem(_EXCLUDE_KEY, res.checked ? '1' : '0');
+  return res.checked;
 }
 
 // ── BULK DELETE (multi-select) ────────────────────────────────────────────────
@@ -792,14 +810,18 @@ export async function bulkDelete() {
   const boxes = [...document.querySelectorAll('#del-content .del-cb:checked')];
   if (!boxes.length) return;
   const gb = boxes.reduce((s, b) => s + (parseFloat(b.dataset.gb) || 0), 0);
+  const services = boxes.map(b => b.closest('.card')?.dataset.service);
+  const check = exclusionCheck(services);
   const res = await confirmDialog({
     title: t('del.delete_selected'), danger: true, countdown: 3, confirmLabel: t('del.delete_n', {n: boxes.length}),
     body: _deleteBody(`${t('del.n_titles', {n: boxes.length})} · ${gb.toFixed(1)} GB`,
-      await deleteFateLines(boxes.map(b => b.closest('.card')?.dataset.service), boxes.length > 1),
+      await deleteFateLines(services, boxes.length > 1),
       boxes.map(b => b.closest('.card')?.dataset.title || '?')),
     reason: {label: t('del.reason_shared')},
+    check,
   });
   if (!res.ok) return;
+  const exclude = exclusionChoice(check, res);
   const btn = document.getElementById('del-bulk-btn');
   btnBusy(btn, t('del.deleting_n', {n: boxes.length}));
   let started;
@@ -807,6 +829,7 @@ export async function bulkDelete() {
     started = await api('/api/recommendations/deletions/bulk-approve', 'POST', {
       ids: boxes.map(b => parseInt(b.dataset.id, 10)),
       comment: res.reason || null,
+      exclude,
     });
   } catch (e) {
     let d = e.message || t('common.failed');
@@ -872,16 +895,19 @@ export async function _saveReason(id, prefix, reason) {
 export async function approveDelete(id, btn) {
   const card = btn.closest('.card');
   const title = card?.dataset.title || t('del.this_item');
+  const check = exclusionCheck([card?.dataset.service]);
   const res = await confirmDialog({
     title: t('del.delete_from_library'), danger: true, countdown: 3, confirmLabel: t('del.delete'),
     body: _deleteBody(title, await deleteFateLines([card?.dataset.service])),
     reason: {label: t('del.reason_delete')},
+    check,
   });
   if (!res.ok) return;
+  const exclude = exclusionChoice(check, res);
   btnBusy(btn, t('del.deleting'));
   try {
     const lost = await _saveReason(id, 'Deleted: ', res.reason);
-    const r = await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/approve`, 'POST');
+    const r = await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/approve?exclude=${exclude}`, 'POST');
     if (r.limbo) {
       // ARR unreachable — the proposal stays in limbo, the button becomes a retry
       toast((resultError(r) || t('del.parked_toast')) + lost, 'amber', {ms: 8000});

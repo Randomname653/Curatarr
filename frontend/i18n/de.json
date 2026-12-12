@@ -938,13 +938,13 @@
  "del.empty_pre": "Noch keine Vorschläge –",
  "del.enrich_failed": "Anreicherung konnte nicht starten",
  "del.enrich_started": "Arr-Anreicherung gestartet – den Fortschritt siehst du unter Aktivität",
+ "del.exclude_hint": "Ohne Haken kann eine Arr-Importliste den Titel wieder hinzufügen.",
+ "del.exclude_label": "Erneuten Import sperren (Ausschluss in der Arr-Importliste)",
  "del.fate.bin": "{name} verschiebt die Dateien in den Papierkorb; dort bleiben sie, bis du ihn leerst.",
  "del.fate.bin_days": {
   "one": "{name} verschiebt die Dateien in den Papierkorb und leert ihn nach {n} Tag.",
   "other": "{name} verschiebt die Dateien in den Papierkorb und leert ihn nach {n} Tagen."
  },
- "del.fate.excluded_many": "Sie werden außerdem von den Importlisten der Arr-Apps ausgeschlossen, damit keine Liste sie zurückholt.",
- "del.fate.excluded_one": "Er wird außerdem von den Importlisten der Arr-App ausgeschlossen, damit keine Liste ihn zurückholt.",
  "del.fate.none": "Die Dateien werden gelöscht. Sieh in der Papierkorb-Einstellung deiner Arr-App nach, ob sie sich wiederherstellen lassen.",
  "del.fate.permanent": "{name} löscht die Dateien endgültig.",
  "del.fate.soulsync_many": "Gelöschte Künstler werden außerdem in SoulSync gesperrt, damit der Playlist-Abgleich sie nicht wieder lädt.",

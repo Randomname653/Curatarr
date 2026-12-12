@@ -51,7 +51,7 @@ ADMIN = types.SimpleNamespace(id=1, is_admin=True)
 runs = []
 
 
-async def fake_runner(task, user_id, ids, comment):
+async def fake_runner(task, user_id, ids, comment, add_exclusion=True):
     runs.append((task.id, user_id, sorted(ids), comment, GUARD._bulk_delete_running))
     GUARD._bulk_delete_running = False
 

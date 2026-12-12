@@ -337,8 +337,9 @@ def test_keep_and_delete_again_endpoints():
 
     seen = {}
 
-    async def fake_approve(proposal_id, user=None):
+    async def fake_approve(proposal_id, exclude=True, user=None):
         seen["id"] = proposal_id
+        seen["exclude"] = exclude
         return {"ok": True, "limbo": False, "status": "deleted"}
     real = recs.approve_deletion
     recs.approve_deletion = fake_approve
@@ -347,7 +348,7 @@ def test_keep_and_delete_again_endpoints():
             out = asyncio.run(recs.delete_returned(1, user=user))
     finally:
         recs.approve_deletion = real
-    assert out["ok"]
+    assert out["ok"] and seen["exclude"] is True   # no choice sent: re-import stays blocked
     db.expire_all()
     new = db.get(DeletionProposal, seen["id"])
     assert (new.media_id, new.service, new.title, new.status, new.tmdb_id) == \
