@@ -16,9 +16,25 @@ import httpx
 
 conn = app_db()
 
+# Nothing in this suite may leave the process: a request that reaches a real
+# transport is recorded and refused, and checked at the end.
+_outbound = []
+_real_send = httpx.AsyncClient.send
+
+
+async def _guarded_send(self, request, **kw):
+    if not isinstance(self._transport, httpx.MockTransport):
+        _outbound.append(f"{request.method} {request.url.host}")
+        raise httpx.ConnectError("the suite answers from its fakes", request=request)
+    return await _real_send(self, request, **kw)
+
+
+httpx.AsyncClient.send = _guarded_send
+
 from fastapi import HTTPException  # noqa: E402
 from src.database.models import User, WatchHistoryEntry  # noqa: E402
 from src.routers import wrapup as router  # noqa: E402
+from src.services import wrapup_openings as wo  # noqa: E402
 from src.services import wrapup_sound as ws  # noqa: E402
 from src.services.media_server.plex_adapter import PlexAdapter  # noqa: E402
 
@@ -323,12 +339,17 @@ settings.DISABLED_SERVICES = _was_off
 
 
 async def _fanart_resolve():
-    orig = fanart_tv.artist
+    orig, orig_title, orig_chars = fanart_tv.artist, fanart_tv.title, wo.characters
     fanart_tv.artist = lambda mbid, client=None: orig(mbid, client=fan_client)
+    fanart_tv.title = lambda kind, id_, client=None: orig_title(kind, id_, client=fan_client)
+
+    async def no_characters(anilist_id, n=5, client=None):
+        return []
+    wo.characters = no_characters
     try:
         return await ws.resolve(fp, adapter=renewed)
     finally:
-        fanart_tv.artist = orig
+        fanart_tv.artist, fanart_tv.title, wo.characters = orig, orig_title, orig_chars
 plan = ws.public(UID, asyncio.run(_fanart_resolve()))
 check("the browser's plan carries the arrs' fanart and the artist's from fanart.tv",
       set(plan["fanart"]) == {"Anime AQ", "Film AQ", "The Artist DB Band"}
@@ -515,5 +536,7 @@ check("the nightly pass readies the last 30 days, this year and the month just e
       warm_periods(datetime(2026, 12, 3)) == ["30d", "year:2026", "month:2026-11"])
 check("...in January also the year just closed, the one everybody opens then",
       warm_periods(datetime(2027, 1, 2)) == ["30d", "year:2027", "month:2026-12", "year:2026"])
+
+check("no request left the suite for a real host (AniList, fanart.tv or any other)", not _outbound, _outbound)
 
 check.done()
