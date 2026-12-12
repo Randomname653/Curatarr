@@ -127,26 +127,25 @@ CRITICAL RULES (YOU MUST OBEY):
     try:
         ollama_url = ollama_for("curator")
 
-        # CURATOR (27B) first: the taste summary is the justification base
+        # Curator tier first: the taste summary is the justification base
         # for every pitch, every judge verdict (OWNER TASTE line) and the
         # chat opener — quality beats speed here, and it only runs on
-        # recompute. The 8B stays as fallback (it half-inverted memories: a
-        # kept title came out as an abandoned one).
+        # recompute. The summariser tier is the fallback only.
         model_order = [
             settings.CURATOR_MODEL,    settings.BASE_CURATOR_MODEL,
             settings.SUMMARIZER_MODEL, settings.BASE_SUMMARIZER_MODEL,
         ]
         # Curator-tier attempts run through background_curator_call, so a
         # chat turn never queues inside Ollama behind a 700-token summary;
-        # the 8B fallback first makes room (quiet window + idle-curator evict).
+        # the summariser fallback first makes room (quiet window + idle-curator
+        # evict).
         from src.services.llm_priority import (background_curator_call,
                                                make_room_for_summarizer)
         from src.services.llm_utils import is_curator_model, keep_alive_for, options_for
-        # Evict the embedding model BEFORE the 27B call. The recompute's
-        # embedding phase leaves nomic resident (keep_alive 2m), and the
-        # packed curator then runs in partial CPU offload — measured 0.5 t/s
-        # instead of 15, which is what actually blew the 300s timeouts
-        # (125 tokens took 257s). Two seconds of unload buys a 30x speedup.
+        # Evict the embedding model BEFORE the curator call. The recompute's
+        # embedding phase leaves the embedder resident, and a curator that
+        # no longer fits next to it runs in partial CPU offload, far too slow
+        # for the timeout below. A short unload is cheap by comparison.
         try:
             from src.services.embed_service import evict_embedder
             await evict_embedder()
@@ -157,18 +156,16 @@ CRITICAL RULES (YOU MUST OBEY):
                 continue
             # Timeout PER MODEL, not around the whole chain: a queued/cold
             # curator must not abort straight to the rule-based stats dump
-            # without ever trying the 8B (an anime profile would ship as
+            # without ever trying the summariser (a profile would ship as
             # the plain "You've watched N items. Top genres: …" line).
             try:
-                # num_predict 700: the 27B writes ~15 t/s on the packed
-                # 4090, so an output allowed to run to a 2000 cap plus a
-                # cold load blows the timeout.
-                # 4-6 sentences need <300 tokens; 700 is generous.
+                # num_predict 700: 4-6 sentences need <300 tokens, and a
+                # tight cap keeps a slow model inside the timeout.
                 # 420s: cold large-model load + eval headroom.
-                # options_for / keep_alive_for: the curator's runner options
-                # on the curator, the summariser bake's on the 8B — one shared
-                # set reloaded the 8B at the curator's 16k window, and the
-                # missing keep_alive cut the curator's 1h residency to 5m.
+                # options_for / keep_alive_for: each tier gets its own runner
+                # options and residency, so a fallback never reloads the
+                # summariser with the curator's context window or shortens
+                # the curator's keep_alive.
                 async def _post(model=model):
                     async with ollama_client(timeout=420) as client:
                         return await client.post(
