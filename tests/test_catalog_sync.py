@@ -215,8 +215,9 @@ check("lidarr client has the refresh helper the catalog sync uses",
 rec_src = (root / "src/routers/recommendations.py").read_text(encoding="utf-8")
 check("single-approve response reports guard-limbo",
       '"limbo": p.status == "limbo"' in rec_src)
+da_src = (root / "src/services/deletion_actions.py").read_text(encoding="utf-8")
 check("bulk has the mass-drift breaker",
-      "drift_hits >= 3" in rec_src and '"task.bulk.drift"' in rec_src)
+      "drift_hits >= 3" in da_src and '"task.bulk.drift"' in da_src)
 dc = (root / "src/services/data_custodian.py").read_text(encoding="utf-8")
 check("nightly catalog-sync task registered (24h, no LLM)",
       '"music_catalog_sync", "SoulSync→Lidarr catalog sync", 24.0' in dc)

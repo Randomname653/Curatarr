@@ -1556,7 +1556,8 @@ note the claim, and no real delete lasts a day.
   follow-up read that tells deleted, refused and unknown (limbo) apart; and
   the single-delete path around it (block re-check, claim, Lidarr freshness
   guard, outcome + resolution-log row) the approve / bulk routes and the
-  limbo reconciler share.
+  limbo reconciler share; and the bulk-delete runner with its
+  one-run-at-a-time guard.
 - `src/services/semantic_search.py`: the library search core, shared by the
   chat's retrieval and `GET /api/library/semantic-search` (Curated search v3
   above).
