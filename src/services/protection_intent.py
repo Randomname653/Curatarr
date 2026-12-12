@@ -27,10 +27,10 @@ logger = logging.getLogger(__name__)
 # Post-LLM guard for the protection detector. If the assistant
 # response is in clear delete-stance, the title is NOT protected this
 # turn — regardless of what the detector LLM concluded from the user
-# message. Real-world failure mode: user writes "halt the deletion on X"
-# as the opener for a stress-test argument; detector latches the bare
-# imperative and emits PROTECT_MEDIA even though the curator answered
-# "Delete it." in the same turn. The detector prompt does carry a
+# message. The case it guards: a user opens a stress-test argument with
+# "halt the deletion on X"; the detector latches the bare imperative and
+# emits PROTECT_MEDIA even though the curator answered "Delete it." in the
+# same turn. The detector prompt does carry a
 # Negotiation-Check rule but the LLM doesn't apply it reliably under
 # strong imperative cues — this list is the deterministic backstop.
 #
@@ -119,15 +119,14 @@ def _user_delete_intent(user_message: str) -> bool:
 # ── PROTECTION INTENT (MODE 2: MEMORY EXTRACTION) ────────────────────────────
 
 # The classifier's action line is "ACTION: PROTECT_MEDIA | TITLE: … |
-# REASON: … | …". A bare split on "|" cut titles that carry one ("Title A
-# | Title B") into a title and a nameless field, so
-# the wrong title was protected: a pipe only separates fields where the next
-# field's label follows. Done without a regex:
-# the first version, whitespace runs on both sides of the pipe plus a
-# lookahead, was quadratic on long runs of spaces (CodeQL
-# py/polynomial-redos; 16,000 spaces took a third of a second). Split on
-# every pipe, then glue a piece that does not open with a label back onto
-# the one before — linear, and every piece keeps its text exactly.
+# REASON: … | …". A bare split on "|" would cut a title that carries one
+# ("Title A | Title B") into a title and a nameless field and protect the
+# wrong title: a pipe only separates fields where the next field's label
+# follows. No regex: whitespace runs on both sides of the pipe plus a
+# lookahead are quadratic on long runs of spaces (CodeQL
+# py/polynomial-redos), and the line is model output. Split on every pipe,
+# then glue a piece that does not open with a label back onto the one
+# before — linear, and every piece keeps its text exactly.
 _ACTION_FIELDS = ("TITLE", "REASON", "RESOLUTION", "CURATOR_STANCE",
                   "OVERRIDE_REASON", "WATCHLIST")
 
@@ -240,10 +239,10 @@ async def handle_protection_intent(
                         curator_stance = ""
 
                     # The downscale flag the curator ANNOUNCES in a discussion
-                    # must be the flag the work list actually shows. Before
-                    # this, discussion keeps wrote verdict=NULL and the
-                    # /downscale list (KEEP_WITH_FLAG only) never saw them —
-                    # "I am flagging X for a downscale" was pure prose.
+                    # must be the flag the work list actually shows: the
+                    # /downscale list reads only KEEP_WITH_FLAG, so a keep
+                    # written with verdict=NULL would make "I am flagging X
+                    # for a downscale" empty prose.
                     # Deterministic: the tech profile decides, never the LLM.
                     bloated = False
                     try:
@@ -325,9 +324,8 @@ async def handle_protection_intent(
                                                title, e)
                         debate = safe_fields_for(db, user_id, "kept", resolution_type, prop, thread_id)
                         # One debate = one history row. The detector fires on EVERY
-                        # turn of a keep-discussion, so a two-turn debate logged the
-                        # same keep twice (Show F: turn 1 "Sentimental/
-                        # Partner", turn 2 "Comfort"). A re-affirmation within 24h
+                        # turn of a keep-discussion, so each turn of the same debate
+                        # would log the keep again. A re-affirmation within 24h
                         # UPDATES the existing row instead — the later turn's
                         # classification is the settled one and should win.
                         recent = (
