@@ -57,6 +57,7 @@ Everything lives in `data/` and `.env`, in plain files:
 | Last.fm's answers (only if you switched it on) | metadata cache | temporary, 50 MB at most (Last.fm's terms) |
 | OpenSubtitles | SQLite | only the figures (words per minute, quiet stretches), never the subtitle file |
 | Pictures for the cards | `data/cache/images/` | up to `IMAGE_CACHE_MAX_MB` (1 GB), oldest first. Deezer pictures are never stored, its terms bar local copies |
+| Uploaded Spotify and Netflix histories | `data/imports/` | kept after the import, so a later version can read them again. A Spotify file keeps only what the import reads, not the account name, IP address or client of each play |
 | Logs | `data/logs/` | rotating, 5 MB × 3. Keys and tokens in URLs and query strings are blanked before a line is written |
 | Backups | `data/backups/` | nightly copies, rotated. Tokens and sessions are blanked in them. The one exception is the copy made right before a switch between Plex and Jellyfin: it keeps them, so you can switch back |
 

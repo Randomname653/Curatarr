@@ -78,6 +78,51 @@ check("a zip member cannot climb out of the import directory", not escaped)
 check("clear removes them", si.clear_pending(TMP) >= 2
       and si.pending_files(TMP) == [])
 
+# ── what a stored export keeps ──────────────────────────────────────────────
+
+# An extended-history entry also names the Spotify account, the IP address
+# and the client of every play. The file stays in imported/ after the import,
+# so only what the importer reads may be written to disk.
+EXPORT = [
+    {"ts": "2024-05-01T20:00:00Z", "username": "marker-account", "platform": "ios",
+     "ms_played": 200_000, "conn_country": "ZZ", "ip_addr": "192.0.2.77",
+     "user_agent_decrypted": "marker-agent", "master_metadata_track_name": "Track A",
+     "master_metadata_album_artist_name": "Artist B",
+     "master_metadata_album_album_name": "Album C", "spotify_track_uri": "spotify:track:a",
+     "episode_name": None, "audiobook_title": None, "reason_start": "clickrow",
+     "reason_end": "trackdone", "shuffle": False, "skipped": None, "offline": False,
+     "offline_timestamp": 1714593600, "incognito_mode": False},
+    {"ts": "2024-05-01T20:05:00Z", "username": "marker-account", "platform": "android",
+     "ms_played": 9_000, "ip_addr": "192.0.2.77", "master_metadata_track_name": "Track D",
+     "master_metadata_album_artist_name": "Artist B", "spotify_track_uri": "spotify:track:d",
+     "reason_end": "fwdbtn", "shuffle": True, "skipped": True},
+    {"ts": "2024-05-01T20:10:00Z", "username": "marker-account", "ip_addr": "192.0.2.77",
+     "episode_name": "A podcast", "ms_played": 900_000},
+]
+raw = json.dumps(EXPORT).encode("utf-8")
+r = si.save_upload("Streaming_History_Audio_2024_5.json", raw, TMP)
+stored_bytes = (TMP / "Streaming_History_Audio_2024_5.json").read_bytes()
+stored = json.loads(stored_bytes)
+check("a stored export keeps no account name, IP address or client string",
+      r["saved"] == ["Streaming_History_Audio_2024_5.json"]
+      and not any(m in stored_bytes for m in (b"marker-account", b"192.0.2.77",
+                                               b"marker-agent", b"conn_country")))
+check("the stored export reads exactly as the upload did",
+      len(stored) == len(EXPORT)
+      and [si._entry(e) for e in stored] == [si._entry(e) for e in EXPORT])
+
+buf = io.BytesIO()
+with zipfile.ZipFile(buf, "w") as zf:
+    zf.writestr("Spotify Extended Streaming History/Streaming_History_Audio_2024_6.json", raw)
+si.save_upload("my_spotify_data.zip", buf.getvalue(), TMP)
+check("a file unpacked from the zip is trimmed the same way",
+      b"192.0.2.77" not in (TMP / "Streaming_History_Audio_2024_6.json").read_bytes())
+
+si.save_upload("Streaming_History_Audio_2024_7.json", b"{not json", TMP)
+check("a file that is not JSON is stored as it came, for the import to report",
+      (TMP / "Streaming_History_Audio_2024_7.json").read_bytes() == b"{not json")
+si.clear_pending(TMP)
+
 # ── the completion rule matches the Plex path ───────────────────────────────
 
 # A bad timestamp is None (the row is skipped and counted), not utcnow():
