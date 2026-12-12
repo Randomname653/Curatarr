@@ -58,17 +58,18 @@ def run(coro):
 
 # ── the *arr listings ──────────────────────────────────────────────────────
 MOVIES = [{"id": 1, "title": "Film A", "hasFile": True, "tmdbId": 900003, "imdbId": "tt0000002",
-           "year": 2001},
+           "year": 2001, "sizeOnDisk": 3 * 1048576},
           {"id": 2, "hasFile": True},
           {"id": 3, "title": "Film I", "hasFile": False}]
 SERIES = [{"id": 10, "title": "Duskwood", "tvdbId": 800001, "tmdbId": 800002, "year": 2019,
-           "seriesType": "standard", "statistics": {"episodeFileCount": 26}},
+           "seriesType": "standard", "statistics": {"episodeFileCount": 26, "sizeOnDisk": 5 * 1048576}},
           {"id": 11, "title": "Anime AW", "tvdbId": 800004, "year": 2008, "seriesType": "anime",
            "genres": ["Anime"], "statistics": {"episodeFileCount": 3}},
           {"id": 12, "title": "Planned", "statistics": None},
           {"id": 13, "title": "Empty", "statistics": {"episodeFileCount": 0}},
           {"id": 14, "title": "No type", "statistics": {"episodeFileCount": 1}}]
-ARTISTS = [{"id": 100, "artistName": "Artist E", "foreignArtistId": "mb-e"},
+ARTISTS = [{"id": 100, "artistName": "Artist E", "foreignArtistId": "mb-e",
+            "statistics": {"sizeOnDisk": "junk"}},
            {"id": 101}]
 
 requests: list = []
@@ -116,28 +117,30 @@ try:
         ("a film with a file", items[0], {
             "plex_rating_key": "radarr:1", "title": "Film A", "series_title": None,
             "media_type": "movie", "tmdb_id": 900003, "tvdb_id": None, "imdb_id": "tt0000002",
-            "year": 2001, "arr_id": 1, "service": "radarr"}),
+            "year": 2001, "arr_id": 1, "service": "radarr", "size_mb": 3.0}),
         ("a film without fields", items[1], {
             "plex_rating_key": "radarr:2", "title": "", "series_title": None,
             "media_type": "movie", "tmdb_id": None, "tvdb_id": None, "imdb_id": None,
-            "year": None, "arr_id": 2, "service": "radarr"}),
-        ("a series", items[2], {
+            "year": None, "arr_id": 2, "service": "radarr", "size_mb": 0.0}),
+        ("a series, its size from the statistics", items[2], {
             "plex_rating_key": "sonarr:10", "title": "Duskwood", "series_title": "Duskwood",
             "media_type": "show", "tmdb_id": 800002, "tvdb_id": 800001, "imdb_id": None,
-            "year": 2019, "arr_id": 10, "service": "sonarr", "sonarr_series_type": "standard"}),
+            "year": 2019, "arr_id": 10, "service": "sonarr", "sonarr_series_type": "standard",
+            "size_mb": 5.0}),
         ("an anime series", items[3], {
             "plex_rating_key": "sonarr:11", "title": "Anime AW", "series_title": "Anime AW",
             "media_type": "anime", "tmdb_id": None, "tvdb_id": 800004, "imdb_id": None,
-            "year": 2008, "arr_id": 11, "service": "sonarr", "sonarr_series_type": "anime"}),
+            "year": 2008, "arr_id": 11, "service": "sonarr", "sonarr_series_type": "anime",
+            "size_mb": 0.0}),
         ("a series without a seriesType", items[4]["sonarr_series_type"], "standard"),
-        ("an artist, with its MusicBrainz id", items[5], {
+        ("an artist with its MusicBrainz id; a size that is no number counts as 0", items[5], {
             "plex_rating_key": "lidarr:100", "title": "Artist E", "series_title": "Artist E",
             "media_type": "music", "tmdb_id": None, "tvdb_id": None, "imdb_id": None,
-            "mbid": "mb-e", "arr_id": 100, "service": "lidarr"}),
+            "mbid": "mb-e", "arr_id": 100, "service": "lidarr", "size_mb": 0.0}),
         ("an artist without fields", items[6], {
             "plex_rating_key": "lidarr:101", "title": "", "series_title": "",
             "media_type": "music", "tmdb_id": None, "tvdb_id": None, "imdb_id": None,
-            "mbid": None, "arr_id": 101, "service": "lidarr"}),
+            "mbid": None, "arr_id": 101, "service": "lidarr", "size_mb": 0.0}),
     ], lambda got: got)
     check("films without a file and series without episodes (null statistics too) are left out",
           [i["plex_rating_key"] for i in items]
@@ -261,6 +264,13 @@ _real_adapter = ms.get_adapter
 _real_index = ei._collect_music_index_items
 adapter = _Adapter()
 ms.get_adapter = lambda *a, **k: adapter
+from src.database.models import LibraryItem  # noqa: E402
+with get_db_session() as db:
+    db.add(LibraryItem(plex_rating_key="/library/metadata/10", media_type="movie", size_mb=4200.0))
+    db.commit()
+check("library sizes by key, in chunks; unknown keys are left out",
+      ei._library_sizes(["/library/metadata/10", "nope"] + [f"k{i}" for i in range(600)])
+      == {"/library/metadata/10": 4200.0})
 try:
     _arrs(radarr=False, sonarr=False, lidarr=True)
     _logs.records.clear()
@@ -270,10 +280,11 @@ try:
                                     ("13", "show", ("series",))], adapter.asked)
     film = next(i for i in got if i["media_type"] == "movie")
     anime = next(i for i in got if i["media_type"] == "anime")
-    check("a library film is one item with its ids",
+    check("a library film is one item with its ids and the size the library walk saw",
           film == {"plex_rating_key": "/library/metadata/10", "title": "T10", "series_title": None,
                    "media_type": "movie", "tmdb_id": 800011, "tvdb_id": 800012,
-                   "imdb_id": "tt0000009", "year": 2005, "source": "library"})
+                   "imdb_id": "tt0000009", "year": 2005, "source": "library", "size_mb": 4200.0})
+    check("a key the library walk never saw: size 0", anime["size_mb"] == 0.0)
     check("a library anime keeps its category and its series title",
           anime["series_title"] == "T13" and anime["plex_rating_key"] == "/library/metadata/13")
     check("one info line with the categories and the counts",
@@ -329,6 +340,23 @@ check("new watched (categories in turn), new library, then refreshes oldest firs
       [i["title"] for i in ei._enrichment_order(items, ts)]
       == ["m1", "f1", "ep", "m2", "m3", "lib f", "lib m", "older", "old"])
 check("no items: no order", ei._enrichment_order([], {}) == [])
+
+
+def _sz(title, cat, mb, source="library"):
+    return dict(_it(title, cat, source), size_mb=mb)
+
+
+items = [_sz("small f", "movie", 700), _sz("w1", "movie", 9000, "watch_history"),
+         _sz("big f", "movie", 60000), _sz("no size f", "movie", None),
+         _sz("mid f", "movie", 4000), _sz("w2", "movie", 10, "watch_history"),
+         _sz("big s", "show", 90000), _sz("small s", "show", 300)]
+check("watched first in their own order (size does not count), then the unwatched biggest "
+      "first, the categories still in turn",
+      [i["title"] for i in ei._enrichment_order(items, {})]
+      == ["w1", "w2", "big s", "big f", "mid f", "small s", "small f", "no size f"])
+ts = {("big f", "movie"): datetime(2026, 1, 1), ("small f", "movie"): datetime(2025, 1, 1)}
+check("refreshes stay oldest first whatever their size",
+      [i["title"] for i in ei._enrichment_order(items, ts)][-2:] == ["small f", "big f"])
 
 check("the rotation slice is ten items", ei._BATCH_SIZE == 10)
 by_cat = {"music": [f"m{i}" for i in range(23)], "movie": ["f0", "f1"], "show": [],
