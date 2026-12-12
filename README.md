@@ -375,7 +375,7 @@ Any Ollama model can be swapped in, see
 **Docker (NAS, server)**
 
 ```bash
-mkdir -p /srv/curatarr && sudo chown 568:568 /srv/curatarr
+mkdir -p /srv/curatarr
 docker run -d --name curatarr --restart unless-stopped \
   -p 8000:8000 -v /srv/curatarr:/app/data -e TZ=Europe/Berlin \
   -e OLLAMA_ENDPOINT=http://192.168.1.50:11434 \
@@ -390,10 +390,13 @@ looks for Ollama on your network. It looks for Jellyfin and your arr apps
 there too; your Plex servers come from your plex.tv account.
 
 Everything lives in that one volume: database, vector store, logs, backups
-and the `.env` with all your tokens. The container runs as uid 568
-(TrueNAS SCALE's *apps* user), so that user has to own the folder. For
-compose or a TrueNAS custom app there is
-[`deploy/docker-compose.yml`](deploy/docker-compose.yml). Lending a gaming
+and the `.env` with all your tokens. The app runs as `PUID`:`PGID`,
+568:568 by default (TrueNAS SCALE's *apps* user); at start the container
+hands the folder to that user. Want another owner? Add `-e PUID=1000 -e
+PGID=1000`. For compose or a TrueNAS custom app there is
+[`deploy/docker-compose.yml`](deploy/docker-compose.yml), for Unraid the
+template [`deploy/unraid/curatarr.xml`](deploy/unraid/curatarr.xml)
+(PUID 99, PGID 100). Lending a gaming
 PC's GPU to the NAS is explained in
 [Running on a NAS](docs/NAS.md) and [the NAS move](docs/NAS_MOVE.md).
 

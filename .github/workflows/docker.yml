@@ -62,7 +62,11 @@ jobs:
           done
           docker logs curatarr | tail -n 40
           test "$code" = "200"
-          test "$(docker exec curatarr id -u)" = "568"
+          # the app process (PID 1 after the entrypoint's exec), not docker
+          # exec's own user: the image starts as root only for the entrypoint
+          test "$(docker exec curatarr awk '/^Uid:/{print $2}' /proc/1/status)" = "568"
+          test "$(docker exec curatarr awk '/^Gid:/{print $2}' /proc/1/status)" = "568"
+          test "$(docker exec curatarr stat -c %u:%g /app/data)" = "568:568"
           test "$(docker exec curatarr printenv CURATARR_ENV_FILE)" = "/app/data/.env"
           test "$(docker exec curatarr printenv CURATARR_BUILD_SHA)" = "$GITHUB_SHA"
           case "$GITHUB_REF" in
@@ -76,6 +80,26 @@ jobs:
           docker exec curatarr python -c "from zoneinfo import ZoneInfo; ZoneInfo('Europe/Berlin'); ZoneInfo('America/New_York')"
           code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/setup/status)
           echo "setup status: $code"; test "$code" = "200"
+          # Unraid's ids on a host directory that belongs to someone else:
+          # the entrypoint hands it over and the app runs as 99:100.
+          mkdir -p "$RUNNER_TEMP/unraid" && sudo chown 1234:1234 "$RUNNER_TEMP/unraid"
+          docker run -d --name curatarr-unraid -e PUID=99 -e PGID=100 \
+            -v "$RUNNER_TEMP/unraid:/app/data" -p 8001:8000 curatarr:ci
+          for i in $(seq 1 45); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8001/ || true)
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+          docker logs curatarr-unraid | tail -n 20
+          test "$code" = "200"
+          test "$(docker exec curatarr-unraid awk '/^Uid:/{print $2}' /proc/1/status)" = "99"
+          test "$(stat -c %u:%g "$RUNNER_TEMP/unraid")" = "99:100"
+          test -z "$(sudo find "$RUNNER_TEMP/unraid" ! -user 99)"
+          # PUID=0 is refused: the app never runs as root
+          ! docker run --rm -e PUID=0 curatarr:ci true
+          # --user skips the hand-over and still starts
+          test "$(docker run --rm --user 1000:1000 curatarr:ci id -u)" = "1000"
+          docker rm -f curatarr-unraid
 
       - name: Release tag matches the code's version
         if: startsWith(github.ref, 'refs/tags/v')

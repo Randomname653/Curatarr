@@ -246,8 +246,19 @@ the evidence.
 
 ## The container and a second machine
 
-**The container** runs as a non-root user (uid 568) on a digest-pinned
-Python base and installs only the hash-checked lock. Everything it writes,
+**The container** runs the app as a non-root user on a digest-pinned
+Python base and installs only the hash-checked lock. The user is
+`PUID`:`PGID`, 568:568 by default (TrueNAS SCALE's *apps* user). The image
+itself starts as root, for one reason: Unraid and similar hosts hand out
+their appdata folders to their own ids (99:100 on Unraid) and expect the
+container to take that folder over, the way the linuxserver.io images do.
+So a short entrypoint (`deploy/docker-entrypoint.sh`) chowns only the files
+in `/app/data` that are not yet `PUID`:`PGID`'s, then drops to that user
+with `setpriv` (no supplementary groups, no inheritable capabilities)
+before the app starts. It refuses `PUID=0`. Started with `--user`, the
+entrypoint skips all of this and runs the app as that user. What still
+runs as root: the entrypoint itself, the image's health check, and
+anything you start with `docker exec` (add `-u 568` there). Everything it writes,
 including `.env` with every key, lives in the one `/app/data` volume, so
 protect that dataset like `.env` itself.
 

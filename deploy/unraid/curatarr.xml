@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>curatarr</Name>
+  <Repository>ghcr.io/randomname653/curatarr:latest</Repository>
+  <Registry>https://github.com/Randomname653/Curatarr/pkgs/container/curatarr</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Randomname653/Curatarr/issues</Support>
+  <Project>https://github.com/Randomname653/Curatarr</Project>
+  <Overview>Curatarr is a self-hosted AI curator for Plex or Jellyfin and the arr stack. It learns the household's taste from the watch history, recommends from the library and beyond, and proposes what to delete through Radarr and Sonarr (and Lidarr, if you use it). It needs an Ollama server, on this machine or another one on the LAN.</Overview>
+  <Category>MediaApp:Video MediaApp:Music Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8000]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/Randomname653/Curatarr/main/deploy/unraid/curatarr.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/Randomname653/Curatarr/main/assets/brand/curatarr-app-icon.png</Icon>
+  <ExtraParams>--stop-timeout 30</ExtraParams>
+  <Config Name="Web UI port" Target="8000" Default="8000" Mode="tcp" Description="The port the web interface answers on." Type="Port" Display="always" Required="true" Mask="false">8000</Config>
+  <Config Name="Data" Target="/app/data" Default="/mnt/user/appdata/curatarr" Mode="rw" Description="Database, ChromaDB, logs, caches, backups and the .env with every token. Treat it like a password file." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/curatarr</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="The user the app runs as. 99 is Unraid's nobody, the owner of appdata." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="The group the app runs as. 100 is Unraid's users." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="Time zone" Target="TZ" Default="Etc/UTC" Mode="" Description="Your time zone, for example Europe/Berlin." Type="Variable" Display="always" Required="false" Mask="false">Etc/UTC</Config>
+  <Config Name="Ollama endpoint" Target="OLLAMA_ENDPOINT" Default="" Mode="" Description="Optional. The machine that runs Ollama, for example http://192.168.1.50:11434. Inside the container localhost is the container itself. Left empty, the setup wizard looks for one on the LAN." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+</Container>
