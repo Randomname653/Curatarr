@@ -113,23 +113,34 @@ def _ruby_diamond(img, target=_DIAMOND):
     return img
 
 
-def _brand_icon(size: int = 64, working: bool = False):
+def _grey(img):
+    """The mark in grey, its alpha kept: the node is paused."""
+    from PIL import Image
+    alpha = img.getchannel("A")
+    grey = img.convert("L").convert("RGBA")
+    grey.putalpha(alpha)
+    return grey
+
+
+def _brand_icon(size: int = 64, working: bool = False, paused: bool = False):
     """The Curatarr mark (assets/brand/curatarr-mark.png, or the classic one
     when the tray menu says so) as a PIL image; ``working``: its diamond in
-    ruby. A missing file falls back to a flat amber (or ruby) disc, so the
-    tray still starts."""
+    ruby; ``paused``: all grey ("Stop working"). A missing file falls back to
+    a flat amber (ruby, grey) disc, so the tray still starts."""
     from PIL import Image, ImageDraw
 
     src = ROOT / "assets" / "brand" / ("curatarr-mark-classic.png" if _classic_icon()
                                        else "curatarr-mark.png")
     try:
         img = Image.open(src).convert("RGBA").resize((size, size), Image.LANCZOS)
+        if paused:
+            return _grey(img)
         return (_ruby_diamond(img, _SPARK if _classic_icon() else _DIAMOND)
                 if working else img)
     except OSError:
         img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-        ImageDraw.Draw(img).ellipse([2, 2, size - 3, size - 3],
-                                    fill=(*(_RUBY if working else _AMBER), 255))
+        fill = (128, 128, 128) if paused else (_RUBY if working else _AMBER)
+        ImageDraw.Draw(img).ellipse([2, 2, size - 3, size - 3], fill=(*fill, 255))
         return img
 
 
@@ -445,6 +456,57 @@ def _update_items(restart):
             pystray.MenuItem(_tr("tray.update_now"), _apply)]
 
 
+# The tray's "Stop working" choices: minutes, then the two open-ended kinds.
+PAUSE_MINUTES = (15, 30, 60, 120, 240)
+
+
+def _pause_label(kind) -> str:
+    from src.pc_agent import PAUSE_RESTART, PAUSE_RESUME
+    if kind == PAUSE_RESTART:
+        return _tr("tray.pause_restart")
+    if kind == PAUSE_RESUME:
+        return _tr("tray.pause_resume")
+    if kind == 60:
+        return _tr("tray.pause_one_hour")
+    return _tr("tray.pause_hours", n=kind // 60) if kind > 60 else _tr("tray.pause_minutes", n=kind)
+
+
+def _pause_items(agent, on_change):
+    """"Stop working" (a submenu: how long) and "Resume working". The node
+    takes no work while paused; Curatarr unloads its models from the card.
+    ``on_change()`` redraws the icon at once."""
+    import pystray
+    from src.pc_agent import PAUSE_RESTART, PAUSE_RESUME
+
+    def _choose(kind):
+        def run(_icon, _item):
+            agent.pause(kind)
+            on_change()
+        return run
+
+    def _resume(_icon, _item):
+        agent.resume()
+        on_change()
+
+    def _is(kind):
+        return lambda _item: (agent.paused() or {}).get("kind") == kind
+
+    choices = [*PAUSE_MINUTES, PAUSE_RESTART, PAUSE_RESUME]
+    return [pystray.MenuItem(_tr("tray.stop_working"), pystray.Menu(
+                *(pystray.MenuItem(_pause_label(k), _choose(k), checked=_is(k), radio=True)
+                  for k in choices))),
+            pystray.MenuItem(_tr("tray.resume_working"), _resume,
+                             enabled=lambda _item: agent.paused() is not None)]
+
+
+def _paused_title(pause: dict) -> str:
+    if pause.get("until"):
+        import time as _time
+        return _tr("tray.agent_paused_until",
+                   time=_time.strftime("%H:%M", _time.localtime(pause["until"])))
+    return _tr("tray.agent_paused")
+
+
 def _reexec() -> None:
     logger.info("Restarting tray launcher (re-exec).")
     subprocess.Popen([_pythonw(), str(ROOT / "curatarr_tray.pyw")],
@@ -494,6 +556,8 @@ def _agent_only(settings, mutex) -> None:
                              default=True, enabled=bool(nas)),
             pystray.MenuItem(_tr("tray.open_logs"), lambda: os.startfile(LOG_DIR)),
             pystray.Menu.SEPARATOR,
+            *_pause_items(agent, lambda: redraw.set()),
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem(_tr("tray.autostart"), _toggle_autostart,
                              checked=_autostart_enabled),
             pystray.MenuItem(_tr("tray.classic_icon"), _toggle_classic_icon, checked=_classic_icon),
@@ -503,22 +567,30 @@ def _agent_only(settings, mutex) -> None:
         ),
     )
     # The diamond turns ruby while Curatarr works on this card (the agent
-    # hears it with each poll), as the web logo does; checked once a second,
-    # and a switch to the classic icon is followed too.
+    # hears it with each poll), as the web logo does; the whole mark turns
+    # grey while paused. Checked once a second (at once after a menu
+    # choice), and a switch to the classic icon is followed too.
     def _watch_working():
         shown = None
-        while not done.wait(1.0):
-            want = (agent.working(), _classic_icon())
+        while not done.is_set():
+            redraw.wait(1.0)
+            redraw.clear()
+            pause = agent.paused()
+            want = (agent.working() and pause is None, _classic_icon(), pause and pause.get("until"),
+                    pause is not None)
             if want == shown:
                 continue
             try:
-                icon.icon = _brand_icon(64, working=want[0])
-                icon.title = _tr("tray.agent_working" if want[0] else "tray.agent_title")
+                icon.icon = _brand_icon(64, working=want[0], paused=want[3])
+                icon.title = (_paused_title(pause) if pause is not None
+                              else _tr("tray.agent_working" if want[0] else "tray.agent_title"))
+                icon.update_menu()
                 shown = want
             except Exception as e:  # noqa: BLE001 - a colour; the agent keeps reporting
                 logger.debug("tray icon not updated: %s", e)
 
     done = threading.Event()
+    redraw = threading.Event()
     threading.Thread(target=_watch_working, name="curatarr-tray-working", daemon=True).start()
     # The session hook joins a "server" before Windows may end the session;
     # there is none here, so a thread that has already finished.

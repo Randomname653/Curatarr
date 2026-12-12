@@ -253,7 +253,8 @@ async def job_game_watcher():
             if unloaded:
                 logger.info("[game watcher] PC %s — evicted from its VRAM: %s",
                             f"busy ({pc_host.status().get('busy_reason')})" if pc_host.busy()
-                            else "outside its working hours", ", ".join(unloaded))
+                            else ("paused from its tray" if pc_host.paused()
+                                  else "outside its working hours"), ", ".join(unloaded))
         except Exception as e:
             logger.warning("[game watcher] PC VRAM eviction failed: %s", e)
     # The lane is a switch, so it gets watched like the game flag: one

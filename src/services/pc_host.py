@@ -26,7 +26,7 @@ MISSES_DOWN = 2
 TIMEOUT_S = 3.0
 
 _state: dict = {"available": False, "draining": False, "misses": 0, "busy": False,
-                "off_hours": False,
+                "off_hours": False, "paused": False, "paused_until": None,
                 "busy_reason": "", "snapshot": None, "seen_at": 0.0, "changed_at": 0.0,
                 "generation": 0,
                 "reason": "never polled"}
@@ -59,8 +59,20 @@ def busy() -> bool:
 
 
 def off_hours() -> bool:
-    """Outside the node's working hours (services/node_schedule)."""
+    """Outside the node's working hours (services/node_schedule), or paused
+    from its tray ("Stop working")."""
     return bool(_state["off_hours"])
+
+
+def paused() -> bool:
+    """The node's tray says "Stop working" (its last report)."""
+    return bool(_state["paused"])
+
+
+def apply_hours(allowed: bool) -> None:
+    """The working-hours verdict plus the tray's pause: either one keeps
+    work off the card."""
+    set_off_hours(_state["paused"] or not allowed)
 
 
 def _taking_work() -> bool:
@@ -94,8 +106,9 @@ def set_off_hours(value: bool) -> None:
     moves on, services/pc_guard)."""
     was = _taking_work()
     if bool(value) != _state["off_hours"]:
-        logger.info("[node] %s %s", node_name(), "outside its working hours - no work for its card"
-                    if value else "inside its working hours again")
+        logger.info("[node] %s %s", node_name(),
+                    ("paused from its tray" if _state["paused"] else "outside its working hours")
+                    + " - no work for its card" if value else "taking work again")
     _state["off_hours"] = bool(value)
     _note_lost(was)
 
@@ -289,7 +302,8 @@ async def _note_ram(report: dict) -> None:
 
 def status() -> dict:
     """For the UI and the logs: available / draining / since when / why."""
-    return {k: _state[k] for k in ("available", "draining", "busy", "busy_reason", "off_hours", "seen_at",
+    return {k: _state[k] for k in ("available", "draining", "busy", "busy_reason", "off_hours",
+                                   "paused", "paused_until", "seen_at",
                                    "changed_at", "reason")} | {"last_free": last_free()} | {
         "configured": configured(), "build": build(), "name": node_name(),
         "name_custom": _names["custom"], "name_reported": _names["reported"]}
@@ -341,6 +355,9 @@ def record(report: Optional[dict], error: str = "") -> None:
             _set(False, "shutting down", draining=True)
             return
         _state["snapshot"] = report
+        until = report.get("paused_until")
+        _state.update(paused=bool(report.get("paused")),
+                      paused_until=until if isinstance(until, (int, float)) else None)
         _note_reported(report)
         _set(True, "agent answered")
         return
@@ -400,7 +417,7 @@ async def poll_once(fetch=None) -> None:
     # window that closes takes the node out within seconds, like a game.
     from src.services import node_schedule
     try:
-        set_off_hours(not await asyncio.to_thread(node_schedule.allowed))
+        apply_hours(await asyncio.to_thread(node_schedule.allowed))
     except Exception as e:  # noqa: BLE001 - the last verdict stands until the next poll
         logger.warning("[node] %s working-hours check failed: %s", node_name(), e)
     # Same code, same bakes (services/node_match): re-checked here, so the

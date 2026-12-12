@@ -92,7 +92,7 @@ def _apply_hours() -> None:
     from src.services import node_schedule
     from src.services.ollama_hosts import split
     if split() and pc_host.available():
-        pc_host.set_off_hours(not node_schedule.allowed())
+        pc_host.apply_hours(node_schedule.allowed())
 
 
 @router.put("/pc/schedule")
