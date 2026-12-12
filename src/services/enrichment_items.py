@@ -18,6 +18,14 @@ from src.services.http_client import tls_context
 logger = logging.getLogger(__name__)
 
 
+def _mb(size_bytes) -> float:
+    """An *arr ``sizeOnDisk`` in MB; 0 when missing or not a number."""
+    try:
+        return max(0.0, float(size_bytes or 0)) / 1048576
+    except (TypeError, ValueError):
+        return 0.0
+
+
 # _collect_arr_items' listing parsers. A full listing is 15-30 MB of JSON;
 # parsed AND reduced to the item rows in a worker thread. They append to the
 # caller's (coroutine-local) list, so a bad entry mid-list keeps the rows
@@ -37,6 +45,7 @@ def _collect_radarr_rows(body: bytes, items: list) -> None:
             "year": m.get("year"),          # disambiguate same-name films
             "arr_id": m["id"],
             "service": "radarr",
+            "size_mb": _mb(m.get("sizeOnDisk")),
         })
 
 
@@ -66,6 +75,7 @@ def _collect_sonarr_rows(body: bytes, categories: list, items: list) -> None:
             "arr_id": s["id"],
             "service": "sonarr",
             "sonarr_series_type": series_type,
+            "size_mb": _mb((s.get("statistics") or {}).get("sizeOnDisk")),
         })
 
 
@@ -86,6 +96,7 @@ def _collect_lidarr_rows(body: bytes, items: list) -> None:
             "mbid": a.get("foreignArtistId"),
             "arr_id": a["id"],
             "service": "lidarr",
+            "size_mb": _mb((a.get("statistics") or {}).get("sizeOnDisk")),
         })
 
 
@@ -165,6 +176,19 @@ def _library_sections(cats: list) -> list:
                 for c in db.query(LibraryConfig).filter(LibraryConfig.media_category.in_(cats)).all()]
 
 
+def _library_sizes(keys: list) -> dict:
+    """Plex key -> size in MB as the library walk last saw it (LibraryItem)."""
+    from src.database.models import LibraryItem
+    out: dict = {}
+    with get_db_session() as db:
+        for i in range(0, len(keys), 500):
+            chunk = [str(k) for k in keys[i:i + 500]]
+            for key, mb in (db.query(LibraryItem.plex_rating_key, LibraryItem.size_mb)
+                            .filter(LibraryItem.plex_rating_key.in_(chunk)).all()):
+                out[key] = float(mb or 0)
+    return out
+
+
 def _collect_music_index_items() -> list:
     """The media server's music index as enrichment items, when Lidarr is
     not set up. Without this only artists someone had played got a
@@ -238,6 +262,14 @@ async def _collect_library_items(categories: list) -> list:
                 })
     except Exception as e:  # noqa: BLE001 - the watched titles still run
         logger.warning("Library collect failed: %s", e)
+    if items:
+        try:
+            sizes = await run_read(_library_sizes, [it["plex_rating_key"] for it in items])
+        except Exception as e:  # noqa: BLE001 - sizes only order the run; without them it still runs
+            logger.warning("Library sizes unreadable, unwatched titles keep the walk order: %s", e)
+            sizes = {}
+        for it in items:
+            it["size_mb"] = sizes.get(str(it["plex_rating_key"]), 0.0)
     logger.info("Library collect (%s): %d items, %d music index artists",
                 ", ".join(cats), len(items), len(music))
     return items + music
@@ -252,13 +284,21 @@ def _enrichment_order(items: list, enriched_at: dict) -> list:
     3. the categories in turn: the k-th film next to the k-th artist. The
        cut comes after the turn-taking: before it, a library with thousands
        of listened artists would fill all 2,000 places with music and not
-       one film would be in the first run.
+       one film would be in the first run;
+    4. among the unwatched, the biggest files first: the first deletion
+       verdict is about what takes the most space, and the taste it needs
+       comes from the watched titles of step 2 (measured on a real library:
+       the top-50 candidates only settle once nearly every watched title
+       is in, so there is no smaller "core" to stop at).
 
     Refreshes keep oldest-first. ``enriched_at`` maps (title, category) to
     the last enrichment time."""
     rank: dict = {}
     keyed = []
-    for it in items:
+    # Stable: watched titles keep their order, the rest goes biggest first.
+    by_size = sorted(items, key=lambda it: 0.0 if it.get("source") == "watch_history"
+                     else -float(it.get("size_mb") or 0))
+    for it in by_size:
         key = ((it.get("series_title") or it["title"]), it["media_type"])
         ts = enriched_at.get(key)
         watched = 0 if it.get("source") == "watch_history" else 1
