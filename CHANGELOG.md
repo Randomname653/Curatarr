@@ -50,6 +50,8 @@ Condensed release history, newest first.
 - Move the deletion-comment and recommendation-feedback analysers into protection_intent (#35).
 - **Fixed:** after condensing learned principles, the report says which rules said the same thing
   and which one replaced them (#36).
+- **New:** the first enrichment run takes the biggest unwatched files first, so the first deletion
+  suggestions come sooner (#37).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
