@@ -73,6 +73,7 @@ Condensed release history, newest first.
 - Fixed: the chat counts its prompt with the model's own tokenizer, trims an over-long first message
   too, says when it is still waiting on the model, and no longer shows the data blocks' marker lines
   (#46).
+- Extract poster and Deezer art fetching from the recommendations router (#49).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
