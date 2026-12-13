@@ -659,7 +659,9 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
                 noun = "films" if category == "movie" else "series"
                 owner_line += f"; since then the owner played {seen} other {noun}"
                 if isinstance(la, dict) and la.get("n"):
-                    owner_line += f" ({round(100 * seen / la['n'])}% of the {la['n']} in this library)"
+                    pct = 100 * seen / la["n"]
+                    share = f"{round(pct)}%" if pct >= 1 or not seen else "under 1%"
+                    owner_line += f" ({share} of the {la['n']} in this library)"
     if ow and (ow.get("episodes") or 0) >= 2 and category in ("show", "anime"):
         # the SIGNALS behind the count: in order vs scattered, stop point,
         # abandon position, entry-loop rewatches, binge vs slow drip
