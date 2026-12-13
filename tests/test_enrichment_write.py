@@ -181,6 +181,10 @@ check("not-found reconcile → not counted, counter unchanged",
 check("rollback undoes one attempt and clears the retry",
       ew._rollback_attempts(["radarr:40", None, "", "radarr:none"]) == 1
       and status("radarr:40")["attempt_count"] == 0 and status("radarr:40")["next_retry_at"] is None)
+# the same unknown title aborting the category again keeps its attempt
+run(ew._write_enrichment_db(nf_item, dict(sentinel), "movie", fresh_attempt=True))
+check("a second abort over the same key keeps the attempt counted",
+      ew._rollback_attempts(["radarr:40"]) == 0 and status("radarr:40")["attempt_count"] == 1)
 run(ew._write_enrichment_db(nf_item, {"source": "tmdb+llm"}, "movie", fresh_attempt=True))
 check("a later polish resets the counter", status("radarr:40")["attempt_count"] == 0
       and status("radarr:40")["next_retry_at"] is None)
