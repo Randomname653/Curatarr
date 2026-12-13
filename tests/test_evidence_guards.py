@@ -242,28 +242,10 @@ check("fetch_significance accepts the work's other names",
 # -- the article resolved by identity, not by name --------------------------
 # Wikidata's sitelink turns the IMDb id into the exact article title, which is
 # what finds articles titled like "Film B (2024 film)" or "Show C (TV series)"
-# — names no lookup can guess. For titles the name path stamped empty, the
-# English article is mostly reachable this way, so the fix for "we only use
-# English Wikipedia" is identity, not language.
-
-_me2 = (Path(__file__).resolve().parents[1]
-        / "src/services/media_enricher.py").read_text(encoding="utf-8")
-_wd = (Path(__file__).resolve().parents[1]
-       / "src/services/wikidata.py").read_text(encoding="utf-8")
-check("a sitelink resolver exists with the module's tri-state contract",
-      "async def resolve_enwiki_article" in _wd
-      and "return None" in _wd.split("async def resolve_enwiki_article")[1][:2400])
-check("the entity's claim is verified, not trusted from search",
-      'if imdb_id not in claimed:' in _wd)
-check("an all-zero placeholder id joins nothing — tt0000000 exists ON "
-      "Wikidata, attached to a real film",
-      'if not digits.strip("0"):' in _wd)
-check("significance tries the id join before any name",
-      "resolve_enwiki_article" in _wc.split("def fetch_significance")[1]
-                                     .split("for name in names")[0])
-check("...and a resolved article skips the name guards on purpose — "
-      "identity came from the id",
-      "resolve_enwiki_article(imdb_id)" in _wc)
+# — names no lookup can guess. The join and its guards (the claim verified,
+# the all-zero placeholder id, the tri-state) are checked on the running code
+# in test_wikidata_sitelink.py; that significance reads the id's article
+# first and without the name guards, in test_wikipedia_client.py.
 
 # -- the transient-as-permanent family, hunted across the codebase ----------
 # After reception and OMDb, an audit found four more instances of the same

@@ -267,6 +267,38 @@ site(pages={"Anime AA (TV series)": "Anime AA is an anime television series. " *
      search={"Romanised AA anime": ["Anime AA (TV series)"]})
 check("...and without that name it is a stranger",
       asyncio.run(wc.fetch_significance("Romanised AA", "anime")) == "")
+
+# The IMDb id names the Wikidata entity and the entity names its article:
+# that article is read before any name, and no name guard applies to it.
+STUB = "Title KX was made in a harbour town. " * 3 + GOOD
+site(pages={"Title KX": film("Title KX"), "Title KX (2024 film)": STUB},
+     by_id="Title KX (2024 film)")
+posted.clear()
+check("the article the IMDb id names is read first, and no name is looked up",
+      asyncio.run(wc.fetch_significance("Title KX", "movie", imdb_id="tt0900002")) == GOOD
+      and _Site.asked == ["Title KX (2024 film)"], _Site.asked)
+check("...and it is taken although its opening would fail the name guards",
+      120 < len(STUB) < 300 and "film" not in STUB.lower()
+      and posted and "harbour town" in posted[0]["messages"][0]["content"])
+site(pages={"Title KX": film("Title KX")})
+check("an id Wikidata has no article for falls back to the names",
+      asyncio.run(wc.fetch_significance("Title KX", "movie", imdb_id="tt0900003")) == GOOD
+      and _Site.asked == ["Title KX"], _Site.asked)
+
+
+async def _wikidata_down(imdb_id, **k):
+    return None
+
+site(pages={"Title KX": film("Title KX")})
+wikidata.resolve_enwiki_article = _wikidata_down
+check("...and so does one Wikidata could not answer for",
+      asyncio.run(wc.fetch_significance("Title KX", "movie", imdb_id="tt0900004")) == GOOD
+      and _Site.asked == ["Title KX"], _Site.asked)
+site(pages={"Title KY (film)": film("Title KY")}, first={"Title KY (film)": [503, 503, 503]},
+     by_id="Title KY (film)")
+check("the id's article whose text never comes is transient, not a fall back to the names",
+      asyncio.run(wc.fetch_significance("Title KY", "movie", imdb_id="tt0900005")) is None
+      and "Title KY" not in _Site.asked, _Site.asked)
 wc.asyncio = asyncio
 
 check.done()
