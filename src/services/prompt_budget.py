@@ -185,10 +185,8 @@ def fit_chat(build_system, history: list[dict], user_text: str, budget_tokens: i
         msgs = [system, *history, {"role": "user", "content": user_text}]
         fitted, dropped = fit_messages(msgs, budget_tokens, count)
         if last is None:
-            # A first turn has no answer to keep, but its system text can
-            # still be over: shed background until it fits. It used to go
-            # out as it was, and Ollama cuts an over-long prompt at the
-            # front - the rules.
+            # No answer to keep, but the system text can still be over:
+            # shed background until it fits (Ollama cuts the front).
             if sum(count(m.get("content") or "") + 4 for m in fitted) <= budget_tokens:
                 return fitted, dropped, tuple(shed)
             continue

@@ -2616,9 +2616,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 # VISIBLE so any truncation names its cause.
                 # History was already fitted when the messages were built; what
                 # is left over budget here is the system prompt itself.
-                # Counted with the model's own vocabulary, as fit_chat did: the
-                # 3.2-chars estimate read a 4.3-chars-per-token prompt as a
-                # third bigger and warned on turns that fit.
+                # Counted with the model's own vocabulary, as fit_chat did.
                 from src.services.prompt_budget import est_tokens
                 _counted = _count is not None
                 _tok = _count or est_tokens
@@ -2819,9 +2817,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                               if _owner else _say("chat.error.unreachable"))
 
             except httpx.ReadTimeout:
-                # Ollama took the request and then said nothing for the whole
-                # read timeout - it was busy elsewhere or stuck. Say that,
-                # not "could not finish": nothing had started.
+                # Ollama took the request and then sent nothing: busy or stuck.
                 logger.error("[chat] Ollama at %s sent nothing for %d s (%d chars "
                              "received)", _url, _CHAT_READ_TIMEOUT_S, len(full_response))
                 error_text = (_say("chat.error.silent", minutes=_CHAT_READ_TIMEOUT_S // 60)
