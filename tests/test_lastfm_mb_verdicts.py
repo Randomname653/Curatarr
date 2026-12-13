@@ -192,6 +192,49 @@ async def mb_busy(client, url, params):
 mm._mb_request = mb_busy
 got = asyncio.run(mm.fetch_musicbrainz_artist("Artist DN"))
 check("a busy MusicBrainz is still no verdict", got is TRANSIENT, got)
+
+
+def counted(answer):
+    """A fake MusicBrainz that logs each ask; ``answer`` is a status code,
+    a (status, json) pair or an exception."""
+    async def fake(client, url, params):
+        mb_asked.append(url)
+        if isinstance(answer, Exception):
+            raise answer
+        status, body = answer if isinstance(answer, tuple) else (answer, {})
+        return httpx.Response(status, json=body)
+    return fake
+
+
+def asked_twice(fn, *args):
+    """The two results of asking twice, and how often MusicBrainz was asked."""
+    mb_asked.clear()
+    return asyncio.run(fn(*args)), asyncio.run(fn(*args)), len(mb_asked)
+
+
+mm._mb_request = counted(503)
+check("... and nothing is cached: the name search is asked again",
+      asked_twice(mm.fetch_musicbrainz_artist, "Artist DP") == (TRANSIENT, TRANSIENT, 2))
+
+# The MBID -> Deezer link is kept 60 days, so only a definitive answer is.
+mm._mb_request = counted(503)
+check("Deezer link: a busy MusicBrainz is None and not kept",
+      asked_twice(mm.fetch_deezer_id_via_mbid, "00000000-0000-4000-8000-00000000abd1")
+      == (None, None, 2))
+mm._mb_request = counted(httpx.ConnectError("down"))
+check("Deezer link: a request that raised is None and not kept",
+      asked_twice(mm.fetch_deezer_id_via_mbid, "00000000-0000-4000-8000-00000000abd2")
+      == (None, None, 2))
+mm._mb_request = counted((200, {"relations": [
+    {"url": {"resource": "https://www.deezer.com/en/album/77"}},
+    {"url": {"resource": "https://www.deezer.com/en/artist/4242"}}]}))
+check("Deezer link: an artist link is read and kept",
+      asked_twice(mm.fetch_deezer_id_via_mbid, "00000000-0000-4000-8000-00000000abd3")
+      == ("4242", "4242", 1))
+mm._mb_request = counted((200, {"relations": []}))
+check("Deezer link: no link on an answered MBID is None, kept",
+      asked_twice(mm.fetch_deezer_id_via_mbid, "00000000-0000-4000-8000-00000000abd4")
+      == (None, None, 1))
 mm._mb_request = real_req
 
 check.done()

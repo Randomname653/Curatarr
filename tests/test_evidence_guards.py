@@ -283,13 +283,11 @@ check("franchise: stamps carry the logic version",
 check("franchise: checked-but-empty docs from the stamped era are re-offered",
       'raw.get("relations_v")' in _rc2)
 
-_sn = (Path(__file__).resolve().parents[1]
-       / "src/services/studio_notes.py").read_text(encoding="utf-8")
-check("studio/director notes: Wikipedia silence is not \"no article\"",
-      _sn.count('return "" if answered and not broken else None') == 2)
-check("studio/director notes: a busy condenser is not \"NONE\"",
-      _sn.count("return None    # transient") >= 2
-      and 'return ""      # definitive' in _sn)
+# That studio/director notes, the MusicBrainz name search, the Deezer link
+# and the memory extractor keep a silent upstream or a failed model run out
+# of their caches and cursors is checked on the running code in
+# test_studio_notes_transient.py, test_lastfm_mb_verdicts.py and
+# test_memory_extraction.py.
 
 from src.services.studio_notes import _norm as _sn_norm
 check("romanisation variants are one person",
@@ -297,22 +295,6 @@ check("romanisation variants are one person",
       and _sn_norm("Kentarō Mori") == _sn_norm("Kentarou Mori"))
 check("...different people stay different",
       _sn_norm("Hajime Okada") != _sn_norm("Hajime Okuda"))
-
-_mm = (Path(__file__).resolve().parents[1]
-       / "src/services/music_metadata.py").read_text(encoding="utf-8")
-check("Last.fm: a non-200 is never negative-cached",
-      "not \"no such artist\"" in _mm)
-check("Deezer resolver: only a definitive MB answer is cached",
-      "do not freeze a hiccup for 60 days" in _mm
-      and "transient — MB throttled or down" in _mm)
-
-_em = (Path(__file__).resolve().parents[1]
-       / "src/services/memory_extraction.py").read_text(encoding="utf-8")
-check("memory extraction reports failure instead of returning quietly",
-      _em.count("return False") >= 3)
-check("...and the cursor only advances past a window the model processed",
-      "if not ok:" in _em
-      and 'spec("task.memx.failed")' in _em)
 
 # -- the idle-evict timer dies WITH the app ---------------------------------
 # Stopping the app inside the 10-60s idle window tore the loop down under a
