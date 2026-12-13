@@ -24,7 +24,8 @@ from src.config import settings
 from src.services.ollama_hosts import host_for
 from src.services import judge_record
 from src.services.pc_guard import ollama_client
-from src.services.llm_utils import clean_llm_text, strip_think_tags, curator_options, CURATOR_KEEP_ALIVE, seasonal_context
+from src.services.llm_utils import (clean_llm_text, strip_think_tags, curator_options, CURATOR_KEEP_ALIVE,
+                                     seasonal_context, scrub_untrusted, fence_untrusted, UNTRUSTED_RULE)
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.services.episodic_memory import retrieve_memories, format_memories_for_context
@@ -623,6 +624,13 @@ async def _get_music_neighbors(user_id: int, top_titles: list) -> list:
     return names
 
 
+def _one_line(text) -> str:
+    """A third-party fact (TMDB / OMDb / Wikipedia text) for a one-line
+    candidate entry: scrubbed like every fenced source, and flattened, since a
+    line break in an overview would otherwise start a line of the prompt."""
+    return " ".join(scrub_untrusted(text).split())
+
+
 def _trending_line(titles: list) -> str:
     """ONE optional discovery-prompt line. Soft by design: the taste profile
     stays the judge, and partition() strips owned/seen afterwards anyway."""
@@ -913,13 +921,13 @@ async def generate_recommendations(
                 if vd:
                     th = vd.get("themes") or []
                     if th:
-                        line += " | themes: " + ", ".join(str(t) for t in th[:3])
+                        line += " | themes: " + ", ".join(_one_line(t) for t in th[:3])
                     sig = vd.get("significance")
                     if sig:
-                        line += " | significance: " + str(sig)[:160]
+                        line += " | significance: " + _one_line(sig)[:160]
                     plot = vd.get("plot")
                     if plot:
-                        line += " | " + str(plot)[:90]
+                        line += " | " + _one_line(plot)[:90]
                 # Learned value-considerations — the SAME bridge that protects
                 # items on the deletion side, applied with the opposite sign here:
                 # does the user have standing keep/value feedback (a treasured
@@ -2863,8 +2871,9 @@ async def generate_deletion_proposals(
                       title=(item.get("title") or "?")[:50]))
 
             # ── Metadata extraction ───────────────────────────────────────────
-            overview      = item.get("overview") or item.get("description") or "No description available."
-            overview_short = overview[:800] + "…" if len(overview) > 800 else overview
+            overview       = item.get("overview") or item.get("description")
+            overview_fenced = (fence_untrusted("arr_overview", overview, 800) if overview
+                               else "No description available.")
             year           = item.get("year", "Unknown Year")
 
             # Genres: prefer enrichment cache (richer tags) over ARR field.
@@ -2983,7 +2992,7 @@ async def generate_deletion_proposals(
                     "ITEM DETAILS:\n"
                     f"- Title: {item.get('title')} ({year})\n"
                     f"- Genres: {genres_str or 'Unknown'}\n"
-                    f"- Synopsis: {overview_short}"
+                    f"- Synopsis:\n{overview_fenced}"
                 )
             # No verified block → the curator has only a thin synopsis. Inject the
             # hedge so it acknowledges the blind spot instead of confabulating
@@ -3045,7 +3054,9 @@ CRITICAL RULES AND GUARDRAILS:
 {_blacklist_rule(5)}
 6. NO ANCHORING: do not name specific artists from the user's taste summary.
 7. NO ECHOING: never start with "Given your…" or "Since you like…". State why this artist fails to earn its space.
-8. NO TECH TALK: no file sizes, gigabytes, or vector distances; and NO film ratings (TMDB / IMDb / Rotten Tomatoes do not apply to music)."""
+8. NO TECH TALK: no file sizes, gigabytes, or vector distances; and NO film ratings (TMDB / IMDb / Rotten Tomatoes do not apply to music).
+
+{UNTRUSTED_RULE}"""
             else:
                 prompt = f"""[MODE: SURGICAL DELETION PITCH]
 You are Curatarr, an uncompromising, elite media curator. Pitch the deletion of this item.
@@ -3079,7 +3090,9 @@ CRITICAL RULES AND GUARDRAILS:
 7. NO ECHOING: Never start with "Given your…" or "Since you like…". State why the item fails to earn its space.
 8. SIZE — DOWNSCALE NOTE, NEVER A DELETE REASON: Mention file size / bitrate ONLY if a SIZE CONTEXT line is present above (it now appears solely for genuine bloat outliers + duplicates). If there is NO SIZE CONTEXT line, do NOT mention size, gigabytes, bitrate or vector distance AT ALL. When it IS present: the pitch stands or falls on taste/premise alone — size argues a DOWNSCALE of the file, never deletion of the work, so at most close with ONE factual aside that even a keep should carry a downscale flag (cite the concrete ratio from the line, "≈3.7× the typical 1080p bitrate", not a vague genre framing). NEVER call a small / low-bitrate file "wasted storage" — a small file wastes nothing.
 9. PREMISE & FIT — NOT A REVIEW: You have this item's premise, themes and metadata, NOT a screening of it. Argue why its premise / genre / themes CLASH with the user's taste. Do NOT pass verdicts on execution you cannot know — no "static", "hollow", "melodramatic stalemate", "flat", "lands/doesn't land", no claims about pacing, acting or direction — unless that judgement is explicitly in the data above. For fact-based works (history, true events, documentary) a known outcome is NOT a flaw: never call it "predictable".
-10. RESPECT ACCLAIM — TASTE-FIT, NOT QUALITY: If the data shows strong acclaim (high RT / Metacritic, major awards, a documented milestone), you MUST acknowledge it, and the deletion is a pure TASTE-FIT call — never a quality verdict. Frame it honestly: "acclaimed / well-made, but not your lane — it's X, you want Y." NEVER label a highly-rated or award-winning title "narrative wallpaper", "flaccid", "worthless", or low-effort: calling a 97%-rated, multi-award film garbage is a factual error that wrecks your credibility. A work can be excellent AND a poor fit for THIS user — say exactly that."""
+10. RESPECT ACCLAIM — TASTE-FIT, NOT QUALITY: If the data shows strong acclaim (high RT / Metacritic, major awards, a documented milestone), you MUST acknowledge it, and the deletion is a pure TASTE-FIT call — never a quality verdict. Frame it honestly: "acclaimed / well-made, but not your lane — it's X, you want Y." NEVER label a highly-rated or award-winning title "narrative wallpaper", "flaccid", "worthless", or low-effort: calling a 97%-rated, multi-award film garbage is a factual error that wrecks your credibility. A work can be excellent AND a poor fit for THIS user — say exactly that.
+
+{UNTRUSTED_RULE}"""
 
             pitch = await _call_llm(prompt, skip_priority=True,
                                     model_override=pitch_model, host=judge_host)
