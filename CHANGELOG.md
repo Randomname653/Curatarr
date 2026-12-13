@@ -100,6 +100,8 @@ Condensed release history, newest first.
 - Wikidata identity-join guards are tested on the running resolver instead of the source text (#68).
 - **Fixed:** a busy MusicBrainz is named as such when music enrichment stops (#69).
 - The significance version stamp is tested on the running code instead of the source text (#70).
+- Test that studio notes, MusicBrainz lookups and memory extraction never cache a silent upstream,
+  on the running code (#71).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
