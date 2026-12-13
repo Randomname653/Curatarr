@@ -134,13 +134,16 @@ check("the image is published from main only, after the smoke test",
 # Two tracks, run rather than read: the Build and Publish steps' scripts run
 # under bash with a fake docker that logs its arguments, for a push to main
 # and for a release tag, each step only when its `if` holds.
-def _run_publish(ref: str) -> list:
+def _run_publish(ref: str):
     import shutil
     import subprocess
     import tempfile
     import types
 
     import yaml
+    bash = shutil.which("bash")
+    if not bash:
+        return None
     steps = yaml.safe_load(wf)["jobs"]["image"]["steps"]
     github = types.SimpleNamespace(ref=ref, event_name="push", ref_name=ref.rsplit("/", 1)[-1])
     with tempfile.TemporaryDirectory() as tmp:
@@ -158,20 +161,23 @@ def _run_publish(ref: str) -> list:
             env = {**os.environ, "PATH": tmp + os.pathsep + os.environ.get("PATH", ""), "DOCKER_LOG": str(log),
                    "GITHUB_REF": ref, "GITHUB_SHA": "a" * 40, "IMAGE": "ghcr.io/x/curatarr",
                    "GH_TOKEN": "t", "ACTOR": "a", "TAG": github.ref_name}
-            subprocess.run([shutil.which("bash") or "bash", "-e", "-c", step["run"]], env=env, check=True,
+            subprocess.run([bash, "-e", "-c", step["run"]], env=env, check=True,
                            capture_output=True, timeout=30)
         return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
 
 main_log = _run_publish("refs/heads/main")
 tag_log = _run_publish("refs/tags/v1.2.0")
-pushed = lambda log: sorted(line.split()[-1].rsplit(":", 1)[-1] for line in log if line.startswith("push "))  # noqa: E731
-check("a merge to main pushes :main and its sha tag, never :latest",
-      pushed(main_log) == ["main", "sha-aaaaaaa"], main_log)
-check("a release tag pushes :X.Y.Z and moves :latest", pushed(tag_log) == ["1.2.0", "latest"], tag_log)
-check("each build is labelled with its track",
-      any("CURATARR_BUILD_TRACK=main" in line for line in main_log)
-      and any("CURATARR_BUILD_TRACK=release" in line for line in tag_log), (main_log[:1], tag_log[:1]))
+if main_log is None or tag_log is None:
+    print("  SKIP  the publish scripts run: no bash on PATH (it runs in CI)")
+else:
+    pushed = lambda log: sorted(line.split()[-1].rsplit(":", 1)[-1] for line in log if line.startswith("push "))  # noqa: E731
+    check("a merge to main pushes :main and its sha tag, never :latest",
+          pushed(main_log) == ["main", "sha-aaaaaaa"], main_log)
+    check("a release tag pushes :X.Y.Z and moves :latest", pushed(tag_log) == ["1.2.0", "latest"], tag_log)
+    check("each build is labelled with its track",
+          any("CURATARR_BUILD_TRACK=main" in line for line in main_log)
+          and any("CURATARR_BUILD_TRACK=release" in line for line in tag_log), (main_log[:1], tag_log[:1]))
 
 
 def run_blocks(text):
