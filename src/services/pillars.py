@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 # execution-guard (Film C → CUT), Quality-Floor downscale, and STAGNANT.
 _PILLARS_BODY = """PILLAR III — HOUSEHOLD (highest, Sacred). If the facts show ANOTHER household user (not the owner) genuinely engaged with — above all COMPLETED — this title, it is protected for them regardless of the owner's taste. QUALITY FLOOR: this protects the title's EXISTENCE, not its fidelity — if such a household title is objectively mediocre, KEEP it but flag it for downscaling (don't hoard 4K space on mediocrity someone merely watched). A title another user only sampled and abandoned (e.g. 2 of 12 episodes, no rating) does NOT trigger this pillar.
 
-PILLAR II — CUSTODIAN (Archive). A title of genuine OBJECTIVE stature — a landmark or masterwork of its form, or a rare work at real risk of being lost — is preserved even against the owner's taste. High critical acclaim (Rotten Tomatoes / Metacritic) and major awards are your evidence; use judgment, not a fixed number. Mere competence, popularity, or being a "precursor / foundational to a style" is NOT objective stature. When the FACTS document significance (awards, milestones, documented cultural impact), your verdict MUST engage it explicitly — concede it or argue it down; silently omitting it is a broken verdict.
+PILLAR II — CUSTODIAN (Archive). A title of genuine OBJECTIVE stature — a landmark or masterwork of its form, or a rare work at real risk of being lost — is preserved even against the owner's taste. High critical acclaim (Rotten Tomatoes / Metacritic) and major awards are your evidence; use judgment, not a fixed number. Mere competence, popularity, or being a "precursor / foundational to a style" is NOT objective stature. Engage documented significance (awards, milestones, cultural impact) explicitly — concede or argue it down, never omit it; none on record is NEUTRAL (normal for niche works).
 
 PILLAR I — RESONANCE (Expansion). This protects the QUIET intellect — sublime observation, meditative depth, patient exploration: works that hum rather than scream, offering awe and a mental reset rather than adrenaline. BUT to keep this from becoming a backdoor for boredom, a slow / low-friction title must PASS a 3-part LITMUS or it is Generic Filler:
   1. INTENT — Observation, not Tourism: does it capture the essence/weight of its subject and invite contemplation, rather than treat it as a pleasant checklist of attractions?
@@ -101,7 +101,7 @@ Work through these steps IN ORDER. A protection found in an earlier step can nev
 
 1. RECORDS. Do the facts describe a different work than the title (a plot that contradicts the genre, an impossible year)? Then our record is wrong: answer EVALUATE. Never argue for deletion because the metadata is wrong.
 2. HOUSEHOLD (Pillar III, highest). Did ANOTHER household user (not the owner) genuinely engage — finish it, or watch a real share of a series? Then it is protected. Sampling 2 of 12 episodes does not count.
-3. CUSTODIAN (Pillar II). Is it a landmark or masterwork of its form, or a rare work at risk of being lost — shown by strong critical acclaim, major awards or documented impact? Then it is protected. Popularity or competence is not stature. If the facts list significance, your finding must address it.
+3. CUSTODIAN (Pillar II). Is it a landmark or masterwork of its form, or a rare work at risk of being lost — shown by strong critical acclaim, major awards or documented impact? Then it is protected. Popularity or competence is not stature. Address any significance listed; none on record is neutral.
 4. RESONANCE (Pillar I). For a slow, quiet or observational title answer three questions. INTENT: does it observe its subject with weight rather than tour it? AWE: does it evoke awe rather than mere comfort? RIGOR: is its slowness masterful rather than generic? Three yes answers protect it; otherwise it is filler. Sparse dialogue is never a defect.
 5. EGO (Pillar 0, lowest). Does the title ACTIVELY deliver what the OWNER TASTE line rewards — in its execution, not only its premise? Then it is protected. Without an OWNER TASTE line this step cannot condemn anything.
 6. Nothing above protects it: CUT. Not bad enough to cut but merely fine: STAGNANT.
@@ -264,6 +264,66 @@ def _watch_filters(item: dict, category: str):
     return [or_(*title_conds), media]
 
 
+def _owner_titles_since(db, owner_id: int, item: dict, category: str) -> int | None:
+    """How many other titles of this category the owner played since this
+    one was added: the yardstick for "unwatched for N months". None without
+    an added date."""
+    from sqlalchemy import func
+
+    from src.database.models import WatchHistoryEntry
+    from src.services.deletion_returns import _parse_added
+    since = _parse_added(item.get("added"))
+    if not since or category == "music":
+        return None
+    col = WatchHistoryEntry.title if category == "movie" else WatchHistoryEntry.series_title
+    return (db.query(func.count(func.distinct(col)))
+              .filter((WatchHistoryEntry.user_id + 0) == owner_id,
+                      WatchHistoryEntry.media_type == category,
+                      WatchHistoryEntry.viewed_at >= since, col.isnot(None))
+              .scalar()) or 0
+
+
+def library_age_stats(items: list) -> dict | None:
+    """Median, shortest and longest time in the library (months) over a
+    category's items, from the arr's added dates; None with fewer than 5."""
+    from datetime import datetime
+    from statistics import median
+
+    from src.services.deletion_returns import _parse_added
+    now = datetime.utcnow()
+    ages = sorted(max(0, (now - d).days // 30) for it in items or []
+                  if (d := _parse_added((it or {}).get("added"))))
+    if len(ages) < 5:
+        return None
+    return {"median": int(median(ages)), "min": ages[0], "max": ages[-1], "n": len(ages)}
+
+
+_AGES_CACHE: dict = {}
+
+
+def _library_ages_db(db, category: str) -> dict | None:
+    """library_age_stats from the library ledger, for callers that did not
+    attach ``_library_ages`` (re-check, model tests). Cached for an hour."""
+    import time
+    from datetime import datetime
+    from statistics import median
+
+    from src.database.models import LibraryItem
+    hit = _AGES_CACHE.get(category)
+    if hit and time.monotonic() - hit[0] < 3600:
+        return hit[1]
+    now = datetime.utcnow()
+    ages = sorted(max(0, (now - d).days // 30) for (d,) in
+                  db.query(LibraryItem.added_at)
+                    .filter(LibraryItem.media_type == category,
+                            LibraryItem.gone_at.is_(None),
+                            LibraryItem.added_at.isnot(None)).all())
+    out = ({"median": int(median(ages)), "min": ages[0], "max": ages[-1], "n": len(ages)}
+           if len(ages) >= 5 else None)
+    _AGES_CACHE[category] = (time.monotonic(), out)
+    return out
+
+
 def _owner_watch(db, owner_id: int, item: dict, category: str) -> dict | None:
     """The OWNER's own watch status -> {count, completed, last, episodes}
     or None. ``episodes`` counts DISTINCT (season, episode) — 9 rows are 9
@@ -419,6 +479,14 @@ def _read_db_facts(db, item: dict, user_id: int, category: str, title: str) -> d
     except Exception as e:
         logger.warning("[pillars] owner-watch failed for %r: %s", title, e)
         out["ow_unknown"] = True
+    out["seen_since"] = None
+    if not out["ow"] and not out["ow_unknown"]:
+        try:
+            out["seen_since"] = _owner_titles_since(db, user_id, item, category)
+            if not isinstance(item.get("_library_ages"), dict):
+                out["library_ages"] = _library_ages_db(db, category)
+        except Exception as e:  # noqa: BLE001 - a missing reference line, the verdict goes on
+            logger.warning("[pillars] titles-since read failed for %r: %s", title, e)
     try:
         out["others"] = _other_users_watch(db, user_id, item, category)
     except Exception as e:
@@ -547,6 +615,7 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
              "significance_unchecked": False, "dialogue_signal": False,
              "evidence_mismatched": False, "owner_watch_unknown": False,
              "household_unknown": False, "owner_signal_unknown": False,
+             "reception_unknown": False,
              "household_claim": ""}
 
     if db is None:
@@ -578,6 +647,21 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
                           + ("completed" if ow.get("completed") else "not completed"))
     else:
         owner_line = "not watched by the owner"
+        since = _library_since(item.get("added"))
+        if since:
+            owner_line += f", in the library since {since}"
+            la = item.get("_library_ages") or dbf.get("library_ages")
+            if isinstance(la, dict):
+                owner_line += (f" (this library: median {la['median']}, range "
+                               f"{la['min']}-{la['max']} months)")
+            seen = dbf.get("seen_since")
+            if seen is not None:
+                noun = "films" if category == "movie" else "series"
+                owner_line += f"; since then the owner played {seen} other {noun}"
+                if isinstance(la, dict) and la.get("n"):
+                    pct = 100 * seen / la["n"]
+                    share = f"{round(pct)}%" if pct >= 1 or not seen else "under 1%"
+                    owner_line += f" ({share} of the {la['n']} in this library)"
     if ow and (ow.get("episodes") or 0) >= 2 and category in ("show", "anime"):
         # the SIGNALS behind the count: in order vs scattered, stop point,
         # abandon position, entry-loop rewatches, binge vs slow drip
@@ -752,7 +836,7 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
             verified_text += ("\n  Significance: NOT YET CHECKED — missing "
                               "data, not evidence of absence; no verdict may "
                               "be built on the lack of documented stature.")
-        meta_block = verified_text
+        meta_block = verified_text + _no_acclaim_line(verified_text, vd, flags)
     else:
         # P5: data-starved candidate — ensure_verified_data returned nothing (no
         # cache + fast-enrich missed). Rather than let the judge guess from a thin
@@ -920,6 +1004,14 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
         logger.warning("[pillars] principles retrieval failed for %r: %s", title, e)
         flags["owner_signal_unknown"] = True
 
+    # Nothing about the work and nothing from the people: a verdict would rest
+    # on the synopsis alone. The loop defers it; the weekly reception and IMDb
+    # refresh may fill it, and the owner's first play or word decides it.
+    if (category != "music" and media_type != "music" and _reception_unknown(vd)
+            and not flags.get("owner_watched") and not flags.get("owner_signal")
+            and not flags.get("other_user_engaged")):
+        flags["reception_unknown"] = True
+
     # ── TECH / bitrate axis ──
     try:
         tech_line, outlier = await run_read(_tech_facts, item, media_type)
@@ -1024,6 +1116,53 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
                     title, host.num_ctx, ", ".join(trimmed))
     return {"title": title, "facts": facts.strip(), "flags": flags,
             "law_extra": law_extra, "trimmed": trimmed}
+
+
+def _library_since(added) -> str:
+    """'Mar 2025 (9 months)' from an arr's added date; "" when unknown."""
+    from datetime import datetime
+
+    from src.services.deletion_returns import _parse_added
+    dt = _parse_added(added)
+    if not dt:
+        return ""
+    months = max(0, (datetime.utcnow() - dt).days // 30)
+    return f"{dt.strftime('%b %Y')} ({months} month{'s' if months != 1 else ''})"
+
+
+def _no_acclaim_line(verified_text: str, vd, flags: dict) -> str:
+    """A FACT line when nothing on record speaks to acclaim: the judge reads
+    silence as "no stature" otherwise, and a rule about missing data did not
+    move it (bench 2026-12). Stated as data, next to the vote count that
+    shows how niche the work is."""
+    if flags.get("significance_unchecked") or not isinstance(vd, dict):
+        return ""
+    if any(m in verified_text for m in ("Critics:", "RT:", "Awards:", " wins", "nominat",
+                                        "Significance:")):
+        return ""
+    im = vd.get("imdb_score") if isinstance(vd.get("imdb_score"), dict) else {}
+    votes = im.get("votes") or vd.get("vote_count")
+    who = (f"a work rated by {votes:,} people on IMDb" if im.get("votes")
+           else f"a work with {votes:,} ratings" if votes else "niche works")
+    return ("\n  Acclaim on record: none — no awards, critic scores or encyclopedia "
+            f"significance documented, which is common for {who}. "
+            "This says nothing about its quality, for or against.")
+
+
+def _reception_unknown(vd) -> bool:
+    """True when no line says how the work was received: no score, no IMDb
+    votes, no critics, no reception text, no significance. Then neither
+    side of the verdict has evidence about the work itself."""
+    if not isinstance(vd, dict):
+        return True
+    im = vd.get("imdb_score")
+    return not any((
+        vd.get("rating") not in (None, "", 0) and vd.get("vote_count"),
+        isinstance(im, dict) and im.get("votes"),
+        vd.get("rt_score"), vd.get("metacritic") not in (None, "", "N/A"),
+        (vd.get("reception") or "").strip(), (vd.get("significance") or "").strip(),
+        vd.get("scored_by"), vd.get("anilist_popularity"),
+    ))
 
 
 # Genres that make a work non-fiction. Deliberately narrow: reality and talk

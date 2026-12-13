@@ -667,6 +667,9 @@ async def run_reception_backfill(limit: int = 40, task=None) -> dict:
     # weekly snapshot for the AniDB-tag side (downloads at most once a week)
     from src.services.anime_offline import ensure_offline_db
     await ensure_offline_db(allow_download=True)
+    # and the IMDb ratings file (weekly too; the verified-data IMDb line)
+    from src.services.imdb_ratings import ensure_ratings_db
+    await ensure_ratings_db(allow_download=True)
 
     def _unchecked():
         cache = MetadataCache()

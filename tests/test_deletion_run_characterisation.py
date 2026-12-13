@@ -178,6 +178,7 @@ FLAGS = {
     "Misfiled Film": {"evidence_mismatched": True},
     "Unchecked Film": {"significance_unchecked": True},
     "Unknown Watch Film": {"owner_watch_unknown": True},
+    "No Data Film": {"reception_unknown": True},
     "Shared Film": {"household_claim": "Guest"},
     "Honoured Film": {"major_honours": ["Academy Award"]},
 }
@@ -218,6 +219,15 @@ async def _monologue(facts, verdict, *, lang_directive="", model=None,
 
 
 pillars.build_evidence = _build_evidence
+filled: list = []
+
+
+async def _fill(category, items):
+    filled.append([i.get("title") for i in items])
+    return 0
+
+
+eng.fill_deferred = _fill
 pillars.adjudicate = _adjudicate
 pillars.write_monologue = _monologue
 
@@ -327,6 +337,7 @@ MOVIES = [
     item("Misfiled Film", "movie", 515, size_mb=7900),
     item("Unchecked Film", "movie", 516, size_mb=7800),
     item("Unknown Watch Film", "movie", 517, size_mb=7700),
+    item("No Data Film", "movie", 527, size_mb=7650),
     item("Shared Film", "movie", 518, size_mb=7600),
     item("Honoured Film", "movie", 519, size_mb=7500),
     item("Classic Film", "movie", 520, size_mb=7400),
@@ -353,7 +364,7 @@ check("a stored proposal still among the candidates stands unjudged (the pool)",
 check("the keep-value lookup covers the shortlist and nothing else",
       len(considered) == 1 and [p.split(" — ")[0] for p in considered[0]] == [
           "Disliked Film", "Plain Film", "Thin Film", "Misfiled Film", "Unchecked Film",
-          "Unknown Watch Film", "Shared Film", "Honoured Film", "Classic Film", "Ego Film",
+          "Unknown Watch Film", "No Data Film", "Shared Film", "Honoured Film", "Classic Film", "Ego Film",
           "Unsure Film", "Offline Film", "Stale Film", "Valued Film", "Pooled Film",
           "Rated Film", "Praised Film", "Genre Film"],
       considered)
@@ -426,9 +437,11 @@ check("every real verdict is kept for the court record, outages and gates are no
 check("the run summary: judged, flagged, deferred, failures, the pool kept",
       {k: summary[k] for k in ("judged", "flagged", "deferred", "failed", "failed_by_kind",
                                "stopped", "degraded", "kept", "fallback")}
-      == {"judged": 12, "flagged": 9, "deferred": 4, "failed": 1,
+      == {"judged": 12, "flagged": 9, "deferred": 5, "failed": 1,
           "failed_by_kind": {"infra_offline": 1}, "stopped": "", "degraded": "",
           "kept": 1, "fallback": ""}, summary)
+check("titles deferred for want of data are handed to the after-run fill",
+      filled and filled[0] == ["Thin Film", "No Data Film"], filled)
 check("the GPU gate is taken once and released once, the pitcher evicted",
       gate["start"] == 1 and gate["done"] == 1 and gate["evicted"] == ["fake-pitcher"], gate)
 

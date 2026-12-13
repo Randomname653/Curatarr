@@ -1236,6 +1236,32 @@ def _persist_judge_protection(user_id: int, item: dict, category: str,
                        item.get("title"), e)
 
 
+FILL_DEFERRED_MAX = 10
+
+
+async def fill_deferred(category: str, items: list) -> int:
+    """Enrich the titles a deletion run deferred for want of data, the
+    biggest files first, so the next run can judge them. Runs after the run
+    has freed the GPU; the summarizer may load (significance, reception).
+    Returns how many came back with data."""
+    from src.services.media_enricher import ensure_verified_data
+    filled = 0
+    for it in sorted(items, key=lambda i: i.get("size_mb") or 0, reverse=True)[:FILL_DEFERRED_MAX]:
+        try:
+            vd = await asyncio.wait_for(ensure_verified_data(
+                it.get("title") or "", category,
+                tmdb_id=it.get("tmdb_id"), tvdb_id=it.get("tvdb_id"),
+                anilist_id=it.get("anilist_id"), anidb_id=it.get("anidb_id"),
+                plex_rating_key=it.get("plex_rating_key"), year=it.get("year"),
+                allow_summarizer=True), timeout=180)
+            filled += bool(vd)
+        except Exception as e:  # noqa: BLE001 - one title; the next run defers it again
+            logger.warning("[deletions] %s: filling %r failed: %s", category, it.get("title"), e)
+    logger.info("[deletions] %s: filled %d of %d deferred title(s)", category, filled,
+                min(len(items), FILL_DEFERRED_MAX))
+    return filled
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -2128,6 +2154,13 @@ async def generate_deletion_proposals(
         )
 
     scored_candidates.sort(key=_judge_order, reverse=True)
+    # The yardstick for "N months in the library": the judge reads one
+    # title's age against the whole category's.
+    from src.services.pillars import library_age_stats
+    _ages = library_age_stats(arr_items)
+    if _ages:
+        for _c in scored_candidates:
+            _c["item"]["_library_ages"] = _ages
 
     # ── Learned considerations (the "three pillars" and beyond) ───────────────
     # Let the user's standing "keep / value" preferences — kept franchises,
@@ -2335,6 +2368,8 @@ async def generate_deletion_proposals(
         judged = 0
         reused = 0                # verdicts taken from verdict_cache
         thin_skipped = 0
+        # Deferred for want of data: filled after the run, biggest first.
+        _fill_later: list = []
         misfiled_skipped = 0
         unchecked_skipped = 0
         watch_unknown_skipped = 0
@@ -2547,6 +2582,7 @@ async def generate_deletion_proposals(
                     # walker has reached the title; it re-enters the funnel
                     # on the next scan with real facts. Costs no LLM call.
                     if (ev.get("flags") or {}).get("evidence_thin"):
+                        _fill_later.append(item)
                         thin_skipped += 1
                         judged -= 1
                         logger.info("[deletions] %s: skipping %r — no "
@@ -2577,6 +2613,18 @@ async def generate_deletion_proposals(
                     # definitive "no article exists" stamps checked and IS
                     # judgeable — only the transient/unfetched case defers,
                     # and the title re-enters the funnel next scan.
+                    # NO-EVIDENCE GATE: no score, votes, reception or stature
+                    # on record, and the owner and household never touched
+                    # it. Missing data is no reason to delete; defer until a
+                    # refresh or the owner's own play gives the verdict a fact.
+                    if (ev.get("flags") or {}).get("reception_unknown"):
+                        _fill_later.append(item)
+                        unchecked_skipped += 1
+                        judged -= 1
+                        logger.info("[deletions] %s: deferring %r — nothing "
+                                    "on record about the work or from the "
+                                    "household", category, item.get("title"))
+                        continue
                     if (ev.get("flags") or {}).get("significance_unchecked"):
                         unchecked_skipped += 1
                         judged -= 1
@@ -2784,6 +2832,9 @@ async def generate_deletion_proposals(
             ("task.del.done.household", household_floored),
             ("task.del.done.stature", stature_floored),
             ("task.del.done.owner", owner_floored)) if n]
+        if _fill_later:
+            from src.services.bg_tasks import track_task
+            track_task(fill_deferred(category, _fill_later), name=f"deletions-fill-{category}")
         if fail_kinds:
             _more.append(spec("task.del.done.failed", n=sum(fail_kinds.values()),
                               why=_failure_sentence(dict(fail_kinds))))
