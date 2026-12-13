@@ -487,6 +487,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     from sqlalchemy.pool import StaticPool
     import src.database.connection as conn
     import src.routers.chat as chat
+    import src.services.chat_title_detect as ctd
     import src.services.episodic_memory as em
     from src.services import rate_limit as rl
     from src.services import token_count as tc
@@ -565,6 +566,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
         (chat, "get_user_taste_context", none),
         (chat, "_get_rag_context", none),
         (chat, "_match_library_title", lambda m: None),
+        (ctd, "_match_library_title", lambda m: None),
         (chat, "_persist_turn", persist),
         (chat, "_schedule_post_turn", lambda *a: events.append("post_turn")),
         (em, "retrieve_memories", empty),

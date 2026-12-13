@@ -1769,6 +1769,9 @@ link and watchlist add.
 - `src/services/chat_entity.py`: which library title a chat message names:
   the exact and one-typo scan over the *arr library caches, and the
   curator's JSON entity extraction.
+- `src/services/chat_title_detect.py`: which title a chat message names
+  before any lookup: the hint gate, the year hint, and the library → LLM →
+  regex detector with its filler, anaphora and spelling rules.
 - `src/services/chat_prompt.py`: the chat's system prompt in one place; it
   replaced the baked persona, so what the curator says in chat is shaped
   here and in `curator_voice`.
