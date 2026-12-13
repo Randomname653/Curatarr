@@ -140,8 +140,17 @@ check("...then the memories", set(left) == {"rag_context", "memory_context"} and
       (left, dropped))
 out, dropped, left = fit_chat(_sys, talk, "hmm", 100000, sheds)
 check("a turn that fits keeps every block", left == () and dropped == 0 and "R" * 50 in out[0]["content"])
-out, dropped, left = fit_chat(_sys, [], "first question", 1400, sheds)
-check("a first turn has no answer to keep: nothing is left out", left == () and len(out) == 2)
+out, dropped, left = fit_chat(_sys, [], "first question", 100000, sheds)
+check("a first turn that fits keeps every block", left == () and len(out) == 2)
+out, dropped, left = fit_chat(_sys, [], "first question", 1300, sheds)
+check("a first turn over the window sheds the library items like a follow-up",
+      left == ("rag_context",) and len(out) == 2 and "R" * 50 not in out[0]["content"], left)
+out, dropped, left = fit_chat(_sys, [], "first question", 1000, sheds)
+check("...then the memories", set(left) == {"rag_context", "memory_context"} and len(out) == 2, left)
+out, dropped, left = fit_chat(_sys, [], "first question", 300, sheds)
+check("...and when even the leanest text is over, the leanest goes out",
+      set(left) == {"rag_context", "memory_context"} and len(out) == 2
+      and out[0]["content"].startswith("RULES"), left)
 long = [{"role": r, "content": f"{r} {i} " + "w" * 1200} for i in range(4) for r in ("user", "assistant")]
 out, dropped, left = fit_chat(_sys, long, "now", 1700, sheds)
 check("older turns still go oldest-first once the last answer is safe",

@@ -2608,22 +2608,29 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 # VISIBLE so any truncation names its cause.
                 # History was already fitted when the messages were built; what
                 # is left over budget here is the system prompt itself.
+                # Counted with the model's own vocabulary, as fit_chat did: the
+                # 3.2-chars estimate read a 4.3-chars-per-token prompt as a
+                # third bigger and warned on turns that fit.
                 from src.services.prompt_budget import est_tokens
+                _counted = _count is not None
+                _tok = _count or est_tokens
                 _prompt_chars = sum(len(m.get("content") or "") for m in messages)
                 _sys_chars = sum(len(m.get("content") or "") for m in messages
                                  if m.get("role") == "system")
                 _hist_chars = _prompt_chars - _sys_chars
-                _prompt_tokens = sum(est_tokens(m.get("content") or "") for m in messages)
+                _prompt_tokens = sum(_tok(m.get("content") or "") + 4 for m in messages)
+                _how = "tokens" if _counted else "tokens estimated"
                 if _prompt_tokens > (chat_host.num_ctx - chat_predict) * 0.9:
                     logger.warning(
-                        "[chat] prompt size %d chars (~%d tokens; system=%d, "
+                        "[chat] prompt size %d chars (%d %s; system=%d, "
                         "history+user=%d) — near the %d-token window minus %d "
                         "predict; expect squeezed generation",
-                        _prompt_chars, _prompt_tokens, _sys_chars, _hist_chars,
+                        _prompt_chars, _prompt_tokens, _how, _sys_chars, _hist_chars,
                         chat_host.num_ctx, chat_predict)
                 else:
-                    logger.info("[chat] prompt size: %d chars (system=%d, history+user=%d)",
-                                _prompt_chars, _sys_chars, _hist_chars)
+                    logger.info("[chat] prompt size: %d chars (%d %s; system=%d, "
+                                "history+user=%d)", _prompt_chars, _prompt_tokens, _how,
+                                _sys_chars, _hist_chars)
                 health_task = asyncio.create_task(_delayed_vram_probe())
                 # Timeout raised from 120 s → 600 s: with a partial-CPU fallback
                 # the response can take 5-10 minutes. We'd rather wait it out
@@ -2734,6 +2741,14 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                     last_emit = loop.time()
                                             if chunk.get("done"):
                                                 saw_done = True
+                                                # Ollama's own count of the prompt it read,
+                                                # next to ours: the check on the window.
+                                                if chunk.get("prompt_eval_count") is not None:
+                                                    logger.info(
+                                                        "[chat] Ollama read %s prompt tokens "
+                                                        "(counted %d, window %d minus %d predict)",
+                                                        chunk.get("prompt_eval_count"),
+                                                        _prompt_tokens, _host.num_ctx, _predict)
                                                 remainder = think_filter.flush()
                                                 if remainder:
                                                     yield f"data: {json.dumps({'token': remainder})}\n\n"
