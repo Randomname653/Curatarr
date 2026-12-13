@@ -40,13 +40,27 @@ check.table("the score band needs enough votes", [
 NONE = dict.fromkeys(("acclaim_line", "owner_record_line", "weak_reception_line",
                       "taste_line", "clashing_trait_line"), "none")
 CLASH = {"taste_line": "tires of courtroom drama", "clashing_trait_line": "Themes: courtroom, family"}
+THIN = """TITLE: Film B
+OWNER: watched 1x, last Apr 2026, not completed
+Notable: Awards: 1 nomination total
+Ratings: RT: 67% | METACRITIC: 58
+Genres: Musical
+OWNER TASTE: tires of musicals."""
+THIN_CLASH = {"taste_line": "tires of musicals", "clashing_trait_line": "Genres: Musical"}
 NICHE = "TITLE: Series A\nIMDb: 6.8/10 (91 votes)\nOWNER TASTE: likes quiet slice of life."
 
 check.table("the verdict", [
     ("all none on a niche title: the owner's call, never delete", NICHE, {}, "OWNER CALL"),
-    ("an award keeps, even against a taste clash",
+    ("a win keeps, even against a taste clash",
      FACTS, {"acclaim_line": "Awards: 3 wins & 5 nominations total", **CLASH}, "KEEP"),
-    ("the owner's own record keeps", FACTS, {"owner_record_line": "watched 2x, last Mar 2025, completed"}, "KEEP"),
+    ("a finished, rewatched title keeps", FACTS, {"owner_record_line": "watched 2x, last Mar 2025, completed"}, "KEEP"),
+    ("a single nomination against a taste clash is the owner's call",
+     THIN, {"acclaim_line": "Awards: 1 nomination total", **THIN_CLASH}, "OWNER CALL"),
+    ("a single nomination with nothing against it keeps", THIN, {"acclaim_line": "Awards: 1 nomination total"}, "KEEP"),
+    ("a middling critic score against a clash is the owner's call",
+     THIN, {"acclaim_line": "RT: 67% | METACRITIC: 58", **THIN_CLASH}, "OWNER CALL"),
+    ("an unfinished watch against a clash is the owner's call",
+     THIN, {"owner_record_line": "watched 1x, last Apr 2026, not completed", **THIN_CLASH}, "OWNER CALL"),
     ("'none have watched it' is no record", FACTS, {"owner_record_line": "none have watched it."}, "OWNER CALL"),
     ("a taste clash quoted on both sides deletes", FACTS, CLASH, "DELETE"),
     ("a clash with only one side quoted is no clash", FACTS, {"taste_line": "tires of courtroom drama"}, "OWNER CALL"),
@@ -58,6 +72,22 @@ check.table("the verdict", [
      {"taste_line": "tires of musicals", "clashing_trait_line": "Genres: Musical"}, "OWNER CALL"),
     ("a weak score with enough votes deletes", "IMDb: 4.0/10 (900 votes)", {}, "DELETE"),
 ], lambda facts, sig, want=None: sv.decide({**NONE, **sig}, facts)[0])
+
+check.table("acclaim tiers", [
+    ("a win", "Awards: 1 win & 2 nominations total", True),
+    ("an Oscar nomination", "Nominated for 1 Oscar. 3 nominations total", True),
+    ("a high critic score", "RT: 91% | METACRITIC: 71", True),
+    ("a high Metacritic", "METACRITIC: 80", True),
+    ("one nomination", "Awards: 1 nomination total", False),
+    ("middling scores", "RT: 80% | METACRITIC: 58", False),
+], sv.acclaim_strong)
+check.table("record tiers", [
+    ("completed", "watched 1x, last Jul 2023, completed.", True),
+    ("seen twice", "watched 2x, last Mar 2025", True),
+    ("the owner said so", "enjoyed it (you said so in a chat, 04 Dec 2026)", True),
+    ("not completed", "watched 1x, last Apr 2026, not completed.", False),
+    ("a few episodes", "2 episodes played, last Jun 2025.", False),
+], sv.record_strong)
 
 block = sv.result_block("OWNER CALL", [], [])
 check("an empty result says the data does not decide it, naming nothing missing",

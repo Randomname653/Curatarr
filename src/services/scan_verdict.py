@@ -54,6 +54,29 @@ _NEGATED = re.compile(r"\bnot watched\b|\bnone have\b|\bno other\b|\bnever\b", r
 _SCORE = re.compile(r"(?:IMDb|Rating):\s*([0-9]+(?:\.[0-9]+)?)/10\s*\(([0-9][0-9,]*)\s*votes\)")
 _WS = re.compile(r"\s+")
 
+# Two tiers per keep signal. Strong acclaim: a win, an Oscar nomination, a
+# high critic score. Strong record: finished, seen more than once, or the
+# owner said they liked it. A strong signal keeps on its own; a thin one (a
+# single nomination, a middling score, an unfinished watch) only weighs
+# against what is on record for deleting.
+STRONG_RT, STRONG_MC = 85, 75
+_WIN = re.compile(r"\b(?:\d+\s+wins?|won|winner)\b", re.I)
+_OSCAR_NOM = re.compile(r"nominated for \d+ oscars?", re.I)
+_RT = re.compile(r"\bRT:?\s*(\d{1,3})\s*%", re.I)
+_MC = re.compile(r"\bMETACRITIC:?\s*(\d{1,3})\b", re.I)
+_DONE = re.compile(r"(?<!not )\bcompleted\b|\bwatched\s+(?:[2-9]|\d{2,})x|\brewatch|\byou said so\b", re.I)
+
+
+def acclaim_strong(line: str) -> bool:
+    if _WIN.search(line) or _OSCAR_NOM.search(line):
+        return True
+    rt, mc = _RT.search(line), _MC.search(line)
+    return bool((rt and int(rt.group(1)) >= STRONG_RT) or (mc and int(mc.group(1)) >= STRONG_MC))
+
+
+def record_strong(line: str) -> bool:
+    return bool(_DONE.search(line))
+
 
 def _norm(text: str) -> str:
     return _WS.sub(" ", (text or "").strip().strip('"\'').lower())
@@ -84,10 +107,12 @@ def score_band(facts: str) -> tuple[str, str]:
 def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
     """(verdict, keep reasons, delete reasons) from the signals and facts.
 
-    KEEP when acclaim or the household's own record is on record; a strong
-    score alone keeps only when nothing speaks against it. DELETE needs a
-    weak score, weak reception or a taste clash quoted on BOTH sides, and
-    nothing for keeping. Everything else is the owner's call."""
+    KEEP when strong acclaim or a strong household record is on record. Thin
+    keep signals (a single nomination, a middling critic score, an unfinished
+    watch, a strong IMDb score) keep only when nothing speaks against them,
+    and make it the owner's call when something does. DELETE needs a weak
+    score, weak reception or a taste clash quoted on BOTH sides, and nothing
+    for keeping. A field left none is no vote either way."""
     s = signals or {}
     acclaim = quoted(s.get("acclaim_line", ""), facts)
     record = quoted(s.get("owner_record_line", ""), facts)
@@ -107,7 +132,7 @@ def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
     if taste and trait:
         delete.append(f"{trait} (against the owner's taste: {taste})")
 
-    if acclaim or record:
+    if (acclaim and acclaim_strong(acclaim)) or (record and record_strong(record)):
         verdict = "KEEP"
     elif keep and not delete:
         verdict = "KEEP"
