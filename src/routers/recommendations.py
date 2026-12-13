@@ -1007,6 +1007,9 @@ async def get_deletion_proposals(
         item_map = build_proposal_item_map(arr_items)
         enriched = await asyncio.gather(*[
             _enrich_proposal(p, item_map, category) for p in proposals])
+        # How each was downloaded (a torrent file may still be seeding)
+        from src.services.deletion_facts import grab_protocols
+        await grab_protocols(list(enriched))
 
         from src.services.recommendations_engine import pool_kept
         if not enriched and not any(pool_kept(_c) is not None for _c in _run_cats):

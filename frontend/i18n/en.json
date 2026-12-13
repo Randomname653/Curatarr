@@ -4836,5 +4836,8 @@
   "other": "{name} {n} episodes"
  },
  "del.facts.last": "last {day}",
+ "del.facts.torrent": "Came via torrent: if your client still seeds it, the space frees only once the torrent is removed too.",
+ "del.facts.torrent_some": "Some of it came via torrent: if your client still seeds it, that space frees only once the torrent is removed too.",
+ "del.facts.torrent_tip": "Torrent downloads are often hardlinked between the download folder and the library. Deleting the library copy removes one link; the disk space comes back when the last link is gone.",
  "del.facts.no_plays": "No plays recorded in the household"
 }

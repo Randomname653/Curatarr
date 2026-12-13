@@ -30,7 +30,8 @@ with conn.get_db_session() as db:
     db.add_all([
         P(id=1, user_id=1, media_id="11", title="The Example Heist", service="radarr", category="movie",
           tmdb_id=101, storage_mb=20480, confidence=0.9, arr_url="http://arr.test/movie/example-heist",
-          file_path="/media/movies/The Example Heist (2014)", added_at=datetime(2025, 3, 4, 21, 30)),
+          file_path="/media/movies/The Example Heist (2014)", added_at=datetime(2025, 3, 4, 21, 30),
+          download_via="torrent"),
         P(id=2, user_id=1, media_id="22", title="Made-Up Harbour", service="sonarr", category="show",
           tvdb_id=202, storage_mb=10240, confidence=0.8),
         P(id=3, user_id=1, media_id="33", title="Invented Band", service="lidarr", category="music",
@@ -72,6 +73,7 @@ check("...plays per active member, most first; the TMDB-id match counts, the ina
 check("...with the last play's day", heist["plays"][0]["last"] == "2026-11-09")
 check("...where it lives and when the arr added it",
       heist["path"] == "/media/movies/The Example Heist (2014)" and heist["added"] == "2025-03-04", heist)
+check("...and that it came via torrent", heist["via"] == "torrent", heist)
 
 harbour = facts["Made-Up Harbour"]
 check("a series: year by TVDB id, 4K and the episodes held",
@@ -86,10 +88,10 @@ check("an artist: no year (an artist has none), the codec and tracks, the owner'
 
 none = facts["Nobody Saw This"]
 check("nothing known: no year, no quality, an empty plays list (the card says nobody played it)",
-      none == {"year": None, "quality": None, "plays": [], "path": None, "added": None}, none)
+      none == {"year": None, "quality": None, "plays": [], "path": None, "added": None, "via": None}, none)
 
 # Path and import date come from the arr at analysis time.
-from src.services.deletion_facts import arr_time, proposal_place  # noqa: E402
+from src.services.deletion_facts import arr_time, proposal_place, protocol_of  # noqa: E402
 check("the arr's added stamp, Z and offset both, as naive UTC",
       arr_time("2025-03-04T21:30:00Z") == datetime(2025, 3, 4, 21, 30)
       and arr_time("2025-03-04T23:30:00+02:00") == datetime(2025, 3, 4, 21, 30))
@@ -98,8 +100,75 @@ check("Sonarr's 0001-01-01 placeholder, junk and nothing: no date",
       and arr_time(5) is None)
 check("a candidate's place: path and date for the proposal row",
       proposal_place({"path": "/media/tv/Made-Up Harbour", "added": "2024-01-02T03:04:05Z"})
-      == {"file_path": "/media/tv/Made-Up Harbour", "added_at": datetime(2024, 1, 2, 3, 4, 5)})
-check("...none known: both empty", proposal_place({}) == {"file_path": None, "added_at": None})
+      == {"file_path": "/media/tv/Made-Up Harbour", "added_at": datetime(2024, 1, 2, 3, 4, 5),
+          "download_via": None})
+check("...none known: all empty",
+      proposal_place({}) == {"file_path": None, "added_at": None, "download_via": None})
+check("...how it came in, only a known value",
+      proposal_place({"via": "torrent"})["download_via"] == "torrent"
+      and proposal_place({"via": "carrier pigeon"})["download_via"] is None)
+
+# How it was downloaded: the grab records' protocol (1 usenet, 2 torrent).
+def grabs(*protos):
+    return [{"data": {"protocol": x}} for x in protos]
+check("all usenet grabs: usenet", protocol_of(grabs(1, "1")) == "usenet")
+check("a torrent grab, by number or by name: torrent",
+      protocol_of(grabs(2)) == "torrent" and protocol_of(grabs("Torrent")) == "torrent")
+check("a series grabbed both ways: mixed", protocol_of(grabs(1, 2, 1)) == "mixed")
+check("an info hash without a protocol still says torrent",
+      protocol_of([{"data": {"torrentInfoHash": "ab12"}}]) == "torrent")
+check("no grab or no protocol: unknown, not usenet",
+      protocol_of([]) is None and protocol_of(None) is None and protocol_of(grabs(0)) is None)
+
+# One history call per Radarr/Sonarr proposal; an unreadable one stays unknown.
+import asyncio  # noqa: E402
+import src.services.arr_client as ac  # noqa: E402
+from src.config import settings  # noqa: E402
+from src.services.deletion_facts import grab_protocols  # noqa: E402
+calls = []
+
+
+class FakeArr:
+    def __init__(self, url, key):
+        self.url = url
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def request(self, method, path, params=None, **kw):
+        calls.append((path, dict(params)))
+        item = params.get("movieId") or params.get("seriesId")
+        if item == 3:
+            raise ac.ArrHTTPError(500, "boom")
+        return grabs(2) if item == 1 else grabs(1, 2)
+
+
+saved = (ac.RadarrClient, ac.SonarrClient, settings.RADARR_URL, settings.RADARR_API_KEY,
+         settings.SONARR_URL, settings.SONARR_API_KEY)
+ac.RadarrClient = ac.SonarrClient = FakeArr
+settings.RADARR_URL, settings.RADARR_API_KEY = "http://radarr.test", "k"
+settings.SONARR_URL, settings.SONARR_API_KEY = "http://sonarr.test", "k"
+try:
+    props = [{"service": "radarr", "arr_id": 1, "title": "Film A"},
+             {"service": "sonarr", "arr_id": "2", "title": "Series A"},
+             {"service": "radarr", "arr_id": 3, "title": "Film B"},
+             {"service": "lidarr", "arr_id": 4, "title": "Artist A"}]
+    asyncio.run(grab_protocols(props))
+finally:
+    (ac.RadarrClient, ac.SonarrClient, settings.RADARR_URL, settings.RADARR_API_KEY,
+     settings.SONARR_URL, settings.SONARR_API_KEY) = saved
+check("grabs read per item from the item's own history, grabbed events only",
+      sorted(calls, key=str) == sorted([("/api/v3/history/movie", {"movieId": 1, "eventType": 1}),
+                                        ("/api/v3/history/movie", {"movieId": 3, "eventType": 1}),
+                                        ("/api/v3/history/series", {"seriesId": 2, "eventType": 1})], key=str),
+      calls)
+check("...a torrent film, a mixed series", props[0].get("via") == "torrent" and props[1].get("via") == "mixed",
+      props)
+check("...an unreadable history and a Lidarr artist stay unknown",
+      "via" not in props[2] and "via" not in props[3], props)
 
 
 # The card's words in both languages (the card itself: frontend/js/deletions.js
@@ -109,6 +178,7 @@ for lang in ("en", "de"):
     d = json.loads((ROOT / f"frontend/i18n/{lang}.json").read_text(encoding="utf-8"))
     check(f"{lang}: every fact-line key is there",
           all(k in d for k in ("del.facts.episodes", "del.facts.tracks", "del.facts.played", "del.facts.member_plays",
-                               "del.facts.member_episodes", "del.facts.last", "del.facts.no_plays", "del.facts.added")))
+                               "del.facts.member_episodes", "del.facts.last", "del.facts.no_plays", "del.facts.added",
+                               "del.facts.torrent", "del.facts.torrent_some", "del.facts.torrent_tip")))
 
 check.done()

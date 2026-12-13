@@ -40,11 +40,74 @@ def arr_time(raw):
 
 
 def proposal_place(p: dict) -> dict:
-    """The DeletionProposal columns for where a candidate lives: its path
-    and the arr's import date."""
+    """The DeletionProposal columns for where a candidate lives: its path,
+    the arr's import date and how it was downloaded (``grab_protocols``)."""
     path = p.get("path")
+    via = p.get("via")
     return {"file_path": (path[:1024] if isinstance(path, str) and path else None),
-            "added_at": arr_time(p.get("added"))}
+            "added_at": arr_time(p.get("added")),
+            "download_via": via if via in _VIA else None}
+
+
+# The arrs' DownloadProtocol enum in a grab's history data: 1 usenet, 2 torrent
+# (Radarr and Sonarr v3; older installs write the name).
+_PROTOCOLS = {"1": "usenet", "2": "torrent", "usenet": "usenet", "torrent": "torrent"}
+_VIA = ("usenet", "torrent", "mixed")
+_GRAB = 1                       # history eventType "grabbed" in Radarr and Sonarr
+_HISTORY_PATH = {"radarr": ("/api/v3/history/movie", "movieId"),
+                 "sonarr": ("/api/v3/history/series", "seriesId")}
+
+
+def protocol_of(records: list) -> str | None:
+    """usenet, torrent or mixed from an item's grab records; None when none
+    says. A torrent grab is what matters on a Deletions card: its file can
+    be a hardlink the torrent client still seeds, and deleting it in the arr
+    frees no space until the torrent goes too."""
+    seen = set()
+    for r in records or []:
+        data = (r or {}).get("data") or {}
+        proto = _PROTOCOLS.get(str(data.get("protocol", "")).lower())
+        if proto is None and data.get("torrentInfoHash"):
+            proto = "torrent"
+        if proto:
+            seen.add(proto)
+    if not seen:
+        return None
+    return seen.pop() if len(seen) == 1 else "mixed"
+
+
+async def grab_protocols(proposals: list[dict], concurrency: int = 4) -> None:
+    """Set ``via`` on each Radarr/Sonarr proposal from its grab history, one
+    small history call per item (only the proposals, not the whole pool).
+    An unreadable history leaves ``via`` unset: unknown, not usenet."""
+    import asyncio
+    from src.config import settings
+    from src.services.arr_client import RadarrClient, SonarrClient
+    conf = {"radarr": (RadarrClient, settings.RADARR_URL, settings.RADARR_API_KEY),
+            "sonarr": (SonarrClient, settings.SONARR_URL, settings.SONARR_API_KEY)}
+    gate = asyncio.Semaphore(concurrency)
+
+    async def one(client, svc, p):
+        path, key = _HISTORY_PATH[svc]
+        try:
+            async with gate:
+                body = await client.request("GET", path, timeout=20, max_timeout_retries=0,
+                                            params={key: int(p["arr_id"]), "eventType": _GRAB})
+        except Exception as e:  # noqa: BLE001 - the card shows no hint, nothing else changes
+            logger.info("[deletions] %s grab history for %r unreadable: %s", svc, p.get("title"), e)
+            return
+        records = body if isinstance(body, list) else (body or {}).get("records") or []
+        p["via"] = protocol_of(records)
+
+    for svc, (cls, url, api_key) in conf.items():
+        mine = [p for p in proposals if p.get("service") == svc and str(p.get("arr_id") or "").isdigit()]
+        if not mine or not url or not api_key:
+            continue
+        try:
+            async with cls(url, api_key) as client:
+                await asyncio.gather(*(one(client, svc, p) for p in mine))
+        except Exception as e:  # noqa: BLE001 - as above
+            logger.info("[deletions] %s grab history unreadable: %s", svc, e)
 
 
 def _quality(prof) -> dict | None:
@@ -138,6 +201,7 @@ def attach_facts(db, rows: list, dicts: list[dict]) -> list[dict]:
                 "plays": _plays(db, p, names),
                 "path": getattr(p, "file_path", None) or None,
                 "added": (p.added_at.date().isoformat() if getattr(p, "added_at", None) else None),
+                "via": getattr(p, "download_via", None) or None,
             }
         except Exception as e:
             logger.warning("[deletions] facts for %r failed: %s", p.title, e, exc_info=True)

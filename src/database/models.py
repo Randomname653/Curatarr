@@ -297,6 +297,8 @@ class DeletionProposal(Base):
     # card's fact line (services/deletion_facts).
     file_path = Column(String(1024), nullable=True)
     added_at = Column(DateTime, nullable=True)
+    # usenet / torrent / mixed from the arr's grab history (deletion_facts.grab_protocols)
+    download_via = Column(String(16), nullable=True)
 
     __table_args__ = (
         Index("idx_dp_user_status", "user_id", "status"),
