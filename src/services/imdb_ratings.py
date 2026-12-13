@@ -35,7 +35,8 @@ logger = logging.getLogger(__name__)
 DUMP_URL = "https://datasets.imdbws.com/title.ratings.tsv.gz"
 RATINGS_DB_PATH = _REPO_ROOT / "data" / "cache" / "imdb_ratings.db"
 MAX_AGE_DAYS = 7
-_MIN_ROWS = 100_000          # a real dump holds well over a million
+_MIN_ROWS = 100_000          # first build: a real dump holds well over a million
+_KEEP_SHARE = 0.95           # later builds: at least 95% of the table they replace
 _FAILED_REST_S = 6 * 3600
 
 _load_lock: Optional[asyncio.Lock] = None
@@ -112,7 +113,9 @@ def _rebuild(rows: list[tuple]) -> None:
 
 def _parse_and_rebuild(body: bytes) -> int:
     rows = _parse(body)
-    if len(rows) < _MIN_ROWS:
+    # The dump only ever grows, so the table we hold is the baseline: a
+    # download far below it is truncated or broken, not a smaller IMDb.
+    if len(rows) < max(_MIN_ROWS, int(_rows() * _KEEP_SHARE)):
         return 0
     _rebuild(rows)
     return len(rows)
@@ -149,7 +152,8 @@ async def ensure_ratings_db(allow_download: bool = True) -> bool:
                 return have
             n = await asyncio.to_thread(_parse_and_rebuild, r.content)
             if not n:
-                logger.warning("[imdb] ratings download held too few rows; keeping the snapshot")
+                logger.warning("[imdb] ratings download held fewer rows than the snapshot "
+                               "allows; keeping the snapshot")
                 _failed_at = time.monotonic()
                 return have
             await asyncio.to_thread(save_validators, tag_file, r)

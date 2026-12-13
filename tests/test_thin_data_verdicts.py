@@ -41,6 +41,11 @@ check("a dump becomes a table: bad lines and non-title ids skipped",
 check("a dump with too few rows keeps the old table",
       ir._parse_and_rebuild(dump(["tt0000009\t1.0\t1"])) == 0
       and ir.lookup("tt0000002") == (5.1, 48) and ir.lookup("tt0000009") is None)
+more = good[:3] + [f"tt10{i:05d}\t6.0\t{i + 1}" for i in range(37)]
+check("a larger dump replaces the table", ir._parse_and_rebuild(dump(more)) == 40)
+check("a later dump below 95% of the table is refused, the table stays whole",
+      ir._parse_and_rebuild(dump(more[:37])) == 0 and ir._rows() == 40)
+check("...one within 95% replaces it", ir._parse_and_rebuild(dump(more[:38])) == 38)
 check("lookups take only IMDb title ids", ir.lookup(None) is None and ir.lookup("12345") is None)
 check("a fresh snapshot needs no download",
       asyncio.run(ir.ensure_ratings_db(allow_download=False)) is True and ir._fresh())
