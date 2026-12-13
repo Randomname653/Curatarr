@@ -75,6 +75,8 @@ Condensed release history, newest first.
   (#46).
 - Extract poster and Deezer art fetching from the recommendations router (#49).
 - Move chat memory extraction out of episodic_memory into its own service (#52).
+- Fixed: the curator's re-check quotes the evidence on both sides and hands the call to you when the
+  data is thin; titles enriched on demand now get reception, awards and significance too (#53).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
