@@ -135,7 +135,8 @@ def test_the_wiring_reads_music_service():
     assert ('_music_svc = await asyncio.to_thread(music_service)' in sched
             and '"music": _music_svc or "lidarr"' in sched)
     rec = "".join((_ROOT / f).read_text(encoding="utf-8")
-                  for f in ("src/routers/recommendations.py", "src/services/deletion_actions.py"))
+                  for f in ("src/routers/recommendations.py", "src/services/deletion_actions.py",
+                            "src/services/deletion_candidates.py"))
     assert "PLEX MUSIC (Lidarr optional)" in rec and 'if p.service == "plex":' in rec
     js = (_ROOT / "frontend/js/deletions.js").read_text(encoding="utf-8")
     assert "!_MEDIA_SERVERS.has(p.service) ? {label: t('del.fix_match')" in js, "no arr to pin a match against"

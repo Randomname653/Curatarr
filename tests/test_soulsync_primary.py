@@ -130,7 +130,7 @@ root = Path(__file__).resolve().parents[1]
 src = (root / "src/services/music_metadata.py").read_text(encoding="utf-8")
 check("no download endpoint anywhere near this path",
       "/api/v1/request" not in src)
-rec = (root / "src/routers/recommendations.py").read_text(encoding="utf-8")
+rec = (root / "src/services/deletion_candidates.py").read_text(encoding="utf-8")
 check("structural-source note documents why Lidarr stays",
       "SOURCE-OF-TRUTH note" in rec and "lidarr:{id}" in rec)
 

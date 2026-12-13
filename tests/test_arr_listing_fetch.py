@@ -28,6 +28,7 @@ from aiohttp import web
 
 from src.config import settings
 import src.routers.recommendations as recs
+import src.services.deletion_candidates as dc
 import src.services.arr_client as ac
 
 KEY = "test-arr-key"
@@ -144,8 +145,8 @@ async def _with_server(fn, svc="sonarr"):
 
 
 def candidates(category=None):
-    recs._ARR_CACHE.clear()
-    return asyncio.run(_with_server(lambda: recs._fetch_arr_candidates(category)))
+    dc._ARR_CACHE.clear()
+    return asyncio.run(_with_server(lambda: dc._fetch_arr_candidates(category)))
 
 
 # ── listings → candidates ────────────────────────────────────────────────────
@@ -182,7 +183,7 @@ check("an artist with null statistics and genres is kept",
       b["size_mb"] == 0 and b["genres"] == "" and b["musicbrainz_id"] == "mbid-21" and b["category"] == "music"
       and b["arr_url"].endswith("/artist/mbid-21") and b["year"] is None)
 check("an artist carries its size", by_key["lidarr:20"]["size_mb"] == 1.0 and by_key["lidarr:20"]["genres"] == "Rock")
-check("each service is cached", set(recs._ARR_CACHE) == {"radarr", "sonarr", "lidarr"})
+check("each service is cached", set(dc._ARR_CACHE) == {"radarr", "sonarr", "lidarr"})
 
 SEEN.clear()
 got = candidates("anime")
@@ -196,24 +197,24 @@ STALE = {"items": [{"title": "Stale", "category": "movie", "plex_rating_key": "r
 for status in (401, 500):
     MODE["status"] = status
     log = _Capture()
-    recs.logger.addHandler(log)
+    dc.logger.addHandler(log)
     try:
-        recs._ARR_CACHE.clear()
-        recs._ARR_CACHE["radarr"] = dict(STALE)
-        got = asyncio.run(_with_server(lambda: recs._fetch_arr_candidates("movie")))
+        dc._ARR_CACHE.clear()
+        dc._ARR_CACHE["radarr"] = dict(STALE)
+        got = asyncio.run(_with_server(lambda: dc._fetch_arr_candidates("movie")))
     finally:
-        recs.logger.removeHandler(log)
+        dc.logger.removeHandler(log)
     check(f"HTTP {status}: no candidates, and no stale cache", got == [], got)
     check(f"HTTP {status}: the status is logged",
           log.warned(f"Radarr: /api/v3/movie returned HTTP {status}"))
 MODE["status"] = 500
 log = _Capture()
-recs.logger.addHandler(log)
+dc.logger.addHandler(log)
 try:
-    recs._ARR_CACHE.clear()
-    got = asyncio.run(_with_server(lambda: recs._fetch_arr_candidates()))
+    dc._ARR_CACHE.clear()
+    got = asyncio.run(_with_server(lambda: dc._fetch_arr_candidates()))
 finally:
-    recs.logger.removeHandler(log)
+    dc.logger.removeHandler(log)
 check("HTTP 500 on all three: each one logged",
       got == [] and log.warned("Sonarr: /api/v3/series returned HTTP 500")
       and log.warned("Lidarr: /api/v1/artist returned HTTP 500"))
@@ -221,19 +222,19 @@ check("HTTP 500 on all three: each one logged",
 MODE["status"] = 200
 _point(f"http://127.0.0.1:{_closed_port()}")
 log = _Capture()
-recs.logger.addHandler(log)
+dc.logger.addHandler(log)
 try:
-    recs._ARR_CACHE.clear()
-    recs._ARR_CACHE["radarr"] = dict(STALE)
-    recs._ARR_CACHE["lidarr"] = {"items": [{"title": "Stale Band", "category": "music"}], "at": -1e9}
-    got = asyncio.run(recs._fetch_arr_candidates())
+    dc._ARR_CACHE.clear()
+    dc._ARR_CACHE["radarr"] = dict(STALE)
+    dc._ARR_CACHE["lidarr"] = {"items": [{"title": "Stale Band", "category": "music"}], "at": -1e9}
+    got = asyncio.run(dc._fetch_arr_candidates())
 finally:
-    recs.logger.removeHandler(log)
+    dc.logger.removeHandler(log)
 check("an unreachable arr falls back to its stale cache",
       sorted(c["title"] for c in got) == ["Stale", "Stale Band"], got)
 check("... and says so", log.warned("Radarr fetch failed") and log.warned("Lidarr fetch failed")
       and log.warned("Sonarr fetch failed") and log.warned("falling back to stale cache"))
-recs._ARR_CACHE.clear()
+dc._ARR_CACHE.clear()
 
 # ── listing read budget ──────────────────────────────────────────────────────
 print("\n-- listing timeout --")
@@ -259,7 +260,7 @@ finally:
 check("every full listing gets ARR_LISTING_TIMEOUT_S, without timeout retries",
       BUDGETS == {"/api/v3/movie": (77.0, 0), "/api/v3/series": (77.0, 0), "/api/v1/artist": (77.0, 0)},
       BUDGETS)
-recs._ARR_CACHE.clear()
+dc._ARR_CACHE.clear()
 
 # ── history ──────────────────────────────────────────────────────────────────
 print("\n-- history --")

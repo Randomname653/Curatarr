@@ -488,6 +488,7 @@ check("the night job is a model task that waits for a free card",
       and task.takes_deep)
 
 import src.routers.recommendations as rr  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
 import src.services.arr_client as ac  # noqa: E402
 
 
@@ -501,12 +502,12 @@ saved = (ac.MediaService.request, rr.settings.RADARR_URL, rr.settings.RADARR_API
          rr.settings.SONARR_URL)
 ac.MediaService.request = _movies
 rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY, rr.settings.SONARR_URL = "http://radarr:7878", "k", ""
-rr._ARR_CACHE.pop("radarr", None)
+dc._ARR_CACHE.pop("radarr", None)
 try:
-    got = run(rr._fetch_arr_candidates("movie"))
+    got = run(dc._fetch_arr_candidates("movie"))
 finally:
     ac.MediaService.request, rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY, rr.settings.SONARR_URL = saved
-    rr._ARR_CACHE.pop("radarr", None)
+    dc._ARR_CACHE.pop("radarr", None)
 movie = next((m for m in got if m.get("title") == "Series A Returns"), {})
 check("Radarr candidates carry their collection, as the franchise match needs",
       movie.get("collection_id") == 42 and movie.get("collection") == "Series A Collection", got)

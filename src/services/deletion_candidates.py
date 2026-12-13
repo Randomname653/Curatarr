@@ -1,0 +1,421 @@
+"""
+Curatarr - Deletion candidates
+
+What the deletion engine and the library lane pick from: the Radarr, Sonarr
+and Lidarr listings as one candidate shape (or the Plex / Jellyfin music
+index when Lidarr is not configured), the card details attached to each
+proposal, and the reachability probe a delete waits for.
+"""
+
+import asyncio
+import logging
+import time
+
+import httpx
+
+from src.config import settings
+from src.database.runner import run_read
+from src.services.arr_client import (
+    ArrHTTPError, LidarrClient, MediaService, RadarrClient, SonarrClient, listing_timeout,
+)
+from src.services.enrichment_state import log_topup_failure
+from src.services.http_client import tls_context
+from src.services.media_server.plex_http import plex_headers
+from src.services.rec_art import _fetch_tmdb
+
+logger = logging.getLogger(__name__)
+
+# Per-service cache so Radarr, Sonarr and Lidarr degrade independently: a
+# failed fetch serves the stale entry, so a briefly unreachable arr never
+# empties the candidate pool.
+_ARR_CACHE: dict[str, dict] = {}   # {"radarr"|"sonarr"|"lidarr": {"items": list, "at": float}}
+_ARR_CACHE_TTL = 300               # arr libraries don't change minute to minute
+
+
+def build_proposal_item_map(arr_items: list) -> dict:
+    """Item lookup for _enrich_proposal with two key shapes per item:
+    ("id", service, str(arr_id)) — unique, wins — plus the (title, category)
+    fallback for anything without an arr_id."""
+    item_map: dict = {}
+    for i in arr_items:
+        item_map[(i["title"], i.get("category"))] = i
+        if i.get("arr_id") is not None:
+            item_map[("id", i.get("service"), str(i.get("arr_id")))] = i
+    return item_map
+
+
+async def _enrich_proposal(p: dict, item_map: dict, fallback_category: str = None) -> dict:
+    """Attach poster / synopsis / genres to one proposal dict from TMDB + the
+    arr item. Shared by the Analyse endpoint and the scheduler's nightly scan.
+
+    The lookup is by arr id first: one service can hold two items with the
+    same title, and a title key alone would give one card the other's
+    synopsis and genres."""
+    orig = (item_map.get(("id", p.get("service"), str(p.get("arr_id") or "")))
+            or item_map.get((p["title"], p.get("category")), {}))
+    cat = orig.get("category", p.get("category") or fallback_category or "movie")
+    genres = orig.get("genres", "")
+    # Every stable id the arr item carries, so the exact entry is resolved
+    # instead of a title search.
+    poster, synopsis = await _fetch_tmdb(
+        p["title"], cat,
+        tmdb_id=orig.get("tmdb_id"),
+        year=orig.get("year"),
+        tvdb_id=orig.get("tvdb_id"),
+        mbid=orig.get("musicbrainz_id"),
+    )
+    # The arr's own overview describes this exact entry: the fallback when
+    # TMDB has no synopsis.
+    if not synopsis:
+        synopsis = (orig.get("overview") or "").strip() or None
+    return {**p, "category": cat, "genres": genres, "poster_url": poster, "synopsis": synopsis}
+
+
+async def _plex_music_candidates() -> list:
+    """Music deletion candidates from the media server's music index
+    (src/services/lyrics.py, rebuilt by the daily walk) when Lidarr is not
+    configured. Same shape as the Lidarr candidates, so the engine, the cards
+    and the delete path need no special case: service 'plex' (or 'jellyfin'),
+    arr_id = the artist key, which is also its enrichment key."""
+    try:
+        from src.services.lyrics import plex_artists
+        arts = await asyncio.to_thread(plex_artists)   # the lyrics index is a SQLite file
+    except Exception as e:
+        logger.warning("Plex music index unavailable: %s", e)
+        return []
+    if not arts:
+        return []
+    from src.services.media_server import active_kind
+    service = active_kind()     # the index holds the active server's artists
+    mid, jf = None, None
+    if service == "jellyfin":
+        # Filled from Jellyfin (media_server/jellyfin_music): deleted and
+        # linked through Jellyfin.
+        from src.services.media_server import get_adapter
+        try:
+            jf = get_adapter()
+        except Exception as e:
+            log_topup_failure(logger, "[jellyfin] adapter", "music candidates", e)
+    else:
+        try:
+            from src.services.plex_playlists import get_machine_identifier
+            mid = await get_machine_identifier()
+        except Exception as e:
+            log_topup_failure(logger, "[plex] machine id", "music candidates", e)
+    base = str(settings.effective_plex_url).rstrip("/")
+    items = []
+    for a in arts:
+        key = str(a["artist_key"])
+        if jf is not None:
+            link = jf.deep_link(key)
+        else:
+            link = (f"{base}/web/index.html#!/server/{mid}/details?key=%2Flibrary%2Fmetadata%2F{key}"
+                    if mid else f"{base}/web/index.html")
+        items.append({
+            "title": a.get("name") or "", "year": None, "genres": "",
+            "size_mb": (a.get("size_bytes") or 0) / (1024 * 1024),
+            "service": service, "arr_id": key, "plex_rating_key": key, "arr_url": link,
+            "category": "music", "musicbrainz_id": a.get("mbid"), "monitored": True,
+            "album_count": a.get("albums") or 0, "track_count": a.get("tracks") or 0,
+        })
+    logger.debug("Plex music: %d artist candidates", len(items))
+    return items
+
+
+async def _arr_get(client: MediaService, endpoint: str, timeout: float) -> tuple:
+    """One GET of a full listing: ``(200, body)``, or ``(status, None)``
+    when the arr refused it. Unreachable, timed out or unparseable raises."""
+    try:
+        async with client as c:
+            return 200, await c.request("GET", endpoint, timeout=timeout,
+                                        max_timeout_retries=0, parse_in_thread=True)
+    except ArrHTTPError as e:
+        return e.status, None
+
+
+async def _fetch_arr_candidates(category: str = None) -> list:
+    """
+    Fetch all items from the arr services.
+
+    Each service is cached independently for _ARR_CACHE_TTL seconds; on a
+    connection error its stale cache is used.
+
+    plex_rating_key is "{service}:{arr_id}", the id the enrichment pipeline
+    (_collect_arr_items) stores embeddings under, so deletion scoring finds
+    each item's taste vector.
+
+    ``statistics`` and ``genres`` can arrive as null (no files, sparse
+    metadata): ``or {}`` / ``or []``, since ``.get(k, default)`` only covers
+    a missing key. A size-0 item stays a candidate that doesn't score on size.
+    """
+    now = time.monotonic()
+    candidates = []
+
+    # ── RADARR ────────────────────────────────────────────────────────────────
+    if (not category or category == "movie") and settings.RADARR_URL and settings.RADARR_API_KEY:
+        hit = _ARR_CACHE.get("radarr", {})
+        age = now - hit.get("at", 0)
+        if hit and age < _ARR_CACHE_TTL:
+            logger.debug("Radarr: serving %d items from cache (%.0fs old)", len(hit["items"]), age)
+            candidates.extend(hit["items"])
+        else:
+            try:
+                status, body = await _arr_get(
+                    RadarrClient(settings.RADARR_URL, settings.RADARR_API_KEY), "/api/v3/movie",
+                    listing_timeout())
+                if status == 200:
+                    items = []
+                    for m in body:
+                        if not m.get("hasFile"): continue
+                        items.append({
+                            "title": m.get("title", ""), "year": m.get("year"),
+                            "genres": ", ".join(m.get("genres", [])[:4]),
+                            "size_mb": m.get("sizeOnDisk", 0) / (1024 * 1024),
+                            "service": "radarr", "arr_id": m.get("id"),
+                            "plex_rating_key": f"radarr:{m.get('id')}",
+                            "arr_url": f"{settings.effective_radarr_url}/movie/{m.get('titleSlug', '')}",
+                            "path": m.get("path"), "added": m.get("added"),
+                            "category": "movie",
+                            "tmdb_id": m.get("tmdbId"),
+                            "imdb_id": m.get("imdbId"),
+                            "overview": m.get("overview", ""),
+                            "ratings": m.get("ratings", {}),
+                            "monitored": m.get("monitored", True),
+                            # TMDB collection: the franchise a keep-reason
+                            # names (services/keep_aspects)
+                            "collection_id": (m.get("collection") or {}).get("tmdbId"),
+                            "collection": (m.get("collection") or {}).get("title") or "",
+                        })
+                    _ARR_CACHE["radarr"] = {"items": items, "at": now}
+                    logger.debug("Radarr: cached %d items", len(items))
+                    candidates.extend(items)
+                else:
+                    # Bad key, wrong URL or an empty library look alike to
+                    # the user otherwise.
+                    logger.warning(
+                        "Radarr: /api/v3/movie returned HTTP %d — no movie "
+                        "candidates this cycle (check URL / API key)",
+                        status,
+                    )
+            except Exception as e:
+                logger.warning("Radarr fetch failed: %s", e)
+                if hit:
+                    logger.warning("Radarr: falling back to stale cache (%.0fs old)", age)
+                    candidates.extend(hit["items"])
+
+    # ── SONARR ────────────────────────────────────────────────────────────────
+    if (not category or category in ("show", "anime")) and settings.SONARR_URL and settings.SONARR_API_KEY:
+        hit = _ARR_CACHE.get("sonarr", {})
+        age = now - hit.get("at", 0)
+        if hit and age < _ARR_CACHE_TTL:
+            logger.debug("Sonarr: serving %d items from cache (%.0fs old)", len(hit["items"]), age)
+            candidates.extend(hit["items"])
+        else:
+            try:
+                status, body = await _arr_get(
+                    SonarrClient(settings.SONARR_URL, settings.SONARR_API_KEY), "/api/v3/series",
+                    listing_timeout())
+                if status == 200:
+                    from src.services.arr_client import classify_sonarr_category
+                    items = []
+                    size_zero = 0
+                    for s in body:
+                        stats = s.get("statistics") or {}
+                        size = stats.get("sizeOnDisk", 0) or 0
+                        if size <= 0:
+                            size_zero += 1
+                        genres = s.get("genres", [])
+                        # The classifier enrichment uses too, so a series is
+                        # cached and looked up under the same category.
+                        cat = classify_sonarr_category(s)
+                        items.append({
+                            "title": s.get("title", ""), "year": s.get("year"),
+                            "genres": ", ".join(genres[:4]),
+                            "size_mb": size / (1024 * 1024),
+                            "service": "sonarr", "arr_id": s.get("id"),
+                            "plex_rating_key": f"sonarr:{s.get('id')}",
+                            "arr_url": f"{settings.effective_sonarr_url}/series/{s.get('titleSlug', '')}",
+                            "path": s.get("path"), "added": s.get("added"),
+                            "category": cat,
+                            "tvdb_id": s.get("tvdbId"),
+                            # None only for poorly matched series, which then
+                            # take _fetch_tmdb's year-aware title search.
+                            "tmdb_id": s.get("tmdbId"),
+                            "imdb_id": s.get("imdbId"),
+                            "overview": s.get("overview", ""),
+                            "ratings": s.get("ratings", {}),
+                            "sonarr_series_type": s.get("seriesType", "standard"),
+                            "monitored": s.get("monitored", True),
+                        })
+                    _ARR_CACHE["sonarr"] = {"items": items, "at": now}
+                    if size_zero:
+                        # All of them at size 0 means the statistics field
+                        # is missing wholesale, not a few file-less series.
+                        logger.info(
+                            "Sonarr: cached %d items (%d with size 0 — kept, "
+                            "won't score on size)", len(items), size_zero,
+                        )
+                    else:
+                        logger.debug("Sonarr: cached %d items", len(items))
+                    candidates.extend(items)
+                else:
+                    logger.warning(
+                        "Sonarr: /api/v3/series returned HTTP %d — no show/anime "
+                        "candidates this cycle (check URL / API key)",
+                        status,
+                    )
+            except Exception as e:
+                logger.warning("Sonarr fetch failed: %s", e)
+                if hit:
+                    logger.warning("Sonarr: falling back to stale cache (%.0fs old)", age)
+                    candidates.extend(hit["items"])
+
+    # ── LIDARR ────────────────────────────────────────────────────────────────
+    if (not category or category == "music") and settings.LIDARR_URL and settings.LIDARR_API_KEY:
+        hit = _ARR_CACHE.get("lidarr", {})
+        age = now - hit.get("at", 0)
+        if hit and age < _ARR_CACHE_TTL:
+            logger.debug("Lidarr: serving %d items from cache (%.0fs old)", len(hit["items"]), age)
+            candidates.extend(hit["items"])
+        else:
+            try:
+                # /api/v1/artist computes statistics across the whole library
+                # and can take minutes on a large one, so the listing budget
+                # applies.
+                status, body = await _arr_get(
+                    LidarrClient(settings.LIDARR_URL, settings.LIDARR_API_KEY), "/api/v1/artist",
+                    listing_timeout())
+                if status == 200:
+                    items = []
+                    size_zero = 0
+                    for a in body:
+                        # SOURCE-OF-TRUTH note: Lidarr stays the structural
+                        # source for music: sizes, the lidarr:{id} identity of
+                        # embeddings and proposals, monitored state and every
+                        # write path. SoulSync only adds metadata
+                        # (music_metadata.enrich_artist).
+                        stats = a.get("statistics") or {}
+                        size = stats.get("sizeOnDisk", 0) or 0
+                        if size <= 0:
+                            size_zero += 1
+                        items.append({
+                            "title": a.get("artistName", ""), "year": None,
+                            "genres": ", ".join((a.get("genres") or [])[:4]),
+                            "size_mb": size / (1024 * 1024),
+                            "service": "lidarr", "arr_id": a.get("id"),
+                            "plex_rating_key": f"lidarr:{a.get('id')}",
+                            "arr_url": f"{settings.effective_lidarr_url}/artist/{a.get('foreignArtistId', '')}",
+                            "path": a.get("path"), "added": a.get("added"),
+                            "category": "music",
+                            "musicbrainz_id": a.get("foreignArtistId"),
+                            "monitored": a.get("monitored", True),
+                        })
+                    _ARR_CACHE["lidarr"] = {"items": items, "at": now}
+                    if size_zero:
+                        logger.info(
+                            "Lidarr: cached %d items (%d with size 0 — kept, "
+                            "won't score on size)", len(items), size_zero,
+                        )
+                    else:
+                        logger.debug("Lidarr: cached %d items", len(items))
+                    candidates.extend(items)
+                else:
+                    logger.warning(
+                        "Lidarr: /api/v1/artist returned HTTP %d — no music "
+                        "candidates this cycle (check URL / API key)",
+                        status,
+                    )
+            except Exception as e:
+                # The exception class names the cause: a timeout str()s to "".
+                logger.warning("Lidarr fetch failed: %s: %s",
+                               type(e).__name__, e or "(no message — likely timeout)")
+                if hit:
+                    logger.warning("Lidarr: falling back to stale cache (%.0fs old)", age)
+                    candidates.extend(hit["items"])
+
+    # ── PLEX MUSIC (Lidarr optional) ──────────────────
+    if (not category or category == "music") and not (settings.LIDARR_URL and settings.LIDARR_API_KEY):
+        candidates.extend(await _plex_music_candidates())
+
+    # One cached Sonarr listing serves both show and anime.
+    if category:
+        candidates = [c for c in candidates if c.get("category") == category]
+
+    return candidates
+
+
+async def _fetch_arr_unwatched(user_id: int, category: str = None) -> list:
+    """
+    Arr items downloaded but not yet watched: the candidate pool for the
+    library recommendation lane.
+
+    Watched-matching goes through library_memory (stable id + normalised
+    title, scoped to this category), so a track named like a film never hides
+    the film.
+    """
+    all_items = await _fetch_arr_candidates(category)
+    if not all_items:
+        return []
+
+    from src.services.library_memory import seen_index, is_seen
+    seen = await run_read(seen_index, user_id, category)
+    unwatched = [item for item in all_items if not is_seen(item, seen)]
+    logger.info("ARR unwatched: %d/%d items (cat=%s)",
+                len(unwatched), len(all_items), category or "all")
+    return unwatched
+
+
+async def _probe_arr(service: str) -> bool:
+    """
+    Quick reachability check before a destructive delete: the service's
+    cheapest read-only endpoint with a tight timeout. True only on HTTP 200.
+    """
+    if service == "jellyfin":
+        # A proposal rebound from Plex (scripts/rebind_server.py) deletes
+        # through Jellyfin; the adapter's ping is its cheapest call.
+        try:
+            from src.services.media_server import MediaServerNotConfigured, get_adapter
+            try:
+                adapter = get_adapter(kind="jellyfin")
+            except MediaServerNotConfigured:
+                return False
+            await adapter.ping()
+            return True
+        except Exception as e:
+            log_topup_failure(logger, "[deletions] probe", service, e)
+            return False
+    if service == "plex":
+        # Plex-music proposals (Lidarr not configured); /identity is Plex's
+        # cheapest endpoint.
+        base, token = settings.effective_plex_url, settings.effective_plex_token
+        if not base or not token:
+            return False
+        try:
+            async with httpx.AsyncClient(verify=tls_context(), timeout=5) as client:
+                r = await client.get(f"{str(base).rstrip('/')}/identity",
+                                     headers=plex_headers(token))
+            return r.status_code == 200
+        except Exception as e:
+            # unreachable reads as "down": the delete is deferred to limbo
+            log_topup_failure(logger, "[deletions] probe", service, e)
+            return False
+    _STATUS = {
+        "radarr": (settings.RADARR_URL,  settings.RADARR_API_KEY,  "v3"),
+        "sonarr": (settings.SONARR_URL,  settings.SONARR_API_KEY,  "v3"),
+        "lidarr": (settings.LIDARR_URL,  settings.LIDARR_API_KEY,  "v1"),
+    }
+    if service not in _STATUS:
+        return False
+    base_url, api_key, ver = _STATUS[service]
+    if not base_url or not api_key:
+        return False
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=5) as client:
+            r = await client.get(
+                f"{base_url.rstrip('/')}/api/{ver}/system/status",
+                headers={"X-Api-Key": api_key},
+            )
+        return r.status_code == 200
+    except Exception as e:
+        log_topup_failure(logger, "[deletions] probe", service, e)
+        return False
