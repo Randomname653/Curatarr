@@ -40,7 +40,7 @@ def _skip_ids(skip: str) -> set:
 
 
 async def _posters(cards: list, cat: str) -> None:
-    from src.routers.recommendations import _fetch_tmdb
+    from src.services.rec_art import _fetch_tmdb
     # One round for a full stack (n <= 8): two rounds of TMDB
     # round-trips behind a limit of 4 made /next slow.
     sem = asyncio.Semaphore(8)

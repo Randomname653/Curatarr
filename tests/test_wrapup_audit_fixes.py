@@ -341,14 +341,14 @@ facts_p = {"top": [{"title": "Artist CZ", "media_type": "movie", "hours": 6.0, "
            "posters": {"Series AQ": "https://img.example/own.jpg"}}
 check("a film and an artist of one name are two pictures to fetch",
       list(wr.poster_wants(facts_p)) == [("Artist CZ", "movie"), ("Artist CZ", "music"), ("Series AQ", "show")])
-import src.routers.recommendations as _recs  # noqa: E402
+import src.services.rec_art as _rec_art  # noqa: E402
 
 
 async def _fake_fetch(title, media_type, tmdb_id=None, mbid=None):
     return f"https://img.example/{media_type}.jpg", None
-_real_fetch, _recs._fetch_tmdb = _recs._fetch_tmdb, _fake_fetch
+_real_fetch, _rec_art._fetch_tmdb = _rec_art._fetch_tmdb, _fake_fetch
 asyncio.run(_attach(facts_p))
-_recs._fetch_tmdb = _real_fetch
+_rec_art._fetch_tmdb = _real_fetch
 check("...each kept under its medium, the page's by-name map as before, a row's own picture not fetched again",
       facts_p["posters_mt"] == {"movie:Artist CZ": "https://img.example/movie.jpg",
                                 "music:Artist CZ": "https://img.example/music.jpg",

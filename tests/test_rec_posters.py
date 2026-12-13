@@ -1,5 +1,5 @@
 """Recommendation posters for titles written with their year
-(routers/recommendations.poster_query).
+(services/rec_art.poster_query).
 
 The curator writes a discovery pick as "Film B (2026)" and the arr names
 some titles "Artist DB (2021)". Searched with the year in it, TMDB found nothing
@@ -15,10 +15,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-import src.routers.recommendations as recs  # noqa: E402
+import src.services.rec_art as rec_art  # noqa: E402
 
 
-q = recs.poster_query
+q = rec_art.poster_query
 check("the year leaves the title and becomes the hint",
       q("Film B (2026)", "movie") == ("Film B", 2026) and q("Artist DB (2021)", "anime") == ("Artist DB", 2021))
 check("a title without a year stays as it is",
@@ -37,9 +37,9 @@ async def fake(title, category, **kw):
     return "poster", "synopsis"
 
 
-recs._fetch_tmdb = fake
-asyncio.run(recs.fetch_rec_art("Film B (2026)", "movie"))
-asyncio.run(recs.fetch_rec_art("Film C", "movie", 1977))
+rec_art._fetch_tmdb = fake
+asyncio.run(rec_art.fetch_rec_art("Film B (2026)", "movie"))
+asyncio.run(rec_art.fetch_rec_art("Film C", "movie", 1977))
 check("the lookup gets the bare title and the year", seen == [("Film B", "movie", 2026), ("Film C", "movie", 1977)])
 
 sched = (ROOT / "src/services/scheduler.py").read_text(encoding="utf-8")

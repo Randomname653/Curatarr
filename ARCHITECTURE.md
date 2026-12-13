@@ -1553,6 +1553,9 @@ note the claim, and no real delete lasts a day.
   the score's "Why?" factors, play protection and the cached / Arr ratings.
 - `src/routers/recommendations.py`: `/api/recommendations`: the lanes, the
   deletion proposals and their actions, protections.
+- `src/services/rec_art.py`: the poster, synopsis and artist picture on a
+  recommendation or deletion card: TMDB by id, tvdb id or title and year,
+  Deezer by MusicBrainz id or name, kept in memory for 24 h.
 - `src/services/deletion_actions.py`: the DELETE an approved proposal sends
   to its arr or media server, the media-id check before it, and the
   follow-up read that tells deleted, refused and unknown (limbo) apart; and

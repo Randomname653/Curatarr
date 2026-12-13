@@ -6,7 +6,6 @@ All endpoints are category-aware and use the LLM for pitches.
 
 import asyncio
 import logging
-import re
 import time
 from datetime import datetime
 from typing import Annotated, Optional
@@ -39,8 +38,12 @@ from src.services.deletion_actions import (  # noqa: F401 - the approve / bulk /
     _transition_if_open,
 )
 from src.services.enrichment_state import log_topup_failure
-from src.services.http_client import UA, tls_context
+from src.services.http_client import tls_context
 from src.services.i18n import UserError, failed, spec, said
+from src.services.rec_art import (  # noqa: F401 - _enrich_proposal resolves _fetch_tmdb here; tests import them here
+    _DeezerAway, _deezer_body, _deezer_pic, _fetch_deezer_artist, _fetch_poster, _fetch_tmdb,
+    fetch_rec_art, poster_query,
+)
 from src.services.stored_text import english, on_read
 from src.services.media_server.plex_http import plex_headers
 
@@ -56,12 +59,6 @@ CATEGORIES = ["movie", "show", "anime", "music"]
 # service doesn't wipe out the candidate pool.
 _ARR_CACHE: dict[str, dict] = {}   # {"radarr"|"sonarr"|"lidarr": {"items": list, "at": float}}
 _ARR_CACHE_TTL = 300               # 5 minutes — ARR libraries don't change minute-to-minute
-
-# ── TMDB / DEEZER POSTER CACHE ────────────────────────────────────────────────
-# Poster paths and synopses are stable for months; cache them for 24 h so
-# repeated deletion-proposal refreshes don't re-hit the external API.
-_TMDB_CACHE: dict[str, tuple] = {}  # {f"{title}:{category}": (poster_url, synopsis)}
-_TMDB_CACHE_TTL = 86_400            # 24 hours
 
 
 class _HideBody(BaseModel):
@@ -242,278 +239,6 @@ async def _run_cache_refresh(user_id: int, token: int | None = None):
         await _cache_recommendations(user_id)
     finally:
         _rl.RECS_REFRESH_IN_FLIGHT.leave(user_id, token)
-
-
-# ── POSTER / SYNOPSIS FETCHING ───────────────────────────────────────────────
-
-_YEAR_SUFFIX = re.compile(r"^(.*\S)\s*\((\d{4})\)\s*$")
-
-
-def poster_query(title: str, category: str) -> tuple:
-    """(search title, year) for a recommendation's title as the curator
-    wrote it. A discovery pick comes as "Film B (2020)" and an arr title
-    as "Show C (2021)": searched with the year in it, TMDB found nothing and
-    the card showed a "?". The year becomes the hint instead. A
-    music pick names "Artist - Track"; the picture is the artist's."""
-    t = (title or "").strip()
-    year = None
-    m = _YEAR_SUFFIX.match(t)
-    if m:
-        t, year = m.group(1), int(m.group(2))
-    if category == "music" and " - " in t:
-        t = t.split(" - ", 1)[0].strip()
-    return t, year
-
-
-async def fetch_rec_art(title: str, category: str, year=None) -> tuple:
-    """(poster_url, synopsis) for one recommendation title."""
-    t, y = poster_query(title, category)
-    return await _fetch_tmdb(t, category, year=year or y)
-
-
-async def _fetch_poster(title: str, category: str) -> Optional[str]:
-    """Fetch poster URL from TMDB (w500). Returns URL or None."""
-    poster, _ = await fetch_rec_art(title, category)
-    return poster
-
-
-async def _fetch_tmdb(
-    title: str,
-    category: str,
-    tmdb_id: int | None = None,
-    year: int | None = None,
-    tvdb_id: int | None = None,
-    mbid: str | None = None,
-) -> tuple:
-    """
-    Return (poster_url, synopsis).
-    Uses Deezer for music, TMDB for everything else.
-    Results are cached in-memory for 24 h — poster paths are stable.
-
-    Pass 51: when ``tmdb_id`` is supplied (Radarr items always carry it),
-    query TMDB by ID directly — deterministic, no title-match ambiguity.
-    The old path took ``results[0]`` of a bare title search, which
-    silently returned the WRONG entry for franchise titles: a search for
-    "Film B" returns both the original and its
-    more-popular sequel, popularity-sorted, so the original got
-    the sequel's synopsis and poster. ``year`` disambiguates the
-    title-search fallback for items without an ID (e.g. Sonarr).
-
-    Pass 52: ID-determinism extended to the other two ARR sources —
-      - ``mbid`` (Lidarr ``foreignArtistId``) → deterministic Deezer
-        artist via the MusicBrainz url-relationship bridge.
-      - ``tvdb_id`` (Sonarr always provides one even when tmdbId is null)
-        → resolved through TMDB's ``/find`` endpoint before the fuzzy
-        title search is tried.
-    """
-    if not title:
-        return None, None
-
-    # ID-keyed cache entry when we have any stable ID — prevents two
-    # franchise / same-name entries from colliding on a shared title key.
-    if tmdb_id:
-        cache_key = f"id:{tmdb_id}:{category}"
-    elif mbid:
-        cache_key = f"mbid:{mbid}:{category}"
-    elif tvdb_id:
-        cache_key = f"tvdb:{tvdb_id}:{category}"
-    else:
-        cache_key = f"{title}:{category}"
-    hit = _TMDB_CACHE.get(cache_key)
-    if hit and (time.monotonic() - hit[2]) < _TMDB_CACHE_TTL:
-        return hit[0], hit[1]
-
-    if category == "music":
-        try:
-            poster = await _fetch_deezer_artist(title, mbid=mbid)
-        except _DeezerAway:
-            return None, None      # no answer: not kept, the next view asks again
-        _TMDB_CACHE[cache_key] = (poster, None, time.monotonic())
-        return poster, None
-
-    tmdb_key = settings.tmdb_key
-    if not tmdb_key:
-        return None, None
-    media_type = "movie" if category == "movie" else "tv"
-
-    # Pass 62: the arr's tmdbId is a SECONDARY cross-reference and Sonarr's
-    # comes from TheTVDB, where it is sometimes mistyped — an id one digit
-    # short made this function cheerfully return the poster and plot of an
-    # unrelated show.
-    # TMDB's own tvdb index is the primary record; consult it first.
-    if tvdb_id and media_type == "tv":
-        try:
-            from src.services.media_enricher import authoritative_tv_tmdb_id
-            tmdb_id = await authoritative_tv_tmdb_id(tvdb_id, tmdb_id)
-        except Exception as e:
-            log_topup_failure(logger, "[recs] tvdb id authority", title, e)
-
-    def _from_entry(data: dict) -> tuple:
-        """Pull (poster, synopsis) out of a full TMDB movie/tv object."""
-        # w500, not w92: the UI moved to large poster cards, and a 92px
-        # source upscaled to card size is mush. One size for every consumer
-        # (recs, deletions, add-new, recent-history) — this is the only
-        # place in src/ that renders a TMDB image path into a URL.
-        poster = (
-            f"https://image.tmdb.org/t/p/w500{data['poster_path']}"
-            if data.get("poster_path") else None
-        )
-        synopsis = (data.get("overview") or "").strip() or None
-        return poster, synopsis
-
-    def _wrong_work(data: dict) -> bool:
-        """The entry we fetched by ID cannot be this title.
-
-        ``year`` was passed in all along but only ever used to disambiguate
-        the title SEARCH — the by-ID path took whatever came back, which is
-        how a documentary could end up wearing an unrelated drama's plot on
-        its deletion card. The enricher has carried this same delta-check
-        since 0e0453f; the card path never got it. Returning nothing here is
-        the right answer: _enrich_proposal then falls back to the ARR
-        overview, which is correct for this exact entry by construction.
-        """
-        if not year:
-            return False
-        d = data.get("release_date") or data.get("first_air_date") or ""
-        try:
-            got = int(str(d)[:4])
-        except (TypeError, ValueError):
-            return False
-        if not got or abs(got - int(year)) <= 5:
-            return False
-        logger.warning("[recs] TMDB id %s is %r (%s) but the arr says %r (%s) "
-                       "— refusing the mismatched entry",
-                       tmdb_id, data.get("name") or data.get("title"), got,
-                       title, year)
-        return True
-
-    # Through the enricher's _tmdb_get: its 16-call cap, 429/5xx read as
-    # transient, a refused key told to the bell (API audit review).
-    from src.services.media_enricher import TMDBTransientError, _tmdb_get
-    try:
-        async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
-            if tmdb_id:
-                # Deterministic path — query the exact entry by ID.
-                _entry = await _tmdb_get(client, f"/{media_type}/{tmdb_id}")
-                if not _entry:
-                    return None, None
-                if _wrong_work(_entry):
-                    return None, None
-                poster, synopsis = _from_entry(_entry)
-                _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
-                return poster, synopsis
-
-            # Pass 52: no tmdb_id but a tvdb_id (Sonarr). Resolve it via
-            # TMDB's /find before falling back to the fuzzy title search.
-            # /find returns the TMDB entry directly — still deterministic.
-            if tvdb_id and media_type == "tv":
-                found = await _tmdb_get(client, f"/find/{tvdb_id}", {"external_source": "tvdb_id"})
-                if found:
-                    tv_results = found.get("tv_results", [])
-                    if tv_results:
-                        poster, synopsis = _from_entry(tv_results[0])
-                        _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
-                        return poster, synopsis
-                # /find whiffed — fall through to the title search.
-
-            # Fallback path — title search. Year-aware when available so
-            # franchise entries don't collapse onto results[0].
-            params = {"query": title, "page": 1}
-            if year:
-                params["year" if media_type == "movie" else "first_air_date_year"] = year
-            hits = await _tmdb_get(client, f"/search/{media_type}", params)
-        results = (hits or {}).get("results", [])
-        if not results:
-            return None, None
-        poster, synopsis = _from_entry(results[0])
-        _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
-        return poster, synopsis
-    except TMDBTransientError:
-        return None, None              # throttled, down or key refused: not kept, asked again
-    except Exception as e:
-        log_topup_failure(logger, "[recs] tmdb poster", title, e)
-        return None, None
-
-
-# Deezer's stand-ins for an artist without a photo: the "default_artist"
-# silhouette, and a picture path named by the MD5 of an empty string - a
-# blank grey square on a wrap-up chapter.
-_DEEZER_BLANK = ("default_artist", "/images/artist//", "d41d8cd98f00b204e9800998ecf8427e")
-
-
-def _deezer_pic(pic: Optional[str]) -> Optional[str]:
-    return pic if pic and not any(b in pic for b in _DEEZER_BLANK) else None
-
-
-class _DeezerAway(Exception):
-    """Deezer gave no answer: an outage, or an ``error`` in a 200 (its quota
-    of 50 calls in 5 s answers that way). Kept as "no picture", it hid the
-    artist's picture for the whole cache life (API audit)."""
-
-
-def _deezer_body(r) -> dict:
-    if r.status_code != 200:
-        raise _DeezerAway(f"HTTP {r.status_code}")
-    d = r.json()
-    if not isinstance(d, dict):
-        raise _DeezerAway("unexpected answer")
-    err = d.get("error")
-    if err:
-        # code 800 "no data" is Deezer's own not-found; everything else is no answer
-        if isinstance(err, dict) and err.get("code") == 800:
-            return {}
-        raise _DeezerAway(str(err)[:120])
-    return d
-
-
-async def _fetch_deezer_artist(artist_name: str, mbid: str | None = None) -> Optional[str]:
-    """Fetch artist image from Deezer (free, no key). Returns picture_medium URL or None.
-
-    Pass 52: when ``mbid`` is supplied (Lidarr items carry the MusicBrainz
-    artist MBID as ``foreignArtistId``), resolve the EXACT Deezer artist
-    via MusicBrainz url-relationships and hit ``/artist/{id}`` directly —
-    deterministic, no popularity-sorted ``/search/artist`` guess. This is
-    the music-domain equivalent of the Pass 51 TMDB-by-ID fix. Falls back
-    to the name search when there's no MBID or no linked Deezer profile.
-    """
-    # Deterministic path: MBID → Deezer ID → exact artist.
-    if mbid:
-        try:
-            from src.services.music_metadata import fetch_deezer_id_via_mbid
-            deezer_id = await fetch_deezer_id_via_mbid(mbid)
-            if deezer_id:
-                async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
-                    r = await client.get(f"https://api.deezer.com/artist/{deezer_id}", headers=UA)
-                d = _deezer_body(r)
-                pic = _deezer_pic(d.get("picture_medium") or d.get("picture"))
-                if pic:
-                    return pic
-            # No Deezer link / lookup whiffed — fall through to name search.
-        except _DeezerAway as e:
-            log_topup_failure(logger, "[recs] deezer mbid", artist_name, e)
-        except Exception as e:
-            log_topup_failure(logger, "[recs] deezer mbid", artist_name, e)
-
-    # Fallback path: name search (popularity-sorted — best-effort).
-    try:
-        async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
-            r = await client.get(
-                "https://api.deezer.com/search/artist", headers=UA,
-                params={"q": artist_name, "limit": 1},
-            )
-        data = _deezer_body(r).get("data", [])
-        if not data:
-            return None
-        # Deezer returns a generic silhouette or a blank for unknown artists — skip it
-        pic = _deezer_pic(data[0].get("picture_medium") or data[0].get("picture"))
-        if pic:
-            return pic
-    except _DeezerAway:
-        raise
-    except Exception as e:
-        log_topup_failure(logger, "[recs] deezer search", artist_name, e)
-        raise _DeezerAway(type(e).__name__) from e
-    return None
 
 
 @router.get("/by-category")

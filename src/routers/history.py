@@ -301,7 +301,7 @@ async def recent_history(
     poster_by_key: dict = {}
     if entries and limit <= _POSTER_PAGE_MAX:
         import asyncio
-        from src.routers.recommendations import _fetch_tmdb
+        from src.services.rec_art import _fetch_tmdb
 
         lookups = {}
         for e in entries:

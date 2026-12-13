@@ -268,7 +268,7 @@ def test_small_pages_carry_posters_deduped_and_id_first():
     """limit=8 (the widget's call) resolves posters — one lookup per SERIES,
     not per episode, and the stored tmdb_id rides along so franchise titles
     resolve deterministically instead of by title search."""
-    import src.routers.recommendations as recs
+    import src.services.rec_art as rec_art
     calls = []
 
     async def fake_fetch(title, category, tmdb_id=None, year=None,
@@ -278,8 +278,8 @@ def test_small_pages_carry_posters_deduped_and_id_first():
 
     app.dependency_overrides[get_current_user] = get_mock_user
     app.dependency_overrides[get_db] = _poster_db
-    orig = recs._fetch_tmdb
-    recs._fetch_tmdb = fake_fetch
+    orig = rec_art._fetch_tmdb
+    rec_art._fetch_tmdb = fake_fetch
     try:
         r = client.get("/api/history/recent?limit=8")
         assert r.status_code == 200
@@ -292,45 +292,45 @@ def test_small_pages_carry_posters_deduped_and_id_first():
         assert ("Series AW", "show", 1396, None) in calls
         assert ("Film G", "movie", 800011, None) in calls
     finally:
-        recs._fetch_tmdb = orig
+        rec_art._fetch_tmdb = orig
         app.dependency_overrides.clear()
 
 
 def test_large_pages_never_resolve_posters():
     """The classic 100-row history view stays as cheap as it was: no lookup
     is even attempted, the field is present but None."""
-    import src.routers.recommendations as recs
+    import src.services.rec_art as rec_art
 
     async def explode(*a, **k):
         raise BaseException("poster lookup attempted on a large page")
 
     app.dependency_overrides[get_current_user] = get_mock_user
     app.dependency_overrides[get_db] = _poster_db
-    orig = recs._fetch_tmdb
-    recs._fetch_tmdb = explode
+    orig = rec_art._fetch_tmdb
+    rec_art._fetch_tmdb = explode
     try:
         r = client.get("/api/history/recent")          # default limit=100
         assert r.status_code == 200
         assert all(e["poster_url"] is None for e in r.json()["entries"])
     finally:
-        recs._fetch_tmdb = orig
+        rec_art._fetch_tmdb = orig
         app.dependency_overrides.clear()
 
 
 def test_a_failed_poster_lookup_never_breaks_the_page():
-    import src.routers.recommendations as recs
+    import src.services.rec_art as rec_art
 
     async def flaky(title, category, **kw):
         raise RuntimeError("TMDB down")
 
     app.dependency_overrides[get_current_user] = get_mock_user
     app.dependency_overrides[get_db] = _poster_db
-    orig = recs._fetch_tmdb
-    recs._fetch_tmdb = flaky
+    orig = rec_art._fetch_tmdb
+    rec_art._fetch_tmdb = flaky
     try:
         r = client.get("/api/history/recent?limit=8")
         assert r.status_code == 200
         assert all(e["poster_url"] is None for e in r.json()["entries"])
     finally:
-        recs._fetch_tmdb = orig
+        rec_art._fetch_tmdb = orig
         app.dependency_overrides.clear()
