@@ -8,6 +8,10 @@ name: docker
 #   TrueNAS catalog app pins (deploy/truenas/catalog), and moves :latest, so
 #   :latest is always a release. The tag must match VERSION in src/config.py.
 # The image carries its track (CURATARR_BUILD_TRACK) for the update check.
+# Two architectures, each built and smoke-tested natively (amd64 on
+# ubuntu-latest, arm64 on GitHub's arm runner, for a Raspberry Pi or an ARM
+# NAS); each pushes its own -amd64 / -arm64 tags, and the manifest job joins
+# them under the plain tags, so a pull picks the right one by itself.
 # Plain docker CLI on the runner: no third-party actions to pin or trust.
 
 on:
@@ -21,12 +25,22 @@ permissions:
 
 jobs:
   image:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    name: image (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write   # GHCR push, used on main only (PRs never log in)
     env:
       IMAGE: ghcr.io/randomname653/curatarr
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,10 +133,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          docker tag curatarr:ci "$IMAGE:${TAG#v}"
-          docker tag curatarr:ci "$IMAGE:latest"
-          docker push "$IMAGE:${TAG#v}"
-          docker push "$IMAGE:latest"
+          docker tag curatarr:ci "$IMAGE:${TAG#v}-$ARCH"
+          docker push "$IMAGE:${TAG#v}-$ARCH"
 
       - name: Publish main to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -132,7 +144,37 @@ jobs:
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           short="${GITHUB_SHA::7}"
-          docker tag curatarr:ci "$IMAGE:main"
-          docker tag curatarr:ci "$IMAGE:sha-$short"
-          docker push "$IMAGE:main"
-          docker push "$IMAGE:sha-$short"
+          docker tag curatarr:ci "$IMAGE:sha-$short-$ARCH"
+          docker push "$IMAGE:sha-$short-$ARCH"
+
+  # Both architectures under one tag: :X.Y.Z and :latest for a release,
+  # :main and :sha-<commit> for main. Runs only once both images passed.
+  manifest:
+    needs: image
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/randomname653/curatarr
+    steps:
+      - name: Join the architectures
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}   # via env, never interpolated into the script
+          TAG: ${{ github.ref_name }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          join() {   # join <source tag> <target tag>...
+            src="$1"; shift
+            for target in "$@"; do
+              docker buildx imagetools create -t "$IMAGE:$target" \
+                "$IMAGE:$src-amd64" "$IMAGE:$src-arm64"
+              docker buildx imagetools inspect "$IMAGE:$target"
+            done
+          }
+          case "$GITHUB_REF" in
+            refs/tags/v*)     join "${TAG#v}" "${TAG#v}" latest ;;
+            refs/heads/main)  join "sha-${GITHUB_SHA::7}" "sha-${GITHUB_SHA::7}" main ;;
+          esac
