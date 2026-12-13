@@ -98,6 +98,7 @@ Condensed release history, newest first.
   (#66).
 - **Fixed:** the curator's stance after a Level-2 scan is recorded again (#67).
 - Wikidata identity-join guards are tested on the running resolver instead of the source text (#68).
+- **Fixed:** a busy MusicBrainz is named as such when music enrichment stops (#69).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
