@@ -359,7 +359,7 @@ check("Deezer resolver: only a definitive MB answer is cached",
       and "transient — MB throttled or down" in _mm)
 
 _em = (Path(__file__).resolve().parents[1]
-       / "src/services/episodic_memory.py").read_text(encoding="utf-8")
+       / "src/services/memory_extraction.py").read_text(encoding="utf-8")
 check("memory extraction reports failure instead of returning quietly",
       _em.count("return False") >= 3)
 check("...and the cursor only advances past a window the model processed",

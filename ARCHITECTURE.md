@@ -1771,6 +1771,9 @@ link and watchlist add.
   elite) plus the shared guardrails.
 - `src/services/episodic_memory.py`: the curator's memory: events written as
   summaries with embeddings, retrieved when a conversation needs them.
+- `src/services/memory_extraction.py`: memories extracted from a chat
+  thread's user messages, debounced per thread and flushed on New chat,
+  exit and shutdown; the custodian catches up threads a restart cut off.
 - `src/services/protection_intent.py`: protection-intent detection on a chat
   turn: the gate, the classifier, the delete-intent backstops, protection
   actions grounded and written; plus the deletion-comment and

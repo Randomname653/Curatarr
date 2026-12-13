@@ -114,7 +114,7 @@ check("rec-cache card reports lane progress and closes",
       '"task.recs.generating"' in sch
       and 'task_monitor.done(task, spec("task.recs.done"' in sch)
 
-em = (root / "src/services/episodic_memory.py").read_text(encoding="utf-8")
+em = (root / "src/services/memory_extraction.py").read_text(encoding="utf-8")
 check("chat memory extraction is carded, work-gated, per-thread id",
       'spec("task.memx.name")' in em and 'task_id=f"memx-{user_id}-{thread_id}"' in em)
 check("post-chat curator calls (principles, rec feedback) run under _carded",

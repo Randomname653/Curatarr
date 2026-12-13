@@ -293,7 +293,7 @@ def test_only_a_shown_message_counts_an_impression():
 
 def _run_extract(thread_id, rows, user_id=1):
     import src.services.app_state as app_state
-    import src.services.episodic_memory as em
+    import src.services.memory_extraction as mx
     from src.config import settings
     session, fake = _db()
     for r in rows:
@@ -307,16 +307,16 @@ def _run_extract(thread_id, rows, user_id=1):
         prompts.append(prompt)
         return True
 
-    saved = (em.get_db_session, em._run_memory_extraction, app_state.get_state,
+    saved = (mx.get_db_session, mx._run_memory_extraction, app_state.get_state,
              app_state.set_state, settings.PRINCIPLES_ENABLED)
-    em.get_db_session = fake
-    em._run_memory_extraction = fake_run
+    mx.get_db_session = fake
+    mx._run_memory_extraction = fake_run
     real_state().clear()                    # the real app_state table, empty
     settings.PRINCIPLES_ENABLED = False
     try:
-        asyncio.run(em.extract_memories_from_thread(user_id, thread_id))
+        asyncio.run(mx.extract_memories_from_thread(user_id, thread_id))
     finally:
-        (em.get_db_session, em._run_memory_extraction, app_state.get_state,
+        (mx.get_db_session, mx._run_memory_extraction, app_state.get_state,
          app_state.set_state, settings.PRINCIPLES_ENABLED) = saved
     assert len(prompts) == 1
     return prompts[0]
@@ -415,26 +415,26 @@ def test_a_failure_after_a_write_consumes_the_window():
 
 
 def test_flush_keeps_the_scheduled_media_category():
-    import src.services.episodic_memory as em
+    import src.services.memory_extraction as mx
     seen = []
 
     async def fake_extract(uid, tid, media_category=None):
         seen.append((uid, tid, media_category))
 
     async def scenario():
-        em.schedule_thread_extraction(1, "general", media_category="music")
-        await em.flush_thread_extraction(1, "general")
-        em.schedule_thread_extraction(1, "t2", media_category="anime")
-        await em.flush_all_pending_extractions()
+        mx.schedule_thread_extraction(1, "general", media_category="music")
+        await mx.flush_thread_extraction(1, "general")
+        mx.schedule_thread_extraction(1, "t2", media_category="anime")
+        await mx.flush_all_pending_extractions()
 
-    orig = em.extract_memories_from_thread
-    em.extract_memories_from_thread = fake_extract
+    orig = mx.extract_memories_from_thread
+    mx.extract_memories_from_thread = fake_extract
     try:
         asyncio.run(scenario())
     finally:
-        em.extract_memories_from_thread = orig
+        mx.extract_memories_from_thread = orig
     assert seen == [(1, "general", "music"), (1, "t2", "anime")], seen
-    assert not em._pending_thread_categories
+    assert not mx._pending_thread_categories
 
 
 # ── 8. an empty library index is cached too ─────────────────────────────────

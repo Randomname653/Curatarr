@@ -17,7 +17,7 @@ conn = app_db()
 
 from src.config import settings  # noqa: E402
 from src.database.models import ConversationMessage, User  # noqa: E402
-from src.services import bg_tasks, curator_principles, episodic_memory as em  # noqa: E402
+from src.services import bg_tasks, curator_principles, memory_extraction as mx  # noqa: E402
 
 with conn.get_db_session() as db:
     u = User(
@@ -56,15 +56,15 @@ async def fake_carded(coro, title, task_id):
 saved_enabled = settings.PRINCIPLES_ENABLED
 saved_track = bg_tasks.track_task
 saved_capture = curator_principles.capture_principles_from_thread
-saved_carded = em._carded
+saved_carded = mx._carded
 
 settings.PRINCIPLES_ENABLED = True
 bg_tasks.track_task = fake_track_task
 curator_principles.capture_principles_from_thread = fake_capture
-em._carded = fake_carded
+mx._carded = fake_carded
 
 try:
-    ok = asyncio.run(em.extract_memories_from_thread(uid, "deletion_proposal:42"))
+    ok = asyncio.run(mx.extract_memories_from_thread(uid, "deletion_proposal:42"))
     check("extract_memories_from_thread succeeds when lexical pre-gate skips LLM", ok is True)
     check("principle capture is scheduled without UnboundLocalError on spec",
           len(scheduled) == 1 and scheduled[0][0] == "principle_capture:deletion_proposal:42",
@@ -77,6 +77,6 @@ finally:
     settings.PRINCIPLES_ENABLED = saved_enabled
     bg_tasks.track_task = saved_track
     curator_principles.capture_principles_from_thread = saved_capture
-    em._carded = saved_carded
+    mx._carded = saved_carded
 
 check.done()

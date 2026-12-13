@@ -47,6 +47,7 @@ import src.services.app_state as app_state  # noqa: E402
 import src.services.bg_tasks as bg_tasks  # noqa: E402
 import src.services.discogs_offline as discogs  # noqa: E402
 import src.services.episodic_memory as em  # noqa: E402
+import src.services.memory_extraction as mx  # noqa: E402
 import src.services.llm_lane as llm_lane  # noqa: E402
 import src.services.pillars as pillars  # noqa: E402
 import src.services.process_monitor as pm  # noqa: E402
@@ -126,6 +127,7 @@ def test_listening_stats_raise_when_unreadable():
 
 def test_thread_anchor_reads_inside_session():
     em.get_db_session = _session
+    mx.get_db_session = _session
     conn.get_db_session = _session
     with _session() as db:
         msg = ProactiveMessage(user_id=7, trigger_type="recommendation_followup",
@@ -156,16 +158,16 @@ def test_thread_anchor_reads_inside_session():
         feedback.append(("tracked", name))
         coro.close()
 
-    saved = (em._run_memory_extraction, em.analyze_recommendation_feedback,
+    saved = (mx._run_memory_extraction, mx.analyze_recommendation_feedback,
              app_state.get_state, app_state.set_state, bg_tasks.track_task)
-    em._run_memory_extraction = _fake_run
-    em.analyze_recommendation_feedback = _fake_feedback
+    mx._run_memory_extraction = _fake_run
+    mx.analyze_recommendation_feedback = _fake_feedback
     bg_tasks.track_task = _fake_track
     try:
-        asyncio.run(em.extract_memories_from_thread(7, f"proactive_message:{pm_id}"))
-        asyncio.run(em.extract_memories_from_thread(7, f"deletion_proposal:{dp_id}"))
+        asyncio.run(mx.extract_memories_from_thread(7, f"proactive_message:{pm_id}"))
+        asyncio.run(mx.extract_memories_from_thread(7, f"deletion_proposal:{dp_id}"))
     finally:
-        (em._run_memory_extraction, em.analyze_recommendation_feedback,
+        (mx._run_memory_extraction, mx.analyze_recommendation_feedback,
          app_state.get_state, app_state.set_state, bg_tasks.track_task) = saved
 
     check("proactive thread: the anchor names the opening message",
