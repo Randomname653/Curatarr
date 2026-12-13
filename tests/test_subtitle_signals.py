@@ -732,7 +732,13 @@ def test_a_refused_download_link_is_transient_not_a_crash():
     instead of the documented None."""
     import asyncio
     import httpx
+    from src.services import setup_icons
     from src.services.subtitle_signals import _bounded_text
+
+    async def _public(host):
+        return ["93.184.216.34"]
+
+    setup_icons._resolve = _public
 
     async def _go(status):
         transport = httpx.MockTransport(lambda req: httpx.Response(status, request=req))

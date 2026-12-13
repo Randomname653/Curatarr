@@ -948,24 +948,40 @@ async def fetch_opensubtitles(imdb_id: str, languages: str = "en,de",
 # is CPU-bound — an oversized body would have pinned the event loop for
 # every user. Same cap as subtitle_provider._MAX_BYTES.
 _OS_MAX_BYTES = 4_000_000
+_OS_MAX_HOPS = 3              # redirects on the way to the file
 
 
 async def _bounded_text(client, url: str, headers: dict, cap: int = _OS_MAX_BYTES):
     """GET ``url`` and decode it, refusing bodies over ``cap`` bytes at the
     header AND while streaming (CDNs omit Content-Length). Returns "" for
-    an oversized file (nothing usable on file), None on a transport error."""
+    an oversized file (nothing usable on file), None on a transport error
+    or an address that is not on the internet.
+
+    The address comes from the service's answer, not from the operator: it
+    and every redirect hop must be https on a host that resolves to public
+    addresses only, so an answer naming a LAN address is never requested."""
+    from src.services.setup_icons import _public_ok
     try:
-        async with client.stream("GET", url, headers=headers) as r:
-            r.raise_for_status()
-            if int(r.headers.get("content-length") or 0) > cap:
-                return ""
-            buf = bytearray()
-            async for chunk in r.aiter_bytes():
-                buf += chunk
-                if len(buf) > cap:
+        for _hop in range(_OS_MAX_HOPS + 1):
+            if not await _public_ok(url):
+                logger.info("[subtitles] OpenSubtitles download link refused: "
+                            "not a public https address")
+                return None
+            async with client.stream("GET", url, headers=headers, follow_redirects=False) as r:
+                if r.is_redirect:
+                    url = str(r.url.join(r.headers.get("location", "")))
+                    continue
+                r.raise_for_status()
+                if int(r.headers.get("content-length") or 0) > cap:
                     return ""
-            return bytes(buf).decode(r.encoding or "utf-8", errors="replace")
-    except httpx.HTTPError:
+                buf = bytearray()
+                async for chunk in r.aiter_bytes():
+                    buf += chunk
+                    if len(buf) > cap:
+                        return ""
+                return bytes(buf).decode(r.encoding or "utf-8", errors="replace")
+        return None
+    except (httpx.HTTPError, httpx.InvalidURL):
         return None
 
 

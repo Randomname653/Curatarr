@@ -241,6 +241,9 @@ the evidence.
   when the name resolves to a public address, checked before the first
   connection and before every redirect. A CDN name that rebinds to your LAN
   can't turn it into a LAN fetcher.
+- **The OpenSubtitles download link** is read the same way: https only, on a
+  name that resolves to public addresses, checked again on every redirect.
+  An answer naming a LAN address is never requested.
 
 > *TL;DR: nothing from outside is read without a size limit.*
 
