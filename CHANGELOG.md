@@ -94,6 +94,8 @@ Condensed release history, newest first.
 - **Security:** band members and AniDB tags in the chat's title metadata reach the model as data
   (#64).
 - Chat hidden-context builder moved from the chat router into its own service module (#65).
+- Wikipedia article-choice guards are tested on the running fetcher instead of the source text
+  (#66).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
