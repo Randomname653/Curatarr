@@ -71,6 +71,7 @@ def test_every_prompt_that_receives_third_party_text_fences_it():
 class _FakeStream:
     def __init__(self, chunks, headers=None, encoding="utf-8"):
         self._chunks, self.headers, self.encoding = chunks, headers or {}, encoding
+        self.is_redirect = False
 
     async def __aenter__(self):
         return self
@@ -90,17 +91,23 @@ class _FakeClient:
     def __init__(self, chunks, headers=None):
         self._resp = _FakeStream(chunks, headers)
 
-    def stream(self, method, url, headers=None):
+    def stream(self, method, url, headers=None, **kw):
         return self._resp
 
 
 def test_opensubtitles_body_is_capped_while_streaming():
-    from src.services import subtitle_signals as ss
-    small = asyncio.run(ss._bounded_text(_FakeClient([b"1\n00:00", b":01 --> ok"]), "u", {}, cap=100))
+    from src.services import setup_icons, subtitle_signals as ss
+
+    async def _public(host):
+        return ["93.184.216.34"]
+
+    setup_icons._resolve = _public
+    u = "https://cdn.example/x.srt"
+    small = asyncio.run(ss._bounded_text(_FakeClient([b"1\n00:00", b":01 --> ok"]), u, {}, cap=100))
     assert small == "1\n00:00:01 --> ok"
-    big = asyncio.run(ss._bounded_text(_FakeClient([b"x" * 60, b"y" * 60]), "u", {}, cap=100))
+    big = asyncio.run(ss._bounded_text(_FakeClient([b"x" * 60, b"y" * 60]), u, {}, cap=100))
     assert big == "", "over the cap mid-stream: nothing usable on file, not a transient"
-    lied = asyncio.run(ss._bounded_text(_FakeClient([b"tiny"], {"content-length": "999999999"}), "u", {}, cap=100))
+    lied = asyncio.run(ss._bounded_text(_FakeClient([b"tiny"], {"content-length": "999999999"}), u, {}, cap=100))
     assert lied == "", "the header alone refuses an oversized body before reading it"
     src = _src("src/services/subtitle_signals.py")
     assert "_asyncio.to_thread(" in src, "metrics run off the event loop"
