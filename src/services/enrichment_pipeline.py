@@ -55,18 +55,22 @@ def _counts_toward_abort(te) -> bool:
     return all(s in ("transient", "skipped") for s in statuses)
 
 
-def _abort_reason(pcat: str, ratio: float, window: int) -> str:
-    """Why the outage breaker stopped a category. A busy MusicBrainz is named
-    as such: its 503s look like misses here, and "not found" sent the owner
-    looking for a fault on our side."""
-    share = f"{int(ratio * 100)}% of the last {window} {pcat} items got no data"
+def _abort_reason(pcat: str, ratio: float, window: int) -> tuple[str, dict]:
+    """Why the outage breaker stopped a category: (log line, task-card spec).
+    A busy MusicBrainz is named as such: its 503s look like misses here, and
+    "not found" sent the owner looking for a fault on our side."""
+    pct = int(ratio * 100)
+    share = f"{pct}% of the last {window} {pcat} items got no data"
+    cat = spec(f"bell.cat.{pcat}")
     if pcat == "music":
         from src.services.music_metadata import mb_shed_recently
         if mb_shed_recently():
             return (f"MusicBrainz is busy (it answered HTTP 503) — {share}; "
-                    f"music stops for this run and is retried on the next")
+                    f"music stops for this run and is retried on the next",
+                    spec("task.enrich.abort_mb_busy", cat=cat, pct=pct, n=window))
     return (f"{share} from any source — a source is likely down; "
-            f"{pcat} stops for this run and is retried on the next")
+            f"{pcat} stops for this run and is retried on the next",
+            spec("task.enrich.abort_no_source", cat=cat, pct=pct, n=window))
 
 
 async def _run_enrichment(user_id: int, categories: list, source: str,
@@ -677,16 +681,14 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                         nf = sum(1 for x in _rolling[pcat] if x == "not_found")
                         ratio = nf / len(_rolling[pcat])
                         if ratio >= _RATIO_ABORT and pcat not in _producer_abort_reason:
-                            reason = _abort_reason(pcat, ratio, _RATIO_WINDOW)
+                            reason, card = _abort_reason(pcat, ratio, _RATIO_WINDOW)
                             _producer_abort_reason[pcat] = reason
                             logger.warning(
                                 "[enrichment][%s] PRODUCER ABORT: %s. "
                                 "Remaining items stay at enriched=False; "
                                 "next run will retry them.", pcat, reason,
                             )
-                            task_monitor.log(
-                                main_task, f"⚠ {pcat}: {reason}", level="warn",
-                            )
+                            task_monitor.log(main_task, card, level="warn")
             except TMDBTransientError as te:
                 if not _counts_toward_abort(te):
                     logger.info(
@@ -709,7 +711,9 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     )
                     _producer_abort_reason[pcat] = reason
                     logger.warning("[enrichment][%s] PRODUCER ABORT: %s", pcat, reason)
-                    task_monitor.log(main_task, f"⚠ {pcat}: {reason}", level="warn")
+                    task_monitor.log(main_task, spec("task.enrich.abort_streak",
+                                                     cat=spec(f"bell.cat.{pcat}")),
+                                     level="warn")
             except Exception as e:
                 logger.warning("Producer error [%s] '%s': %s", pcat, canonical, e)
 
