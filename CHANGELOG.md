@@ -66,6 +66,7 @@ Condensed release history, newest first.
 - **Fixed:** a title whose model answer contains a stray backslash keeps its full profile instead of
   the thin fallback (#44).
 - New: Deletions cards show the folder and the date the arr added the title (#45).
+- Test fixtures use invented ids instead of real ids of well-known titles (#47).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
