@@ -14,7 +14,8 @@ from datetime import datetime
 from typing import AsyncGenerator
 
 from src.services.llm_utils import (
-    ThinkTagStreamFilter, clean_llm_text, strip_think_tags,
+    FenceMarkerStreamFilter, ThinkTagStreamFilter, clean_llm_text, strip_fence_markers,
+    strip_think_tags,
     curator_options,
     CURATOR_KEEP_ALIVE,
     detect_user_language,
@@ -1803,6 +1804,12 @@ _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 # inside a <think> block. Proxies drop an idle SSE after 60–100 s and the
 # client's idle watchdog gives up after 45 s.
 _HEARTBEAT_S = 15.0
+# How long a chat turn waits on a silent Ollama: a cold load of the 20 GB
+# model on a partly-CPU host can take minutes before the first word.
+_CHAT_READ_TIMEOUT_S = 600
+# While it waits, the user hears so this often (a silent "thinking…" for
+# ten minutes read as a hang).
+_STILL_WAITING_S = 60.0
 _HEARTBEAT = object()
 
 
@@ -2583,6 +2590,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             # memory extraction and the protection detector.
             error_text: str | None = None
             think_filter = ThinkTagStreamFilter(enabled=_cfg.LLM_THINK_TAGS)
+            marker_filter = FenceMarkerStreamFilter()
 
             # VRAM health probe runs in parallel: ~2 s after the curator request
             # starts the model is loaded, so we sample /api/ps then. If the
@@ -2608,22 +2616,27 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 # VISIBLE so any truncation names its cause.
                 # History was already fitted when the messages were built; what
                 # is left over budget here is the system prompt itself.
+                # Counted with the model's own vocabulary, as fit_chat did.
                 from src.services.prompt_budget import est_tokens
+                _counted = _count is not None
+                _tok = _count or est_tokens
                 _prompt_chars = sum(len(m.get("content") or "") for m in messages)
                 _sys_chars = sum(len(m.get("content") or "") for m in messages
                                  if m.get("role") == "system")
                 _hist_chars = _prompt_chars - _sys_chars
-                _prompt_tokens = sum(est_tokens(m.get("content") or "") for m in messages)
+                _prompt_tokens = sum(_tok(m.get("content") or "") + 4 for m in messages)
+                _how = "tokens" if _counted else "tokens estimated"
                 if _prompt_tokens > (chat_host.num_ctx - chat_predict) * 0.9:
                     logger.warning(
-                        "[chat] prompt size %d chars (~%d tokens; system=%d, "
+                        "[chat] prompt size %d chars (%d %s; system=%d, "
                         "history+user=%d) — near the %d-token window minus %d "
                         "predict; expect squeezed generation",
-                        _prompt_chars, _prompt_tokens, _sys_chars, _hist_chars,
+                        _prompt_chars, _prompt_tokens, _how, _sys_chars, _hist_chars,
                         chat_host.num_ctx, chat_predict)
                 else:
-                    logger.info("[chat] prompt size: %d chars (system=%d, history+user=%d)",
-                                _prompt_chars, _sys_chars, _hist_chars)
+                    logger.info("[chat] prompt size: %d chars (%d %s; system=%d, "
+                                "history+user=%d)", _prompt_chars, _prompt_tokens, _how,
+                                _sys_chars, _hist_chars)
                 health_task = asyncio.create_task(_delayed_vram_probe())
                 # Timeout raised from 120 s → 600 s: with a partial-CPU fallback
                 # the response can take 5-10 minutes. We'd rather wait it out
@@ -2637,7 +2650,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 _attempt = 0
                 while True:
                     try:
-                        async with ollama_client(timeout=600) as client:
+                        async with ollama_client(timeout=_CHAT_READ_TIMEOUT_S) as client:
                             request = client.build_request(
                                 "POST",
                                 f"{_url}/api/chat",
@@ -2661,11 +2674,19 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                             # ran there: a long silence and the client's 45 s idle
                             # watchdog dropped the reply.
                             sending = asyncio.ensure_future(client.send(request, stream=True))
+                            _sent_at = loop.time()
+                            _first_at = None
+                            _told = 0
                             try:
                                 while not sending.done():
                                     await asyncio.wait({sending}, timeout=_HEARTBEAT_S)
                                     if not sending.done():
-                                        yield ": keepalive\n\n"
+                                        _waited = loop.time() - _sent_at
+                                        if int(_waited // _STILL_WAITING_S) > _told:
+                                            _told = int(_waited // _STILL_WAITING_S)
+                                            yield f"data: {json.dumps({'status': _say('chat.status.still_waiting', minutes=max(1, round(_waited / 60)))})}\n\n"
+                                        else:
+                                            yield ": keepalive\n\n"
                                         last_emit = loop.time()
                             except BaseException:
                                 if not sending.done():
@@ -2711,6 +2732,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                 error_text = _say("chat.error.finish")
                                                 break
                                             raw_token = chunk.get("message", {}).get("content", "")
+                                            if raw_token and _first_at is None:
+                                                _first_at = loop.time()
                                             if raw_token:
                                                 # Emit any pending VRAM-fallback warning ONCE,
                                                 # right before the first user-visible token.
@@ -2728,13 +2751,30 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                     health_warned = True
 
                                                 full_response += raw_token
-                                                token = think_filter.feed(raw_token)
+                                                token = marker_filter.feed(think_filter.feed(raw_token))
                                                 if token:
                                                     yield f"data: {json.dumps({'token': token})}\n\n"
                                                     last_emit = loop.time()
                                             if chunk.get("done"):
                                                 saw_done = True
-                                                remainder = think_filter.flush()
+                                                # Ollama's own count of the prompt it read,
+                                                # next to ours: the check on the window.
+                                                # The timing beside it: how long a turn
+                                                # waits for its first word, and on what
+                                                # (loading the model, reading the prompt).
+                                                logger.info(
+                                                    "[chat] Ollama read %s prompt tokens "
+                                                    "(counted %d, window %d minus %d predict); "
+                                                    "first word after %.1f s (load %.1f s, "
+                                                    "prompt %.1f s) on %s",
+                                                    chunk.get("prompt_eval_count"),
+                                                    _prompt_tokens, _host.num_ctx, _predict,
+                                                    ((_first_at or loop.time()) - _sent_at),
+                                                    (chunk.get("load_duration") or 0) / 1e9,
+                                                    (chunk.get("prompt_eval_duration") or 0) / 1e9,
+                                                    _url)
+                                                remainder = (marker_filter.feed(think_filter.flush())
+                                                             + marker_filter.flush())
                                                 if remainder:
                                                     yield f"data: {json.dumps({'token': remainder})}\n\n"
                                                 if chunk.get("done_reason") == "length":
@@ -2776,6 +2816,13 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 error_text = (_say("chat.error.ollama", url=ollama_url, model=settings.CURATOR_MODEL)
                               if _owner else _say("chat.error.unreachable"))
 
+            except httpx.ReadTimeout:
+                # Ollama took the request and then sent nothing: busy or stuck.
+                logger.error("[chat] Ollama at %s sent nothing for %d s (%d chars "
+                             "received)", _url, _CHAT_READ_TIMEOUT_S, len(full_response))
+                error_text = (_say("chat.error.silent", minutes=_CHAT_READ_TIMEOUT_S // 60)
+                              if _owner else _say("chat.error.unreachable"))
+
             except (asyncio.CancelledError, GeneratorExit):
                 # Pass 46 (Bug 2): client closed the SSE connection mid-stream.
                 # Re-raise so the runtime actually cancels the coroutine
@@ -2809,7 +2856,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             if error_text:
                 yield f"data: {json.dumps({'token': error_text})}\n\n"
             # Strip think blocks from the full collected response before persisting
-            reply = strip_think_tags(full_response).strip()
+            reply = strip_fence_markers(strip_think_tags(full_response)).strip()
             if reply and not error_text:
                 try:
                     from src.database.runner import run_write

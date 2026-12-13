@@ -184,8 +184,16 @@ def fit_chat(build_system, history: list[dict], user_text: str, budget_tokens: i
         system = {"role": "system", "content": build_system(**shed)}
         msgs = [system, *history, {"role": "user", "content": user_text}]
         fitted, dropped = fit_messages(msgs, budget_tokens, count)
-        if last is None or any(m is last for m in fitted):
+        if last is None:
+            # No answer to keep, but the system text can still be over:
+            # shed background until it fits (Ollama cuts the front).
+            if sum(count(m.get("content") or "") + 4 for m in fitted) <= budget_tokens:
+                return fitted, dropped, tuple(shed)
+            continue
+        if any(m is last for m in fitted):
             return fitted, dropped, tuple(shed)
+    if last is None:
+        return fitted, dropped, tuple(shed)
     question = history[at - 1:at] if at and history[at - 1].get("role") == "user" else []
     now = {"role": "user", "content": user_text}
     room = budget_tokens - sum(count(m.get("content") or "") + 4
