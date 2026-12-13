@@ -93,6 +93,7 @@ Condensed release history, newest first.
 - Extract chat title detection from the chat router into its own service (#63).
 - **Security:** band members and AniDB tags in the chat's title metadata reach the model as data
   (#64).
+- Chat hidden-context builder moved from the chat router into its own service module (#65).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
