@@ -82,6 +82,38 @@ check("real significance: stamped AND stored",
       added is True and writes[0][1].get("significance") ==
       "Nominated for two Saturn Awards.")
 
+# ── which names of the work the fetcher is given ────────────────────────────
+def _names(cache_id, media_type="anime", title="Romanised AA"):
+    cache = FakeCache()
+    cache.store = {f"raw:{media_type}:{cache_id}": {"response": {
+        "title": title, "similar_titles": ["Other Work"], "imdb_id": "tt0900002"}}}
+    seen = {}
+    real = me.fetch_significance
+
+    async def _fake(title, media_type, year=None, also_known_as=(), imdb_id=None):
+        seen.update(aka=also_known_as, imdb=imdb_id)
+        return ""
+    me.fetch_significance = _fake
+    try:
+        asyncio.run(me.topup_significance(title, media_type, cache_id=cache_id, cache=cache))
+    finally:
+        me.fetch_significance = real
+    return seen
+
+
+got = _names("Anime AA")
+check("the library's title is handed over as another name of the work",
+      got.get("aka") == ("Anime AA",), got)
+check("...never the titles of other works the entry recommends",
+      "Other Work" not in got.get("aka", ()), got)
+check("...and the raw entry's IMDb id rides along", got.get("imdb") == "tt0900002", got)
+check.table("an id is not a name", [
+    ("a numeric cache id", 900001, ()),
+    ("...as text", "900001", ()),
+    ("an *arr key", "sonarr:42", ()),
+    ("a streaming key", "spotify:album:x", ()),
+], lambda cid: _names(cid).get("aka"))
+
 # ── fetch_significance itself: which failures are transient ────────────────
 import httpx  # noqa: E402
 

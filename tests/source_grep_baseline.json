@@ -49,7 +49,7 @@
   "test_enrichment_page.py": 11,
   "test_enrichment_vector_correctness.py": 6,
   "test_entity_authority.py": 28,
-  "test_evidence_guards.py": 87,
+  "test_evidence_guards.py": 76,
   "test_fail_closed_s2.py": 1,
   "test_fail_closed_s2_g4.py": 12,
   "test_feedback_semantics.py": 11,

@@ -206,8 +206,6 @@ _me2 = (Path(__file__).resolve().parents[1]
         / "src/services/media_enricher.py").read_text(encoding="utf-8")
 _wc = (Path(__file__).resolve().parents[1]
        / "src/services/wikipedia_client.py").read_text(encoding="utf-8")
-check("the lead window is what the direct lookup actually uses",
-      "plaus.search(cand[:_SIG_LEAD_CHARS])" in _wc)
 
 # The guard knew one phrasing. Wikipedia opens disambiguation pages several
 # ways, and two such pages were both distilled as though they were the work.
@@ -221,15 +219,6 @@ for lead in ("Film R is a 1984 science fiction film by Person A",
     check("a real article is not mistaken for one: " + repr(lead[:30]),
           not _DISAMBIG.search(lead))
 
-# The tri-state exists because a transient failure once became a permanent
-# verdict. The search call learned that; the follow-up extracts call had not.
-check("a failed extracts fetch is transient, not definitive nothing",
-      "if ex is None or ex.status_code != 200:" in _wc)
-check("Wikipedia is given a chance to say slow down",
-      "async def _wiki_get" in _wc
-      and "Retry-After" in _wc
-      and _wc.count("await _wiki_get(client") == 6)   # the short summary goes through it too
-
 # The walker re-offers a stale stamp; the just-in-time path used to gate on the
 # bare flag, so a verdict there kept an answer from rules since found wrong.
 check("both paths test the stamp the same way",
@@ -241,23 +230,14 @@ check("both paths test the stamp the same way",
 # inside. A search on the inner name only, with an exact-match guard that
 # rightly refuses to bridge two different names, would stamp a well-known
 # work "no documented significance". So every name of the work gets a turn.
+# Which names the top-up hands over and how the search-hit guard uses them is
+# checked on the running code in test_significance_tristate.py and
+# test_wikipedia_client.py, with the lead window and the slow-down retries.
 
-_me2 = (Path(__file__).resolve().parents[1]
-        / "src/services/media_enricher.py").read_text(encoding="utf-8")
 import inspect as _inspect
 from src.services.media_enricher import fetch_significance as _fs
 check("fetch_significance accepts the work's other names",
       "also_known_as" in _inspect.signature(_fs).parameters)
-check("the library's title is handed over as one",
-      "also_known_as=aka" in _me2 and 'aka = (str(cache_id),)' in _me2)
-check("...but a numeric cache id is an id, not a name",
-      "isdigit()" in _me2.split("aka = (str(cache_id),)")[0][-300:])
-check("names of OTHER works are never candidates — similar_titles is a "
-      "recommendation list, not an alias list",
-      "similar_titles" not in _wc.split("def fetch_significance")[1]
-                                 .split("def fetch_wikipedia_summary")[0])
-check("the search-hit guard accepts a match on ANY of the work's names",
-      'any(_wiki_hit_matches(n, h["title"], media_type)' in _wc)
 
 # -- the article resolved by identity, not by name --------------------------
 # Wikidata's sitelink turns the IMDb id into the exact article title, which is
@@ -284,8 +264,6 @@ check("significance tries the id join before any name",
 check("...and a resolved article skips the name guards on purpose — "
       "identity came from the id",
       "resolve_enwiki_article(imdb_id)" in _wc)
-check("the id rides in from the raw entries the topup already holds",
-      'imdb = next((raw.get("imdb_id")' in _me2)
 
 # -- the transient-as-permanent family, hunted across the codebase ----------
 # After reception and OMDb, an audit found four more instances of the same
