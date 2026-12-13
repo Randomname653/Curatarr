@@ -88,6 +88,7 @@ Condensed release history, newest first.
 - Fix an intermittent failure in the enrichment jobs test suite (#59).
 - Deletion-candidate collection moves from the recommendations router into its own service module
   (#60).
+- **Security:** outside text in the chat's title metadata reaches the model as data (#61).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
