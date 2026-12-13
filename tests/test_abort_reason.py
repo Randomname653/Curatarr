@@ -21,7 +21,7 @@ mm._MB_SHED_AT = time.monotonic()
 busy = ep._abort_reason("music", 0.78, 50)
 check("a recent 503 names MusicBrainz as busy", busy.startswith("MusicBrainz is busy"), busy)
 check("...and says the items come back next run", "retried on the next" in busy, busy)
-check("other categories never blame MusicBrainz",
+check("other categories never name MusicBrainz",
       "MusicBrainz" not in ep._abort_reason("anime", 0.6, 50))
 
 mm._MB_SHED_AT = time.monotonic() - 3600
