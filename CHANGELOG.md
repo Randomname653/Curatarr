@@ -90,6 +90,7 @@ Condensed release history, newest first.
   (#60).
 - **Security:** outside text in the chat's title metadata reaches the model as data (#61).
 - **Fixed:** missing data counts as neutral; IMDb votes for every title (#62).
+- Extract chat title detection from the chat router into its own service (#63).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
