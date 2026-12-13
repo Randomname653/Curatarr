@@ -2,7 +2,7 @@
 (services/rec_art).
 
 Pins what a lookup asks for and what it keeps: the cache key per kind of id,
-the 24 h cache, TMDB by id / by tvdb (/find) / by title search with the
+the 14-day cache, TMDB by id / by tvdb (/find) / by title search with the
 year, the year check on an id hit, Deezer by MBID and by name, Deezer's
 blank pictures, and which failures are kept and which are asked again.
 Fake services over httpx.MockTransport; every title and id is invented.
@@ -308,7 +308,7 @@ try:
     M._TMDB_CACHE["Film CL:movie"] = ("fresh", "kept", time.monotonic())
     calls.clear()
     check("... a fresh one is not", run(M._fetch_tmdb("Film CL", "movie")) == ("fresh", "kept") and calls == [])
-    check("the cache lives 24 h", M._TMDB_CACHE_TTL == 86_400)
+    check("the cache lives 14 days", M._TMDB_CACHE_TTL == 14 * 86_400)
 
     reset()
     answers["/3/search/movie"] = ok({"results": [{"poster_path": "/r.jpg", "overview": "Plot CM"}]})

@@ -4,7 +4,7 @@ Curatarr - Recommendation art
 Poster, synopsis and artist picture for a recommendation or deletion card:
 TMDB for films, shows and anime (by id, by tvdb id through /find, or by title
 and year), Deezer for music artists (by MusicBrainz id, or by name). Answers
-are kept in memory for 24 h; an outage or a throttled call is not kept, so
+are kept in memory for 14 days; an outage or a throttled call is not kept, so
 the next view asks again.
 """
 
@@ -22,10 +22,11 @@ from src.services.http_client import UA, tls_context
 logger = logging.getLogger(__name__)
 
 # ── TMDB / DEEZER POSTER CACHE ────────────────────────────────────────────────
-# Poster paths and synopses are stable for months; cache them for 24 h so
-# repeated deletion-proposal refreshes don't re-hit the external API.
+# Poster paths and synopses are stable for months; cache them for 14 days so
+# repeated card refreshes don't re-hit TMDB or Deezer. One entry per title
+# seen, a few hundred bytes each; a restart empties it.
 _TMDB_CACHE: dict[str, tuple] = {}  # {f"{title}:{category}": (poster_url, synopsis)}
-_TMDB_CACHE_TTL = 86_400            # 24 hours
+_TMDB_CACHE_TTL = 14 * 86_400       # 14 days
 
 
 # ── POSTER / SYNOPSIS FETCHING ───────────────────────────────────────────────
@@ -72,7 +73,7 @@ async def _fetch_tmdb(
     """
     Return (poster_url, synopsis).
     Uses Deezer for music, TMDB for everything else.
-    Results are cached in-memory for 24 h — poster paths are stable.
+    Results are cached in-memory for 14 days — poster paths are stable.
 
     When ``tmdb_id`` is supplied (Radarr items always carry it), TMDB is
     queried by ID — deterministic, no title-match ambiguity. ``results[0]``
@@ -132,10 +133,9 @@ async def _fetch_tmdb(
 
     def _from_entry(data: dict) -> tuple:
         """Pull (poster, synopsis) out of a full TMDB movie/tv object."""
-        # w500, not w92: the UI moved to large poster cards, and a 92px
-        # source upscaled to card size is mush. One size for every consumer
-        # (recs, deletions, add-new, recent-history) — this is the only
-        # place in src/ that renders a TMDB image path into a URL.
+        # w500: the cards are large, a smaller source upscales to mush. One
+        # size for every card; the only place in src/ that turns a TMDB image
+        # path into a URL.
         poster = (
             f"https://image.tmdb.org/t/p/w500{data['poster_path']}"
             if data.get("poster_path") else None
