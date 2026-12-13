@@ -70,6 +70,9 @@ Condensed release history, newest first.
 - Subtitle lookups for anime no longer block the server while they read the enrichment cache (#48).
 - **Fixed:** an uploaded Netflix history is stored without the country of each play (#50).
 - Container test suite skips the publish-script checks when bash is missing (#51).
+- Fixed: the chat counts its prompt with the model's own tokenizer, trims an over-long first message
+  too, says when it is still waiting on the model, and no longer shows the data blocks' marker lines
+  (#46).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
