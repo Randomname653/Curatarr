@@ -553,9 +553,8 @@ check("'delete now, re-acquire leaner later' is named as a forbidden path",
 check("the framework names the tiebreaker/most-importantly dodges",
       "never a reason, tiebreaker" in _pl2
       and "deletion loses the work" in _pl2)
-check("Level 2: the scan's own concessions move the verdict",
-      "VERDICT FOLLOWS FINDINGS" in _ch2
-      and "Re-anchoring the old verdict on grounds outside the" in _ch2)
+check("Level 2: evidence both ways, then one of three verdicts",
+      "EVIDENCE BOTH WAYS" in _ch2 and "Missing data is no reason to delete" in _ch2)
 check("Level 2: STAGNANT is a hand-off, not a delete verdict to defend",
       "STAGNANT verdict" in _ch2 and "hand-off to the owner" in _ch2)
 check("a DECLARED intention to watch closes the deletion talk",
