@@ -1171,7 +1171,7 @@ coverage; the explicit flag is collected, not yet acted on.
 
 **Code:** `src/services/music_source.py` (`music_service`),
 `plex_artists`/`plex_artist_lookup`/`plex_artist_albums` in lyrics.py,
-`_plex_music_candidates` in recommendations.py, `_plex_delete_artist` in deletion_actions.py,
+`_plex_music_candidates` in deletion_candidates.py, `_plex_delete_artist` in deletion_actions.py,
 `_plex_music_library` in library.py, `reenrich_plex_artist` in library_reenrich.py, `src/services/wishes.py`,
 `plex_discography_summary`, `_plex_album` in album_dossier.py, `MusicWish`
 
@@ -1556,6 +1556,11 @@ note the claim, and no real delete lasts a day.
 - `src/services/rec_art.py`: the poster, synopsis and artist picture on a
   recommendation or deletion card: TMDB by id, tvdb id or title and year,
   Deezer by MusicBrainz id or name, kept in memory for 24 h.
+- `src/services/deletion_candidates.py`: what the deletion scan and the
+  library lane pick from: the Radarr / Sonarr / Lidarr listings as one
+  candidate shape with a per-service stale-on-error cache (or the media
+  server's music index without Lidarr), the card details per proposal, and
+  the reachability probe before a delete.
 - `src/services/deletion_actions.py`: the DELETE an approved proposal sends
   to its arr or media server, the media-id check before it, and the
   follow-up read that tells deleted, refused and unknown (limbo) apart; and
