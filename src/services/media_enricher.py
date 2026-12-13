@@ -3345,6 +3345,17 @@ async def enrich_media_item(
 
     raw["plex_rating_key"] = plex_rating_key
 
+    # Keep the API fetch as the raw tier, as the nightly walk does. The top-ups
+    # (OMDb, Wikipedia significance, reception) attach to raw:{cat}:{id}; without
+    # it they skipped every title enriched on demand, and ensure_verified_data
+    # found nothing after its fast enrich. Tier "fast": the walk still upgrades it.
+    raw_key = (anilist_id or raw.get("anilist_id") or anidb_id or tmdb_id
+               or raw.get("tmdb_id") or tvdb_id or title[:40])
+    if not await asyncio.to_thread(_with_handle, None,
+                                   lambda c: c.get_cache(f"raw:{media_type}:{raw_key}")):
+        await asyncio.to_thread(_write_raw_cache, media_type, raw_key,
+                                {**raw, "cache_tier": "fast"})
+
     # Pass 14.8 fast-path: skip LLM summarisation when called from the chat
     # cascade. We hand back a raw-derived profile with the curator-relevant
     # fields and DON'T cache (the partial profile would mask later full

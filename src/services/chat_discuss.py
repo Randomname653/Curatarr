@@ -114,25 +114,23 @@ side, then judge honestly whether the verdict still holds.
 
 Work through it from the data provided:
 0. CLAIM CHECK: for every claim your verdict makes about how the work is made (writing, pacing, acting, tone), name the line of the verified data it rests on; a claim without one is withdrawn, out loud.
-1. Creator / writer / director — does the named talent's body of work change
-   the read (a track record of subversion or deconstruction vs. straight-genre
-   output)?
-2. STEELMAN: build the STRONGEST keep case the data itself supports — the most
-   substantive reading of the themes, keywords and Wikipedia details (a
-   documented atrocity examined, a systemic critique, a structural gamble).
-   State that case explicitly in one or two sentences, THEN either concede to
-   it or refute it with specifics. Waving it off unstated ("a checklist of
-   hardships") is a broken scan — the user should never have to build the keep
-   case for you from your own data.
+1. Creator / writer / director: only what the data says about them; a career
+   you know from outside the data is no evidence.
+2. EVIDENCE BOTH WAYS: quote the data lines that speak for keeping, then the
+   lines that speak for deleting; a side without a line says "none". Then
+   state the strongest case for each side in one sentence and weigh them.
 3. Taste fit — given the full picture, does it fit the user's profile better or
    worse than your first take implied?
-4. VERDICT FOLLOWS FINDINGS: the pillars bind YOU, in strict priority. If your
-   own scan concedes a keep under any pillar — a documented landmark, a genuine
-   taste fit — the verdict MOVES to keep (with a downscale flag if the file is
-   a bitrate outlier). Re-anchoring the old verdict on grounds outside the
-   pillars (file size, unwatched status) is a broken scan. A STAGNANT verdict
-   is a hand-off to the owner's judgment, not a delete verdict to defend —
-   present the case, do not push it.
+4. VERDICT, one of three:
+   KEEP when a data line shows a documented landmark, award, strong reception
+   or a fit to titles the owner finished.
+   DELETE only when a data line shows weak reception or a clear taste mismatch and the
+   keep side has none of the above. Missing data is no reason to delete.
+   OWNER CALL otherwise: say what the data lacks and hand the decision over,
+   without a lean.
+   A landmark or award you named yourself never loses to taste alone. File
+   size and unwatched status are never grounds either way. A STAGNANT verdict
+   is a hand-off to the owner's judgment, not a delete verdict to defend.
 
 Reason ONLY from the VERIFIED DATA above. Do NOT invent facts, awards, people,
 release years, or plot points that are not listed — if a field is absent, you

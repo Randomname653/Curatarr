@@ -243,6 +243,8 @@ finally:
 check("no statement on the loop", sites == [])
 check("the MediaIdentity id resolved the fetch (pin lookup answered, not transient)",
       isinstance(out, dict) and out.get("tmdb_id") == 900002 and _tmdb_asked == [900002])
+check("the API fetch is kept as the raw tier, so the top-ups have a row to attach to",
+      "raw:movie:900002" in _ThreadCache.writes)
 check("every cache call ran off the loop thread",
       _ThreadCache.threads and _loop_thread and _loop_thread[0] not in _ThreadCache.threads)
 
