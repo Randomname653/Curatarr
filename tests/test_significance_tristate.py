@@ -114,6 +114,117 @@ check.table("an id is not a name", [
     ("a streaming key", "spotify:album:x", ()),
 ], lambda cid: _names(cid).get("aka"))
 
+# ── the stamp names the rules that produced the answer ─────────────────────
+# "Checked" alone meant "never again", so an answer distilled under rules
+# since found wrong stayed for good. Only a stamp of the rules in force today
+# counts as done, on all three paths that decide whether to ask again.
+V = me._SIG_PROMPT_VERSION
+
+
+def _restamp(stamp, sig_value="", old_text="A verbatim cast list."):
+    cache = FakeCache()
+    row = {"title": "Film B", "significance_checked": True, "significance": old_text}
+    if stamp is not None:
+        row["significance_v"] = stamp
+    cache.store = {"raw:movie:900001": {"response": row}}
+    asked = []
+    real = me.fetch_significance
+
+    async def _fake(title, media_type, year=None, also_known_as=(), imdb_id=None):
+        asked.append(title)
+        return sig_value
+    me.fetch_significance = _fake
+    try:
+        asyncio.run(me.topup_significance("Film B", "movie", tmdb_id=900001, cache=cache))
+    finally:
+        me.fetch_significance = real
+    return asked, row
+
+
+asked, row = _restamp(V)
+check("a check under today's rules is final: nobody is asked again",
+      asked == [] and row["significance"] == "A verbatim cast list.", (asked, row))
+asked, row = _restamp("0ld")
+check("a check under older rules is asked again and restamped with today's",
+      asked == ["Film B"] and row.get("significance_v") == V, (asked, row))
+check("...and the re-check that finds nothing clears the old text",
+      "significance" not in row and row.get("significance_checked") is True, row)
+asked, row = _restamp(None, sig_value="Won a festival prize.")
+check("a check with no stamp at all counts as older rules",
+      asked == ["Film B"] and row.get("significance") == "Won a festival prize."
+      and row.get("significance_v") == V, (asked, row))
+
+
+def _jit(stamp, significance=None):
+    data = {"title": "X", "reception_checked": True, "relations_checked": True,
+            "significance_checked": True}
+    if stamp is not None:
+        data["significance_v"] = stamp
+    if significance:
+        data["significance"] = significance
+    asked = []
+
+    async def _topup(title, *a, **k):
+        asked.append(title)
+        return False
+    real_build, real_topup = me.build_verified_data, me.topup_significance
+    me.build_verified_data = lambda *a, **k: dict(data)
+    me.topup_significance = _topup
+    try:
+        asyncio.run(me.ensure_verified_data("X", "movie"))
+    finally:
+        me.build_verified_data, me.topup_significance = real_build, real_topup
+    return asked
+
+
+check.table("the just-in-time path tests the stamp the same way", [
+    ("checked under today's rules", V, None, []),
+    ("checked under older rules", "0ld", None, ["X"]),
+    ("checked, no stamp", None, None, ["X"]),
+    ("text present, older stamp", "0ld", "Won a prize.", []),
+], lambda stamp, sig: _jit(stamp, sig))
+
+# The walker offers rows from the real raw cache, so the SQL filter is what
+# is checked here.
+from _harness import app_db  # noqa: E402
+
+from src.cache.metadata_cache import MetadataCache  # noqa: E402
+from src.services import app_state, llm_priority  # noqa: E402
+
+app_db()
+with MetadataCache() as mc:
+    for key, row in {
+        "raw:movie:Walk Today": {"title": "Walk Today", "significance_checked": True,
+                                 "significance_v": V, "significance": "Won a prize."},
+        "raw:movie:Walk Old": {"title": "Walk Old", "significance_checked": True,
+                               "significance_v": "0ld", "significance": "x"},
+        "raw:movie:Walk Bare": {"title": "Walk Bare", "significance_checked": True},
+        "raw:movie:Walk Never": {"title": "Walk Never"},
+    }.items():
+        mc.set_cache(key, row, days=30)
+
+offered = []
+
+
+async def _offer(title, *a, **k):
+    offered.append(title)
+    return False
+
+
+async def _room(*a, **k):
+    return None
+real = (me.topup_significance, llm_priority.make_room_for_summarizer, app_state.game_active)
+me.topup_significance = _offer
+llm_priority.make_room_for_summarizer = _room
+app_state.game_active = lambda: False
+try:
+    asyncio.run(me.run_significance_backfill(limit=50))
+finally:
+    me.topup_significance, llm_priority.make_room_for_summarizer, app_state.game_active = real
+walked = sorted(t for t in offered if t.startswith("Walk "))
+check("the walker offers rows checked under older rules or never, not today's",
+      walked == ["Walk Bare", "Walk Never", "Walk Old"], offered)
+
 # ── fetch_significance itself: which failures are transient ────────────────
 import httpx  # noqa: E402
 

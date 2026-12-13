@@ -185,14 +185,9 @@ check("...and the rules survived the extraction",
       "NOT significance" in _SIGNIFICANCE_PROMPT
       and "cast or crew names" in _SIGNIFICANCE_PROMPT)
 
-_me = (Path(__file__).resolve().parents[1] / "src/services/media_enricher.py").read_text(encoding="utf-8")
-check("a checked entry is re-examined when the rules have moved on",
-      'raw.get("significance_v") == _SIG_PROMPT_VERSION' in _me)
-check("the walker actually offers version-stale entries again",
-      "f\"%{_SIG_PROMPT_VERSION}%\"" in _me)
-check("a re-check that finds nothing clears the previous text",
-      'drop = ("significance",)' in _me
-      and "write_fields(cache, key, raw, fields, drop=drop" in _me)
+# That a stamp of older rules is asked again on the top-up, the walker and the
+# just-in-time path, and that a re-check finding nothing clears the old text,
+# is checked on the running code in test_significance_tristate.py.
 
 # -- choosing the right article ---------------------------------------------
 # Wikipedia states what a subject IS in its opening sentence. The old check
@@ -202,8 +197,6 @@ check("a re-check that finds nothing clears the previous text",
 
 check("plausibility is judged on the lead sentence, not the whole article",
       _SIG_LEAD_CHARS <= 400)
-_me2 = (Path(__file__).resolve().parents[1]
-        / "src/services/media_enricher.py").read_text(encoding="utf-8")
 _wc = (Path(__file__).resolve().parents[1]
        / "src/services/wikipedia_client.py").read_text(encoding="utf-8")
 
@@ -218,11 +211,6 @@ for lead in ("Film R is a 1984 science fiction film by Person A",
              "Series AH were a street gang based in a harbour city"):
     check("a real article is not mistaken for one: " + repr(lead[:30]),
           not _DISAMBIG.search(lead))
-
-# The walker re-offers a stale stamp; the just-in-time path used to gate on the
-# bare flag, so a verdict there kept an answer from rules since found wrong.
-check("both paths test the stamp the same way",
-      'data.get("significance_v") != _SIG_PROMPT_VERSION' in _me2)
 
 # -- every name of the work gets a turn -------------------------------------
 # A cache row titled "Anime AA" (the library's title, which
