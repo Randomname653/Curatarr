@@ -109,6 +109,26 @@ check("a bare single fact dict is accepted",
 check("a non-200 answer fails the window", _run(503, "[]")[0] is False)
 check("unparseable JSON fails the window", _run(200, "[{oops")[0] is False)
 
+
+class _Down:
+    def __init__(self, *a, **k):
+        pass
+
+    async def __aenter__(self):
+        raise TimeoutError()
+
+    async def __aexit__(self, *a):
+        return False
+
+
+_saved_client, _saved_wait = MOD.ollama_client, lp.make_room_for_summarizer
+MOD.ollama_client, lp.make_room_for_summarizer = _Down, _no_wait
+try:
+    check("an unreachable summarizer fails the window",
+          asyncio.run(MOD._run_memory_extraction(1, "PROMPT")) is False)
+finally:
+    MOD.ollama_client, lp.make_room_for_summarizer = _saved_client, _saved_wait
+
 three = [dict(FACT, content=f"The user values thing {i}.") for i in range(3)]
 check("at most two facts are written", len(_run(200, json.dumps(three))[1]) == 2)
 ok, written, _, _ = _run(200, json.dumps([{"content": "The user wants to keep the series",
@@ -261,5 +281,38 @@ finally:
     MOD.extract_memories_from_thread = saved
 check("catch-up re-runs only quiet threads with user messages past the cursor",
       out == {"threads_caught_up": 1} and seen == [(1, "behind", None, 45.0)], (out, seen))
+
+
+# ── the cursor only moves past a window the model processed ─────────────────
+
+with conn.get_db_session() as db:
+    msg = ConversationMessage(user_id=1, role="user", content="I loved the ending",
+                              thread_id="cursor-t")
+    db.add(msg)
+    db.flush()
+    msg_id = msg.id
+state["mem_extract_cursor:1:cursor-t"] = "0"
+
+
+def _extract_with(ok):
+    async def runner(*a, **k):
+        return ok
+    saved = MOD._run_memory_extraction
+    MOD._run_memory_extraction = runner
+    try:
+        return asyncio.run(MOD.extract_memories_from_thread(1, "cursor-t"))
+    finally:
+        MOD._run_memory_extraction = saved
+
+
+card = "memx-1-cursor-t"
+check("a window the model failed reports False", _extract_with(False) is False)
+check("...keeps the cursor, so the next flush retries it",
+      state["mem_extract_cursor:1:cursor-t"] == "0", state["mem_extract_cursor:1:cursor-t"])
+check("...and marks the Activity card failed", task_monitor._tasks[card].status == "error")
+check("a processed window reports True", _extract_with(True) is True)
+check("...and moves the cursor past it",
+      state["mem_extract_cursor:1:cursor-t"] == str(msg_id), state["mem_extract_cursor:1:cursor-t"])
+check("...and the card ends done", task_monitor._tasks[card].status == "done")
 
 check.done()
