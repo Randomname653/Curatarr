@@ -74,6 +74,7 @@ Condensed release history, newest first.
   too, says when it is still waiting on the model, and no longer shows the data blocks' marker lines
   (#46).
 - Extract poster and Deezer art fetching from the recommendations router (#49).
+- Move chat memory extraction out of episodic_memory into its own service (#52).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
