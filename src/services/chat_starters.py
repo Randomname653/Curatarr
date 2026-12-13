@@ -206,21 +206,30 @@ def collect_facts(user_id: int, now: Optional[datetime] = None,
         logger.warning("[starters] Shoko episode types unreadable: %s", e)
         not_episodes = set()
     with get_db_session() as db:
-        vq = db.query(
-            WatchHistoryEntry.title, WatchHistoryEntry.series_title,
-            WatchHistoryEntry.media_type, WatchHistoryEntry.season,
-            WatchHistoryEntry.episode, WatchHistoryEntry.viewed_at,
-            WatchHistoryEntry.completed).filter(
-            WatchHistoryEntry.user_id == user_id,
-            WatchHistoryEntry.media_type.in_(("movie", "show", "anime")))
-        if not_episodes:
-            vq = vq.filter(~WatchHistoryEntry.id.in_(not_episodes))
+        # One query per media type: ORDER BY viewed_at over "media_type IN
+        # (...)" walks the viewed_at index past every music play before it
+        # finds 200 video rows (a music-only listener walks all of them),
+        # while an equality on media_type is a bounded seek on
+        # ix_wh_user_type_viewed already in viewed_at order.
+        video_rows = []
+        for mt in ("movie", "show", "anime"):
+            vq = db.query(
+                WatchHistoryEntry.title, WatchHistoryEntry.series_title,
+                WatchHistoryEntry.media_type, WatchHistoryEntry.season,
+                WatchHistoryEntry.episode, WatchHistoryEntry.viewed_at,
+                WatchHistoryEntry.completed).filter(
+                WatchHistoryEntry.user_id == user_id,
+                WatchHistoryEntry.media_type == mt)
+            if not_episodes:
+                vq = vq.filter(~WatchHistoryEntry.id.in_(not_episodes))
+            video_rows += vq.order_by(WatchHistoryEntry.viewed_at.desc()).limit(200).all()
+        video_rows.sort(key=lambda r: r.viewed_at, reverse=True)
         video = [
             {"title": r.title, "series_title": r.series_title,
              "media_type": r.media_type, "season": r.season,
              "episode": r.episode, "viewed_at": r.viewed_at,
              "completed": bool(r.completed)}
-            for r in vq.order_by(WatchHistoryEntry.viewed_at.desc()).limit(200).all()]
+            for r in video_rows[:200]]
         music = [
             {"series_title": r.series_title, "viewed_at": r.viewed_at}
             for r in (db.query(WatchHistoryEntry.series_title,
