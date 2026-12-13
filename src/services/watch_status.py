@@ -236,7 +236,9 @@ def viewing_pattern(user_id: int, title: str, category: str = None) -> str | Non
         s = seasons[0]
         eps = sorted(e for _, e in keys)
         if len(eps) == 1:
-            parts.append(f"only S{s}E{eps[0]}")
+            # "only S1E4; stopped after S1E4" came back as "stopped after
+            # episode 4": one episode played reads as the first four
+            parts.append(f"one episode played: S{s}E{eps[0]}, no other episode of the series")
         elif eps == list(range(1, len(eps) + 1)):
             parts.append(f"S{s}E1-E{eps[-1]} in order")
         else:
@@ -261,7 +263,8 @@ def viewing_pattern(user_id: int, title: str, category: str = None) -> str | Non
     elif days_since is not None and days_since <= 60:
         stop_txt = f"paused at S{stop[0]}E{stop[1]}, last played {days_since} days ago"
     else:
-        stop_txt = f"stopped after S{stop[0]}E{stop[1]}"
+        stop_txt = ("nothing played since" if len(keys) == 1
+                    else f"stopped after S{stop[0]}E{stop[1]}")
         if days_since is not None:
             stop_txt += f" ({max(days_since // 30, 2)} months without activity)"
         if not stop_d["completed"] and stop_d["pct"] and 0.02 < stop_d["pct"] < 0.95:
