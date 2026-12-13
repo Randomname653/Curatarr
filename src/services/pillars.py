@@ -264,6 +264,40 @@ def _watch_filters(item: dict, category: str):
     return [or_(*title_conds), media]
 
 
+def _owner_titles_since(db, owner_id: int, item: dict, category: str) -> int | None:
+    """How many other titles of this category the owner played since this
+    one was added: the yardstick for "unwatched for N months". None without
+    an added date."""
+    from sqlalchemy import func
+
+    from src.database.models import WatchHistoryEntry
+    from src.services.deletion_returns import _parse_added
+    since = _parse_added(item.get("added"))
+    if not since or category == "music":
+        return None
+    col = WatchHistoryEntry.title if category == "movie" else WatchHistoryEntry.series_title
+    return (db.query(func.count(func.distinct(col)))
+              .filter((WatchHistoryEntry.user_id + 0) == owner_id,
+                      WatchHistoryEntry.media_type == category,
+                      WatchHistoryEntry.viewed_at >= since, col.isnot(None))
+              .scalar()) or 0
+
+
+def library_age_stats(items: list) -> dict | None:
+    """Median, shortest and longest time in the library (months) over a
+    category's items, from the arr's added dates; None with fewer than 5."""
+    from datetime import datetime
+    from statistics import median
+
+    from src.services.deletion_returns import _parse_added
+    now = datetime.utcnow()
+    ages = sorted(max(0, (now - d).days // 30) for it in items or []
+                  if (d := _parse_added((it or {}).get("added"))))
+    if len(ages) < 5:
+        return None
+    return {"median": int(median(ages)), "min": ages[0], "max": ages[-1], "n": len(ages)}
+
+
 def _owner_watch(db, owner_id: int, item: dict, category: str) -> dict | None:
     """The OWNER's own watch status -> {count, completed, last, episodes}
     or None. ``episodes`` counts DISTINCT (season, episode) — 9 rows are 9
@@ -419,6 +453,12 @@ def _read_db_facts(db, item: dict, user_id: int, category: str, title: str) -> d
     except Exception as e:
         logger.warning("[pillars] owner-watch failed for %r: %s", title, e)
         out["ow_unknown"] = True
+    out["seen_since"] = None
+    if not out["ow"] and not out["ow_unknown"]:
+        try:
+            out["seen_since"] = _owner_titles_since(db, user_id, item, category)
+        except Exception as e:  # noqa: BLE001 - a missing reference line, the verdict goes on
+            logger.warning("[pillars] titles-since read failed for %r: %s", title, e)
     try:
         out["others"] = _other_users_watch(db, user_id, item, category)
     except Exception as e:
@@ -582,6 +622,16 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
         since = _library_since(item.get("added"))
         if since:
             owner_line += f", in the library since {since}"
+            la = item.get("_library_ages")
+            if isinstance(la, dict):
+                owner_line += (f" (this library: median {la['median']}, range "
+                               f"{la['min']}-{la['max']} months)")
+            seen = dbf.get("seen_since")
+            if seen is not None:
+                noun = "films" if category == "movie" else "series"
+                owner_line += f"; since then the owner played {seen} other {noun}"
+                if isinstance(la, dict) and la.get("n"):
+                    owner_line += f" ({round(100 * seen / la['n'])}% of the {la['n']} in this library)"
     if ow and (ow.get("episodes") or 0) >= 2 and category in ("show", "anime"):
         # the SIGNALS behind the count: in order vs scattered, stop point,
         # abandon position, entry-loop rewatches, binge vs slow drip

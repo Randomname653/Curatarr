@@ -10,7 +10,7 @@
 
     python tests/test_thin_data_verdicts.py
 """
-from _harness import check  # noqa: I001 - first: temp stores
+from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
 import gzip
@@ -69,6 +69,55 @@ line = pillars._library_since(since)
 check("the unwatched line says how long the title has sat in the library",
       line.endswith("(3 months)") and len(line.split()) == 4, line)
 check("no added date, no library line", pillars._library_since(None) == "")
+
+def ago(days):
+    return (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+st = pillars.library_age_stats([{"added": ago(d)} for d in (31, 95, 400, 700, 1500)] + [{}])
+check("the library's age yardstick: median, shortest, longest, how many",
+      st == {"median": 13, "min": 1, "max": 50, "n": 5}, st)
+check("too few dated items, no yardstick",
+      pillars.library_age_stats([{"added": ago(10)}] * 4) is None)
+
+conn = app_db()
+from src.database.models import User, WatchHistoryEntry  # noqa: E402
+
+with conn.get_db_session() as db:
+    db.add(User(id=1, plex_user_id="1", plex_username="owner", is_admin=True))
+    db.flush()
+    for i, (t, s, days) in enumerate([("Film B", None, 10), ("Film C", None, 20),
+                                      ("Film B", None, 30), ("Film D", None, 200),
+                                      ("Ep 1", "Series A", 5)]):
+        db.add(WatchHistoryEntry(user_id=1, plex_user_id="1", plex_item_id=str(i), title=t,
+                                 series_title=s, media_type="show" if s else "movie",
+                                 viewed_at=datetime.utcnow() - timedelta(days=days)))
+    db.commit()
+    seen = pillars._owner_titles_since(db, 1, {"added": ago(60)}, "movie")
+    seen_show = pillars._owner_titles_since(db, 1, {"added": ago(60)}, "show")
+    no_date = pillars._owner_titles_since(db, 1, {}, "movie")
+check("other titles played since it was added: distinct, this category only",
+      (seen, seen_show, no_date) == (2, 1, None), (seen, seen_show, no_date))
+
+
+class _Stub:
+    asked: list = []
+
+
+async def _vd(title, category, **kw):
+    _Stub.asked.append(title)
+    return {"title": title} if title != "Film C" else None
+
+import src.services.media_enricher as me  # noqa: E402
+import src.services.recommendations_engine as eng  # noqa: E402
+
+me.ensure_verified_data = _vd
+eng.FILL_DEFERRED_MAX = 2
+n = asyncio.run(eng.fill_deferred("movie", [{"title": "Film B", "size_mb": 100},
+                                            {"title": "Film C", "size_mb": 9000},
+                                            {"title": "Film D", "size_mb": 5000}]))
+check("deferred titles are filled biggest first, capped, counting the ones with data",
+      _Stub.asked == ["Film C", "Film D"] and n == 1, (_Stub.asked, n))
 
 check("both judge profiles call missing stature neutral",
       "none on record is NEUTRAL" in pillars.PILLAR_CONSTITUTION

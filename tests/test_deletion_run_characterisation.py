@@ -219,6 +219,15 @@ async def _monologue(facts, verdict, *, lang_directive="", model=None,
 
 
 pillars.build_evidence = _build_evidence
+filled: list = []
+
+
+async def _fill(category, items):
+    filled.append([i.get("title") for i in items])
+    return 0
+
+
+eng.fill_deferred = _fill
 pillars.adjudicate = _adjudicate
 pillars.write_monologue = _monologue
 
@@ -431,6 +440,8 @@ check("the run summary: judged, flagged, deferred, failures, the pool kept",
       == {"judged": 12, "flagged": 9, "deferred": 5, "failed": 1,
           "failed_by_kind": {"infra_offline": 1}, "stopped": "", "degraded": "",
           "kept": 1, "fallback": ""}, summary)
+check("titles deferred for want of data are handed to the after-run fill",
+      filled and filled[0] == ["Thin Film", "No Data Film"], filled)
 check("the GPU gate is taken once and released once, the pitcher evicted",
       gate["start"] == 1 and gate["done"] == 1 and gate["evicted"] == ["fake-pitcher"], gate)
 
