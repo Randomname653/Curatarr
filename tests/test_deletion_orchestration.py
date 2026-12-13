@@ -111,7 +111,7 @@ def blocked(pid: int):
     return asyncio.run(mod.run_write(mod._on_row, p, mod._blocked, 1)), p
 
 
-pid = seed(title="Free To Go", tmdb_id=550)
+pid = seed(title="Free To Go", tmdb_id=800126)
 reason, p = blocked(pid)
 check("no protection, open -> None", reason is None and p.status == "pending")
 pid = seed(title="Already Kept", status="rejected")
@@ -127,17 +127,17 @@ check("...and closes the proposal as rejected with the auto note",
       r["status"] == "rejected" and r["user_comment"] == "Auto-rejected by ProtectedMedia entry"
       and r["resolved_at"] is not None)
 clear_protections()
-protect("1399", category="show")
-pid = seed(title="Movie 1399", tmdb_id=1399, category="movie")
+protect("900399", category="show")
+pid = seed(title="Movie 900399", tmdb_id=900399, category="movie")
 reason, _ = blocked(pid)
 check("a TMDB id protection of another category does not block", reason is None)
 clear_protections()
-protect("1399", category=None)
+protect("900399", category=None)
 reason, _ = blocked(pid)
 check("a TMDB id protection without category blocks", reason == "title is protected")
 clear_protections()
-protect("1400", category="movie")
-pid = seed(title="Movie 1400", tmdb_id=1400, category="movie")
+protect("900400", category="movie")
+pid = seed(title="Movie 900400", tmdb_id=900400, category="movie")
 reason, _ = blocked(pid)
 check("a TMDB id protection of the same category blocks", reason == "title is protected")
 clear_protections()

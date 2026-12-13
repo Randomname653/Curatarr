@@ -224,14 +224,14 @@ def test_subtitle_quota_is_transient():
         return httpx.Response(status["code"], json={"message": "x"})
     httpx.AsyncClient = lambda **kw: real_client(transport=httpx.MockTransport(answer))
     try:
-        r406 = asyncio.run(ss.fetch_opensubtitles("tt0111161"))
+        r406 = asyncio.run(ss.fetch_opensubtitles("tt0000013"))
         blocked = ss._os_blocked_today()
-        r_after = asyncio.run(ss.fetch_opensubtitles("tt0111161"))
+        r_after = asyncio.run(ss.fetch_opensubtitles("tt0000013"))
         state.clear()
         status["code"] = 404
-        r404 = asyncio.run(ss.fetch_opensubtitles("tt0111161"))
+        r404 = asyncio.run(ss.fetch_opensubtitles("tt0000013"))
         status["code"] = 401
-        r401 = asyncio.run(ss.fetch_opensubtitles("tt0111161"))
+        r401 = asyncio.run(ss.fetch_opensubtitles("tt0000013"))
     finally:
         ss._os_conf, app_state.get_state, app_state.set_state, httpx.AsyncClient = saved
     check("OpenSubtitles 406 (quota) is transient, not 'no subtitles'", r406 is None)

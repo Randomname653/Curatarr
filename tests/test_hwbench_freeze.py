@@ -60,7 +60,7 @@ with conn.get_db_session() as db:
     thread(1, "general", 3)
     thread(1, "proactive_message:7", 1)
     thread(1, "watched:some-name", 3)
-    thread(1, "watched:tmdb:603", 2)
+    thread(1, "watched:tmdb:800127", 2)
     thread(2, "general", 2)
     db.add_all(rows)
 DB = TMP / "curatarr.db"
@@ -132,7 +132,7 @@ check.table("thread id -> discuss context", [(t, t, want) for t, want in [
     ("principle:3", {"kind": "principle", "principle_id": 3}),
     ("starter:5", {"kind": "starter", "starter_id": 5}),
     ("wrapup:anime:6m", {"kind": "wrapup", "wrapup_scope": "anime", "wrapup_period": "6m"}),
-    ("watched:tmdb:603", {"kind": "watched_title", "tmdb_id": 603}),
+    ("watched:tmdb:800127", {"kind": "watched_title", "tmdb_id": 800127}),
     ("watched:some-name", False),
     ("deletion_proposal:x", False),
 ]], freeze.discuss_context)
@@ -153,7 +153,7 @@ check("one turn is no conversation", not any(tid == "proactive_message:7" for ti
 check("a watched thread known only by name is skipped",
       not any(tid == "watched:some-name" for tid, _ in at))
 check("a watched thread with a tmdb id is re-opened",
-      at[("watched:tmdb:603", 2)]["context"] == {"kind": "watched_title", "tmdb_id": 603})
+      at[("watched:tmdb:800127", 2)]["context"] == {"kind": "watched_title", "tmdb_id": 800127})
 check("every cut is the owner's", {c["user_id"] for c in cuts} == {1})
 gen = at[("general", 3)]
 with conn.get_db_session() as db:

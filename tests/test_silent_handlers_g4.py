@@ -54,7 +54,7 @@ try:
     _orig_async = httpx.AsyncClient
     httpx.AsyncClient = _NoNetwork
     try:
-        res = asyncio.run(subs.fetch_opensubtitles("tt0111161"))
+        res = asyncio.run(subs.fetch_opensubtitles("tt0000013"))
     finally:
         httpx.AsyncClient = _orig_async
     check("fetch_opensubtitles answers transient (None) without calling out",

@@ -27,9 +27,9 @@ check.table("videoResolution -> class bucket", [
 
 print("\n-- Guid ids --")
 check("tmdb and tvdb ints, query stripped, junk ignored",
-      tp._parse_guids({"Guid": [{"id": "imdb://tt1"}, {"id": "tmdb://550?lang=en"},
-                                {"id": "tvdb://abc"}, {"id": "tvdb://81189"}]})
-      == {"tmdb_id": 550, "tvdb_id": 81189})
+      tp._parse_guids({"Guid": [{"id": "imdb://tt1"}, {"id": "tmdb://800124?lang=en"},
+                                {"id": "tvdb://abc"}, {"id": "tvdb://800123"}]})
+      == {"tmdb_id": 800124, "tvdb_id": 800123})
 check("no Guid -> both None", tp._parse_guids({}) == {"tmdb_id": None, "tvdb_id": None})
 
 print("\n-- Media tree --")
