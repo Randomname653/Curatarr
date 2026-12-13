@@ -124,7 +124,7 @@ Work through it from the data provided:
 4. VERDICT, one of three:
    KEEP when a data line shows a documented landmark, award, strong reception
    or a fit to titles the owner finished.
-   DELETE only when a data line shows weak reception or a clear misfit and the
+   DELETE only when a data line shows weak reception or a clear taste mismatch and the
    keep side has none of the above. Missing data is no reason to delete.
    OWNER CALL otherwise: say what the data lacks and hand the decision over,
    without a lean.
