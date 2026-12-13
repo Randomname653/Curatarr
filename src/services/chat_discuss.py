@@ -152,6 +152,19 @@ Pillar-0 verdict, and you concede to them rather than audit them.
 """
 
 
+def level2_framing(result: str) -> str:
+    """The Level-2 framing. With a SCAN RESULT (scan_verdict), Curatarr has
+    decided from quoted data lines and the curator explains instead of
+    weighing; without one (the signals call failed) it weighs as before."""
+    if not result:
+        return _LEVEL_2_REEVAL_FRAMING
+    head = _LEVEL_2_REEVAL_FRAMING.split("2. EVIDENCE BOTH WAYS")[0]
+    tail = _LEVEL_2_REEVAL_FRAMING[_LEVEL_2_REEVAL_FRAMING.index("\nReason ONLY from"):]
+    return (head + "2. SCAN RESULT: Curatarr decided the verdict below from quoted "
+            "data lines; explain it from them and close with its VERDICT line.\n"
+            + tail + result)
+
+
 async def _build_discuss_context_block(
     ctx,
     user_id: int,
@@ -527,7 +540,9 @@ async def _build_discuss_context_block(
         # the first send so follow-up turns don't re-inject this.
         block += _OWNER_TESTIMONY_RULES
         if getattr(ctx, "reevaluate", False):
-            block += _LEVEL_2_REEVAL_FRAMING
+            from src.services.scan_verdict import scan_result
+            _result = await scan_result(proposal)
+            block += level2_framing(_result)
 
         return block, proposal.title, proposal.category or domain
 
