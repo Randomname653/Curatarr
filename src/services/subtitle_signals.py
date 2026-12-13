@@ -41,6 +41,7 @@ build on a debunked method.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import unicodedata
@@ -1111,8 +1112,10 @@ async def _acquire_fallbacks(plex_rating_key: str, imdb_id: str, duration_min: f
     try:
         from src.services import subtitle_provider as _sp
         if _sp.configured():
-            ids = _sp.anime_ids_for(title_hint, tmdb_id=tmdb_hint,
-                                    tvdb_id=tvdb_hint) if media_hint == "anime" else {}
+            # A SQLite read of the enrichment cache: on a worker, not the loop.
+            ids = (await asyncio.to_thread(_sp.anime_ids_for, title_hint,
+                                           tmdb_id=tmdb_hint, tvdb_id=tvdb_hint)
+                   if media_hint == "anime" else {})
             if ids or media_hint == "anime":
                 txt = await _sp.fetch_best(
                     anidb_id=ids.get("anidb_id"),
