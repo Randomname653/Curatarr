@@ -77,6 +77,8 @@ Condensed release history, newest first.
 - Move chat memory extraction out of episodic_memory into its own service (#52).
 - Fixed: the curator's re-check quotes the evidence on both sides and hands the call to you when the
   data is thin; titles enriched on demand now get reception, awards and significance too (#53).
+- **Security:** the OpenSubtitles download link is fetched only from the internet, never from an
+  address on your network (#54).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
