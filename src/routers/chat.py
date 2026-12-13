@@ -14,8 +14,8 @@ from datetime import datetime
 from typing import AsyncGenerator
 
 from src.services.llm_utils import (
-    FenceMarkerStreamFilter, ThinkTagStreamFilter, clean_llm_text, strip_fence_markers,
-    strip_think_tags,
+    FenceMarkerStreamFilter, ThinkTagStreamFilter, clean_llm_text, fence_untrusted,
+    scrub_untrusted, strip_fence_markers, strip_think_tags,
     curator_options,
     CURATOR_KEEP_ALIVE,
     detect_user_language,
@@ -990,13 +990,18 @@ def _fmt_field(value, fallback: str = "(not in our database)") -> str:
 
     Empty values become an explicit "(not in our database)" string so the
     curator can tell missing-from-data apart from training-memory gaps and
-    knows it must NOT fill the hole from prior knowledge.
+    knows it must NOT fill the hole from prior knowledge. Values come from
+    third-party sources, so each is scrubbed and kept on one line.
     """
     if value is None or value == "" or value == []:
         return fallback
     if isinstance(value, list):
-        return ", ".join(str(v) for v in value if v)
-    return str(value)
+        return ", ".join(_one_line(v) for v in value if v)
+    return _one_line(value)
+
+
+def _one_line(value) -> str:
+    return " ".join(scrub_untrusted(value).split())
 
 
 def _verified_block_for(title: str, domain: str | None,
@@ -1076,9 +1081,9 @@ def _build_hidden_context(
     )
     genres = _fmt_field(data.get("genres"))
     synopsis = data.get("plot_summary") or data.get("overview") or data.get("bio") or ""
-    if synopsis and len(synopsis) > 600:
-        synopsis = synopsis[:600].rsplit(" ", 1)[0] + "…"
-    synopsis = synopsis or "(no synopsis)"
+    # Fenced like every other third-party prose block; chat_prompt's
+    # UNTRUSTED_RULE tells the model what the markers mean.
+    synopsis = fence_untrusted("synopsis", synopsis, 600) if synopsis else "(no synopsis)"
 
     if domain == "music":
         # Music can mean: track, album, or artist. Field set covers all three.
@@ -1103,7 +1108,7 @@ def _build_hidden_context(
         if _tags or data.get("listeners") or data.get("playcount") or data.get("album"):
             track_block = f"\n- Last.fm tags: {_fmt_field((_tags or [])[:8])}"
             if data.get("album"):
-                track_block += f"\n- Album: {data['album']}"
+                track_block += f"\n- Album: {_one_line(data['album'])}"
             if data.get("listeners"):
                 track_block += f"\n- Last.fm listeners: {data['listeners']}"
             if data.get("playcount"):
