@@ -35,40 +35,31 @@ async def _run_memory_extraction(
     media_category: str = None,
     quiet_s: float = 0.0,
 ) -> None:
-    """Shared core of memory extraction: send a prepared extraction prompt to
-    the summarizer, parse the JSON, write the resulting memories and run
-    conflict resolution on each.
+    """Send a prepared extraction prompt to the summarizer, parse the JSON,
+    write the memories and resolve conflicts for each.
 
-    Prompt-agnostic: the caller builds the prompt (thread-level extraction
-    builds it from the whole user-message sequence) and hands it here. The
-    summarizer never sees the assistant's replies: the assistant sometimes
-    hallucinates facts, and those must not reach long-term memory.
+    Returns True when the model answered (even with "nothing"), False on a
+    failure the caller should retry. The prompt holds only user messages, so
+    assistant hallucinations never reach long-term memory.
     """
     from src.services.episodic_memory import (
         classify_memory_category, resolve_memory_conflicts, write_memory,
     )
-    # Yield to any active curator BEFORE calling the summarizer: a chat turn
-    # that is still streaming would otherwise force the summarizer load into
-    # contested VRAM, and the Ollama call would time out.
-    #
-    # make_room_for_summarizer: the debounced / catch-up runs (quiet_s > 0)
-    # also wait until the user has gone quiet, and the idle curator is
-    # evicted before the summarizer loads — where both do not fit at once,
-    # the load would otherwise unload it under the user's next message. The
-    # synchronous flushes (New chat, clear history, shutdown) pass 0: a
-    # request is waiting on them.
+    # Yield to an active curator before loading the summarizer, so the load
+    # does not fight a streaming chat turn for VRAM. Debounced / catch-up
+    # runs (quiet_s > 0) also wait for the user to go quiet and evict the
+    # idle curator first. Synchronous flushes pass 0: a request waits on them.
     try:
         from src.services.llm_priority import make_room_for_summarizer
         await make_room_for_summarizer(quiet_s)
     except Exception as e:
-        # wait_for_curator already proceeds after its own timeout; a raise
-        # here is a bug, so say so and carry on the same way.
+        # The wait has its own timeout; a raise here is unexpected. Log it
+        # and carry on.
         logger.warning("[memory] curator priority wait failed: %s", e)
 
     try:
-        # A generous budget: the curator may be evicting while the summarizer
-        # cold-loads, and a tight one cuts legitimate slow runs off as
-        # ReadTimeout.
+        # Generous timeout: the summarizer may cold-load while the curator
+        # is evicted.
         async with ollama_client(timeout=90) as client:
             r = await client.post(
                 f"{ollama_for("enrich")}/api/chat",
@@ -91,11 +82,8 @@ async def _run_memory_extraction(
         # With format="json" clean_llm_text is usually unnecessary, but harmless as a fallback.
         text = clean_llm_text(raw_text) 
 
-        # Empty / null output is a valid answer. With format="json" set,
-        # Ollama sometimes returns "" or "null" when the summarizer concludes
-        # "no memory worth extracting" instead of emitting the literal "[]"
-        # the prompt asks for. That is the SUCCESS path for arguments / chat
-        # actions / corrections (rules 2, 5, 6), not a JSON parse error.
+        # Empty / null output is a valid answer: the model may say "nothing
+        # to extract" with "" or "null" instead of "[]". Not a parse error.
         stripped = (text or "").strip()
         if stripped in ("", "null", "[]"):
             logger.debug("[memory extraction] no memory to extract (output=%r) — treating as []", stripped)
@@ -110,12 +98,8 @@ async def _run_memory_extraction(
             return False
 
         if isinstance(facts, dict):
-            # Empty dict / "no extractable memory" cases — silently skip.
-            # Many summarizer modelfiles emit `{}` or `{"facts": []}` when
-            # they correctly conclude there's nothing timeless to store
-            # (e.g. user just asked "tell me about X" — that's not a
-            # preference). Treating that as a warning floods the logs and
-            # hides actual problems.
+            # `{}` or `{"facts": []}` also mean "nothing to store"; skip
+            # quietly.
             if not facts:
                 logger.debug("[memory] LLM returned empty dict — nothing to extract")
                 return True
@@ -136,9 +120,8 @@ async def _run_memory_extraction(
                 if facts.get("content"):
                     facts = [facts]
                 else:
-                    # Genuinely unknown shape — debug-level only, not warning.
-                    # Log the keys so we can extend the wrapper list if a new
-                    # modelfile starts using a different schema.
+                    # Unknown shape: log the keys at debug level so the
+                    # wrapper list can be extended.
                     logger.debug(
                         "[memory] LLM returned dict with unknown shape; keys=%s; skipping",
                         list(facts.keys())[:8],
@@ -155,39 +138,29 @@ async def _run_memory_extraction(
             return True
 
     except Exception as e:
-        # Include the exception class: httpx timeouts often have an empty
-        # str(e), which alone says nothing.
+        # Include the class: httpx timeouts often have an empty message.
         logger.error(
             "💥 [MEMORY EXTRACTION ERROR]: %s: %s",
             type(e).__name__, e or "(no message)",
         )
         return False
 
-    # Writing phase. A False return makes the caller re-offer the whole
-    # window on the next flush — right when nothing was stored, but once a
-    # memory has been written a retry would store it AGAIN (duplicates that
-    # accumulate on every flush while a later item keeps failing). So a
-    # malformed item is skipped instead of raising, and a failure after the
-    # first write reports success: the window is consumed, the written
-    # memories stand.
+    # Writing phase. False makes the caller re-offer the whole window, which
+    # would store written memories again. So a malformed item is skipped, and
+    # a failure after the first write still reports success.
     wrote_any = False
     try:
         for fact in facts[:2]:  # at most 2 items (prompt rule 9)
-            # Small models occasionally emit a bare string or a nested list
-            # inside the JSON list — not a memory, and fact.get() on it would
-            # raise and fail the whole window.
+            # Small models can emit a bare string or nested list; skip it
+            # rather than fail the window.
             if not isinstance(fact, dict) or not isinstance(fact.get("content"), str):
                 logger.debug("[memory] skipping malformed extraction item: %r",
                              fact if not isinstance(fact, str) else fact[:80])
                 continue
             if fact.get("content"):
-                # Backstop against pronoun-only memories. Even with
-                # the extraction prompt's rule 11 in place, the summarizer
-                # sometimes still emits content like "The user wants to keep
-                # the series" with title="" — a memory that names no specific
-                # title is functionally useless for downstream recommendation
-                # ranking (no embedding anchor, no taste-vector merge target)
-                # and just pollutes the memory bank. Drop these on the way in.
+                # Backstop for prompt rule 11: drop pronoun-only memories
+                # ("the series") with no title. They give recommendations no
+                # anchor.
                 content_lc = fact["content"].lower()
                 title_field = str(fact.get("title") or "").strip()
                 if not title_field and any(
@@ -210,10 +183,9 @@ async def _run_memory_extraction(
                     memory_type=fact.get("type", "preference"),
                     content=fact["content"],
                     metadata={"title": fact.get("title", ""), "source": "chat"},
-                    # a domain-less chat would mint NULL memories that leak
-                    # into every taste profile — classify from the content
-                    # (in a thread: a DB lookup plus a library-index
-                    # rebuild per fact)
+                    # Without a chat domain, classify from the content so
+                    # no NULL-category memory leaks into taste profiles.
+                    # Runs in a thread (DB lookup, library index).
                     media_category=media_category
                     or await asyncio.to_thread(classify_memory_category,
                                                fact["content"], title_field),
@@ -238,24 +210,14 @@ async def _run_memory_extraction(
 
 # ── DEBOUNCED THREAD-LEVEL MEMORY EXTRACTION ─────────────────────────────────
 #
-# In a multi-turn conversation the user often develops or revises their
-# position (defends a title → realises they only watch the clips of it →
-# agrees to delete it). Extracting after every exchange would latch each
-# intermediate stance as a memory and run conflict-resolution on half-formed
-# ideas.
-#
-# So extraction is DEBOUNCED per thread. Each chat turn (re)schedules an
-# extract task; a follow-up turn cancels and reschedules it. When the
-# conversation goes quiet the task fires ONCE over the whole thread's user-
-# message sequence, so the LLM sees the final settled position. Explicit
-# end-of-conversation signals (New chat, Exit discussion, Delete & exit) and
-# app shutdown flush the pending task immediately.
+# Users revise their position over a conversation, so extraction is
+# debounced per thread. Each chat turn (re)schedules a task; when the thread
+# goes quiet it runs once over the whole user-message sequence and sees the
+# final position. New chat, Exit discussion, Delete & exit and app shutdown
+# flush the pending task immediately.
 
-# Five minutes matches human deliberation pace: in a slow-paced debate (user
-# reading reviews, composing long replies) a shorter window elapses BETWEEN
-# turns and extraction fires mid-conversation, latching an intermediate
-# stance. Explicit exits (New chat / Exit / Delete & exit) still flush
-# immediately, and the custodian's catch-up covers killed debounces.
+# Long enough that a slow debate does not fire mid-conversation. The
+# custodian's catch-up covers debounces that were killed.
 _THREAD_EXTRACT_DEBOUNCE_S = 300.0
 # Debounced / catch-up runs additionally wait for this much user silence
 # (llm_priority.wait_quiet) — the user may have moved on to another thread.
@@ -263,9 +225,7 @@ _POST_TURN_QUIET_S = 45.0
 # keyed by f"{user_id}:{thread_id}" → the pending asyncio debounce task
 _pending_thread_extracts: dict[str, asyncio.Task] = {}
 # The media_category each pending extraction was scheduled with, same key.
-# A flush (New chat / Exit / shutdown) cancels the debounce task and runs
-# the extraction itself with this category, so memories from a music
-# discussion do not fall back to content classification.
+# A flush runs the extraction itself and reuses it.
 _pending_thread_categories: dict[str, str | None] = {}
 
 
@@ -274,10 +234,8 @@ def _extract_key(user_id: int, thread_id: str) -> str:
 
 
 async def _carded(coro, name: str, task_id: str) -> None:
-    """Run a fire-and-forget coroutine under an Activity card. The post-chat
-    curator calls (principle capture, rec-feedback analysis) are curator-tier
-    runs that would otherwise occupy the GPU with no trace in the Activity
-    view."""
+    """Run a fire-and-forget coroutine under an Activity card, so post-chat
+    curator calls show up in the Activity view."""
     from src.services.task_monitor import task_monitor
     t = task_monitor.create(name=name, category="memory", task_id=task_id)
     task_monitor.start(t)
@@ -289,10 +247,9 @@ async def _carded(coro, name: str, task_id: str) -> None:
     task_monitor.done(t)
 
 
-# Preference / judgement cues for the extraction pre-gate. Recall-leaning on
-# purpose — a false hit costs one LLM call, a miss costs a memory — so it
-# also matches stance verbs (keep / delete), evaluative adjectives and
-# reasons. A thread of pure questions and acknowledgements matches nothing.
+# Preference / judgement cues for the extraction pre-gate. Favours recall: a
+# false hit costs one LLM call, a miss costs a memory. Pure questions and
+# acknowledgements match nothing.
 _PREF_CUES = re.compile(
     r"\b(?:lov(?:e|ed|es|ing)|lik(?:e|ed|es|ing)|enjoy\w*|hat(?:e|ed|es|ing)|dislike\w*"
     r"|can'?t stand|favou?rite\w*|prefer\w*|because|since|cause|bor(?:ing|ed)|annoy\w*"
@@ -315,14 +272,11 @@ async def extract_memories_from_thread(
     media_category: str = None,
     quiet_s: float = 0.0,
 ) -> bool:
-    """Extract long-term memories from the user-message SEQUENCE of one chat
-    thread, picking up where the last extraction left off (AppState cursor).
+    """Extract long-term memories from the user messages of one chat thread,
+    starting after the stored cursor.
 
-    Sees the whole conversation rather than a single exchange, so a position
-    the user developed or revised across turns is captured as its final form.
-
-    Returns False when the window was NOT extracted (runner failed — the
-    cursor stays put), True when it was or there was nothing to do.
+    Returns False when the window was not extracted (the cursor stays put),
+    True when it was or there was nothing to do.
     """
     from src.database.models import ConversationMessage
     from src.services.app_state import get_state, set_state
@@ -340,7 +294,7 @@ async def extract_memories_from_thread(
                 ConversationMessage.role == "user",
                 ConversationMessage.id > since_id,
             )
-            # "general" also covers legacy rows written before thread_id existed.
+            # "general" also covers rows with no thread_id.
             if thread_id == "general":
                 q = q.filter(
                     (ConversationMessage.thread_id == "general")
@@ -361,8 +315,7 @@ async def extract_memories_from_thread(
     max_id = rows[-1][0]
     user_msgs = [r[1] for r in rows if r[1]]
     if not user_msgs:
-        # Rows existed but all empty — still advance the cursor so we don't
-        # re-scan the same window every flush.
+        # All rows empty: advance the cursor so the window is not re-scanned.
         await run_write(set_state, cursor_key, str(max_id))
         return True
 
@@ -371,29 +324,20 @@ async def extract_memories_from_thread(
         thread_id, user_id, len(user_msgs), since_id,
     )
 
-    # Thread ANCHOR line. The user-only view is deliberate (assistant replies
-    # hallucinate), but it leaves short conversational answers contextless:
-    # "the rest of the discography is triggering the same" carries ZERO
-    # extractable meaning without knowing the conversation was about one
-    # artist's album, so the extractor would return []. The anchor names
-    # WHAT the thread is about (from trusted DB rows, not assistant prose)
-    # without exposing any assistant claims.
+    # Anchor line: names what the thread is about, from trusted DB rows, so
+    # short user answers have context without showing assistant prose.
     anchor_line = ""
     followup_ctx = None   # set for recommendation_followup threads (see below)
-    # Plain columns, read INSIDE the session: get_db_session commits on exit
-    # (expire_on_commit) and closes, so reading an ORM row's attributes after
-    # the block raises DetachedInstanceError — and the except below would
-    # swallow it, costing the anchor line and the follow-up verdict.
+    # Select plain columns and read them inside the session; ORM attributes
+    # are detached once it closes.
     try:
         if thread_id.startswith("proactive_message:"):
             from src.database.models import ProactiveMessage as _PM
 
             def _pm():
                 with get_db_session() as db:
-                    # user_id filter: the thread id comes from the client's
-                    # discuss_context, so without it any user could anchor their
-                    # extraction on (and have the summarizer read) another
-                    # user's message.
+                    # user_id filter: the thread id comes from the client,
+                    # so it must not reach another user's message.
                     return db.query(_PM.message, _PM.trigger_type, _PM.trigger_data).filter(
                         _PM.id == int(thread_id.split(":", 1)[1]),
                         _PM.user_id == user_id).first()
@@ -480,17 +424,14 @@ USER MESSAGES (oldest → newest):
 JSON:"""
 
     if not any(_PREF_CUES.search(m) for m in user_msgs):
-        # Lexical pre-gate: no preference / judgement cue in any of the
-        # user's messages (rule 5 of the prompt: no WHY = no memory). The
-        # extractor would answer [] — skip the 1000-token call and its model
-        # load; the cursor still advances and the hooks below still run.
+        # Pre-gate: with no preference cue (prompt rule 5) the model would
+        # answer [], so skip the call. The cursor still advances and the
+        # hooks below still run.
         logger.info("[memory] thread %s: no preference cue in %d message(s) — "
                     "extraction LLM skipped", thread_id, len(user_msgs))
     else:
-        # Activity card: this is a real LLM run firing minutes after a chat goes
-        # quiet — GPU work the Activity view must show. Work-gated (the
-        # early-outs above return before this) so idle catch-up ticks stay silent.
-        # task_id per thread: a re-extraction replaces its old card.
+        # Activity card for the GPU work. Only created when work runs, so
+        # idle catch-up ticks stay silent. One card id per thread.
         from src.services.task_monitor import task_monitor
         _mt = task_monitor.create(name=spec("task.memx.name"), category="memory",
                                   task_id=f"memx-{user_id}-{thread_id}")
@@ -503,42 +444,27 @@ JSON:"""
             task_monitor.error(_mt, str(e))
             raise
         if not ok:
-            # The runner converts every failure — API non-200, JSON that would
-            # not parse, an Ollama outage — into a normal return, so "no
-            # exception" never meant "successful run". Leaving the cursor put
-            # re-offers this window on the next flush; advancing it would
-            # silently drop these messages from memory extraction for ever.
+            # The runner reports failures as a False return, not an
+            # exception. Keep the cursor so the next flush retries.
             task_monitor.error(_mt, spec("task.memx.failed"))
             return False
         task_monitor.done(_mt, spec("task.memx.done", n=len(user_msgs)))
 
-    # Advance the cursor only AFTER a successful run — a crash mid-extract
-    # then re-tries the same window on the next flush instead of silently
-    # dropping it.
+    # Advance the cursor only after a successful run.
     await run_write(set_state, cursor_key, str(max_id))
 
-    # Autonomous self-learning: mine this thread's DEBATE for lasting
-    # curation principles. Gated to deletion discussions — that's where the
-    # owner and curator actually argue taste into rules, and it bounds the extra
-    # curator call. Fire-and-forget on purpose: this function ALSO runs inside
-    # the synchronous "New chat" flush (chat.py) and the app-shutdown flush
-    # (main.py) — awaiting two curator calls there would hang the user's
-    # request / the shutdown. Capture has no cursor (it re-reads the
-    # whole thread), so a run lost to a shutdown is self-healing: the next
-    # extraction on that thread mines it again, and the novelty check turns
-    # re-captures into reinforcement instead of duplicates.
+    # Mine deletion debates for lasting curation principles. Fire-and-forget,
+    # because this also runs in the synchronous New chat and shutdown flushes.
+    # Capture re-reads the whole thread, and the novelty check turns repeats
+    # into reinforcement, so a lost run is retried by the next extraction.
     try:
-        # Owner only: principles feed the owner's judge, and /principles (the
-        # only place to review one) is admin-only — otherwise a member naming
-        # any deletion_proposal:{id} thread would buy two curator calls per
-        # flush and leave principles nobody could ever see.
+        # Owner only: principles feed the owner's judge, and only the owner
+        # can review them.
         if getattr(settings, "PRINCIPLES_ENABLED", False) and \
                 (thread_id or "").startswith("deletion_proposal:") and \
                 await run_read(is_admin_user, user_id):
             from src.services.curator_principles import capture_principles_from_thread
-            # track_task, not a silent set: done-callbacks swallow exceptions
-            # and the internal failures log at debug, so a failed capture
-            # would leave no trace. track_task logs any exception.
+            # track_task logs exceptions that a bare task would swallow.
             from src.services.bg_tasks import track_task
             track_task(
                 _carded(
@@ -550,12 +476,10 @@ JSON:"""
         logger.warning("[principles] thread capture scheduling failed for %s: %s",
                        thread_id, e)
 
-    # Recommendation-followup verdict bridge: the GENERIC extraction path
-    # above deliberately never writes taste-vector feedback (only the
-    # deletion-comment analyzer does) — so the "you watched what I
-    # recommended, how was it?" thread needs its own analyzer to turn the
-    # user's verdict into an ELEVATED-WEIGHT feedback entry. Fire-and-forget
-    # like the principle capture: this also runs inside synchronous flushes.
+    # Follow-up threads ("you watched what I recommended, how was it?") turn
+    # the user's verdict into an elevated-weight feedback entry. The generic
+    # extraction above never writes taste-vector feedback. Fire-and-forget
+    # like the principle capture.
     try:
         if followup_ctx:
             from src.services.bg_tasks import track_task
@@ -576,21 +500,19 @@ async def _debounced_thread_extract(
     user_id: int, thread_id: str, media_category: str = None
 ) -> None:
     """Sleep out the debounce window, then run the thread extraction.
-    Cancelled + rescheduled by ``schedule_thread_extraction`` on every new
-    turn within the window."""
+    ``schedule_thread_extraction`` cancels it on every new turn."""
     key = _extract_key(user_id, thread_id)
     try:
         await asyncio.sleep(_THREAD_EXTRACT_DEBOUNCE_S)
         await extract_memories_from_thread(user_id, thread_id, media_category=media_category,
                                            quiet_s=_POST_TURN_QUIET_S)
     except asyncio.CancelledError:
-        # Rescheduled by a newer turn (or flushed) — expected, not an error.
+        # Rescheduled or flushed: expected.
         raise
     except Exception as e:
         logger.error("💥 [MEMORY EXTRACTION] debounced thread extract failed: %s", e)
     finally:
-        # Only clear the registry slot if WE are still the registered task —
-        # a reschedule may have replaced us between the sleep ending and here.
+        # Clear the slot only if this is still the registered task.
         if _pending_thread_extracts.get(key) is asyncio.current_task():
             _pending_thread_extracts.pop(key, None)
             _pending_thread_categories.pop(key, None)
@@ -599,10 +521,8 @@ async def _debounced_thread_extract(
 def schedule_thread_extraction(
     user_id: int, thread_id: str, media_category: str = None
 ) -> None:
-    """Called after each chat turn. (Re)schedules a debounced extraction for
-    the thread — a follow-up turn within the debounce window cancels the
-    pending task and starts a fresh timer, so extraction fires only once the
-    conversation goes quiet."""
+    """Called after each chat turn. (Re)schedules the thread's debounced
+    extraction, restarting the timer."""
     key = _extract_key(user_id, thread_id)
     existing = _pending_thread_extracts.get(key)
     if existing and not existing.done():
@@ -620,15 +540,12 @@ def schedule_thread_extraction(
 
 async def flush_thread_extraction(user_id: int, thread_id: str,
                                   media_category: str = None) -> bool:
-    """Fire a thread's pending extraction NOW instead of waiting out the
-    debounce. Called on explicit end-of-conversation signals (New chat,
-    Exit discussion, Delete & exit). Safe to call when nothing is pending —
-    the cursor means a no-op extraction just returns immediately.
+    """Run a thread's pending extraction now instead of waiting out the
+    debounce. Safe to call when nothing is pending.
     ``media_category`` defaults to the one the pending run was scheduled with.
 
-    Returns True when the thread's memories are saved (or there was nothing
-    to save), False when extraction failed — "New chat" must not delete a
-    thread whose memories were never extracted.
+    Returns True when the memories are saved (or there was nothing to save),
+    False when extraction failed, so "New chat" keeps the thread.
     """
     key = _extract_key(user_id, thread_id)
     pending = _pending_thread_extracts.pop(key, None)
@@ -646,11 +563,9 @@ async def flush_thread_extraction(user_id: int, thread_id: str,
 
 
 async def extract_catchup(min_quiet_minutes: int = 15) -> dict:
-    """Custodian task: finish extraction for threads whose debounce task died
-    (app restart, crash, killed console). The debounce lives only in RAM — a
-    thread whose USER messages are newer than its persisted cursor and that
-    has been quiet for a while is unfinished business. Cheap when there is
-    nothing to do (one grouped query)."""
+    """Custodian task: extract threads whose in-memory debounce was lost
+    (restart, crash). Picks threads with user messages newer than the cursor
+    that have been quiet for a while. One grouped query when idle."""
     from src.services.app_state import get_state
     from src.database.models import ConversationMessage
     from sqlalchemy import func
@@ -669,7 +584,7 @@ async def extract_catchup(min_quiet_minutes: int = 15) -> dict:
     done = 0
     for uid, tid, max_uid, last in rows:
         if last and last > cutoff:
-            continue   # recent activity — the live debounce owns this thread
+            continue   # the live debounce owns this thread
         try:
             cur = int(await run_read(get_state, f"mem_extract_cursor:{uid}:{tid}") or 0)
         except (TypeError, ValueError):
@@ -686,8 +601,7 @@ async def extract_catchup(min_quiet_minutes: int = 15) -> dict:
 
 
 async def flush_all_pending_extractions() -> None:
-    """App-shutdown hook: flush every pending thread extraction so a restart
-    inside the debounce window doesn't drop the last conversation."""
+    """App-shutdown hook: flush every pending thread extraction."""
     keys = list(_pending_thread_extracts.keys())
     if not keys:
         return
