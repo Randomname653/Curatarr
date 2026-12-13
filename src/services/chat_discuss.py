@@ -128,7 +128,7 @@ Work through it from the data provided:
    keep side has none of the above. Missing data is no reason to delete.
    OWNER CALL otherwise: weigh the owner's own record first (played,
    finished, rewatched); hand over without a lean only when that does not
-   decide it. No article, award or critic score is normal for a niche work:
+   decide it. No article, award or critic score is normal for niche works:
    never list it as a gap.
    A landmark or award you named yourself never loses to taste alone. File
    size and unwatched status are never grounds either way. A STAGNANT verdict

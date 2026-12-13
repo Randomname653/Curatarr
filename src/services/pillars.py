@@ -1143,7 +1143,7 @@ def _no_acclaim_line(verified_text: str, vd, flags: dict) -> str:
     im = vd.get("imdb_score") if isinstance(vd.get("imdb_score"), dict) else {}
     votes = im.get("votes") or vd.get("vote_count")
     who = (f"a work rated by {votes:,} people on IMDb" if im.get("votes")
-           else f"a work with {votes:,} ratings" if votes else "a niche work")
+           else f"a work with {votes:,} ratings" if votes else "niche works")
     return ("\n  Acclaim on record: none — no awards, critic scores or encyclopedia "
             f"significance documented, which is common for {who}. "
             "This says nothing about its quality, for or against.")

@@ -123,9 +123,9 @@ check.table("an acclaim-free record gets a neutral fact line", [
     ("significance on record", "  Significance: a first", _rated, {}, False),
     ("significance not checked yet", "  Plot: x", _rated, {"significance_unchecked": True}, False),
 ], lambda text, vd, flags: bool(pillars._no_acclaim_line(text, vd, flags)))
-check("the line names the IMDb vote count, or a niche work without one",
+check("the line names the IMDb vote count, or niche works without one",
       "rated by 1,234 people on IMDb" in pillars._no_acclaim_line("", _rated, {})
-      and "common for a niche work" in pillars._no_acclaim_line("", {}, {}))
+      and "common for niche works" in pillars._no_acclaim_line("", {}, {}))
 check("the line states quality as untouched both ways",
       "says nothing about its quality, for or against" in pillars._no_acclaim_line("", {}, {}))
 
