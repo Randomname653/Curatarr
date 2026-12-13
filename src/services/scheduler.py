@@ -1849,7 +1849,8 @@ async def _cache_recommendations(user_id: int):
         from src.services.recommendations_engine import (
             generate_recommendations, score_arr_items,
         )
-        from src.routers.recommendations import _fetch_arr_unwatched, fetch_rec_art
+        from src.routers.recommendations import _fetch_arr_unwatched
+        from src.services.rec_art import fetch_rec_art
         from src.database.connection import get_db_session
         from src.database.models import User
         from src.services.app_state import set_state

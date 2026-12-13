@@ -198,39 +198,39 @@ check("an answer clears the notice", notices() == [])
 
 # ── Deezer ──────────────────────────────────────────────────────────────────
 print("\n-- Deezer --")
-from src.routers import recommendations as recs  # noqa: E402
+from src.services import rec_art  # noqa: E402
 dz = {"body": {}}
 handler["fn"] = lambda req: httpx.Response(200, json=dz["body"])
-recs._TMDB_CACHE.clear()
+rec_art._TMDB_CACHE.clear()
 dz["body"] = {"error": {"type": "Exception", "message": "Quota limit exceeded", "code": 4}}
-check("Deezer's quota error in a 200 -> no picture now", run(recs._fetch_tmdb("Artist CJ", "music")) == (None, None))
-check("... and nothing kept, the next view asks again", not recs._TMDB_CACHE)
+check("Deezer's quota error in a 200 -> no picture now", run(rec_art._fetch_tmdb("Artist CJ", "music")) == (None, None))
+check("... and nothing kept, the next view asks again", not rec_art._TMDB_CACHE)
 dz["body"] = {"data": []}
-run(recs._fetch_tmdb("Artist CJ", "music"))
-check("a search that answered with nothing is kept", len(recs._TMDB_CACHE) == 1)
+run(rec_art._fetch_tmdb("Artist CJ", "music"))
+check("a search that answered with nothing is kept", len(rec_art._TMDB_CACHE) == 1)
 
 # A raw TMDB call (posters, /find, match search) tells the bell too.
 settings.TMDB_API_KEY = "tmdb-test-key"
 reset()
-recs._TMDB_CACHE.clear()
+rec_art._TMDB_CACHE.clear()
 handler["fn"] = lambda req: httpx.Response(401, json={"status_code": 7, "status_message": "Invalid API key"})
 check("a refused TMDB key on the poster path -> no picture",
-      run(recs._fetch_tmdb("Artist CJ", "movie", tmdb_id=4242)) == (None, None))
+      run(rec_art._fetch_tmdb("Artist CJ", "movie", tmdb_id=4242)) == (None, None))
 check("... and the bell says TMDB refuses the key", notices() == ["TMDB refuses Curatarr's key"])
 handler["fn"] = lambda req: httpx.Response(200, json={"id": 4242, "title": "Artist CJ", "poster_path": None})
-run(recs._fetch_tmdb("Artist CJ", "movie", tmdb_id=4243))
+run(rec_art._fetch_tmdb("Artist CJ", "movie", tmdb_id=4243))
 check("... and the next answer clears it", notices() == [])
-recs._TMDB_CACHE.clear()
+rec_art._TMDB_CACHE.clear()
 handler["fn"] = lambda req: httpx.Response(429, json={"status_code": 25}, headers={"Retry-After": "3"})
 check("a throttled poster lookup -> no picture now, nothing kept",
-      run(recs._fetch_tmdb("Artist CJ", "movie")) == (None, None) and not recs._TMDB_CACHE)
+      run(rec_art._fetch_tmdb("Artist CJ", "movie")) == (None, None) and not rec_art._TMDB_CACHE)
 reset()
 handler["fn"] = lambda req: httpx.Response(200, json={"results": []})
-run(recs._fetch_tmdb("Artist CJ", "movie"))
+run(rec_art._fetch_tmdb("Artist CJ", "movie"))
 check("the poster search goes through the shared TMDB path (its language, the key once)",
       calls and calls[-1][2].get("language") == "en-US" and calls[-1][2].get("api_key") == "tmdb-test-key")
 settings.TMDB_API_KEY = None
-recs._TMDB_CACHE.clear()
+rec_art._TMDB_CACHE.clear()
 
 # ── OpenSubtitles ───────────────────────────────────────────────────────────
 print("\n-- OpenSubtitles --")

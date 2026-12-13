@@ -141,7 +141,7 @@ async def attach_posters(facts: dict) -> None:
     """facts["posters"] = {title: url} through the recommendations poster path
     (24 h in-memory cache, id-first). Rows that already carry a poster (a
     deletion proposal, a cached recommendation) keep their own."""
-    from src.routers.recommendations import _fetch_tmdb
+    from src.services.rec_art import _fetch_tmdb
     from src.services.enrichment_state import log_topup_failure
 
     from src.database.runner import run_read

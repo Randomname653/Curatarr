@@ -89,7 +89,7 @@ def test_the_deletion_card_path_checks_the_year_too():
     """_fetch_tmdb took ``year`` all along but used it only to disambiguate the
     title SEARCH; the by-ID path took whatever came back. That is how the
     card could ship wearing another work's plot and poster."""
-    src = _read("routers/recommendations.py")
+    src = _read("services/rec_art.py")
     assert "def _wrong_work(" in src
     assert "if _wrong_work(_entry):" in src
     assert "await authoritative_tv_tmdb_id(" in src
