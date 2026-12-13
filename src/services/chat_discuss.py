@@ -240,7 +240,9 @@ async def _build_discuss_context_block(
             f"You previously suggested deleting '{proposal.title}'.\n"
             f"  Reason: {proposal.reason or '(no reason recorded)'}\n"
             f"  Confidence: {confidence_pct}%\n"
-            f"  Storage to free: {size_gb:.1f} GB\n"
+            # "the files on disk now": read as the whole series' size, it
+            # came back as a claim about episodes that are not there
+            f"  Storage to free: {size_gb:.1f} GB (the files on disk now)\n"
             f"  Status: {proposal.status}\n"
             "The user is now responding to that suggestion.\n"
         )
