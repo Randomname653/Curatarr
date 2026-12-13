@@ -44,6 +44,7 @@ MB_PAUSE_MAX_S = 60.0
 # lost in a row end the music lane for the run. A short shed is waited out
 # and asked again; a long one is left to the next run.
 MB_TRIES = 3
+_MB_SHED_AT = 0.0      # monotonic time of the last 503/429; see mb_shed_recently()
 MB_RETRY_MAX_WAIT_S = 5.0
 
 
@@ -62,7 +63,7 @@ async def _mb_request(client: httpx.AsyncClient, url: str, params: dict) -> http
     a throttled run went on knocking every 1.1 s.
     A short one (MB_RETRY_MAX_WAIT_S) is waited out and the same request
     asked again, up to MB_TRIES in all."""
-    global _MB_LAST_REQUEST, _MB_PAUSE_UNTIL
+    global _MB_LAST_REQUEST, _MB_PAUSE_UNTIL, _MB_SHED_AT
     import time
     async with _MB_SEM:
         for attempt in range(1, MB_TRIES + 1):
@@ -75,6 +76,7 @@ async def _mb_request(client: httpx.AsyncClient, url: str, params: dict) -> http
             r = await client.get(url, params=params, headers=MB_HEADERS)
             if r.status_code not in (429, 503):
                 return r
+            _MB_SHED_AT = time.monotonic()
             asked = _retry_after_s(r, 2.0)
             pause = min(MB_PAUSE_MAX_S, max(2.0, asked))
             _MB_PAUSE_UNTIL = time.monotonic() + pause
@@ -85,6 +87,13 @@ async def _mb_request(client: httpx.AsyncClient, url: str, params: dict) -> http
             if not again:
                 return r
         return r
+
+
+def mb_shed_recently(window_s: float = 600.0) -> bool:
+    """MusicBrainz shed one of our requests (503/429) in the last window:
+    the outage breaker names it instead of reporting plain misses."""
+    import time
+    return bool(_MB_SHED_AT) and time.monotonic() - _MB_SHED_AT < window_s
 
 
 # The cache is its own SQLite file: every read and write goes to a worker
