@@ -81,6 +81,7 @@ Condensed release history, newest first.
   address on your network (#54).
 - **Fixed:** music enrichment no longer retries the same unknown titles every half hour after an
   aborted run; they now back off like any other miss (#55).
+- Discussion prompt rules are tested on the built prompt instead of the source text (#56).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
