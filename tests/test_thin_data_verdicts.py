@@ -99,6 +99,36 @@ with conn.get_db_session() as db:
 check("other titles played since it was added: distinct, this category only",
       (seen, seen_show, no_date) == (2, 1, None), (seen, seen_show, no_date))
 
+from src.database.models import LibraryItem  # noqa: E402
+
+with conn.get_db_session() as db:
+    for i, d in enumerate((30, 60, 90, 120, 400, 900)):
+        db.add(LibraryItem(plex_rating_key=f"k{i}", media_type="movie",
+                           added_at=datetime.utcnow() - timedelta(days=d)))
+    db.add(LibraryItem(plex_rating_key="gone", media_type="movie", gone_at=datetime.utcnow(),
+                       added_at=datetime.utcnow() - timedelta(days=3000)))
+    db.commit()
+    pillars._AGES_CACHE.clear()
+    ages_db = pillars._library_ages_db(db, "movie")
+    ages_show = pillars._library_ages_db(db, "show")
+check("without an attached yardstick the ledger gives one; titles gone do not count",
+      ages_db == {"median": 3, "min": 1, "max": 30, "n": 6} and ages_show is None,
+      (ages_db, ages_show))
+
+_rated = {"imdb_score": {"rating": 6.1, "votes": 1234}}
+check.table("an acclaim-free record gets a neutral fact line", [
+    ("nothing on record", "  Rating: 6/10", _rated, {}, True),
+    ("critics on record", "  Critics: Metacritic 70/100", _rated, {}, False),
+    ("awards on record", "  Notable: Awards: 2 wins", _rated, {}, False),
+    ("significance on record", "  Significance: a first", _rated, {}, False),
+    ("significance not checked yet", "  Plot: x", _rated, {"significance_unchecked": True}, False),
+], lambda text, vd, flags: bool(pillars._no_acclaim_line(text, vd, flags)))
+check("the line names the IMDb vote count, or a niche work without one",
+      "rated by 1,234 people on IMDb" in pillars._no_acclaim_line("", _rated, {})
+      and "common for a niche work" in pillars._no_acclaim_line("", {}, {}))
+check("the line states quality as untouched both ways",
+      "says nothing about its quality, for or against" in pillars._no_acclaim_line("", {}, {}))
+
 
 class _Stub:
     asked: list = []

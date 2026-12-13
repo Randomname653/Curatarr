@@ -298,6 +298,32 @@ def library_age_stats(items: list) -> dict | None:
     return {"median": int(median(ages)), "min": ages[0], "max": ages[-1], "n": len(ages)}
 
 
+_AGES_CACHE: dict = {}
+
+
+def _library_ages_db(db, category: str) -> dict | None:
+    """library_age_stats from the library ledger, for callers that did not
+    attach ``_library_ages`` (re-check, model tests). Cached for an hour."""
+    import time
+    from datetime import datetime
+    from statistics import median
+
+    from src.database.models import LibraryItem
+    hit = _AGES_CACHE.get(category)
+    if hit and time.monotonic() - hit[0] < 3600:
+        return hit[1]
+    now = datetime.utcnow()
+    ages = sorted(max(0, (now - d).days // 30) for (d,) in
+                  db.query(LibraryItem.added_at)
+                    .filter(LibraryItem.media_type == category,
+                            LibraryItem.gone_at.is_(None),
+                            LibraryItem.added_at.isnot(None)).all())
+    out = ({"median": int(median(ages)), "min": ages[0], "max": ages[-1], "n": len(ages)}
+           if len(ages) >= 5 else None)
+    _AGES_CACHE[category] = (time.monotonic(), out)
+    return out
+
+
 def _owner_watch(db, owner_id: int, item: dict, category: str) -> dict | None:
     """The OWNER's own watch status -> {count, completed, last, episodes}
     or None. ``episodes`` counts DISTINCT (season, episode) — 9 rows are 9
@@ -457,6 +483,8 @@ def _read_db_facts(db, item: dict, user_id: int, category: str, title: str) -> d
     if not out["ow"] and not out["ow_unknown"]:
         try:
             out["seen_since"] = _owner_titles_since(db, user_id, item, category)
+            if not isinstance(item.get("_library_ages"), dict):
+                out["library_ages"] = _library_ages_db(db, category)
         except Exception as e:  # noqa: BLE001 - a missing reference line, the verdict goes on
             logger.warning("[pillars] titles-since read failed for %r: %s", title, e)
     try:
@@ -622,7 +650,7 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
         since = _library_since(item.get("added"))
         if since:
             owner_line += f", in the library since {since}"
-            la = item.get("_library_ages")
+            la = item.get("_library_ages") or dbf.get("library_ages")
             if isinstance(la, dict):
                 owner_line += (f" (this library: median {la['median']}, range "
                                f"{la['min']}-{la['max']} months)")
@@ -806,7 +834,7 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
             verified_text += ("\n  Significance: NOT YET CHECKED — missing "
                               "data, not evidence of absence; no verdict may "
                               "be built on the lack of documented stature.")
-        meta_block = verified_text
+        meta_block = verified_text + _no_acclaim_line(verified_text, vd, flags)
     else:
         # P5: data-starved candidate — ensure_verified_data returned nothing (no
         # cache + fast-enrich missed). Rather than let the judge guess from a thin
@@ -1098,6 +1126,25 @@ def _library_since(added) -> str:
         return ""
     months = max(0, (datetime.utcnow() - dt).days // 30)
     return f"{dt.strftime('%b %Y')} ({months} month{'s' if months != 1 else ''})"
+
+
+def _no_acclaim_line(verified_text: str, vd, flags: dict) -> str:
+    """A FACT line when nothing on record speaks to acclaim: the judge reads
+    silence as "no stature" otherwise, and a rule about missing data did not
+    move it (bench 2026-12). Stated as data, next to the vote count that
+    shows how niche the work is."""
+    if flags.get("significance_unchecked") or not isinstance(vd, dict):
+        return ""
+    if any(m in verified_text for m in ("Critics:", "RT:", "Awards:", " wins", "nominat",
+                                        "Significance:")):
+        return ""
+    im = vd.get("imdb_score") if isinstance(vd.get("imdb_score"), dict) else {}
+    votes = im.get("votes") or vd.get("vote_count")
+    who = (f"a work rated by {votes:,} people on IMDb" if im.get("votes")
+           else f"a work with {votes:,} ratings" if votes else "a niche work")
+    return ("\n  Acclaim on record: none — no awards, critic scores or encyclopedia "
+            f"significance documented, which is common for {who}. "
+            "This says nothing about its quality, for or against.")
 
 
 def _reception_unknown(vd) -> bool:
