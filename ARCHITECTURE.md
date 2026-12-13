@@ -1772,6 +1772,10 @@ link and watchlist add.
 - `src/services/chat_title_detect.py`: which title a chat message names
   before any lookup: the hint gate, the year hint, and the library → LLM →
   regex detector with its filler, anaphora and spelling rules.
+- `src/services/chat_context.py`: the hidden metadata block for a recognised
+  title: the domain guess and enrichment cascade, the cache-only verified
+  dossier, the per-domain block or the no-metadata anchor, and the Shoko and
+  band-member top-ups.
 - `src/services/chat_prompt.py`: the chat's system prompt in one place; it
   replaced the baked persona, so what the curator says in chat is shaped
   here and in `curator_voice`.

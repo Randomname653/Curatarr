@@ -380,7 +380,8 @@ check("raw lookup follows the enriched entry's resolved external ids",
       'enriched.get("anilist_id")' in src_text
       and 'f"raw:{domain}:{rid}"' in src_text)
 
-chat = (root / "src/routers/chat.py").read_text(encoding="utf-8")
+chat = ((root / "src/routers/chat.py").read_text(encoding="utf-8")
+        + (root / "src/services/chat_context.py").read_text(encoding="utf-8"))
 check("chat RAG delegates to the shared core",
       "from src.services.semantic_search import semantic_hits, format_rag_context" in chat)
 check("chat no longer queries chroma inline",
