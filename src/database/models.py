@@ -299,6 +299,8 @@ class DeletionProposal(Base):
     added_at = Column(DateTime, nullable=True)
     # usenet / torrent / mixed from the arr's grab history (deletion_facts.grab_protocols)
     download_via = Column(String(16), nullable=True)
+    # when the owner's last re-evaluation scan of this proposal finished
+    scanned_at = Column(DateTime, nullable=True)
 
     __table_args__ = (
         Index("idx_dp_user_status", "user_id", "status"),

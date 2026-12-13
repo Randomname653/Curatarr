@@ -543,6 +543,13 @@ async def _build_discuss_context_block(
             from src.services.scan_verdict import scan_result
             _result = await scan_result(proposal)
             block += level2_framing(_result)
+            if getattr(proposal, "scanned_at", None):
+                # The owner asked for another one after being told: the
+                # last answer is in the thread history.
+                block += (f"\nAN EARLIER RE-EVALUATION of this title ran on "
+                          f"{proposal.scanned_at:%Y-%m-%d %H:%M} UTC; your answer then "
+                          f"is in this thread. Open with one line on what changed since "
+                          f"then, or that nothing did.\n")
 
         return block, proposal.title, proposal.category or domain
 

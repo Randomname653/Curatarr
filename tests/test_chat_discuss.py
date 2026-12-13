@@ -221,6 +221,33 @@ try:
                             reevaluate=True))
     check("with a scan result the turn explains it instead of weighing",
           block2b.endswith(_scan["result"]) and "EVIDENCE BOTH WAYS" not in block2b)
+    _scan["result"] = ""   # back to the fail-open framing for the stamp checks
+    check("...a first one says nothing about an earlier one", "AN EARLIER RE-EVALUATION" not in block2)
+
+    # The owner chose "Challenge again": the turn learns when the last ran.
+    chat._mark_scanned(B, 41)          # another member's stamp does not land
+    with conn.get_db_session() as db:
+        check("a scan stamp lands only on the owner's proposal",
+              db.get(DeletionProposal, 41).scanned_at is None)
+    chat._mark_scanned(A, 41)
+    with conn.get_db_session() as db:
+        stamp = db.get(DeletionProposal, 41).scanned_at
+    check("...the owner's scan is stamped", stamp is not None)
+    from src.routers.recommendations import _proposal_dict
+    with conn.get_db_session() as db:
+        served = _proposal_dict(db.get(DeletionProposal, 41))
+    check("the card gets the stamp (the button asks before another)",
+          served["scanned_at"] == stamp.isoformat(), served.get("scanned_at"))
+    block4, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
+                           reevaluate=True))
+    check("a repeat scan opens on what changed since the last",
+          block4.endswith(cd._OWNER_TESTIMONY_RULES + cd._LEVEL_2_REEVAL_FRAMING
+                          + f"\nAN EARLIER RE-EVALUATION of this title ran on "
+                            f"{stamp:%Y-%m-%d %H:%M} UTC; your answer then is in this thread. "
+                            f"Open with one line on what changed since then, or that nothing did.\n"),
+          block4[-300:])
+    block5, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie"))
+    check("...a plain discussion turn does not", "AN EARLIER RE-EVALUATION" not in block5)
 
     block3, anchor3, _ = run(ctx(kind="deletion_proposal", proposal_id=43, category="movie"))
     check("no verified data → the proposal-time snapshot, labelled partial",
