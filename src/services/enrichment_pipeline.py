@@ -55,6 +55,20 @@ def _counts_toward_abort(te) -> bool:
     return all(s in ("transient", "skipped") for s in statuses)
 
 
+def _abort_reason(pcat: str, ratio: float, window: int) -> str:
+    """Why the outage breaker stopped a category. A busy MusicBrainz is named
+    as such: its 503s look like misses here, and "not found" sent the owner
+    looking for a fault on our side."""
+    share = f"{int(ratio * 100)}% of the last {window} {pcat} items got no data"
+    if pcat == "music":
+        from src.services.music_metadata import mb_shed_recently
+        if mb_shed_recently():
+            return (f"MusicBrainz is busy (it answered HTTP 503) — {share}; "
+                    f"music stops for this run and is retried on the next")
+    return (f"{share} from any source — a source is likely down; "
+            f"{pcat} stops for this run and is retried on the next")
+
+
 async def _run_enrichment(user_id: int, categories: list, source: str,
                           limit: Optional[int], force: bool = False,
                           fast_only: bool = False,
@@ -663,11 +677,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                         nf = sum(1 for x in _rolling[pcat] if x == "not_found")
                         ratio = nf / len(_rolling[pcat])
                         if ratio >= _RATIO_ABORT and pcat not in _producer_abort_reason:
-                            reason = (
-                                f"{int(ratio*100)}% not_found in last "
-                                f"{_RATIO_WINDOW} {pcat} items — upstream "
-                                f"API likely degraded; aborting category"
-                            )
+                            reason = _abort_reason(pcat, ratio, _RATIO_WINDOW)
                             _producer_abort_reason[pcat] = reason
                             logger.warning(
                                 "[enrichment][%s] PRODUCER ABORT: %s. "
