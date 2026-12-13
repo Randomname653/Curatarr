@@ -65,10 +65,10 @@ check("...production companies with ids", raw["companies"] == [
     {"kind": "production", "id": 7002, "name": "Studio A"}])
 check("...and the flat fields stay as they were", raw["director"] == "Person A"
       and raw["cast"] == ["Person AO", "Person AT"])
-PAYLOADS["/tv/1399"] = {"name": "Show", "created_by": [{"id": 9, "name": "Creator One"}],
+PAYLOADS["/tv/900099"] = {"name": "Show", "created_by": [{"id": 9, "name": "Creator One"}],
                         "networks": [{"id": 49, "name": "HBO"}],
                         "belongs_to_collection": {"id": 7, "name": "Saga"}}
-tv = asyncio.run(tc.fetch_tmdb_full(1399, "tv"))
+tv = asyncio.run(tc.fetch_tmdb_full(900099, "tv"))
 check("a show keeps its creators, its networks and a collection",
       {"role": "creator", "id": 9, "name": "Creator One"} in tv["credits"]
       and {"kind": "network", "id": 49, "name": "HBO"} in tv["companies"]

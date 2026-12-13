@@ -59,8 +59,8 @@ def test_attention_reasons():
 
 
 def test_parse_rejected_ids():
-    assert es.parse_rejected_ids('[{"tmdb_id": "603"}, {"mbid": " x "}, {"tmdb_id": 7}]') == \
-        {"tmdb_id": {603, 7}, "mbid": {"x"}}
+    assert es.parse_rejected_ids('[{"tmdb_id": "800125"}, {"mbid": " x "}, {"tmdb_id": 7}]') == \
+        {"tmdb_id": {800125, 7}, "mbid": {"x"}}
     assert es.parse_rejected_ids(None) == {} and es.parse_rejected_ids("garbage") == {}
     assert es.parse_rejected_ids([{"tmdb_id": "abc"}]) == {}
 
