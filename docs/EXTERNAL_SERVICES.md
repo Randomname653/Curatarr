@@ -27,6 +27,7 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 |---|---|---|---|
 | [TMDB](https://www.themoviedb.org) | A title and its year when searching, otherwise the TMDB/TVDB/IMDb id; the API key. | `TMDB_API_KEY` | switch |
 | [OMDb](https://www.omdbapi.com) | The IMDb id; the API key. | `OMDB_API_KEY` | switch |
+| [IMDb datasets](https://developer.imdb.com/non-commercial-datasets/) | Nothing: the ratings file is downloaded whole. | none | switch |
 | [Wikipedia & Wikidata](https://www.wikipedia.org) | A title with its year as a search, the IMDb id, or an artist's MusicBrainz id. | none | switch |
 | [TheTVDB & fanart.tv artwork](https://fanart.tv) | Nothing but the image's address, which Sonarr or Radarr gave. | none | switch |
 | [AniList](https://anilist.co) | An anime's title as a search, otherwise its AniList id. | none | switch |
@@ -73,6 +74,17 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 - **Attribution:** Content CC BY-NC 4.0 (credit OMDb, keep it non-commercial); not affiliated with IMDb.
 - **Terms:** https://www.omdbapi.com/legal.htm
 - **Support the project:** https://www.patreon.com/join/omdb
+
+### [IMDb datasets](https://developer.imdb.com/non-commercial-datasets/)
+
+- **For:** Every title's IMDb rating and vote count, niche ones included: how many people rated it.
+- **Sends:** Nothing: the ratings file is downloaded whole.
+- **Key:** none
+- **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
+- **Kept:** The local copy, refreshed weekly; switched off, the copy on disk stays in use.
+- **Hosts:** `datasets.imdbws.com`
+- **Attribution:** Information courtesy of IMDb (https://www.imdb.com). Used with permission. Personal and non-commercial use only; each install keeps its own copy and never passes it on.
+- **Terms:** https://developer.imdb.com/non-commercial-datasets/
 
 ### [Wikipedia & Wikidata](https://www.wikipedia.org)
 
@@ -300,6 +312,7 @@ GitHub (see [PRIVACY.md](PRIVACY.md)).
 - `cloudfront.net`
 - `coverartarchive.org`
 - `data.discogs.com`
+- `datasets.imdbws.com`
 - `discover.provider.plex.tv`
 - `dzcdn.net`
 - `en.wikipedia.org`

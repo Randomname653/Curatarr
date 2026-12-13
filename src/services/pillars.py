@@ -56,7 +56,7 @@ logger = logging.getLogger(__name__)
 # execution-guard (Film C → CUT), Quality-Floor downscale, and STAGNANT.
 _PILLARS_BODY = """PILLAR III — HOUSEHOLD (highest, Sacred). If the facts show ANOTHER household user (not the owner) genuinely engaged with — above all COMPLETED — this title, it is protected for them regardless of the owner's taste. QUALITY FLOOR: this protects the title's EXISTENCE, not its fidelity — if such a household title is objectively mediocre, KEEP it but flag it for downscaling (don't hoard 4K space on mediocrity someone merely watched). A title another user only sampled and abandoned (e.g. 2 of 12 episodes, no rating) does NOT trigger this pillar.
 
-PILLAR II — CUSTODIAN (Archive). A title of genuine OBJECTIVE stature — a landmark or masterwork of its form, or a rare work at real risk of being lost — is preserved even against the owner's taste. High critical acclaim (Rotten Tomatoes / Metacritic) and major awards are your evidence; use judgment, not a fixed number. Mere competence, popularity, or being a "precursor / foundational to a style" is NOT objective stature. When the FACTS document significance (awards, milestones, documented cultural impact), your verdict MUST engage it explicitly — concede it or argue it down; silently omitting it is a broken verdict.
+PILLAR II — CUSTODIAN (Archive). A title of genuine OBJECTIVE stature — a landmark or masterwork of its form, or a rare work at real risk of being lost — is preserved even against the owner's taste. High critical acclaim (Rotten Tomatoes / Metacritic) and major awards are your evidence; use judgment, not a fixed number. Mere competence, popularity, or being a "precursor / foundational to a style" is NOT objective stature. Engage documented significance (awards, milestones, cultural impact) explicitly — concede or argue it down, never omit it; none on record is NEUTRAL (normal for niche works).
 
 PILLAR I — RESONANCE (Expansion). This protects the QUIET intellect — sublime observation, meditative depth, patient exploration: works that hum rather than scream, offering awe and a mental reset rather than adrenaline. BUT to keep this from becoming a backdoor for boredom, a slow / low-friction title must PASS a 3-part LITMUS or it is Generic Filler:
   1. INTENT — Observation, not Tourism: does it capture the essence/weight of its subject and invite contemplation, rather than treat it as a pleasant checklist of attractions?
@@ -101,7 +101,7 @@ Work through these steps IN ORDER. A protection found in an earlier step can nev
 
 1. RECORDS. Do the facts describe a different work than the title (a plot that contradicts the genre, an impossible year)? Then our record is wrong: answer EVALUATE. Never argue for deletion because the metadata is wrong.
 2. HOUSEHOLD (Pillar III, highest). Did ANOTHER household user (not the owner) genuinely engage — finish it, or watch a real share of a series? Then it is protected. Sampling 2 of 12 episodes does not count.
-3. CUSTODIAN (Pillar II). Is it a landmark or masterwork of its form, or a rare work at risk of being lost — shown by strong critical acclaim, major awards or documented impact? Then it is protected. Popularity or competence is not stature. If the facts list significance, your finding must address it.
+3. CUSTODIAN (Pillar II). Is it a landmark or masterwork of its form, or a rare work at risk of being lost — shown by strong critical acclaim, major awards or documented impact? Then it is protected. Popularity or competence is not stature. Address any significance listed; none on record is neutral.
 4. RESONANCE (Pillar I). For a slow, quiet or observational title answer three questions. INTENT: does it observe its subject with weight rather than tour it? AWE: does it evoke awe rather than mere comfort? RIGOR: is its slowness masterful rather than generic? Three yes answers protect it; otherwise it is filler. Sparse dialogue is never a defect.
 5. EGO (Pillar 0, lowest). Does the title ACTIVELY deliver what the OWNER TASTE line rewards — in its execution, not only its premise? Then it is protected. Without an OWNER TASTE line this step cannot condemn anything.
 6. Nothing above protects it: CUT. Not bad enough to cut but merely fine: STAGNANT.
@@ -547,6 +547,7 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
              "significance_unchecked": False, "dialogue_signal": False,
              "evidence_mismatched": False, "owner_watch_unknown": False,
              "household_unknown": False, "owner_signal_unknown": False,
+             "reception_unknown": False,
              "household_claim": ""}
 
     if db is None:
@@ -578,6 +579,9 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
                           + ("completed" if ow.get("completed") else "not completed"))
     else:
         owner_line = "not watched by the owner"
+        since = _library_since(item.get("added"))
+        if since:
+            owner_line += f", in the library since {since}"
     if ow and (ow.get("episodes") or 0) >= 2 and category in ("show", "anime"):
         # the SIGNALS behind the count: in order vs scattered, stop point,
         # abandon position, entry-loop rewatches, binge vs slow drip
@@ -920,6 +924,14 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
         logger.warning("[pillars] principles retrieval failed for %r: %s", title, e)
         flags["owner_signal_unknown"] = True
 
+    # Nothing about the work and nothing from the people: a verdict would rest
+    # on the synopsis alone. The loop defers it; the weekly reception and IMDb
+    # refresh may fill it, and the owner's first play or word decides it.
+    if (category != "music" and media_type != "music" and _reception_unknown(vd)
+            and not flags.get("owner_watched") and not flags.get("owner_signal")
+            and not flags.get("other_user_engaged")):
+        flags["reception_unknown"] = True
+
     # ── TECH / bitrate axis ──
     try:
         tech_line, outlier = await run_read(_tech_facts, item, media_type)
@@ -1024,6 +1036,34 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
                     title, host.num_ctx, ", ".join(trimmed))
     return {"title": title, "facts": facts.strip(), "flags": flags,
             "law_extra": law_extra, "trimmed": trimmed}
+
+
+def _library_since(added) -> str:
+    """'Mar 2025 (9 months)' from an arr's added date; "" when unknown."""
+    from datetime import datetime
+
+    from src.services.deletion_returns import _parse_added
+    dt = _parse_added(added)
+    if not dt:
+        return ""
+    months = max(0, (datetime.utcnow() - dt).days // 30)
+    return f"{dt.strftime('%b %Y')} ({months} month{'s' if months != 1 else ''})"
+
+
+def _reception_unknown(vd) -> bool:
+    """True when no line says how the work was received: no score, no IMDb
+    votes, no critics, no reception text, no significance. Then neither
+    side of the verdict has evidence about the work itself."""
+    if not isinstance(vd, dict):
+        return True
+    im = vd.get("imdb_score")
+    return not any((
+        vd.get("rating") not in (None, "", 0) and vd.get("vote_count"),
+        isinstance(im, dict) and im.get("votes"),
+        vd.get("rt_score"), vd.get("metacritic") not in (None, "", "N/A"),
+        (vd.get("reception") or "").strip(), (vd.get("significance") or "").strip(),
+        vd.get("scored_by"), vd.get("anilist_popularity"),
+    ))
 
 
 # Genres that make a work non-fiction. Deliberately narrow: reality and talk

@@ -136,6 +136,9 @@ def build_verified_data(
             "scored_by":      raw.get("scored_by"),
             "anilist_popularity": raw.get("anilist_popularity"),
             "content_rating": raw.get("content_rating"),
+            # IMDb's own rating and vote count (weekly local dataset): the
+            # size signal niche titles have even with no article or award.
+            "imdb_score":     _imdb(pick(raw.get("imdb_id"), enriched.get("imdb_id"))),
             "country":        raw.get("country"),
             "seasons":        raw.get("seasons"),
             "episodes_total": raw.get("episodes_total"),
@@ -234,6 +237,17 @@ def _studio_note_for(cache, studios) -> Optional[str]:
     except Exception as e:
         logger.warning("[enricher] studio-note cache read failed for %r: %s", studios, e)
     return None
+
+
+def _imdb(imdb_id) -> Optional[dict]:
+    """{"rating", "votes"} from the local IMDb dataset, None when unknown."""
+    try:
+        from src.services.imdb_ratings import lookup
+        hit = lookup(imdb_id)
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+        logger.debug("[verified] IMDb lookup failed: %s", e)
+        return None
+    return {"rating": hit[0], "votes": hit[1]} if hit else None
 
 
 def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
@@ -337,6 +351,9 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
     # OMDb's Rated (MPAA/TV) — distinct from the numeric score above and
     # from anime content-rating strings that ride the `rating` field.
     add("Content rating", data.get("content_rating"))
+    _im = data.get("imdb_score")
+    if isinstance(_im, dict) and _im.get("votes"):
+        add("IMDb", f"{float(_im['rating']):g}/10 ({int(_im['votes']):,} votes)")
     critics = []
     if data.get("rt_score"):
         critics.append(f"Rotten Tomatoes {data['rt_score']}")

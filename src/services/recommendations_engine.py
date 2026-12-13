@@ -2577,6 +2577,17 @@ async def generate_deletion_proposals(
                     # definitive "no article exists" stamps checked and IS
                     # judgeable — only the transient/unfetched case defers,
                     # and the title re-enters the funnel next scan.
+                    # NO-EVIDENCE GATE: no score, votes, reception or stature
+                    # on record, and the owner and household never touched
+                    # it. Missing data is no reason to delete; defer until a
+                    # refresh or the owner's own play gives the verdict a fact.
+                    if (ev.get("flags") or {}).get("reception_unknown"):
+                        unchecked_skipped += 1
+                        judged -= 1
+                        logger.info("[deletions] %s: deferring %r — nothing "
+                                    "on record about the work or from the "
+                                    "household", category, item.get("title"))
+                        continue
                     if (ev.get("flags") or {}).get("significance_unchecked"):
                         unchecked_skipped += 1
                         judged -= 1
