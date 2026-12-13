@@ -144,6 +144,25 @@ try:
     check("owner-testimony rules close a plain turn, no Level-2 framing",
           block.endswith(cd._OWNER_TESTIMONY_RULES) and cd._LEVEL_2_REEVAL_FRAMING not in block)
     check("no top-ups on a plain turn", topups == [])
+    # The owner's word about their own viewing is evidence, and disagreeing
+    # with it has a register; these rules ride on every turn.
+    check("the two kinds of owner testimony are distinguished",
+          "OWNER TESTIMONY — two kinds" in block
+          and "FIRST-PARTY EVIDENCE, not testimony" in block)
+    check("stated rewatches are Pillar-0 evidence that wins concession",
+          "Stated rewatches or attachment ARE" in block)
+    check("no contempt, no re-offered delete after the owner decided",
+          "no repeating the deletion" in block and "never contemptuous of the owner" in block)
+    check("an overruled bitrate outlier gets the downscale offer, once",
+          "downscale flag recovers most of" in block)
+    check("the forbidden register is named, not implied",
+          "FORBIDDEN REGISTER" in block and '"hoarding"' in block
+          and '"storage tax"' in block)
+    check("disagree once, then present the paths neutrally", "You may disagree ONCE" in block)
+    check("weak attachment is still attachment", "WEAK ATTACHMENT IS STILL ATTACHMENT" in block)
+    check("an unknown retention category becomes a principle offer, not a denial",
+          "CATEGORIES YOU DO NOT HAVE ARE CATEGORIES TO LEARN" in block
+          and "OFFER to record it as a learned curation" in block)
     warmed = chat._get_thread_active_title(A, "deletion_proposal:41")
     check("the thread anchor is warmed with the verified payload",
           warmed and warmed[0] == "Film CD" and warmed[2] == "movie"
@@ -153,6 +172,9 @@ try:
                            reevaluate=True))
     check("a reevaluate turn appends the Level-2 framing after the rules",
           block2.endswith(cd._OWNER_TESTIMONY_RULES + cd._LEVEL_2_REEVAL_FRAMING))
+    check("the Level-2 testimony paragraph keeps the owner's own viewing as evidence",
+          "This applies ONLY to claims" in block2
+          and "This applies ONLY to claims" not in block)
     check("a reevaluate turn tops up significance and reception",
           topups == [("Film CD", "movie"), ("Film CD", "movie")], topups)
 

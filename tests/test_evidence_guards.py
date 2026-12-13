@@ -425,50 +425,6 @@ check("a violation triggers exactly one named retry",
       (Path(__file__).resolve().parents[1]
        / "src/services/pillars.py").read_text(encoding="utf-8"))
 
-# -- the owner's word about their own life is evidence, not testimony -------
-# A user who says they watched a trilogy several times gives first-party
-# Pillar-0 evidence the server's history cannot contain. Dismissing it as
-# "sentiment, not curation" and re-offering the delete button after being
-# overruled would let the anti-sycophancy spine overcorrect into refusing
-# the very information it exists to accept.
-
-_chat = (Path(__file__).resolve().parents[1]
-         / "src/services/chat_discuss.py").read_text(encoding="utf-8")
-check("the two kinds of owner testimony are distinguished",
-      "OWNER TESTIMONY — two kinds" in _chat
-      and "FIRST-PARTY EVIDENCE, not testimony" in _chat)
-check("stated rewatches are Pillar-0 evidence that wins concession",
-      "Stated rewatches or attachment ARE" in _chat)
-check("no contempt, no re-offered delete after the owner decided",
-      "no repeating the deletion" in _chat
-      and "never contemptuous of the owner" in _chat)
-check("an overruled bitrate outlier gets the downscale offer, once",
-      "downscale flag recovers most of" in _chat)
-check("the rules ride on EVERY discussion turn, not just Level 2",
-      "block += _OWNER_TESTIMONY_RULES" in _chat)
-check("the Level-2 testimony paragraph carries the same distinction",
-      "This applies ONLY to claims" in _chat)
-
-# -- disagreement has a register, and unknown categories are learned --------
-# The mechanics of the rules (deference, the downscale offer,
-# "first-party evidence" language) can land while the register does not:
-# "hoarding", "storage tax", "stop romanticizing mediocrity". Prose
-# loses to persona when the two collide, so the forbidden register is named
-# explicitly, weak attachment is declared sufficient, and a category the
-# constitution lacks (camp, curiosity value) triggers a learned-principle
-# offer instead of a denial that the category exists.
-
-check("the forbidden register is named, not implied",
-      'FORBIDDEN REGISTER' in _chat and '"hoarding"' in _chat
-      and '"storage tax"' in _chat)
-check("disagree once, then present the paths neutrally",
-      "You may disagree ONCE" in _chat)
-check("weak attachment is still attachment",
-      "WEAK ATTACHMENT IS STILL ATTACHMENT" in _chat)
-check("an unknown retention category becomes a principle offer, not a denial",
-      "CATEGORIES YOU DO NOT HAVE ARE CATEGORIES TO LEARN" in _chat
-      and "OFFER to record it as a learned curation" in _chat)
-
 # -- reordered names: three sound guards, one invisible article --------------
 # A TV adaptation can have a reachable article and still scan as "lean data":
 # its Wikidata entity may have no enwiki sitelink, the franchise article's
