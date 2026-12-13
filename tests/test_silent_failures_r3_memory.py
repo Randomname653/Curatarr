@@ -418,7 +418,7 @@ def test_conflict_writer_bug_warns():
 
 
 def test_flush_reports_success():
-    import src.services.episodic_memory as em
+    import src.services.memory_extraction as mx
     results = iter([False, True, None])
 
     async def _extract(uid, tid, media_category=None):
@@ -427,20 +427,20 @@ def test_flush_reports_success():
     async def _raises(uid, tid, media_category=None):
         raise RuntimeError("boom")
 
-    with _patched(em, extract_memories_from_thread=_extract):
-        failed = asyncio.run(em.flush_thread_extraction(1, "t-fail"))
-        ok = asyncio.run(em.flush_thread_extraction(1, "t-ok"))
-        legacy = asyncio.run(em.flush_thread_extraction(1, "t-none"))
-    with _patched(em, extract_memories_from_thread=_raises), _logs(em.__name__):
-        crashed = asyncio.run(em.flush_thread_extraction(1, "t-crash"))
+    with _patched(mx, extract_memories_from_thread=_extract):
+        failed = asyncio.run(mx.flush_thread_extraction(1, "t-fail"))
+        ok = asyncio.run(mx.flush_thread_extraction(1, "t-ok"))
+        legacy = asyncio.run(mx.flush_thread_extraction(1, "t-none"))
+    with _patched(mx, extract_memories_from_thread=_raises), _logs(mx.__name__):
+        crashed = asyncio.run(mx.flush_thread_extraction(1, "t-crash"))
     check("flush returns False when extraction failed", failed is False)
     check("flush returns True on success / nothing to do", ok is True and legacy is True)
     check("flush returns False when extraction raised", crashed is False)
 
     # Nothing to extract → True (the delete is safe).
-    with _patched(em, get_db_session=_session), _patched(conn, get_db_session=_session), \
+    with _patched(mx, get_db_session=_session), _patched(conn, get_db_session=_session), \
             _patched(app_state, get_db_session=_session):
-        nothing = asyncio.run(em.extract_memories_from_thread(424242, "t-empty"))
+        nothing = asyncio.run(mx.extract_memories_from_thread(424242, "t-empty"))
     check("extraction with nothing new reports True", nothing is True)
 
 
