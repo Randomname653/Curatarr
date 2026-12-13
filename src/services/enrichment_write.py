@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Optional
 
 from src.database.connection import get_db_session
-from src.database.models import EnrichmentStatus, WatchHistoryEntry
+from src.database.models import AppState, EnrichmentStatus, WatchHistoryEntry
 from src.database.runner import run_read, run_write
 from src.services import enrichment_state as _ES
 
@@ -49,13 +49,29 @@ def _build_not_found_sentinel(title: str, cat: str, raw: Optional[dict]) -> dict
     return sentinel
 
 
+_REFUNDED_KEY = "enrichment_refunded_keys"
+_REFUNDED_CAP = 2000
+
+
 def _rollback_attempts(keys) -> int:
     """Undo this run's not-found attempts for ``keys`` — a category aborted
     on the outage guard, so those misses are suspect: one attempt back,
-    due again on the next run. Returns the number of rows touched."""
+    due again on the next run. A key is refunded at most once: titles no
+    source knows trip the same guard on every tick, and refunding them
+    forever keeps them at the head of the lane. A second abort over the
+    same keys leaves their attempts counted, so the normal backoff applies.
+    Returns the number of rows touched."""
     keys = [k for k in keys if k]
     n = 0
     with get_db_session() as db:
+        state = db.query(AppState).filter(AppState.key == _REFUNDED_KEY).first()
+        try:
+            seen = list(json.loads(state.value)) if state and state.value else []
+        except (TypeError, ValueError):
+            seen = []
+        seen_set = set(seen)
+        keys = [k for k in keys if k not in seen_set]
+        refunded = []
         for i in range(0, len(keys), 500):
             rows = db.query(EnrichmentStatus).filter(
                 EnrichmentStatus.plex_rating_key.in_(keys[i:i + 500]),
@@ -64,7 +80,14 @@ def _rollback_attempts(keys) -> int:
             for r in rows:
                 r.attempt_count = (r.attempt_count or 1) - 1
                 r.next_retry_at = None
+                refunded.append(r.plex_rating_key)
                 n += 1
+        if refunded:
+            value = json.dumps((seen + refunded)[-_REFUNDED_CAP:])
+            if state:
+                state.value = value
+            else:
+                db.add(AppState(key=_REFUNDED_KEY, value=value))
         db.commit()
     return n
 
