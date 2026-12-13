@@ -193,6 +193,55 @@ def fence_untrusted(label: str, text, max_chars: "int | None" = None) -> str:
     return f"<<<UNTRUSTED_SOURCE:{label}>>>\n{s}\n<<<END_UNTRUSTED_SOURCE>>>"
 
 
+_FENCE_MARK = re.compile(r"<<<(?:END_)?UNTRUSTED_SOURCE(?::[^<>\n]{0,40})?>>>[ \t]*\n?")
+_FENCE_MAX = 64     # the longest marker, label included, with room to spare
+
+
+class FenceMarkerStreamFilter:
+    """Drops our own fence markers (``fence_untrusted``) from a streamed
+    reply. Asked for the raw data, the chat copied the blocks marker lines
+    and all; they mean nothing to the reader. Third-party text cannot carry
+    a marker (``scrub_untrusted`` turns ``<<<`` into ``«``), so every one in
+    a reply is ours. Split markers are held until they close or cannot be
+    one; ``flush`` returns what is left."""
+
+    def __init__(self):
+        self._buf = ""
+        self._eat_newline = False   # a marker closed the last token; its line break follows
+
+    def feed(self, token: str) -> str:
+        if self._eat_newline and token:
+            token = token.lstrip(" \t")
+            if token.startswith("\n"):
+                token = token[1:]
+            self._eat_newline = not token
+        joined = self._buf + token
+        self._buf = _FENCE_MARK.sub("", joined)
+        if joined.endswith(">>>") and _FENCE_MARK.search(joined[-_FENCE_MAX:]):
+            self._eat_newline = True
+        at = self._buf.rfind("<")
+        # hold a tail that could still become a marker: "<", "<<", "<<<UNTR…"
+        if at >= 0:
+            start = at
+            while start > 0 and self._buf[start - 1] == "<" and at - start < 2:
+                start -= 1
+            tail = self._buf[start:]
+            if ">>>" not in tail and len(tail) < _FENCE_MAX and "\n" not in tail:
+                out, self._buf = self._buf[:start], tail
+                return out
+        out, self._buf = self._buf, ""
+        return out
+
+    def flush(self) -> str:
+        out, self._buf = _FENCE_MARK.sub("", self._buf), ""
+        return out
+
+
+def strip_fence_markers(text: str) -> str:
+    """``FenceMarkerStreamFilter`` for a whole text."""
+    return _FENCE_MARK.sub("", text or "")
+
+
 def _strip_tags_deep(value: Any) -> Any:
     """Tag-like markup removed from every string inside parsed JSON."""
     if isinstance(value, str):

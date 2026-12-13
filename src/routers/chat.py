@@ -14,7 +14,8 @@ from datetime import datetime
 from typing import AsyncGenerator
 
 from src.services.llm_utils import (
-    ThinkTagStreamFilter, clean_llm_text, strip_think_tags,
+    FenceMarkerStreamFilter, ThinkTagStreamFilter, clean_llm_text, strip_fence_markers,
+    strip_think_tags,
     curator_options,
     CURATOR_KEEP_ALIVE,
     detect_user_language,
@@ -2589,6 +2590,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             # memory extraction and the protection detector.
             error_text: str | None = None
             think_filter = ThinkTagStreamFilter(enabled=_cfg.LLM_THINK_TAGS)
+            marker_filter = FenceMarkerStreamFilter()
 
             # VRAM health probe runs in parallel: ~2 s after the curator request
             # starts the model is loaded, so we sample /api/ps then. If the
@@ -2751,7 +2753,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                     health_warned = True
 
                                                 full_response += raw_token
-                                                token = think_filter.feed(raw_token)
+                                                token = marker_filter.feed(think_filter.feed(raw_token))
                                                 if token:
                                                     yield f"data: {json.dumps({'token': token})}\n\n"
                                                     last_emit = loop.time()
@@ -2773,7 +2775,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                     (chunk.get("load_duration") or 0) / 1e9,
                                                     (chunk.get("prompt_eval_duration") or 0) / 1e9,
                                                     _url)
-                                                remainder = think_filter.flush()
+                                                remainder = (marker_filter.feed(think_filter.flush())
+                                                             + marker_filter.flush())
                                                 if remainder:
                                                     yield f"data: {json.dumps({'token': remainder})}\n\n"
                                                 if chunk.get("done_reason") == "length":
@@ -2857,7 +2860,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             if error_text:
                 yield f"data: {json.dumps({'token': error_text})}\n\n"
             # Strip think blocks from the full collected response before persisting
-            reply = strip_think_tags(full_response).strip()
+            reply = strip_fence_markers(strip_think_tags(full_response)).strip()
             if reply and not error_text:
                 try:
                     from src.database.runner import run_write
