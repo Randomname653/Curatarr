@@ -85,6 +85,7 @@ Condensed release history, newest first.
 - Opening the chat no longer reads a music-only listener's whole history to build the opener chips
   (#57).
 - **Security:** outside text in recommendation and deletion pitches reaches the model as data (#58).
+- Fix an intermittent failure in the enrichment jobs test suite (#59).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
