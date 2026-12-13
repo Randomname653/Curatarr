@@ -79,6 +79,8 @@ Condensed release history, newest first.
   data is thin; titles enriched on demand now get reception, awards and significance too (#53).
 - **Security:** the OpenSubtitles download link is fetched only from the internet, never from an
   address on your network (#54).
+- **Fixed:** music enrichment no longer retries the same unknown titles every half hour after an
+  aborted run; they now back off like any other miss (#55).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
