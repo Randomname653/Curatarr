@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import AsyncGenerator
 
 from src.services.llm_utils import (
-    FenceMarkerStreamFilter, ThinkTagStreamFilter, clean_llm_text, fence_untrusted,
+    FenceMarkerStreamFilter, ThinkTagStreamFilter, fence_untrusted,
     scrub_untrusted, strip_fence_markers, strip_think_tags,
     curator_options,
     CURATOR_KEEP_ALIVE,
@@ -41,8 +41,11 @@ from src.services.plex_sync import get_user_taste_context
 from src.services.media_enricher import enrich_media_item
 from src.services.enrichment_state import log_topup_failure
 from src.services.chat_entity import (
-    _bare_words, _extract_entity_llm, _library_title_index, _match_library_title,
+    _extract_entity_llm, _library_title_index, _match_library_title,
     _norm_for_match,  # noqa: F401 - episodic_memory imports it from here
+)
+from src.services.chat_title_detect import (
+    _detect_media_in_query, _looks_like_title_introduction, _normalize_typos,
 )
 
 logger =logging.getLogger(__name__)
@@ -215,37 +218,6 @@ def _revert_verification_claim(pending_id: int) -> None:
         logger.warning("Failed to revert verification claim %d: %s", pending_id, e)
 
 
-_YEAR_RE = __import__("re").compile(r"\b(19[5-9]\d|20[0-4]\d)\b")
-
-# German keyboard typo: "ß" sits between "0" and Backspace, so a fast
-# typist intending "0" sometimes hits "ß" instead. Most commonly seen in
-# year mentions ("a show from 202ß" → "2020"). We
-# normalise ß → 0 ONLY when it's adjacent to digits, so legitimate German
-# words (Straße, Maß, weiß) aren't touched.
-_BETA_NEAR_DIGIT = __import__("re").compile(r"(\d)ß(\d?)|ß(\d)")
-
-
-def _normalize_typos(text: str) -> str:
-    """Fix common keyboard typos before the metadata pipeline sees them.
-
-    Currently handles:
-    - ß → 0 when adjacent to a digit (German keyboard slip)
-
-    Conservative by design: only touches the metadata-pipeline copy of
-    the query. The user's original text still goes into conversation
-    history + the curator system prompt unchanged, so Curatarr's reply
-    references what the user actually typed.
-    """
-    if not text:
-        return text
-    fixed = _BETA_NEAR_DIGIT.sub(
-        lambda m: (m.group(1) or "") + "0" + (m.group(2) or m.group(3) or ""),
-        text,
-    )
-    if fixed != text:
-        logger.info("[chat] typo-normalize: %r -> %r", text, fixed)
-    return fixed
-
 # In-memory cache keyed by thread_id → (active_title, payload, domain).
 # Survives only until server restart, which is fine: a missed cache costs at
 # most one re-fetch round-trip. Persisting per-DB row would be over-
@@ -303,294 +275,6 @@ def _set_thread_active_title(user_id, thread_id: str, value: tuple) -> None:
     _thread_active_title.move_to_end(key)
     while len(_thread_active_title) > _THREAD_TITLE_CAP:
         _thread_active_title.popitem(last=False)
-
-# Heuristic: does this user message likely introduce a NEW media title? If
-# yes, we re-run entity detection. If no, we keep using the cached title.
-# Cheap enough to run on every turn — no LLM call, just regex.
-_TITLE_HINT_PATTERNS = [
-    __import__("re").compile(p, __import__("re").IGNORECASE)
-    for p in (
-        r"\btell me about\b",
-        r"\bwhat about\b",
-        r"\bdo you know\b",
-        r"\bwas h[äa]ltst du von\b",
-        r"\bkennst du\b",
-        r"\bgib mir.*(zu|über)\b",
-        r"\bsuche nach\b",
-        r"\blooking for\b",
-        r"\b(film|movie|show|serie|series|anime|track|song|album|band|artist)\b",
-        r'"[A-Z][^"]{2,}"',           # quoted phrase starting capitalized
-        r"'[A-Z][^']{2,}'",           # same with single quotes
-    )
-]
-_CAPITAL_PHRASE_RE = __import__("re").compile(
-    r"\b([A-Z][a-zA-Z0-9'-]+(?:\s+[A-Z][a-zA-Z0-9'-]+){1,})\b"
-)
-
-
-def _looks_like_title_introduction(query: str) -> bool:
-    """Return True if the user message likely names a new media title.
-
-    Used to gate entity-detection so follow-up replies ("yes", "tell me
-    more", "no I disagree") don't burn an LLM call. Hint patterns plus
-    a fallback "two-or-more capitalized words" check catch most cases.
-    """
-    if not query or len(query) < 3:
-        return False
-    for pat in _TITLE_HINT_PATTERNS:
-        if pat.search(query):
-            return True
-    # Fallback: at least one multi-word capitalized phrase that isn't just
-    # the start of a sentence (which we can't easily distinguish — the
-    # cheap version: require the phrase not to be the literal first word).
-    m = _CAPITAL_PHRASE_RE.search(query)
-    if m and m.start() > 0:
-        return True
-    return False
-
-
-def _extract_year_hint(query: str) -> int | None:
-    """Pull a 4-digit year (1950–2049) out of the user's free-form query.
-
-    Used as a disambiguation hint for TMDB/IMDb searches when the user types
-    "Film A 2 from 2021" or "Film B 2019".
-    Title-collision (multiple films with the same/similar name in different
-    years) is the leading cause of the curator picking the wrong record and
-    then confidently building a wall of false facts on top of it.
-
-    Pass 14.14: query is typo-normalised first ("202ß" → "2020").
-    """
-    m = _YEAR_RE.search(_normalize_typos(query))
-    return int(m.group(1)) if m else None
-
-
-_re = __import__("re")
-
-# Patterns that pull a title directly from the user's message when the
-# summarizer LLM returns nothing useful. Matches by intent — "tell me about
-# X", quoted phrases, "called X" — rather than relying on the small LLM's
-# JSON shape. Order matters: more specific patterns first.
-# Pass 14.4: dropped `[A-Z]` requirement on the captured group. The whole
-# pattern is already IGNORECASE; requiring uppercase first letter cut off
-# casual lowercase queries ("tell me about artist za"). Also widened the
-# trigger phrases to catch "what do you think about", "the album X by Y",
-# "what is X", etc.
-_TITLE_REGEX_FALLBACKS = [
-    # quoted: "Film A"
-    _re.compile(r'"([^"]{2,80})"'),
-    _re.compile(r"'([^']{2,80})'"),
-    # the album/track/song/film/movie/show/series/anime X (by Y)?
-    _re.compile(
-        r'\bthe\s+(?:album|track|song|film|movie|show|series|anime|band|artist)\s+([^,.?!]{2,80}?)(?:\s+by\s|$|[,.?!])',
-        _re.IGNORECASE,
-    ),
-    # called X / titled X / named X / namens X
-    _re.compile(
-        r'\b(?:called|titled|named|namens)\s+"?([^",.?!]{2,80}?)"?(?=\s|$|[,.?!])',
-        _re.IGNORECASE,
-    ),
-    # tell me about X / what (do you think) about X / what is X / what's X
-    _re.compile(r'\btell me about\s+([^,.?!]{2,80})', _re.IGNORECASE),
-    _re.compile(r'\bwhat\s+(?:do you think\s+)?about\s+([^,.?!]{2,80})', _re.IGNORECASE),
-    _re.compile(r"\bwhat(?:'s|\s+is)\s+([^,.?!]{2,80})", _re.IGNORECASE),
-    _re.compile(r'\bdo you know\s+([^,.?!]{2,80})', _re.IGNORECASE),
-    # "tell me everything you know about X" / "what do you know about X" —
-    # such an opener matched NO pattern and the whole first message
-    # ran without any metadata anchor.
-    _re.compile(r'\bknow about\s+([^,.?!]{2,80})', _re.IGNORECASE),
-    _re.compile(r'\bhave you (?:heard|seen)\s+(?:of\s+)?([^,.?!]{2,80})', _re.IGNORECASE),
-    _re.compile(r'\bkennst du\s+([^,.?!]{2,80})', _re.IGNORECASE),
-    _re.compile(r'\bwas h[äa]ltst du von\s+([^,.?!]{2,80})', _re.IGNORECASE),
-    _re.compile(r'\berz[äa]hl(?:e|\s)+(?:mir\s+)?(?:[üu]ber\s+|von\s+)([^,.?!]{2,80})', _re.IGNORECASE),
-]
-
-
-def _extract_title_via_regex(query: str) -> str | None:
-    """Best-effort title extraction from the user message.
-
-    Used as a fallback when the summarizer's MODE 6 entity extraction
-    returns nothing. The summarizer model can fail in two ways:
-    (a) it returns a dict-shape we don't recognise, (b) it returns an empty
-    string for unfamiliar/exotic titles. In either case we'd rather try a
-    regex match than give the curator no anchor at all.
-
-    Strips trailing year mentions like "from 2019" / "2013" so the title
-    matches what TMDB expects.
-    """
-    if not query or len(query) < 4:
-        return None
-    for pat in _TITLE_REGEX_FALLBACKS:
-        m = pat.search(query)
-        if m:
-            title = m.group(1).strip()
-            # Strip surrounding quotes if any
-            title = title.strip("\"'")
-            # Trim trailing "from YYYY" / "(YYYY)" / "YYYY"
-            title = _re.sub(r'\s+(?:from\s+)?\(?(?:19|20)\d{2}\)?$', '', title).strip()
-            # Cut at "by Y" — "the album Album E by Artist D" -> "Album E"
-            title = _re.sub(r'\s+by\s+.*$', '', title, flags=_re.IGNORECASE).strip()
-            # Trim trailing filler words. Pass 14.10 added "then/now/actually/
-            # please/already" — the LLM entity extractor sometimes captures
-            # "tell me about the band artist ma then" → "artist ma then".
-            # Loop until no more trailing fillers — handles "Artist DA actually
-            # please" → "Artist DA".
-            _filler_re = _re.compile(
-                r'\s+(?:from|in|at|by|von|aus|then|now|actually|please|'
-                r'already|recently|today|tonight|tomorrow|maybe|though|anyway)$',
-                _re.IGNORECASE,
-            )
-            while True:
-                stripped = _filler_re.sub('', title).strip()
-                if stripped == title:
-                    break
-                title = stripped
-            if 2 <= len(title) <= 100:
-                return title
-    return None
-
-
-async def _detect_media_in_query(query: str) -> tuple[str | None, int | None]:
-    """
-    Three-pass title extraction:
-
-      0. Deterministic LIBRARY SCAN: the longest library title contained
-         verbatim in the message wins. Phrasing-proof — "Anime D
-         sounds interesting please elaborate" defeated both passes below
-         while the title sat literally in the message (and in the library).
-      1. Ask the resident curator (_extract_entity_llm, JSON output)
-      2. If LLM returned nothing usable, fall back to regex patterns
-         on the user's literal message ("tell me about X", quoted phrases)
-
-    The regex fallback is what keeps obscure / exotic titles working when
-    the summarizer model doesn't recognise them as media entities. Without
-    it, queries like "Track AA" silently skipped
-    the metadata pipeline entirely.
-
-    Hard timeout: _ENTITY_TIMEOUT_S. Returns (title or None, year or None).
-
-    Pass 14.14: query is typo-normalised before BOTH the LLM call and the
-    regex fallback. The user-facing original is left alone — only the
-    metadata-pipeline copy gets fixed.
-    """
-    normalized_query = _normalize_typos(query)
-    year = _extract_year_hint(normalized_query)
-
-    # Pass 0: the user's own library is deterministic ground truth.
-    # the library index is rebuilt from the metadata cache file every 10 min
-    lib_hit = await asyncio.to_thread(_match_library_title, normalized_query)
-    if lib_hit:
-        logger.info("[chat] entity matched against library: %r (%s)",
-                    lib_hit[0], lib_hit[1])
-        return lib_hit[0], year
-
-    raw_output = await _extract_entity_llm(normalized_query)
-
-    # Try to parse the LLM output. Accept several shapes the summarizer
-    # might emit: bare {"title": "X"}, nested {"output": {"title": "X"}},
-    # alternative keys, or even a plain string.
-    title = None
-    if raw_output:
-        content = clean_llm_text(raw_output)
-        if content:
-            import json as _json
-            try:
-                parsed = _json.loads(content)
-                title = _extract_title_from_dict(parsed)
-            except _json.JSONDecodeError:
-                # Plain-text response from older / non-JSON-mode models
-                if 0 < len(content) < 80 and not content.startswith("{"):
-                    title = content.strip().strip("\"'")
-
-    # LLM extraction failed — try regex fallback on the user's own message.
-    if not title:
-        title = _extract_title_via_regex(normalized_query)
-        if title:
-            logger.info("[chat] entity extracted via regex fallback: %r (year=%s)",
-                        title, year)
-        elif raw_output:
-            # LLM responded but with an unknown shape — log so we can debug
-            # the modelfile if this happens often.
-            logger.debug("[chat] entity LLM returned unparseable shape: %r",
-                         raw_output[:200])
-
-    # Pass 14.10: trim trailing filler words even when the LLM extracted the
-    # title cleanly. The summarizer occasionally captures sentence trailers
-    # ("tell me about the band artist ma then" → "artist ma then").
-    if title:
-        _filler_re = _re.compile(
-            r'\s+(?:then|now|actually|please|already|recently|today|tonight|'
-            r'tomorrow|maybe|though|anyway)$',
-            _re.IGNORECASE,
-        )
-        while True:
-            stripped = _filler_re.sub('', title).strip()
-            if stripped == title:
-                break
-            title = stripped
-        title = title.strip("\"'") or None
-
-    # Anaphora guard: "tell me about the studio behind it" extracted
-    # 'the studio behind it' as a TITLE, cascaded through every domain,
-    # flagged a topic switch and DROPPED the real anchor (Anime D).
-    # A follow-up question about the current title is not a new entity —
-    # returning None keeps the thread's cached anchor and context alive.
-    if title and _looks_anaphoric(title):
-        logger.info("[chat] extracted %r is anaphoric — keeping current anchor", title)
-        return None, year
-
-    # The extracted name is the member's spelling ("Anime AG");
-    # the library knows the work under its own. Only a library title for the
-    # WHOLE name counts: "The Film BB Returns" contains "The Film BB".
-    if title:
-        lib = await asyncio.to_thread(_match_library_title, title)
-        if lib and len(_bare_words(lib[0])) == len(_bare_words(title)) and lib[0] != title:
-            logger.info("[chat] extracted %r is the library's %r", title, lib[0])
-            title = lib[0]
-
-    if title:
-        logger.info("[chat] entity extracted: %r (year hint=%s)", title, year)
-    return title, year
-
-
-_ANAPHORIC_BARE = {"it", "that", "this", "them", "these", "those", "him", "her",
-                   "the same", "the one", "the show", "the movie", "the anime",
-                   "the film", "the series", "the album", "the band", "the studio",
-                   "the director"}
-
-
-def _looks_anaphoric(title: str) -> bool:
-    t = _re.sub(r"\s+", " ", (title or "").strip().lower())
-    if t in _ANAPHORIC_BARE:
-        return True
-    # "the studio behind it", "the director of that", "the sequel to this"
-    return bool(_re.search(r"\b(?:behind|of|to|about|for|from)\s+"
-                           r"(?:it|that|this|them|those)$", t))
-
-
-def _extract_title_from_dict(parsed) -> str | None:
-    """Extract a title from common LLM output shapes:
-    - {"title": "X"}
-    - {"media_title": "X"} / {"name": "X"} / {"entity": "X"}
-    - {"output": {"title": "X"}} / {"result": {"title": "X"}}
-    - [{"title": "X"}] (single-item list)
-    """
-    if isinstance(parsed, list) and parsed:
-        return _extract_title_from_dict(parsed[0])
-    if not isinstance(parsed, dict):
-        return None
-    # Direct keys
-    for key in ("title", "media_title", "name", "entity", "value"):
-        v = parsed.get(key)
-        if isinstance(v, str) and v.strip():
-            return v.strip()
-    # Nested wrappers
-    for wrapper in ("output", "result", "data", "extracted"):
-        inner = parsed.get(wrapper)
-        if inner is not None:
-            sub = _extract_title_from_dict(inner)
-            if sub:
-                return sub
-    return None
 
 
 # Pass 61: per-exchange memory extraction (``_extract_memories_bg``) was
@@ -2098,7 +1782,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             # (library pass first, then the LLM) — a plausible anchor from
             # our own words beats no anchor at all.
             if (not detected_title and not cached
-                    and _re.search(r"\b(?:that|it|this|more)\b", message.message, _re.I)):
+                    and re.search(r"\b(?:that|it|this|more)\b", message.message, re.I)):
                 def _last_assistant_text(db):
                     m = (db.query(ConversationMessage)
                          .filter(ConversationMessage.user_id == user.id,
