@@ -84,6 +84,7 @@ Condensed release history, newest first.
 - Discussion prompt rules are tested on the built prompt instead of the source text (#56).
 - Opening the chat no longer reads a music-only listener's whole history to build the opener chips
   (#57).
+- **Security:** outside text in recommendation and deletion pitches reaches the model as data (#58).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
