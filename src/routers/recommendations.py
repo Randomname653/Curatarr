@@ -6,6 +6,7 @@ All endpoints are category-aware and use the LLM for pitches.
 
 import asyncio
 import logging
+import re
 from datetime import datetime
 from typing import Annotated, Optional
 
@@ -1164,6 +1165,32 @@ async def update_comment(
 
     return {"ok": True, "is_kept": is_kept}
 
+_VERDICT_LINE = re.compile(
+    r"VERDICT\W{0,6}(?:IS\s+)?[*_\s]*(OWNER\s+CALL|CONFIRM(?:ED)?\s+DELET\w*|"
+    r"REVERSE\w*|KEEP|DELETE)", re.I)
+
+
+def stance_polarity(content: str) -> Optional[str]:
+    """The curator's last verdict in a reply, as resolution polarity.
+
+    The LAST verdict line counts: a reply that walks through "the first
+    verdict was DELETE" and lands on KEEP flipped. OWNER CALL is no stance
+    either way. Without a verdict line, the old tokens decide, REVERSED
+    over CONFIRMED (a flip mentioned at all is the signal that matters)."""
+    hits = _VERDICT_LINE.findall(content or "")
+    if hits:
+        v = re.sub(r"\s+", " ", hits[-1].upper())
+        if v == "OWNER CALL":
+            return None
+        return "REVERSED" if v.startswith(("KEEP", "REVERSE")) else "CONFIRMED"
+    upper = (content or "").upper()
+    if "REVERSED" in upper:
+        return "REVERSED"
+    if "CONFIRMED" in upper or "CONFIRM DELETION" in upper:
+        return "CONFIRMED"
+    return None
+
+
 def _latest_curator_stance_for_proposal(
     db: Session,
     user_id: int,
@@ -1180,8 +1207,9 @@ def _latest_curator_stance_for_proposal(
     ``CuratorResolutionLog.curator_stance`` reflects what the curator
     really said at decision time.
 
-    ``polarity`` is parsed from the Level-2 verdict tokens we ask the LLM
-    to emit ("CONFIRMED" / "REVERSED"):
+    ``polarity`` comes from the closing ``VERDICT:`` line the Level-2 scan
+    asks for (KEEP -> "REVERSED", DELETE -> "CONFIRMED", OWNER CALL ->
+    None); threads from before that line read the old tokens:
 
       "REVERSED"  — curator flipped to keep. If the user still DELETES,
                     that's an override (user overrode the curator's
@@ -1208,18 +1236,7 @@ def _latest_curator_stance_for_proposal(
 
     if msg and (msg.content or "").strip():
         content = msg.content.strip()
-        # Polarity precedence: REVERSED beats CONFIRMED. The Level-2 framing
-        # asks for one token only; if both appear (e.g. "I won't REVERSE,
-        # CONFIRMING the original"), the user-meaningful signal is whether
-        # the verdict ultimately flipped — "REVERSED" present means it did.
-        upper = content.upper()
-        if "REVERSED" in upper:
-            polarity = "REVERSED"
-        elif "CONFIRMED" in upper or "CONFIRM DELETION" in upper:
-            polarity = "CONFIRMED"
-        else:
-            polarity = None
-        return content[:500], polarity
+        return content[:500], stance_polarity(content)
 
     # No chat history — fall back to the original pitch. Polarity stays None
     # because no verdict-token reasoning happened.

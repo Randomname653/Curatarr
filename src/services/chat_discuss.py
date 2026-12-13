@@ -133,6 +133,7 @@ Work through it from the data provided:
    A landmark or award you named yourself never loses to taste alone. File
    size and unwatched status are never grounds either way. A STAGNANT verdict
    is a hand-off to the owner's judgment, not a delete verdict to defend.
+   Close with one line of its own: VERDICT: KEEP, VERDICT: DELETE or VERDICT: OWNER CALL.
 
 Reason ONLY from the VERIFIED DATA above. Do NOT invent facts, awards, people,
 release years, or plot points that are not listed — if a field is absent, you
