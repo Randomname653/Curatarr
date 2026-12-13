@@ -37,7 +37,8 @@ def run(coro):
 
 
 def last_card():
-    return max(task_monitor._tasks.values(), key=lambda t: t.created_at)
+    # Cards made within one clock tick share a created_at; insertion order breaks the tie.
+    return max(enumerate(task_monitor._tasks.values()), key=lambda p: (p[1].created_at, p[0]))[1]
 
 
 def refused(fn, *a, **kw):
