@@ -65,6 +65,7 @@ Condensed release history, newest first.
   Curatarr leaves the card alone meanwhile and unloads its models (#41).
 - **Fixed:** a title whose model answer contains a stray backslash keeps its full profile instead of
   the thin fallback (#44).
+- New: Deletions cards show the folder and the date the arr added the title (#45).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
