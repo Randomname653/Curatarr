@@ -793,6 +793,36 @@ def test_a_disconnect_while_ollama_has_not_answered_releases_everything():
         assert rig.rows() == [] and not rig.busy()
 
 
+def test_a_long_wait_is_said_out_loud_each_interval():
+    import src.routers.chat as chat
+    saved = chat._STILL_WAITING_S
+    chat._STILL_WAITING_S = 0.1
+    try:
+        with _stream_rig(_OK, header_delay=0.35, heartbeat=0.05) as rig:
+            _, frames = _frames(rig)
+    finally:
+        chat._STILL_WAITING_S = saved
+    first_token = next(i for i, f in enumerate(frames) if '"token"' in f)
+    waits = [f for f in frames[:first_token] if "Still waiting for the model" in f]
+    assert 2 <= len(waits) <= 4, frames
+    assert _tokens(frames) == "Hello there"
+
+
+def test_a_silent_ollama_ends_the_turn_with_its_own_line():
+    import httpx
+
+    def silent(request):
+        raise httpx.ReadTimeout("no bytes", request=request)
+    for admin, words in ((True, "sent no answer for 10 minutes"),
+                         (False, "cannot be reached right now")):
+        with _stream_rig(_OK, fail_first=silent) as rig:
+            _, frames = _frames(rig, admin=admin)
+            assert any(words in f for f in frames), (admin, frames)
+            assert not any("could not finish" in f for f in frames), frames
+            assert rig.rows() == [], "a turn without an answer is not saved"
+            assert "curator_done" in rig.events and not rig.busy()
+
+
 def _two_hosts():
     """The PC (large, 16k) answers the chat role until the test says it left."""
     import src.routers.chat as chat

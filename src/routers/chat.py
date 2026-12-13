@@ -1803,6 +1803,12 @@ _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 # inside a <think> block. Proxies drop an idle SSE after 60–100 s and the
 # client's idle watchdog gives up after 45 s.
 _HEARTBEAT_S = 15.0
+# How long a chat turn waits on a silent Ollama: a cold load of the 20 GB
+# model on a partly-CPU host can take minutes before the first word.
+_CHAT_READ_TIMEOUT_S = 600
+# While it waits, the user hears so this often (a silent "thinking…" for
+# ten minutes read as a hang).
+_STILL_WAITING_S = 60.0
 _HEARTBEAT = object()
 
 
@@ -2644,7 +2650,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 _attempt = 0
                 while True:
                     try:
-                        async with ollama_client(timeout=600) as client:
+                        async with ollama_client(timeout=_CHAT_READ_TIMEOUT_S) as client:
                             request = client.build_request(
                                 "POST",
                                 f"{_url}/api/chat",
@@ -2668,11 +2674,19 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                             # ran there: a long silence and the client's 45 s idle
                             # watchdog dropped the reply.
                             sending = asyncio.ensure_future(client.send(request, stream=True))
+                            _sent_at = loop.time()
+                            _first_at = None
+                            _told = 0
                             try:
                                 while not sending.done():
                                     await asyncio.wait({sending}, timeout=_HEARTBEAT_S)
                                     if not sending.done():
-                                        yield ": keepalive\n\n"
+                                        _waited = loop.time() - _sent_at
+                                        if int(_waited // _STILL_WAITING_S) > _told:
+                                            _told = int(_waited // _STILL_WAITING_S)
+                                            yield f"data: {json.dumps({'status': _say('chat.status.still_waiting', minutes=max(1, round(_waited / 60)))})}\n\n"
+                                        else:
+                                            yield ": keepalive\n\n"
                                         last_emit = loop.time()
                             except BaseException:
                                 if not sending.done():
@@ -2718,6 +2732,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                 error_text = _say("chat.error.finish")
                                                 break
                                             raw_token = chunk.get("message", {}).get("content", "")
+                                            if raw_token and _first_at is None:
+                                                _first_at = loop.time()
                                             if raw_token:
                                                 # Emit any pending VRAM-fallback warning ONCE,
                                                 # right before the first user-visible token.
@@ -2743,12 +2759,20 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                 saw_done = True
                                                 # Ollama's own count of the prompt it read,
                                                 # next to ours: the check on the window.
-                                                if chunk.get("prompt_eval_count") is not None:
-                                                    logger.info(
-                                                        "[chat] Ollama read %s prompt tokens "
-                                                        "(counted %d, window %d minus %d predict)",
-                                                        chunk.get("prompt_eval_count"),
-                                                        _prompt_tokens, _host.num_ctx, _predict)
+                                                # The timing beside it: how long a turn
+                                                # waits for its first word, and on what
+                                                # (loading the model, reading the prompt).
+                                                logger.info(
+                                                    "[chat] Ollama read %s prompt tokens "
+                                                    "(counted %d, window %d minus %d predict); "
+                                                    "first word after %.1f s (load %.1f s, "
+                                                    "prompt %.1f s) on %s",
+                                                    chunk.get("prompt_eval_count"),
+                                                    _prompt_tokens, _host.num_ctx, _predict,
+                                                    ((_first_at or loop.time()) - _sent_at),
+                                                    (chunk.get("load_duration") or 0) / 1e9,
+                                                    (chunk.get("prompt_eval_duration") or 0) / 1e9,
+                                                    _url)
                                                 remainder = think_filter.flush()
                                                 if remainder:
                                                     yield f"data: {json.dumps({'token': remainder})}\n\n"
@@ -2789,6 +2813,15 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             except httpx.ConnectError:
                 logger.error("[chat] Ollama not reachable at %s", ollama_url)
                 error_text = (_say("chat.error.ollama", url=ollama_url, model=settings.CURATOR_MODEL)
+                              if _owner else _say("chat.error.unreachable"))
+
+            except httpx.ReadTimeout:
+                # Ollama took the request and then said nothing for the whole
+                # read timeout - it was busy elsewhere or stuck. Say that,
+                # not "could not finish": nothing had started.
+                logger.error("[chat] Ollama at %s sent nothing for %d s (%d chars "
+                             "received)", _url, _CHAT_READ_TIMEOUT_S, len(full_response))
+                error_text = (_say("chat.error.silent", minutes=_CHAT_READ_TIMEOUT_S // 60)
                               if _owner else _say("chat.error.unreachable"))
 
             except (asyncio.CancelledError, GeneratorExit):
