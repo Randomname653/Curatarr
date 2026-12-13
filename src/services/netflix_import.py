@@ -233,6 +233,31 @@ def _safe_name(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).name)[:120] or "upload.csv"
 
 
+# The columns read_rows reads. The full export also carries the country
+# of every play, Netflix's attributes and the latest bookmark; the file
+# outlives the import in imported/<user id>/, so nothing else of it is
+# written to disk.
+_KEPT_COLUMNS = ("Profile Name", "Start Time", "Duration", "Title", "Supplemental Video Type",
+                 "Device Type", "Bookmark")
+
+
+def _trimmed(text: str) -> str:
+    """A full export with only the columns the import reads. A header that
+    does not name the profile, start and title the way read_rows looks them
+    up stays as it came, so the import reads it as before."""
+    rows = csv.reader(io.StringIO(text.lstrip("\ufeff")))
+    header = next(rows, [])
+    if not {"Profile Name", "Start Time", "Title"} <= set(header):
+        return text
+    keep = [i for i, h in enumerate(header) if h in _KEPT_COLUMNS]
+    out = io.StringIO()
+    w = csv.writer(out, lineterminator="\n")
+    w.writerow([header[i] for i in keep])
+    for r in rows:
+        w.writerow([r[i] if i < len(r) else "" for i in keep])
+    return out.getvalue()
+
+
 def save_upload(filename: str, content: bytes, import_dir: Path = None, *,
                 max_member_bytes: int = MAX_MEMBER_BYTES,
                 max_total_bytes: int = MAX_TOTAL_BYTES) -> dict:
@@ -256,7 +281,10 @@ def save_upload(filename: str, content: bytes, import_dir: Path = None, *,
             return
         stem = "ViewingActivity" if kind == FULL else Path(_safe_name(name)).stem
         target = import_dir / f"{stem}-{hashlib.sha1(data, usedforsecurity=False).hexdigest()[:8]}.csv"
-        target.write_bytes(data)
+        if kind == FULL:
+            target.write_text(_trimmed(text), encoding="utf-8")
+        else:
+            target.write_bytes(data)
         saved.append(target.name)
 
     if filename.lower().endswith(".zip"):

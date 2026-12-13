@@ -12,6 +12,7 @@ from _harness import check  # noqa: I001 - first: temp stores
 from _i18n_js import i18n_js  # noqa: E402
 
 import asyncio
+import csv
 import io
 import json
 import shutil
@@ -102,6 +103,21 @@ pend = ni.pending_files(tmp)
 check("pending: each file with its kind and profiles",
       sorted(f["kind"] for f in pend) == ["full", "simple"]
       and next(f for f in pend if f["kind"] == "full")["profiles"] == {"Guest": 4, "Person MJ": 1})
+stored = next(tmp / f["name"] for f in pend if f["kind"] == "full")
+with stored.open(encoding="utf-8", newline="") as fh:
+    kept = list(csv.DictReader(fh))
+check("the full export is stored with only the columns the import reads (no country of each play)",
+      set(kept[0]) == {"Profile Name", "Start Time", "Duration", "Title", "Supplemental Video Type",
+                       "Device Type", "Bookmark"} and len(kept) == 7)
+check("the stored copy reads exactly like the upload",
+      ni.read_rows(stored.read_text(encoding="utf-8-sig")) == ni.read_rows(FULL))
+odd = FULL.replace("Profile Name,", "profile name,", 1)
+ni.save_upload("odd.csv", odd.encode(), tmp)
+check("a header the import cannot read by name is stored as it came",
+      any(f.read_text(encoding="utf-8") == odd for f in tmp.glob("ViewingActivity-*.csv")))
+for f in tmp.glob("ViewingActivity-*.csv"):
+    if f != stored:
+        f.unlink()
 
 # ── the import, against the library ─────────────────────────────────────────
 from _checks import memory_engine  # noqa: E402
