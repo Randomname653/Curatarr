@@ -1,6 +1,8 @@
-"""The fact line on a Deletions card: the year, the file's
-quality, how much of it the library holds, and who in the household played
-it how often - what the owner checks before trusting a "delete".
+"""The fact line on a Deletions card: the year, when it came in, the file's
+quality and path, how much of it the library holds, and who in the
+household played it how often - what the owner checks before trusting a
+"delete". Path and import date come from the arr at analysis time and are
+stored on the proposal; the rest is read here.
 
 Read when a page of proposals is served, not stored with the proposal: a play
 from last night counts on the next page load, not after the next analysis.
@@ -18,6 +20,31 @@ import logging
 logger = logging.getLogger(__name__)
 
 _RESOLUTIONS = ("4k", "1080", "720", "sd")
+
+
+def arr_time(raw):
+    """An arr ``added`` stamp ("2024-05-01T12:00:00Z") as a naive UTC
+    datetime; None for a missing, unreadable or placeholder value (Sonarr
+    and Lidarr write 0001-01-01 for "never")."""
+    from datetime import datetime
+    if not raw or not isinstance(raw, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is not None:
+        from datetime import timezone
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt if dt.year > 1900 else None
+
+
+def proposal_place(p: dict) -> dict:
+    """The DeletionProposal columns for where a candidate lives: its path
+    and the arr's import date."""
+    path = p.get("path")
+    return {"file_path": (path[:1024] if isinstance(path, str) and path else None),
+            "added_at": arr_time(p.get("added"))}
 
 
 def _quality(prof) -> dict | None:
@@ -109,6 +136,8 @@ def attach_facts(db, rows: list, dicts: list[dict]) -> list[dict]:
                 "year": (ident.year if ident is not None and p.category != "music" else None),
                 "quality": _quality(_find(techs, p)),
                 "plays": _plays(db, p, names),
+                "path": getattr(p, "file_path", None) or None,
+                "added": (p.added_at.date().isoformat() if getattr(p, "added_at", None) else None),
             }
         except Exception as e:
             logger.warning("[deletions] facts for %r failed: %s", p.title, e, exc_info=True)

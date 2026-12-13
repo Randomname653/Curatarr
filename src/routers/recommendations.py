@@ -1349,6 +1349,7 @@ async def get_deletion_proposals(
                 for _c in _run_cats:
                     _refresh_pool_factors(dbs, user.id, _c)
 
+                from src.services.deletion_facts import proposal_place
                 saved = []
                 for p in enriched:
                     # Pass 17: parse latest_activity_at iso string back to datetime
@@ -1384,6 +1385,7 @@ async def get_deletion_proposals(
                         stagnant=p.get("stagnant", False),
                         score_factors=_dump_score_factors(p.get("score_factors")),
                         judged_on=p.get("judged_on"),
+                        **proposal_place(p),
                     )
                     dbs.add(row)
                     saved.append((p, row))
@@ -2344,6 +2346,7 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                             # deletion signal, was a flat constant.
                             "plex_rating_key": f"radarr:{m.get('id')}",
                             "arr_url": f"{settings.effective_radarr_url}/movie/{m.get('titleSlug', '')}",
+                            "path": m.get("path"), "added": m.get("added"),
                             "category": "movie",
                             "tmdb_id": m.get("tmdbId"),
                             "imdb_id": m.get("imdbId"),
@@ -2423,6 +2426,7 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                             # "sonarr:{id}" by the enrichment pipeline.
                             "plex_rating_key": f"sonarr:{s.get('id')}",
                             "arr_url": f"{settings.effective_sonarr_url}/series/{s.get('titleSlug', '')}",
+                            "path": s.get("path"), "added": s.get("added"),
                             "category": cat,
                             "tvdb_id": s.get("tvdbId"),
                             # Pass 51b: Sonarr v3 series objects DO carry a
@@ -2535,6 +2539,7 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                             # "lidarr:{id}" by the enrichment pipeline.
                             "plex_rating_key": f"lidarr:{a.get('id')}",
                             "arr_url": f"{settings.effective_lidarr_url}/artist/{a.get('foreignArtistId', '')}",
+                            "path": a.get("path"), "added": a.get("added"),
                             "category": "music",
                             "musicbrainz_id": a.get("foreignArtistId"),
                             "monitored": a.get("monitored", True),

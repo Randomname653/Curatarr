@@ -5,7 +5,7 @@
 // Invalidated whenever a targeted single-category analysis runs (because that
 // category's slice would then be out of sync with the stored full list).
 // Moved state._delProposalsAll to state
-import { skeletonHtml, EL, EVENT, SVG_CHECK, SVG_TRASH, SVG_WARN, haptic, _errHtml, _errMsg, resultError, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, menuHtml, setPulse, toast, loadingHtml } from './ui.js';
+import { skeletonHtml, EL, EVENT, SVG_CHECK, SVG_TRASH, SVG_WARN, haptic, _errHtml, _errMsg, resultError, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, loc, menuHtml, setPulse, toast, loadingHtml } from './ui.js';
 import { state } from './state.js';
 import { openMatchPicker } from './picker.js';
 import { api } from './api.js';
@@ -259,6 +259,8 @@ function _delCardHtml(p) {
 // The fact line (services/deletion_facts): where it lives (a
 // link into the arr), the year, the file, what it frees - then who played it.
 // What the owner checks before trusting a "delete", without opening the arr.
+// A plain day (YYYY-MM-DD) in the reader's locale; the raw value when unreadable.
+const _fmtDay = iso => { const d = new Date(`${iso}T00:00:00`); return isNaN(d.getTime()) ? iso : d.toLocaleDateString(loc(), {year: 'numeric', month: 'short', day: 'numeric'}); };
 const _RES = {'4k': '4K', '1080': '1080p', '720': '720p', 'sd': 'SD'};
 function _factLines(p) {
   const f = p.facts || {};
@@ -270,18 +272,22 @@ function _factLines(p) {
   const line = [
     p.arr_url ? `<a href="${escAttr(p.arr_url)}" target="_blank" rel="noopener" title="${th('del.open_in', {service: serviceName(p.service)})}">${svc} ↗</a>` : svc,
     f.year ? String(f.year) : '',
+    f.added ? th('del.facts.added', {day: _fmtDay(f.added)}) : '',
     esc(file), items,
     p.size_gb ? `${th('del.frees')} <b>${_fmtSize(p.size_gb)}</b>` : '',
   ].filter(Boolean).join(' · ');
+  // The folder as the arr names it (its own view of the disk): checked
+  // before a delete, selectable to copy.
+  const path = f.path ? `<div class="meta-quiet mt-4 mono del-path" title="${escAttr(f.path)}">${esc(f.path)}</div>` : '';
   // Older answers (a stale tab) carry no facts: no plays line rather than a wrong "nobody".
-  if (!Array.isArray(f.plays)) return `<div class="meta-quiet mt-8">${line}</div>`;
+  if (!Array.isArray(f.plays)) return `<div class="meta-quiet mt-8">${line}</div>${path}`;
   const series = p.category === 'show' || p.category === 'anime';
   const who = f.plays.map(m => {
     const n = series && m.episodes ? th('del.facts.member_episodes', {name: m.name, n: m.episodes})
       : th('del.facts.member_plays', {name: m.name, n: m.plays});
     return m.last ? `<span title="${th('del.facts.last', {day: m.last})}">${n}</span>` : n;
   }).join(' · ');
-  return `<div class="meta-quiet mt-8">${line}</div>
+  return `<div class="meta-quiet mt-8">${line}</div>${path}
             <div class="meta-quiet mt-4">${who ? `${th('del.facts.played')} ${who}` : th('del.facts.no_plays')}</div>`;
 }
 

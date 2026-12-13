@@ -4821,6 +4821,7 @@
   "other": "{n} Titel"
  },
  "del.facts.played": "Wiedergaben:",
+ "del.facts.added": "hinzugefügt {day}",
  "del.facts.member_plays": "{name} {n}×",
  "del.facts.member_episodes": {
   "one": "{name} {n} Folge",

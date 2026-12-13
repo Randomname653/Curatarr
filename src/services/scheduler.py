@@ -936,6 +936,7 @@ async def job_arr_sync():
                             synchronize_session=False,
                         )
 
+                    from src.services.deletion_facts import proposal_place
                     for p in cat_proposals:
                         db.add(DeletionProposal(
                             user_id=user_id,
@@ -957,6 +958,7 @@ async def job_arr_sync():
                             score_factors=(json.dumps(p["score_factors"])
                                            if p.get("score_factors") else None),
                             judged_on=p.get("judged_on"),
+                            **proposal_place(p),
                         ))
                         added += 1
                 db.commit()
