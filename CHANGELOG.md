@@ -69,6 +69,7 @@ Condensed release history, newest first.
 - Test fixtures use invented ids instead of real ids of well-known titles (#47).
 - Subtitle lookups for anime no longer block the server while they read the enrichment cache (#48).
 - **Fixed:** an uploaded Netflix history is stored without the country of each play (#50).
+- Container test suite skips the publish-script checks when bash is missing (#51).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
