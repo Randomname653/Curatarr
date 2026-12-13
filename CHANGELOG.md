@@ -86,6 +86,8 @@ Condensed release history, newest first.
   (#57).
 - **Security:** outside text in recommendation and deletion pitches reaches the model as data (#58).
 - Fix an intermittent failure in the enrichment jobs test suite (#59).
+- Deletion-candidate collection moves from the recommendations router into its own service module
+  (#60).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
