@@ -105,6 +105,7 @@ Condensed release history, newest first.
 - The franchise top-up's handling of a silent AniList is tested on the running code instead of the
   source text (#72).
 - **Security:** outside text in "Because you watched" reaches the model as data (#73).
+- Test the curator's shutdown eviction through the running lifespan instead of source text (#75).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
