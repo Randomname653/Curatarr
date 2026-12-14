@@ -329,10 +329,8 @@ for ok_text in ("justify its presence in your library",
 check("the bitrate note stays legal on a flag verdict",
       not _mv("Bitrate: 173 MB/min, 2.4x the class median", "KEEP_WITH_FLAG")
       and bool(_mv("padded to 12 GB of filler", "CUT")))
-check("a violation triggers exactly one named retry",
-      "Your previous attempt was rejected" in
-      (Path(__file__).resolve().parents[1]
-       / "src/services/pillars.py").read_text(encoding="utf-8"))
+# That a violation triggers exactly one named retry is checked on the running
+# code in test_monologue_retry.py.
 
 # -- reordered names: three sound guards, one invisible article --------------
 # A TV adaptation can have a reachable article and still scan as "lean data":
