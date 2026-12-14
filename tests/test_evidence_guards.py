@@ -288,21 +288,8 @@ check("romanisation variants are one person",
 check("...different people stay different",
       _sn_norm("Hajime Okada") != _sn_norm("Hajime Okuda"))
 
-# -- the idle-evict timer dies WITH the app ---------------------------------
-# Stopping the app inside the 10-60s idle window tore the loop down under a
-# sleeping task, and the eviction it was about to do never ran — the curator
-# squatted in VRAM until Ollama's own keep_alive expired, on the machine
-# whose GPU the app was likely closed to free.
-
-_lp = (Path(__file__).resolve().parents[1]
-       / "src/services/llm_priority.py").read_text(encoding="utf-8")
-check("a shutdown hand exists that cancels the timer and evicts now",
-      "async def shutdown_evict" in _lp
-      and "ln.evict_task.cancel()" in
-          _lp.split("async def shutdown_evict")[1][:1600])
-check("...and the lifespan teardown actually calls it",
-      "await shutdown_evict()" in
-      (Path(__file__).resolve().parents[1] / "src/main.py").read_text(encoding="utf-8"))
+# That closing the app cancels the curator's idle-evict timer and evicts
+# at once is checked through the real lifespan in test_shutdown_evict.py.
 
 # -- the monologue cannot recite the owner back at them ---------------------
 # OWNER TASTE is stripped from the monologue's facts, but the judge's
