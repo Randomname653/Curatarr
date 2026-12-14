@@ -102,6 +102,8 @@ Condensed release history, newest first.
 - The significance version stamp is tested on the running code instead of the source text (#70).
 - Test that studio notes, MusicBrainz lookups and memory extraction never cache a silent upstream,
   on the running code (#71).
+- The franchise top-up's handling of a silent AniList is tested on the running code instead of the
+  source text (#72).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
