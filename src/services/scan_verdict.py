@@ -62,8 +62,11 @@ _WS = re.compile(r"\s+")
 STRONG_RT, STRONG_MC = 85, 75
 _WIN = re.compile(r"\b(?:\d+\s+wins?|won|winner)\b", re.I)
 _OSCAR_NOM = re.compile(r"nominated for \d+ oscars?", re.I)
-_RT = re.compile(r"\bRT:?\s*(\d{1,3})\s*%", re.I)
+_RT = re.compile(r"\b(?:RT|Rotten Tomatoes):?\s*(\d{1,3})\s*%", re.I)
 _MC = re.compile(r"\bMETACRITIC:?\s*(\d{1,3})\b", re.I)
+# The facts' own acclaim lines: read by code, so a score the signals call
+# skipped still counts.
+_ACCLAIM_LINE = re.compile(r"^\s*(?:Critics|Notable):.*$", re.I | re.M)
 _DONE = re.compile(r"(?<!not )\bcompleted\b|\bwatched\s+(?:[2-9]|\d{2,})x|\brewatch|\byou said so\b", re.I)
 
 
@@ -72,6 +75,14 @@ def acclaim_strong(line: str) -> bool:
         return True
     rt, mc = _RT.search(line), _MC.search(line)
     return bool((rt and int(rt.group(1)) >= STRONG_RT) or (mc and int(mc.group(1)) >= STRONG_MC))
+
+
+def facts_acclaim(facts: str) -> str:
+    """The first acclaim line of the facts that is strong on its own, or ""."""
+    for m in _ACCLAIM_LINE.finditer(facts or ""):
+        if acclaim_strong(m.group(0)):
+            return m.group(0).strip()
+    return ""
 
 
 def record_strong(line: str) -> bool:
@@ -115,6 +126,8 @@ def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
     for keeping. A field left none is no vote either way."""
     s = signals or {}
     acclaim = quoted(s.get("acclaim_line", ""), facts)
+    if not (acclaim and acclaim_strong(acclaim)):
+        acclaim = facts_acclaim(facts) or acclaim
     record = quoted(s.get("owner_record_line", ""), facts)
     if record and _NEGATED.search(record):
         record = ""

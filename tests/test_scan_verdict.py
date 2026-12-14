@@ -14,15 +14,15 @@ OWNER: watched 2x, last Mar 2025, completed.
 OTHER HOUSEHOLD USERS:
   none have watched it.
 ACCLAIM & METADATA:
-  Notable: Awards: 3 wins & 5 nominations total
+  Notable: Awards: 2 nominations total
   IMDb: 6.4/10 (2,345 votes)
   Community reception: Viewers call it slow and forgettable.
   Themes: courtroom, family
 OWNER TASTE: favours fast heists and space opera; tires of courtroom drama."""
 
 check.table("a quote counts only when it stands in the facts", [
-    ("exact line", "Awards: 3 wins & 5 nominations total", True),
-    ("case and spacing aside", "awards:  3 WINS & 5 nominations total", True),
+    ("exact line", "Awards: 2 nominations total", True),
+    ("case and spacing aside", "awards:  2 NOMINATIONS total", True),
     ("invented", "Won the top prize at a festival", False),
     ("none", "none", False),
     ("too short to mean anything", "Drama", False),
@@ -52,7 +52,8 @@ NICHE = "TITLE: Series A\nIMDb: 6.8/10 (91 votes)\nOWNER TASTE: likes quiet slic
 check.table("the verdict", [
     ("all none on a niche title: the owner's call, never delete", NICHE, {}, "OWNER CALL"),
     ("a win keeps, even against a taste clash",
-     FACTS, {"acclaim_line": "Awards: 3 wins & 5 nominations total", **CLASH}, "KEEP"),
+     FACTS.replace("2 nominations total", "3 wins & 5 nominations total"),
+     {"acclaim_line": "Awards: 3 wins & 5 nominations total", **CLASH}, "KEEP"),
     ("a finished, rewatched title keeps", FACTS, {"owner_record_line": "watched 2x, last Mar 2025, completed"}, "KEEP"),
     ("a single nomination against a taste clash is the owner's call",
      THIN, {"acclaim_line": "Awards: 1 nomination total", **THIN_CLASH}, "OWNER CALL"),
@@ -66,6 +67,9 @@ check.table("the verdict", [
     ("a clash with only one side quoted is no clash", FACTS, {"taste_line": "tires of courtroom drama"}, "OWNER CALL"),
     ("weak reception text deletes", FACTS, {"weak_reception_line": "Viewers call it slow and forgettable."}, "DELETE"),
     ("an invented award does not keep", FACTS, {"acclaim_line": "Best Picture winner", **CLASH}, "DELETE"),
+    ("a strong critic line keeps even when the signals call skipped it",
+     "TITLE: Film C\n  Critics: Rotten Tomatoes 94%, Metacritic 72/100\nOWNER TASTE: tires of musicals.\nGenres: Musical",
+     {"taste_line": "tires of musicals", "clashing_trait_line": "Genres: Musical"}, "KEEP"),
     ("a strong score alone keeps", "IMDb: 8.2/10 (5,000 votes)", {}, "KEEP"),
     ("a strong score against a clash is the owner's call",
      "IMDb: 8.2/10 (5,000 votes)\nOWNER TASTE: tires of musicals.\nGenres: Musical",
@@ -78,6 +82,9 @@ check.table("acclaim tiers", [
     ("an Oscar nomination", "Nominated for 1 Oscar. 3 nominations total", True),
     ("a high critic score", "RT: 91% | METACRITIC: 71", True),
     ("a high Metacritic", "METACRITIC: 80", True),
+    ("the Critics line's spelling", "Critics: Rotten Tomatoes 91%, Metacritic 70/100", True),
+    ("the Critics line, Metacritic only", "Critics: Metacritic 78/100", True),
+    ("a middling Critics line", "Critics: Rotten Tomatoes 62%, Metacritic 55/100", False),
     ("one nomination", "Awards: 1 nomination total", False),
     ("middling scores", "RT: 80% | METACRITIC: 58", False),
 ], sv.acclaim_strong)
