@@ -106,6 +106,7 @@ Condensed release history, newest first.
   source text (#72).
 - **Security:** outside text in "Because you watched" reaches the model as data (#73).
 - Test the curator's shutdown eviction through the running lifespan instead of source text (#75).
+- Test the curator monologue's one named retry on the running code instead of source text (#76).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
