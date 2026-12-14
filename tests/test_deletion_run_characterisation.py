@@ -138,8 +138,17 @@ llp.evict_if_resident = _evict
 llp.gate_contested = lambda lane=None: False
 llp.resolve_pitcher_model = _pitcher
 vc.bake_digest = _digest
+# The order of reception warm-ups and verdicts, as ("reception"/"judge", title).
+order: list = []
+
+
+async def _record_reception(title, category, **ids):
+    order.append(("reception", title, category, ids.get("tmdb_id")))
+    return False
+
+
 me.topup_significance = _no_topup
-reception.topup_reception = _no_topup
+reception.topup_reception = _record_reception
 wikidata.topup_wikidata = _no_topup
 subs.topup_subtitle_metrics = _no_topup
 
@@ -207,6 +216,7 @@ async def _build_evidence(item, user_id, category, db=None, host=None):
 async def _adjudicate(facts, *, model=None, skip_priority=False, law_extra="", host=None):
     t = facts.split("TITLE: ", 1)[1].rsplit(" (", 1)[0]
     judged_titles.append(t)
+    order.append(("judge", t))
     return dict(VERDICTS.get(t, {"verdict": "CUT", "protecting_pillar": "NONE",
                                  "reasoning": "far from the owner's taste"}))
 
@@ -305,6 +315,7 @@ def item(title, cat, n, vec=FAR, size_mb=4000, **extra):
 
 def run(items, cat):
     judged_titles.clear()
+    order.clear()
     monologues.clear()
     considered.clear()
     out = asyncio.run(eng.generate_deletion_proposals(1, items, category=cat))
@@ -350,6 +361,7 @@ MOVIES = [
     item("Genre Film", "movie", 526, vec=None, size_mb=6800, genres="Horror"),
     item("Pooled Film", "movie", 530, size_mb=500),
 ]
+MOVIES_BY_TITLE = {m["title"]: m for m in MOVIES}
 props, summary = run(MOVIES, "movie")
 got = by_title(props)
 
@@ -374,6 +386,15 @@ check("the judge walks the ranking by score, deferral gates cost no verdict",
                         "Stale Film", "Rated Film", "Valued Film", "Praised Film",
                         "Genre Film"],
       judged_titles)
+_warmed = [e[1] for e in order if e[0] == "reception"]
+_first_verdict = next(i for i, e in enumerate(order) if e[0] == "judge")
+check("reception is warmed for every judged title, BEFORE the first verdict",
+      set(judged_titles) <= set(_warmed)
+      and all(e[0] == "reception" for e in order[:_first_verdict])
+      and all(e[0] == "judge" for e in order[_first_verdict:]), order)
+check("...with the title's category and ids",
+      all(e[2] == "movie" and e[3] == MOVIES_BY_TITLE[e[1]]["tmdb_id"]
+          for e in order if e[0] == "reception"), order)
 check("CUT and STAGNANT verdicts become the run's proposals, in judge order",
       [p["title"] for p in props] == ["Disliked Film", "Plain Film", "Shared Film",
                                       "Honoured Film", "Stale Film", "Rated Film",

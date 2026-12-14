@@ -141,19 +141,11 @@ check("the source of an adaptation has its own credit jobs",
 check("a novel outranks a generic story credit",
       _SOURCE_JOBS.index("Novel") < _SOURCE_JOBS.index("Story"))
 
-_src = (Path(__file__).resolve().parents[1] / "src/services/verified_data.py").read_text(encoding="utf-8")
-check("the novelist reaches the verified block, separate from the screenwriter",
-      'add("Creator/Writer"' in _src and "Adapted from" in _src)
-check("...and is carried through the raw -> verified mapping",
-      '"source_author":  raw.get("source_author")' in _src)
-
-_pil = (Path(__file__).resolve().parents[1] / "src/services/pillars.py").read_text(encoding="utf-8")
-check("episode counts are reported with the season they sit in",
-      "seasons_watched" in _pil and "all of the owner's plays are in season" in _pil)
-
-_rec = (Path(__file__).resolve().parents[1] / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-check("reception is warmed BEFORE the verdict, not only in the discussion",
-      "topup_reception" in _rec and "pre-judge warm-up" in _rec)
+# That the novelist reaches the verified block on a line of its own is
+# checked on the built block in test_verified_data.py; the season the owner's
+# episodes sit in, in the judge's facts in test_judge_season_line.py; that
+# reception is warmed before the first verdict, on a whole deletion run in
+# test_deletion_run_characterisation.py.
 
 # -- an answer is only as good as the rules that produced it ---------------
 # A cached significance value can be a verbatim cast list. Re-running the
