@@ -1,7 +1,7 @@
 """The Level-2 scan's verdict, decided in code from quoted signals.
 
 Asked to weigh evidence both ways, the curator read missing acclaim as a
-reason to delete: a niche title with no award or critic score lost for what
+reason to delete: niche titles with no award or critic score lost for what
 the data lacked. Rules against it, a fact line about it and a narrower
 delete side all failed on the bench (2026-12). So the model no longer weighs:
 it copies data lines into fixed fields, one per signal, or "none". Code checks

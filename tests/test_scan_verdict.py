@@ -50,7 +50,7 @@ THIN_CLASH = {"taste_line": "tires of musicals", "clashing_trait_line": "Genres:
 NICHE = "TITLE: Series A\nIMDb: 6.8/10 (91 votes)\nOWNER TASTE: likes quiet slice of life."
 
 check.table("the verdict", [
-    ("all none on a niche title: the owner's call, never delete", NICHE, {}, "OWNER CALL"),
+    ("all none on niche titles: the owner's call, never delete", NICHE, {}, "OWNER CALL"),
     ("a win keeps, even against a taste clash",
      FACTS.replace("2 nominations total", "3 wins & 5 nominations total"),
      {"acclaim_line": "Awards: 3 wins & 5 nominations total", **CLASH}, "KEEP"),
