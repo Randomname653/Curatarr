@@ -111,6 +111,8 @@ Condensed release history, newest first.
   instead of source text (#77).
 - Fixed: the Level-2 scan no longer counts missing awards or critic scores against a title; Curatarr
   decides the verdict from quoted data lines and the curator explains it (#79).
+- Significance-unchecked deferral guards are tested on the running code instead of source text
+  (#80).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
