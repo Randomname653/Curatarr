@@ -274,19 +274,11 @@ import inspect as _ins
 check("topup_franchise takes cache_id",
       "cache_id" in _ins.signature(_tf).parameters)
 
-_rc2 = (Path(__file__).resolve().parents[1]
-        / "src/services/reception.py").read_text(encoding="utf-8")
-check("franchise: AniList silence raises instead of stamping",
-      _rc2.split("async def topup_franchise")[1].count("TransientSourceError") >= 2)
-check("franchise: stamps carry the logic version",
-      '"relations_v": RECEPTION_LOGIC_V' in _rc2)
-check("franchise: checked-but-empty docs from the stamped era are re-offered",
-      'raw.get("relations_v")' in _rc2)
-
-# That studio/director notes, the MusicBrainz name search, the Deezer link
-# and the memory extractor keep a silent upstream or a failed model run out
-# of their caches and cursors is checked on the running code in
-# test_studio_notes_transient.py, test_lastfm_mb_verdicts.py and
+# That studio/director notes, the franchise top-up, the MusicBrainz name
+# search, the Deezer link and the memory extractor keep a silent upstream or
+# a failed model run out of their caches and cursors is checked on the
+# running code in test_studio_notes_transient.py,
+# test_reception_franchise_topup.py, test_lastfm_mb_verdicts.py and
 # test_memory_extraction.py.
 
 from src.services.studio_notes import _norm as _sn_norm
