@@ -358,29 +358,10 @@ check("the verified block's plot is the fuller API text, not the OMDb-first pick
       and "def _longer_text" in _vds)
 
 # -- no verdict on data we don't have yet -----------------------------------
-# The thin gate catches "no enrichment at all", but PARTIAL enrichment dodged
-# it: significance silently absent read as "no stature" and condemned titles
-# whose article our own pipeline simply hadn't fetched. The
-# cache's tri-state (checked-empty vs never-checked) now reaches the judge:
-# never-checked defers the candidate (it re-enters next scan, the warm-up
-# retries the fetch), and if a block is built anyway the gap is named as
-# missing data, not evidence. Checked-and-empty remains judgeable — that IS
-# evidence.
-
-_pl = (Path(__file__).resolve().parents[1]
-       / "src/services/pillars.py").read_text(encoding="utf-8")
-_re2 = (Path(__file__).resolve().parents[1]
-        / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-check("build_evidence distinguishes never-checked from checked-empty",
-      '"significance_unchecked"' in _pl
-      and 'vd.get("significance_checked")' in _pl)
-check("the gap is named in the evidence, not silent",
-      "NOT YET CHECKED" in _pl and "missing" in _pl)
-check("the deletion loop defers an unchecked candidate instead of judging",
-      'significance_unchecked' in _re2
-      and "not judging" in _re2)
-check("deferrals are surfaced in the run report",
-      '"task.del.done.unchecked"' in _re2)
+# The cache's tri-state (checked-empty vs never-checked) reaching the judge is
+# checked on the built evidence in test_significance_unchecked.py; the
+# deletion loop deferring a never-checked title, and counting it in the run
+# report, in test_deletion_run_characterisation.py.
 
 # -- the oversized-file case: size argues the file, never the work ----------
 # A Level-2 scan can concede landmark status (Pillar II) AND a perfect taste

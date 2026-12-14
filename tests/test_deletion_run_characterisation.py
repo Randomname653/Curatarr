@@ -15,8 +15,8 @@ its phases without moving any outcome:
 * learned keep-values, the stored pool standing unjudged,
 * each verdict's outcome: proposal, "your call" floors (household,
   stature, owner rating), judge protection, deferral gates, outages,
-* the run summary the Deletions banner reads, and verdict reuse on a
-  second run,
+* the run summary the Deletions banner reads, the run report on the
+  card, and verdict reuse on a second run,
 * per category: movie (all of the above), show (a member's taste), anime
   (category-scoped protections), music (ratings, follows, listening depth,
   the owner-rating floor),
@@ -35,6 +35,7 @@ from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 
 conn = app_db()
@@ -53,6 +54,7 @@ import src.services.verdict_cache as vc  # noqa: E402
 import src.services.wikidata as wikidata  # noqa: E402
 import src.vector_store.chromadb_wrapper as cw  # noqa: E402
 from src.config import settings  # noqa: E402
+from src.services.task_monitor import task_monitor  # noqa: E402
 from src.database.models import (ConversationMessage, DeletionProposal,  # noqa: E402
                                  EncryptedTasteVector, JudgeVerdict, PlexRating,
                                  ProtectedMedia, TasteVectorEntry, User,
@@ -313,13 +315,23 @@ def item(title, cat, n, vec=FAR, size_mb=4000, **extra):
     return {**it, **extra}
 
 
-def run(items, cat):
+def run(items, cat, monitor_task=None):
     judged_titles.clear()
     order.clear()
     monologues.clear()
     considered.clear()
-    out = asyncio.run(eng.generate_deletion_proposals(1, items, category=cat))
+    out = asyncio.run(eng.generate_deletion_proposals(1, items, category=cat,
+                                                      monitor_task=monitor_task))
     return out, eng.deletion_run_summary(cat)
+
+
+class _Records(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append(record.getMessage())
 
 
 def by_title(props):
@@ -362,7 +374,15 @@ MOVIES = [
     item("Pooled Film", "movie", 530, size_mb=500),
 ]
 MOVIES_BY_TITLE = {m["title"]: m for m in MOVIES}
-props, summary = run(MOVIES, "movie")
+card = task_monitor.create("Deletion scan", "deletions")
+records, _level = _Records(), eng.logger.level
+eng.logger.addHandler(records)
+eng.logger.setLevel(logging.INFO)
+try:
+    props, summary = run(MOVIES, "movie", monitor_task=card)
+finally:
+    eng.logger.removeHandler(records)
+    eng.logger.setLevel(_level)
 got = by_title(props)
 
 check("the guards drop protected, kept, discussed, watched, empty and kids titles unjudged",
@@ -461,6 +481,14 @@ check("the run summary: judged, flagged, deferred, failures, the pool kept",
       == {"judged": 12, "flagged": 9, "deferred": 5, "failed": 1,
           "failed_by_kind": {"infra_offline": 1}, "stopped": "", "degraded": "",
           "kept": 1, "fallback": ""}, summary)
+check("a never-checked significance is deferred with its reason in the log",
+      "[deletions] movie: deferring 'Unchecked Film' — significance never checked; "
+      "not judging a title on data we don't have yet" in records.lines, records.lines)
+_report = card.logs[-1].i18n if card.logs else None
+_more = {m["i18n"]: m.get("vars") for m in ((_report or {}).get("vars") or {}).get("more", [])}
+check("the run report counts the titles deferred for unchecked or missing data",
+      (_report or {}).get("i18n") == "task.del.done_more"
+      and _more.get("task.del.done.unchecked") == {"n": 2}, _report)
 check("titles deferred for want of data are handed to the after-run fill",
       filled and filled[0] == ["Thin Film", "No Data Film"], filled)
 check("the GPU gate is taken once and released once, the pitcher evicted",
