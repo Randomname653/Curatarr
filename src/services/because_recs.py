@@ -104,12 +104,19 @@ def _doc_id(item: dict) -> str:
 
 
 def _narrate_prompt(anchors: list, picks: list, lang_directive: str) -> str:
+    from src.services.llm_utils import UNTRUSTED_RULE, scrub_untrusted
+
+    def flat(text) -> str:
+        # Titles, themes and plots are third-party text; a line break in
+        # one would otherwise start a line of the prompt.
+        return " ".join(scrub_untrusted(text).split())
+
     def line(i):
-        bits = [f"{i['title']} ({i.get('year') or '?'})"]
+        bits = [f"{flat(i['title'])} ({i.get('year') or '?'})"]
         if i.get("_themes"):
-            bits.append("themes: " + ", ".join(i["_themes"][:4]))
+            bits.append("themes: " + ", ".join(flat(t) for t in i["_themes"][:4]))
         if i.get("_plot"):
-            bits.append(str(i["_plot"])[:160])
+            bits.append(flat(i["_plot"])[:160])
         return " | ".join(bits)
     return f"""[MODE: BECAUSE YOU WATCHED]
 {lang_directive}
@@ -120,6 +127,7 @@ These titles from their own library sit close to all three:
 {chr(10).join("- " + line(p) for p in picks)}
 
 For EACH of the second list write one or two sentences on what links it to the three: a shared theme, mood or way of telling, taken from the themes and plots given. Name the link, not a verdict on the member. No facts that are not given above.
+{UNTRUSTED_RULE}
 JSON ONLY: [{{"title": "Exact Title", "reason": "..."}}]"""
 
 
