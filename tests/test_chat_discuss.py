@@ -168,6 +168,12 @@ try:
           warmed and warmed[0] == "Film CD" and warmed[2] == "movie"
           and warmed[1]["imdb_id"] == "tt0000001", warmed)
 
+    import src.services.scan_verdict as sv
+    _scan = {"result": ""}
+
+    async def _fake_scan_result(proposal):
+        return _scan["result"]
+    sv.scan_result = _fake_scan_result
     block2, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
     check("a reevaluate turn appends the Level-2 framing after the rules",
@@ -177,6 +183,11 @@ try:
           and "This applies ONLY to claims" not in block)
     check("a reevaluate turn tops up significance and reception",
           topups == [("Film CD", "movie"), ("Film CD", "movie")], topups)
+    _scan["result"] = sv.result_block("OWNER CALL", [], [])
+    block2b, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
+                            reevaluate=True))
+    check("with a scan result the turn explains it instead of weighing",
+          block2b.endswith(_scan["result"]) and "EVIDENCE BOTH WAYS" not in block2b)
 
     block3, anchor3, _ = run(ctx(kind="deletion_proposal", proposal_id=43, category="movie"))
     check("no verified data → the proposal-time snapshot, labelled partial",
