@@ -118,6 +118,8 @@ Condensed release history, newest first.
 - The size line and the deletion-talk rules are tested on the running code instead of source text
   (#81).
 - Bump the github-actions group with 3 updates (#74).
+- Weekly dependency refresh: the locks move to the newest versions within each pin's major (0.x:
+  minor); the launchers raise them at the next start (#78).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
