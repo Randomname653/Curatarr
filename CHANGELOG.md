@@ -130,6 +130,8 @@ Condensed release history, newest first.
   instead (#87).
 - New: the Level-2 scan is called Reconsider (Neu abwägen) (#90).
 - New: the container image is published for arm64 as well as amd64 (#88).
+- Fixed: one played episode no longer reads as "stopped after episode 4", and the storage line says
+  it means the files on disk (#89).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
