@@ -132,6 +132,8 @@ Condensed release history, newest first.
 - New: the container image is published for arm64 as well as amd64 (#88).
 - Fixed: one played episode no longer reads as "stopped after episode 4", and the storage line says
   it means the files on disk (#89).
+- The subtitle service's request and permanent-flag contract is tested on the running code instead
+  of source text (#92).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
