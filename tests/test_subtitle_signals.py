@@ -233,17 +233,12 @@ def test_line_always_carries_its_caveat():
 # the value of the metric depends entirely on the sentence that travels with
 # it, so a refactor must not be able to separate them silently. The judge's
 # side (the evidence section, the law, the monologue strip) runs for real in
-# tests/test_dialogue_evidence.py.
+# tests/test_dialogue_evidence.py, the discussion's side (the line on every
+# turn, the findings only on a reevaluate turn) in tests/test_discussion_dialogue.py.
 
 _SRC = Path(__file__).resolve().parents[1] / "src"
 _PILLARS = (_SRC / "services" / "pillars.py").read_text(encoding="utf-8")
 _ENGINE = (_SRC / "services" / "recommendations_engine.py").read_text(encoding="utf-8")
-
-
-def _chat_and_discuss() -> str:
-    # the discussion context builder lives in services/chat_discuss
-    return "\n".join((_SRC / rel).read_text(encoding="utf-8")
-                     for rel in ("routers/chat.py", "services/chat_discuss.py"))
 
 
 def test_metrics_are_fetched_outside_the_gpu_gate():
@@ -323,28 +318,6 @@ def test_budget_counter_is_day_scoped():
     # The key carries the date, so yesterday's spend can never block today.
     from datetime import datetime, timezone
     assert datetime.now(timezone.utc).strftime("%Y%m%d") in _ss._os_budget_key()
-
-
-# -- the level-2 transcript: sampled, capped, and out of the batch path ------
-
-def test_transcript_reaches_only_the_discussion():
-    chat = _chat_and_discuss()
-    # The raw transcript never enters a prompt beside other context: the
-    # discussion gets the separate read's findings (services/dialogue_findings).
-    assert "fetch_subtitle_transcript" not in chat
-    # Never the batch judge: one feature is ~13k tokens against a 16k context.
-    assert "fetch_subtitle_transcript" not in _PILLARS
-    assert "fetch_subtitle_transcript" not in _ENGINE
-    # ...and only behind the explicit "look deeper" gate.
-    gate = chat.index('if getattr(ctx, "reevaluate", False):')
-    assert chat.index("dialogue_findings") > gate
-
-
-def test_dialogue_findings_declare_what_they_are():
-    chat = _chat_and_discuss()
-    seg = " ".join(chat.split("DIALOGUE FINDINGS")[1][:300].split())
-    assert "possibly a translation" in seg
-    assert "not what happens" in seg
 
 
 # -- ASS/SSA: the format anime actually ships in -----------------------------
@@ -615,25 +588,6 @@ def test_a_track_with_no_words_per_cue_is_refused():
     assert subtitle_metrics(sparse, 24.0) == {}
     real = [(i * 3.0, i * 3.0 + 1.0, "four whole words here") for i in range(400)]
     assert subtitle_metrics(real, 24.0)
-
-
-def test_the_discussion_carries_the_measured_numbers_not_just_the_transcript():
-    """A title with a stored words/min rate must not be discussed as if it had
-    "no subtitle word rates", with the pacing deduced from mood tags (wrongly:
-    a murmuring show is not a static one). The chat path only ever attempted the
-    full transcript, which is reevaluate-gated, quota-bound and 45s-capped;
-    the derived numbers are a pure DB read and must ride on EVERY discussion
-    turn, exactly as they ride on every batch verdict."""
-    chat = _chat_and_discuss()
-    # (read off the event loop: ``await run_read(subtitle_facts, ...)``)
-    assert "run_read(subtitle_facts," in chat, "discussion must attach the DIALOGUE line"
-    # ...unconditionally, not inside the reevaluate-only transcript block:
-    attach = chat.index("run_read(subtitle_facts,")
-    reeval = chat.index('if getattr(ctx, "reevaluate", False):')
-    assert attach < reeval, "the numbers line must not be reevaluate-gated"
-    # and the judge's own path keeps it too
-    assert "subtitle_facts(item, media_type)" in (
-        _SRC / "services" / "pillars.py").read_text(encoding="utf-8")
 
 
 def test_a_refused_download_link_is_transient_not_a_crash():

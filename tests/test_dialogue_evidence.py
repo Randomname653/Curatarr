@@ -69,6 +69,18 @@ def _facts_returning(value):
     return _fake
 
 
+transcript_calls: list = []
+
+
+async def _transcript_tripwire(*a, **k):
+    transcript_calls.append(a)
+    return "RAW TRANSCRIPT"
+
+
+# The batch judge never reads the subtitle text: a feature runs ~13k tokens.
+ss.fetch_subtitle_transcript = _transcript_tripwire
+
+
 def evidence(value, host=None):
     asked.clear()
     ss.subtitle_facts = _facts_returning(value)
@@ -85,6 +97,8 @@ check("the DIALOGUE line reaches the judge's facts", LINE.strip() in ev["facts"]
 check("...and sets the dialogue_signal flag", ev["flags"]["dialogue_signal"] is True,
       ev["flags"])
 check("a large window trims nothing", ev["trimmed"] == [], ev["trimmed"])
+check("the judge's evidence never fetches the subtitle transcript",
+      transcript_calls == [] and "RAW TRANSCRIPT" not in ev["facts"], transcript_calls)
 
 ev = evidence("")
 check("no stored metrics: no DIALOGUE line", "DIALOGUE" not in ev["facts"], ev["facts"])
