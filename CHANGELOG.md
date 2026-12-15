@@ -129,6 +129,7 @@ Condensed release history, newest first.
 - New: Challenge verdict asks before a second scan of the same proposal and can show the last answer
   instead (#87).
 - New: the Level-2 scan is called Reconsider (Neu abwägen) (#90).
+- New: the container image is published for arm64 as well as amd64 (#88).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
