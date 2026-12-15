@@ -322,6 +322,7 @@ async def _build_discuss_context_block(
             # short description enters this prompt; kept per title.
             try:
                 from src.services.dialogue_findings import dialogue_findings
+                from src.services.llm_utils import fence_untrusted
                 from src.services.size_norms import tech_profile_for
                 _prof = await run_read(tech_profile_for, tmdb_id=proposal.tmdb_id,
                                          tvdb_id=proposal.tvdb_id,
@@ -330,10 +331,12 @@ async def _build_discuss_context_block(
                 if _rk:
                     _df = await dialogue_findings(str(_rk), proposal.title)
                     if _df:
+                        # written from the subtitle text, so fenced like it
                         block += (
                             f"\nDIALOGUE FINDINGS for '{proposal.title}' (a separate "
                             f"read of its subtitle track, possibly a translation; "
-                            f"how it talks, not what happens):\n{_df}\n")
+                            f"how it talks, not what happens):\n"
+                            f"{fence_untrusted('dialogue findings', _df)}\n")
             except Exception as _e:
                 log_topup_failure(logger, "[chat] level-2 dialogue", proposal.title, _e)
         verified_payload = await _verified_for_chat(
