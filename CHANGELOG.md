@@ -115,6 +115,8 @@ Condensed release history, newest first.
   (#80).
 - **Security:** outside text in a title's metadata can no longer decide the Level-2 scan verdict
   (#82).
+- The size line and the deletion-talk rules are tested on the running code instead of source text
+  (#81).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
