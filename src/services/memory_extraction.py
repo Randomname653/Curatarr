@@ -29,6 +29,11 @@ logger = logging.getLogger(__name__)
 
 # ── AUTO-EXTRACT FROM CHAT ────────────────────────────────────────────────────
 
+# Threads mined for principles. Capture stores them as shadow for the owner
+# to review, and a thread under four messages yields nothing.
+_PRINCIPLE_THREADS = ("deletion_proposal:", "starter:")
+
+
 async def _run_memory_extraction(
     user_id: int,
     prompt: str,
@@ -356,6 +361,24 @@ async def extract_memories_from_thread(
                 except (ValueError, TypeError, AttributeError) as e:
                     logger.warning("[memory] follow-up trigger data unreadable "
                                    "for %s: %s", thread_id, e)
+        elif thread_id.startswith("starter:"):
+            from src.database.models import ChatStarter as _CS
+
+            def _cs():
+                with get_db_session() as db:
+                    # user_id filter: the thread id comes from the client.
+                    return db.query(_CS.text, _CS.anchor_title,
+                                    _CS.anchor_media_type).filter(
+                        _CS.id == int(thread_id.split(":", 1)[1]),
+                        _CS.user_id == user_id).first()
+
+            cs = await run_read(_cs)
+            if cs and cs.anchor_title:
+                # Without the title, "I liked it" became a title-less memory.
+                anchor_line = (f"CONVERSATION SUBJECT: '{cs.anchor_title}' "
+                               f"({cs.anchor_media_type or 'title'}). The "
+                               "assistant's opening, context ONLY, extract "
+                               f"nothing from it: {(cs.text or '')[:300]}\n\n")
         elif thread_id.startswith("deletion_proposal:"):
             from src.database.models import DeletionProposal as _DP
 
@@ -453,15 +476,16 @@ JSON:"""
     # Advance the cursor only after a successful run.
     await run_write(set_state, cursor_key, str(max_id))
 
-    # Mine deletion debates for lasting curation principles. Fire-and-forget,
-    # because this also runs in the synchronous New chat and shutdown flushes.
+    # Mine deletion debates and starter-pill chats for lasting curation
+    # principles (a pill chat about keeping a title is a debate too).
+    # Fire-and-forget, because this also runs in the synchronous New chat and shutdown flushes.
     # Capture re-reads the whole thread, and the novelty check turns repeats
     # into reinforcement, so a lost run is retried by the next extraction.
     try:
         # Owner only: principles feed the owner's judge, and only the owner
         # can review them.
         if getattr(settings, "PRINCIPLES_ENABLED", False) and \
-                (thread_id or "").startswith("deletion_proposal:") and \
+                (thread_id or "").startswith(_PRINCIPLE_THREADS) and \
                 await run_read(is_admin_user, user_id):
             from src.services.curator_principles import capture_principles_from_thread
             # track_task logs exceptions that a bare task would swallow.

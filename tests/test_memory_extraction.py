@@ -315,4 +315,73 @@ check("...and moves the cursor past it",
       state["mem_extract_cursor:1:cursor-t"] == str(msg_id), state["mem_extract_cursor:1:cursor-t"])
 check("...and the card ends done", task_monitor._tasks[card].status == "done")
 
+
+# ── starter-pill threads: the anchor title and the principle capture ─────────
+
+from src.database.models import ChatStarter  # noqa: E402
+import src.services.bg_tasks as bg  # noqa: E402
+
+with conn.get_db_session() as db:
+    db.add(User(id=2, plex_user_id="2", plex_username="member", is_admin=False))
+    db.flush()
+    own = ChatStarter(user_id=1, text="Series A has sat idle for weeks. Keep it?",
+                      anchor_title="Series A", anchor_media_type="anime")
+    other = ChatStarter(user_id=2, text="Film B again tonight?",
+                        anchor_title="Film B", anchor_media_type="movie")
+    db.add_all([own, other])
+    db.flush()
+    own_t, other_t = f"starter:{own.id}", f"starter:{other.id}"
+    for uid, t in ((1, own_t), (1, other_t), (1, "general"), (2, own_t)):
+        db.add(ConversationMessage(user_id=uid, role="user", thread_id=t,
+                                   content="I liked it and that is why I keep it"))
+
+
+def _starter_run(uid, thread_id, principles=True):
+    """Run one extraction; return (prompt sent, scheduled background names)."""
+    prompts, scheduled = [], []
+
+    async def runner(_uid, prompt, **k):
+        prompts.append(prompt)
+        return True
+
+    def fake_track(coro, name=None):
+        coro.close()
+        scheduled.append(name)
+
+    saved = (MOD._run_memory_extraction, bg.track_task,
+             getattr(MOD.settings, "PRINCIPLES_ENABLED", False))
+    MOD._run_memory_extraction, bg.track_task = runner, fake_track
+    MOD.settings.PRINCIPLES_ENABLED = principles
+    try:
+        asyncio.run(MOD.extract_memories_from_thread(uid, thread_id))
+    finally:
+        MOD._run_memory_extraction, bg.track_task = saved[0], saved[1]
+        MOD.settings.PRINCIPLES_ENABLED = saved[2]
+    return (prompts[0] if prompts else ""), scheduled
+
+
+prompt, sched = _starter_run(1, own_t)
+check("a starter thread names its anchor title as the subject",
+      "CONVERSATION SUBJECT: 'Series A' (anime)" in prompt, prompt[:300])
+check("...and marks the curator's opening as context only",
+      "extract nothing from it: Series A has sat idle" in prompt, prompt[:400])
+check("an owner's starter thread is mined for principles",
+      f"principle_capture:{own_t}" in sched, sched)
+
+prompt, _ = _starter_run(1, other_t)
+check("another user's starter id gives no anchor",
+      "CONVERSATION SUBJECT" not in prompt and "Film B" not in prompt, prompt[:300])
+
+_, sched = _starter_run(1, "general")
+check("the general thread is not mined for principles",
+      not any(n and n.startswith("principle_capture") for n in sched), sched)
+
+_, sched = _starter_run(2, own_t)
+check("a member's starter thread is not mined (principles are owner-only)",
+      not any(n and n.startswith("principle_capture") for n in sched), sched)
+
+_, sched = _starter_run(1, own_t, principles=False)
+check("with principles off nothing is captured",
+      not any(n and n.startswith("principle_capture") for n in sched), sched)
+
 check.done()
