@@ -79,6 +79,17 @@ async def _transcript_tripwire(*a, **k):
 
 # The batch judge never reads the subtitle text: a feature runs ~13k tokens.
 ss.fetch_subtitle_transcript = _transcript_tripwire
+topup_calls: list = []
+
+
+async def _topup_tripwire(*a, **k):
+    topup_calls.append(a)
+    return True
+
+
+# build_evidence runs inside the GPU gate: it reads stored metrics, the fetch
+# belongs to the pre-judge warm-up.
+ss.topup_subtitle_metrics = _topup_tripwire
 
 
 def evidence(value, host=None):
@@ -99,6 +110,8 @@ check("...and sets the dialogue_signal flag", ev["flags"]["dialogue_signal"] is 
 check("a large window trims nothing", ev["trimmed"] == [], ev["trimmed"])
 check("the judge's evidence never fetches the subtitle transcript",
       transcript_calls == [] and "RAW TRANSCRIPT" not in ev["facts"], transcript_calls)
+check("...nor tops up the dialogue metrics (a pure read of what is stored)",
+      topup_calls == [], topup_calls)
 
 ev = evidence("")
 check("no stored metrics: no DIALOGUE line", "DIALOGUE" not in ev["facts"], ev["facts"])

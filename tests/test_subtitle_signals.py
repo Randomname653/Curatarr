@@ -229,31 +229,14 @@ def test_line_always_carries_its_caveat():
 
 
 # -- the wiring: where the numbers go, and what the law says about them ------
-# These are source-level guards, in the style of tests/test_evidence_guards.py:
-# the value of the metric depends entirely on the sentence that travels with
-# it, so a refactor must not be able to separate them silently. The judge's
-# side (the evidence section, the law, the monologue strip) runs for real in
-# tests/test_dialogue_evidence.py, the discussion's side (the line on every
-# turn, the findings only on a reevaluate turn) in tests/test_discussion_dialogue.py.
+# The value of the metric depends entirely on the sentence that travels with
+# it, so these run on the real code elsewhere: the judge's side (the evidence
+# section, the law, the monologue strip) in tests/test_dialogue_evidence.py,
+# the discussion's side (the line on every turn, the findings only on a
+# reevaluate turn) in tests/test_discussion_dialogue.py, and the top-up before
+# the curator's GPU gate in tests/test_deletion_run_characterisation.py.
 
 _SRC = Path(__file__).resolve().parents[1] / "src"
-_PILLARS = (_SRC / "services" / "pillars.py").read_text(encoding="utf-8")
-_ENGINE = (_SRC / "services" / "recommendations_engine.py").read_text(encoding="utf-8")
-
-
-def test_metrics_are_fetched_outside_the_gpu_gate():
-    # The fetch is network I/O; build_evidence runs while the curator holds
-    # the GPU. So the top-up belongs in the pre-judge warm-up, and the judge
-    # side must be a pure DB read.
-    assert "topup_subtitle_metrics" in _ENGINE
-    assert "topup_subtitle_metrics" not in _PILLARS
-    # The real condition: the fetch must happen BEFORE the curator takes the
-    # GPU gate, next to the other top-ups — not inside the judging loop.
-    call_at = _ENGINE.index("topup_subtitle_metrics(")
-    gate_at = _ENGINE.index("await curator_start(_gate_label")
-    assert call_at < gate_at, "subtitle fetch must precede curator_start"
-    sig_at = _ENGINE.index("topup_significance(")
-    assert abs(call_at - sig_at) < 3000, "should sit with the other top-ups"
 
 
 # -- the OpenSubtitles fallback: quota is the design constraint --------------
