@@ -117,6 +117,7 @@ Condensed release history, newest first.
   (#82).
 - The size line and the deletion-talk rules are tested on the running code instead of source text
   (#81).
+- Bump the github-actions group with 3 updates (#74).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
