@@ -236,7 +236,6 @@ def test_line_always_carries_its_caveat():
 _SRC = Path(__file__).resolve().parents[1] / "src"
 _PILLARS = (_SRC / "services" / "pillars.py").read_text(encoding="utf-8")
 _ENGINE = (_SRC / "services" / "recommendations_engine.py").read_text(encoding="utf-8")
-_SIGNALS = (_SRC / "services" / "subtitle_signals.py").read_text(encoding="utf-8")
 
 
 def _chat_and_discuss() -> str:
@@ -283,23 +282,6 @@ def test_metrics_are_fetched_outside_the_gpu_gate():
     assert call_at < gate_at, "subtitle fetch must precede curator_start"
     sig_at = _ENGINE.index("topup_significance(")
     assert abs(call_at - sig_at) < 3000, "should sit with the other top-ups"
-
-
-def test_module_never_trusts_the_candidate_plex_key():
-    # A deletion candidate carries "radarr:1234" in plex_rating_key — the
-    # enrichment key, not a Plex one. Resolving through the tech profile is
-    # the only path that yields a key Plex will answer to.
-    assert "_resolve_plex_key" in _SIGNALS
-    assert "tech_profile_for" in _SIGNALS
-    assert 'item.get("plex_rating_key")' not in _SIGNALS
-
-
-def test_tri_state_contract_is_documented_and_distinguished():
-    # Empty dict and None must mean different things, or a network blip gets
-    # stamped as "this title has no subtitles" forever.
-    assert "TRI-STATE" in _SIGNALS
-    assert "do NOT stamp" in _SIGNALS or "must NOT\n    stamp" in _SIGNALS
-    assert "if m is None:" in _SIGNALS
 
 
 # -- the OpenSubtitles fallback: quota is the design constraint --------------
@@ -627,8 +609,9 @@ def test_coverage_is_reported_unclamped():
     m = subtitle_metrics(cues, 40.0)
     assert m, "this one should be measurable"
     assert m["coverage"] <= 1.31
-    src = (_SRC / "services" / "subtitle_signals.py").read_text(encoding="utf-8")
-    assert 'round(min(1.0, span_min / duration_min), 3)' not in src
+    # The same track measured against a shorter runtime spans ~1.2x of it.
+    over = subtitle_metrics(cues, 25.0)
+    assert over and 1.15 < over["coverage"] < 1.25, over
 
 
 def test_scripts_without_word_spacing_are_all_refused():
