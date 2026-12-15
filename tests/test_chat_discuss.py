@@ -224,7 +224,7 @@ try:
     _scan["result"] = ""   # back to the fail-open framing for the stamp checks
     check("...a first one says nothing about an earlier one", "AN EARLIER RE-EVALUATION" not in block2)
 
-    # The owner chose "Challenge again": the turn learns when the last ran.
+    # The owner chose "Reconsider again": the turn learns when the last ran.
     chat._mark_scanned(B, 41)          # another member's stamp does not land
     with conn.get_db_session() as db:
         check("a scan stamp lands only on the owner's proposal",

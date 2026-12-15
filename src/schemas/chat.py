@@ -34,9 +34,9 @@ class DiscussContext(BaseModel):
     episode: Optional[int] = None
     viewed_at: Optional[str] = None
 
-    # Pass 81d: ONE-SHOT flag set by the frontend 🔍 Reevaluate button. The
-    # frontend sends a short user-visible message ("Run a Level 2 thematic
-    # scan.") and toggles this flag; the chat backend then injects the
+    # Pass 81d: ONE-SHOT flag set by the frontend Reconsider button. The
+    # frontend sends a short user-visible message ("Reconsider this deletion
+    # with all the data.") and toggles this flag; the chat backend then injects the
     # full Level-2 challenge framing into the discuss context block, so
     # the curator answers as if the user had typed the long prompt. The
     # frontend clears the flag after the first send, so follow-up turns
