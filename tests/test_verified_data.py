@@ -63,6 +63,13 @@ check("the polished profile and the raw API cache merge",
 check("the fuller API plot wins over the LLM summary, under both keys",
       movie["plot"] == movie["plot_summary"]
       == "A farmer keeps a barn through a long winter and a longer spring.")
+c.set_cache("raw:movie:103", {"overview": "A lighthouse keeper sees the same ship every night "
+                                         "and logs it for a whole winter.",
+                             "overview_extended": "A keeper sees a ship."})
+film_t = vd.build_verified_data("Film T", "movie", tmdb_id=103, cache=c)
+check("...also when the short one is OMDb's 'full' plot: length wins, not the source",
+      film_t["plot"] == film_t["plot_summary"]
+      == "A lighthouse keeper sees the same ship every night and logs it for a whole winter.", film_t)
 check("the rating becomes a number and its vote mass rides along",
       movie["rating"] == 7.4 and movie["vote_count"] == 24193, movie["rating"])
 check("check flags are booleans", movie["omdb_checked"] is True and movie["significance_checked"] is False

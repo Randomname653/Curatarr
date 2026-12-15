@@ -189,8 +189,6 @@ check("...and the rules survived the extraction",
 
 check("plausibility is judged on the lead sentence, not the whole article",
       _SIG_LEAD_CHARS <= 400)
-_wc = (Path(__file__).resolve().parents[1]
-       / "src/services/wikipedia_client.py").read_text(encoding="utf-8")
 
 # The guard knew one phrasing. Wikipedia opens disambiguation pages several
 # ways, and two such pages were both distilled as though they were the work.
@@ -345,17 +343,12 @@ check("different words are still a different work",
 check("cross-medium disambiguators still reject",
       not _whm("Thriller", "Thriller (album)", "movie"))
 
-_vds = (Path(__file__).resolve().parents[1]
-        / "src/services/verified_data.py").read_text(encoding="utf-8")
 check("the reorder rule changed retrieval, so the version stamp moved",
-      '_SIG_RETRIEVAL_VERSION = "5"' in _wc)
+      _SIG_RETRIEVAL_VERSION == "5")
 
-# The sibling find: OMDb's one-line "full" plot displaced the richer TMDB
-# overview in the verified block because the pick trusted the SOURCE order.
-# The fuller of the two API plots wins now, whoever wrote it.
-check("the verified block's plot is the fuller API text, not the OMDb-first pick",
-      '_longer_text(raw.get("overview_extended"), raw.get("overview"))' in _vds
-      and "def _longer_text" in _vds)
+# The sibling find: OMDb's one-line "full" plot displacing the richer TMDB
+# overview in the verified block is checked on the built dict in
+# test_verified_data.py.
 
 # -- no verdict on data we don't have yet -----------------------------------
 # The cache's tri-state (checked-empty vs never-checked) reaching the judge is
