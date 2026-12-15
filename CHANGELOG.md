@@ -140,6 +140,8 @@ Condensed release history, newest first.
   (#94).
 - Test the subtitle metrics top-up and its tri-state on the running code instead of grepping the
   source (#95).
+- The judge's dialogue evidence and its law are tested on the running code instead of by source
+  greps (#96).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
