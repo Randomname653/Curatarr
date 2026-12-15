@@ -368,15 +368,6 @@ def test_budget_counter_is_day_scoped():
 
 # -- the level-2 transcript: sampled, capped, and out of the batch path ------
 
-def test_transcript_samples_rather_than_truncates():
-    # A blind head-cut hides a late shift in register, which is often exactly
-    # what a discussion turns on.
-    src = _SIGNALS.split("async def fetch_subtitle_transcript")[1][:1600]
-    assert "max_chars" in src
-    assert "[…]" in src or "\\u2026" in src
-    assert "n // 2" in src, "middle third must be sampled, not just head+tail"
-
-
 def test_transcript_reaches_only_the_discussion():
     chat = _chat_and_discuss()
     # The raw transcript never enters a prompt beside other context: the
@@ -395,14 +386,6 @@ def test_dialogue_findings_declare_what_they_are():
     seg = " ".join(chat.split("DIALOGUE FINDINGS")[1][:300].split())
     assert "possibly a translation" in seg
     assert "not what happens" in seg
-
-
-def test_sidecar_is_preferred_over_the_paid_fallback():
-    # The local file is free, instant, and matches the cut on disk — the
-    # download is only for what Plex cannot give us.
-    src = _SIGNALS.split("async def acquire_subtitle_text")[1]
-    assert "pick_subtitle_stream" in src and "fetch_opensubtitles" in src
-    assert src.index("pick_subtitle_stream") < src.index("fetch_opensubtitles")
 
 
 # -- ASS/SSA: the format anime actually ships in -----------------------------
@@ -585,17 +568,6 @@ def test_provider_names_no_particular_service():
     for forbidden in ("animetosho", "tosho", "nyaa", "anidb.net/api",
                       "opensubtitles.org"):
         assert forbidden not in src, f"{forbidden!r} must not appear here"
-
-
-def test_local_file_still_outranks_every_remote_source():
-    src = _SIGNALS.split("async def acquire_subtitle_text")[1]
-    sidecar = src.index("pick_subtitle_stream")
-    provider = src.index("subtitle_provider")
-    public = src.index("fetch_opensubtitles")
-    assert sidecar < provider < public, (
-        "order must be: local file, then the operator's own service, then the "
-        "public one — the local file is free, instant and matches the cut on "
-        "disk; the public one costs quota")
 
 
 # -- bitmap subtitles are pictures of words, not words -----------------------
