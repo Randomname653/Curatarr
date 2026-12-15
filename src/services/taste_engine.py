@@ -525,10 +525,9 @@ def _theme_centroid(domain: str, weighted_titles: list) -> Optional[dict]:
     """Taste engine stage 3 (music): the user's centre over the THEME
     phrases of what they play, against the domain's phrase mean.
 
-    Over time cuts (does a newly heard artist get 5+ plays?) this centre
-    predicted better than the whole-profile embedding or the genre overlap
-    the music ranking fell back to. Video showed no such gain, so only
-    music builds one. Blocking: Chroma thread.
+    The music ranking uses it only for artists without a stored vector;
+    the profile embedding ranks the rest. Only music builds one. Blocking:
+    Chroma thread.
 
     ``weighted_titles``: [(weight, title)] with weight > 0. Returns
     {"centroid", "mean", "titles"} or None when too few carry themes."""

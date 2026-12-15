@@ -1,17 +1,17 @@
-"""Music taste ranks by a centre over the THEME phrases (taste engine stage 3).
+"""Music taste keeps a centre over the THEME phrases (taste engine stage 3).
 
-An offline check over time cuts (which newly heard artists does a user come
-back to?) found a centre over the theme phrases of what the user plays
-clearly better than the whole-profile embedding and the genre overlap the
-music ranking fell back to. Video showed no such gain, so only music builds one.
+The music ranking uses the stored-vector cosine first and the theme centre
+only for artists without a vector. Only music builds one.
 
 The real Chroma store (temp) and facet map, a fake embedder (one axis per
 phrase):
 - an artist's theme vectors are found by name, also for a Plex artist that
   shares its profile with the same-named history entry;
 - the centre leans to what the user plays, against the phrase mean;
-- music candidates rank by it, theme-less ones keep the old order behind,
-  the "Why?" says so; a film is never ranked by it.
+- music candidates without a vector rank by it, theme-less ones keep the old
+  order behind, the "Why?" says so; a film is never ranked by it;
+- an artist with a stored vector ranks by the embedding, ahead of the
+  theme-ranked ones.
 
     python tests/test_music_theme_centroid.py
 """
@@ -124,5 +124,30 @@ films = [{"title": "Film HE", "genres": "drama"}]
 franked = asyncio.run(re_.score_arr_items(1, "movie", films, top_n=10))
 check("a film is never ranked by a music theme centre",
       all(r.get("_rec_fit", {}).get("basis") != "themes" for r in franked), franked)
+
+# ── an artist with a stored vector ranks by the embedding, before themes ────
+with conn.get_db_session() as s:
+    s.add(User(id=2, plex_user_id="p2", plex_username="u2"))
+    s.flush()
+    s.add(EncryptedTasteVector(user_id=2, media_category="music", salt="unencrypted",
+                               encrypted_blob=json.dumps({"version": 0, "embedding": [1.0, 0.0, 0.0],
+                                                          "theme_centroid": theme})))
+    s.commit()
+
+_saved_get = re_._chroma_get_by_ids
+# Artist CL has the far themes but the closest stored vector; Artist CD the
+# near themes and no vector.
+_stored = {"Artist CL": [0.9, 0.1, 0.0], "Artist HD": [0.0, 1.0, 0.0]}
+re_._chroma_get_by_ids = lambda ids: {i: {"embedding": _stored[i]} for i in ids if i in _stored}
+try:
+    ranked2 = asyncio.run(re_.score_arr_items(2, "music", items, top_n=10))
+finally:
+    re_._chroma_get_by_ids = _saved_get
+order2 = [r["title"] for r in ranked2]
+bases2 = {r["title"]: r["_rec_fit"]["basis"] for r in ranked2}
+check("an artist with a stored vector ranks by the embedding, ahead of the themed ones",
+      order2[:2] == ["Artist CL", "Artist HD"] and bases2["Artist CL"] == "embedding", (order2, bases2))
+check("...an artist without a vector still ranks by its themes after them",
+      bases2.get("Artist CD") == "themes" and order2.index("Artist CD") == 2, (order2, bases2))
 
 check.done()

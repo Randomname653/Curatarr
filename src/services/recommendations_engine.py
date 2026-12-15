@@ -3323,11 +3323,10 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
     if not user_vector and not genre_affinity and not theme:
         return items[:top_n]
 
-    # Music ranks by the THEME centre first (taste engine stage 3): on the
-    # listening history it found the artists a listener comes back to where
-    # the whole-profile cosine and the genre overlap did not.
-    # Artists are matched to their facets by name; one without themes keeps
-    # the old order below.
+    # Music: the THEME centre (taste engine stage 3) only ranks artists
+    # that have no stored vector; the profile embedding finds the artists
+    # a listener keeps, the theme centre does not. Artists are matched to
+    # their facets by name.
     theme_blocks: dict = {}
     if theme:
         from src.vector_store.chromadb_wrapper import get_chroma_db, run_chroma
@@ -3423,24 +3422,24 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
         vectored: list = []
         genre_only: list = []
         for item in items:
+            vs = _vector_score(item)
+            if vs is not None:
+                vectored.append(((_dislike_rank(item), vs, _monitored_rank(item)), item))
+                continue
             blocks = theme_blocks.get(item.get("title")) if theme_blocks else None
             ts = theme_score(blocks, theme) if blocks is not None else None
             if ts is not None:
                 themed.append(((_dislike_rank(item), ts, _monitored_rank(item)), item))
-                continue
-            vs = _vector_score(item)
-            if vs is not None:
-                vectored.append(((_dislike_rank(item), vs, _monitored_rank(item)), item))
             else:
                 genre_only.append(((_dislike_rank(item), _genre_score(item),
                                     _monitored_rank(item)), item))
         themed.sort(key=lambda t: t[0], reverse=True)
         vectored.sort(key=lambda t: t[0], reverse=True)
         genre_only.sort(key=lambda t: t[0], reverse=True)
-        # Enriched items first (real semantic taste-fit), genre-only fallback after;
-        # for music the theme-ranked artists lead.
-        ranked = ([("themes", k, it) for k, it in themed]
-                  + [("embedding", k, it) for k, it in vectored]
+        # Enriched items first (real semantic taste-fit); music artists
+        # without a vector by their themes next; genre-only fallback last.
+        ranked = ([("embedding", k, it) for k, it in vectored]
+                  + [("themes", k, it) for k, it in themed]
                   + [("genres", k, it) for k, it in genre_only])
         # Copies, not the arr dicts: those are the shared library cache, and
         # the fit is this user's. "_rec_fit" feeds the rec card's "Why?".
