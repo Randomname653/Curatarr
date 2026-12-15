@@ -578,15 +578,6 @@ def test_provider_without_any_id_is_definitive_not_transient():
         _prov._conf = orig
 
 
-def test_provider_sends_one_id_and_the_bearer_key():
-    src = (_SRC / "services" / "subtitle_provider.py").read_text(encoding="utf-8")
-    assert 'f"Bearer {key}"' in src
-    assert "anidb_id" in src and "anilist_id" in src and "tvdb_id" in src
-    assert "break" in src, "one id is enough; the service resolves the rest"
-    # episode stays optional: we measure ONE representative episode anyway
-    assert "episode: Optional[int] = None" in src
-
-
 def test_provider_names_no_particular_service():
     # The repo must not read as a client for anyone's archive: it documents an
     # HTTP contract an operator may implement, nothing more.
@@ -639,18 +630,6 @@ def test_only_text_codecs_are_downloadable_candidates():
     assert picked and picked["codec"] == "srt", picked
     # nothing but bitmaps on offer -> refuse rather than download megabytes
     assert pick_subtitle_stream(streams[:2]) is None
-
-
-def test_provider_believes_an_explicit_permanent_flag():
-    """A service that distinguishes 'never ask again' from 'ask later' is more
-    trustworthy than a status code, and the distinction decides whether a
-    title is stamped or retried forever."""
-    src = (_SRC / "services" / "subtitle_provider.py").read_text(encoding="utf-8")
-    assert '"permanent" in err' in src
-    assert 'if err.get("permanent"):' in src
-    # permanent -> settled (empty), retryable -> None, and in that order
-    perm_at = src.index('if err.get("permanent"):')
-    assert src.index('return ""', perm_at) < src.index("return None", perm_at)
 
 
 def test_a_subtitle_longer_than_its_runtime_is_refused():

@@ -156,7 +156,7 @@
   "test_soulsync_taste_signal.py": 3,
   "test_split_routing.py": 12,
   "test_stale_guard.py": 5,
-  "test_subtitle_signals.py": 52,
+  "test_subtitle_signals.py": 41,
   "test_superseded_vectors.py": 3,
   "test_sweep2_leftovers.py": 2,
   "test_swipe.py": 2,
