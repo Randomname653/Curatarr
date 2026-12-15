@@ -153,6 +153,15 @@ me.topup_significance = _no_topup
 reception.topup_reception = _record_reception
 wikidata.topup_wikidata = _no_topup
 subs.topup_subtitle_metrics = _no_topup
+transcript_calls: list = []
+
+
+async def _transcript_tripwire(*a, **k):
+    transcript_calls.append(a)
+    return "RAW TRANSCRIPT"
+
+
+subs.fetch_subtitle_transcript = _transcript_tripwire
 
 follows = {"names": ["Followed Artist"]}
 
@@ -415,6 +424,8 @@ check("reception is warmed for every judged title, BEFORE the first verdict",
 check("...with the title's category and ids",
       all(e[2] == "movie" and e[3] == MOVIES_BY_TITLE[e[1]]["tmdb_id"]
           for e in order if e[0] == "reception"), order)
+check("the run never fetches a subtitle transcript (the Level-2 read is the discussion's)",
+      transcript_calls == [], transcript_calls)
 check("CUT and STAGNANT verdicts become the run's proposals, in judge order",
       [p["title"] for p in props] == ["Disliked Film", "Plain Film", "Shared Film",
                                       "Honoured Film", "Stale Film", "Rated Film",
