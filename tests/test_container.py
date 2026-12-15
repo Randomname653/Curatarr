@@ -132,19 +132,18 @@ check("the image is published from main only, after the smoke test",
 
 
 # Two tracks, run rather than read: the Build and Publish steps' scripts run
-# under bash with a fake docker that logs its arguments, for a push to main
-# and for a release tag, each step only when its `if` holds.
-def _run_publish(ref: str):
+# under bash with a fake docker that logs its arguments, once per matrix arch,
+# then the manifest job's script, for a push to main and for a release tag,
+# each step only when its `if` holds.
+def _run_steps(steps, ref: str, extra: dict) -> list:
     import shutil
     import subprocess
     import tempfile
     import types
 
-    import yaml
     bash = shutil.which("bash")
     if not bash:
         return None
-    steps = yaml.safe_load(wf)["jobs"]["image"]["steps"]
     github = types.SimpleNamespace(ref=ref, event_name="push", ref_name=ref.rsplit("/", 1)[-1])
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp) / "docker.log"
@@ -153,28 +152,57 @@ def _run_publish(ref: str):
         fake.chmod(0o755)
         for step in steps:
             name = step.get("name") or ""
-            if not (name == "Build" or name.startswith("Publish")):
+            if not (name == "Build" or name.startswith("Publish") or name.startswith("Join")):
                 continue
             cond = (step.get("if") or "True").replace("&&", " and ").replace("||", " or ")
             if not eval(cond, {"startsWith": lambda a, b: a.startswith(b), "github": github}):  # noqa: S307 - the workflow's own conditions
                 continue
             env = {**os.environ, "PATH": tmp + os.pathsep + os.environ.get("PATH", ""), "DOCKER_LOG": str(log),
                    "GITHUB_REF": ref, "GITHUB_SHA": "a" * 40, "IMAGE": "ghcr.io/x/curatarr",
-                   "GH_TOKEN": "t", "ACTOR": "a", "TAG": github.ref_name}
+                   "GH_TOKEN": "t", "ACTOR": "a", "TAG": github.ref_name, **extra}
             subprocess.run([bash, "-e", "-c", step["run"]], env=env, check=True,
                            capture_output=True, timeout=30)
         return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
 
-main_log = _run_publish("refs/heads/main")
-tag_log = _run_publish("refs/tags/v1.2.0")
-if main_log is None or tag_log is None:
+import yaml  # noqa: E402
+
+jobs = yaml.safe_load(wf)["jobs"]
+arches = [m["arch"] for m in jobs["image"]["strategy"]["matrix"]["include"]]
+check("the image is built for amd64 and arm64", sorted(arches) == ["amd64", "arm64"], arches)
+check("the manifest job waits for every architecture", jobs["manifest"]["needs"] == "image")
+
+
+def _run_publish(ref: str) -> tuple | None:
+    runs = [_run_steps(jobs["image"]["steps"], ref, {"ARCH": a}) for a in arches]
+    join = _run_steps(jobs["manifest"]["steps"], ref, {})
+    if join is None or None in runs:
+        return None   # no bash on PATH
+    return [line for r in runs for line in r], join
+
+
+tag_of = lambda ref: ref.rsplit(":", 1)[-1]  # noqa: E731
+pushed = lambda log: sorted(tag_of(line.split()[-1]) for line in log if line.startswith("push "))  # noqa: E731
+joined = lambda log: sorted(tag_of(line.split()[line.split().index("-t") + 1])  # noqa: E731
+                            for line in log if line.startswith("buildx imagetools create"))
+sources = lambda log: sorted(tag_of(w) for line in log if line.startswith("buildx imagetools create")  # noqa: E731
+                             for w in line.split()[line.split().index("-t") + 2:])
+_main, _tag = _run_publish("refs/heads/main"), _run_publish("refs/tags/v1.2.0")
+if _main is None or _tag is None:
     print("  SKIP  the publish scripts run: no bash on PATH (it runs in CI)")
 else:
-    pushed = lambda log: sorted(line.split()[-1].rsplit(":", 1)[-1] for line in log if line.startswith("push "))  # noqa: E731
-    check("a merge to main pushes :main and its sha tag, never :latest",
-          pushed(main_log) == ["main", "sha-aaaaaaa"], main_log)
-    check("a release tag pushes :X.Y.Z and moves :latest", pushed(tag_log) == ["1.2.0", "latest"], tag_log)
+    main_arch, main_join = _main
+    tag_arch, tag_join = _tag
+    main_log, tag_log = main_arch + main_join, tag_arch + tag_join
+    check("each architecture pushes only its own suffixed tag",
+          pushed(main_arch) == ["sha-aaaaaaa-amd64", "sha-aaaaaaa-arm64"]
+          and pushed(tag_arch) == ["1.2.0-amd64", "1.2.0-arm64"], (main_arch, tag_arch))
+    check("a merge to main joins :main and its sha tag, never :latest",
+          joined(main_join) == ["main", "sha-aaaaaaa"], main_join)
+    check("a release tag joins :X.Y.Z and moves :latest", joined(tag_join) == ["1.2.0", "latest"], tag_join)
+    check("every joined tag is made from exactly the per-arch tags that were pushed",
+          set(sources(main_join)) == set(pushed(main_arch)) and set(sources(tag_join)) == set(pushed(tag_arch)),
+          (sources(main_join), sources(tag_join)))
     check("each build is labelled with its track",
           any("CURATARR_BUILD_TRACK=main" in line for line in main_log)
           and any("CURATARR_BUILD_TRACK=release" in line for line in tag_log), (main_log[:1], tag_log[:1]))
