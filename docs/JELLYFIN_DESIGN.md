@@ -60,7 +60,7 @@ below named in the UI instead of hidden.
 
 **Not a goal:** two servers live at once (D1); Emby in this design (its API
 has drifted; it may work, it is not tested or promised). What an Emby
-adapter would need is in Appendix B; the ROADMAP lists it under Later.
+adapter would need is in Appendix B; the ROADMAP lists it under Ideas.
 
 ## 2. How deep Plex goes today
 

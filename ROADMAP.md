@@ -1,6 +1,6 @@
 # Roadmap
 
-_Last updated: 2026-12-06. I go over this page with every release._
+_Last updated: 2026-12-15. I go over this page with every release._
 
 This is my working plan, not a promise. Things move around as I learn from
 using it every day. What already shipped is in [CHANGELOG.md](CHANGELOG.md).
@@ -8,14 +8,21 @@ Missing something? Open a
 [feature request](https://github.com/Randomname653/Curatarr/issues/new?template=feature_request.yml)
 or start a [discussion](https://github.com/Randomname653/Curatarr/discussions).
 
-**Contents:** [Now](#now) ·
-[Next](#next) ·
-[Later](#later) ·
+Every item has a status:
+
+- **In development**: being built or benched right now.
+- **Researching**: I measure first whether it pays off. It only gets built
+  if it does.
+- **Idea**: worth thinking about, nothing decided yet.
+
+**Contents:** [In development](#in-development) ·
+[Researching](#researching) ·
+[Ideas](#ideas) ·
 [Done since the last update](#done-since-the-last-update) ·
 [Decided against](#decided-against) ·
 [Standing principles](#standing-principles)
 
-## Now
+## In development
 
 **The curator's voice**
 
@@ -24,35 +31,18 @@ real cases right now, and the winners go in once they hold up on the local
 models. Until then the examples in
 [docs/CURATOR_EXAMPLES.md](docs/CURATOR_EXAMPLES.md) show the old voice.
 
-**Playlists and collections, checked against the live server**
+**Playlists and collections, in daily use**
 
-How reliably the "Curatarr Recommended" playlists and the collections
-follow the recommendations (they refresh weekly, the playlists earlier when
-the sync finds a member's picks all sampled), where they show up in Plex and
-Jellyfin, and whether collections should go on the home screen.
+The "Curatarr Recommended" playlists and the collections arrive on the
+server and follow the recommendations (weekly, the playlists earlier when
+the sync finds a member's picks all sampled). What I'm still finding out is
+how they feel to use: where they should show up in Plex and Jellyfin, and
+whether collections belong on the home screen.
 
-**Search by look and tone**
+> *TL;DR: a new voice for the curator, and playlists and collections
+> tried out in daily use.*
 
-Search finds titles by their themes today. Next it should also tell apart
-how something looks and what tone it takes: glossy and formulaic vs.
-experimental, or a genre piece vs. a story that takes the genre
-apart. That only gets built if a measurement shows that theme search misses
-these cases.
-
-> *TL;DR: a new voice for the curator, playlists and collections checked on
-> the live server, and search by look and tone.*
-
-## Next
-
-**An ARM image (linux/arm64)**
-
-The container image is amd64 only, so an ARM NAS or a Raspberry Pi can't
-pull it, even with Ollama on another machine. The base image and the heavy
-dependencies (ChromaDB, and Ollama on the other end) exist for arm64. The
-plan: build and smoke-test natively on GitHub's arm64 runner, then publish
-one multi-arch tag with the plain docker CLI, the way the amd64 build works
-today. CI covers building and starting. A real ARM device needs someone who
-runs one.
+## Researching
 
 **Taste split by what, how and how it looks**
 
@@ -60,12 +50,22 @@ Right now Curatarr keeps a member's taste in a category as one blend over
 whole titles. Split up, it would know separately what you like a title to
 be about, how it should feel and how it should look. Then deletions and
 recommendations can match on the part that actually carries your taste,
-not on a blend of all three.
+not on a blend of all three. I'm measuring this on my own library first:
+does a split taste predict what someone watches next better than the
+blend does?
 
-> *TL;DR: an image for ARM boxes and taste split by what a title is about,
-> how it feels and how it looks.*
+**Search by look and tone**
 
-## Later
+Search finds titles by their themes today. Next it should also tell apart
+how something looks and what tone it takes: glossy and formulaic vs.
+experimental, or a genre piece vs. a story that takes the genre
+apart. It stands on the same measurement as the taste split, and only gets
+built if that shows theme search misses these cases.
+
+> *TL;DR: taste split by what a title is about, how it feels and how it
+> looks, and search by look and tone, both only if the numbers say so.*
+
+## Ideas
 
 - **Release watchlist.** Follow directors, studios and creators, and tell
   the household when something new comes out that fits their taste.
@@ -108,6 +108,11 @@ not on a blend of all three.
   Settings → Health, a separate deletion model, Deletions that use your
   reasons, plays while Curatarr is off on both servers, Shoko episode data,
   a new home page and a bench set frozen from your own library.
+- **Since 2.0.0** (in the `:main` image, not released yet): the image for
+  ARM boxes (linux/arm64), Reconsider (the verdict on a second look comes
+  from the data, the curator explains it), chats started from a home-page
+  pill teach the curator lasting rules, and Deletions cards that show the
+  folder, the date the arr added a title and whether it came via torrent.
 
 > *TL;DR: the details are in the changelog.*
 
@@ -122,8 +127,15 @@ not on a blend of all three.
 - **Resolving anime through AniDB ids.** That id space drifts. Measured, it
   led to sequels and specials. Names in the offline snapshot, with the
   year, are the fallback instead.
+- **Requests through Overseerr or Jellyseerr.** They are mature apps that
+  do requests well. Curatarr stays out of their job instead of copying it.
+- **A "Leaving soon" grace period before a delete.** Tools that delete by
+  rule on their own need one. Here nothing is deleted without your click
+  and a countdown, a member's Keep protects a title, the card shows who
+  watched it, and the arr's recycle bin catches the rest.
 
-> *TL;DR: no Docker socket, no facet compaction, no AniDB id matching.*
+> *TL;DR: no Docker socket, no facet compaction, no AniDB id matching, no
+> request handling, no grace period before a delete.*
 
 ## Standing principles
 
