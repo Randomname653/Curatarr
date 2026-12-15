@@ -147,6 +147,8 @@ Condensed release history, newest first.
 - Discussion dialogue evidence is tested on the running code instead of by source greps (#98).
 - **Fixed:** a title introduced with "called", "named" or "titled" in chat keeps all its words
   (#99).
+- **Security:** subtitle text read for a Reconsider scan is treated as outside text, so it can't
+  steer the curator (#100).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
