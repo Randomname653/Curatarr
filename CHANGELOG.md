@@ -145,6 +145,8 @@ Condensed release history, newest first.
 - Fixed: music recommendations rank by your listening taste first again; the theme match only orders
   artists Curatarr has no profile vector for (#97).
 - Discussion dialogue evidence is tested on the running code instead of by source greps (#98).
+- **Fixed:** a title introduced with "called", "named" or "titled" in chat keeps all its words
+  (#99).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
