@@ -54,7 +54,14 @@ for q, want in (
     ('I loved "Grey Harbour"', "Grey Harbour"),
     ("tell me about grey harbour from 2019", "grey harbour"),
     ("the album Copper Tide by Artist QV, any good?", "Copper Tide"),
-    ("a show called Lantern Row", "Lantern"),      # "called X" takes one word
+    ("a show called Lantern Row", "Lantern Row"),
+    ("a show called Lantern Row, any good?", "Lantern Row"),
+    ("an anime titled Lantern Row and its sequel", "Lantern Row"),
+    ("a show named Lantern Row from 2019", "Lantern Row"),
+    ('a show called "Lantern Row" but older', "Lantern Row"),
+    ("ein Film namens Lantern Row und mehr", "Lantern Row"),
+    ("eine Serie namens Lantern Row aber alt", "Lantern Row"),
+    ("a show called Lantern Row?", "Lantern Row"),
     ("what do you think about lantern row then please", "lantern row"),
     ("what's lantern row", "lantern row"),
     ("tell me everything you know about lantern row", "lantern row"),
@@ -106,7 +113,8 @@ check("the LLM sees the typo-normalised message",
       detect("grey harbour 201ß", json.dumps({"title": "Grey Harbour"})) == ("Grey Harbour", 2010)
       and LLM["calls"] == ["grey harbour 2010"])
 check("a plain-text LLM answer is accepted", detect("lantern?", "Lantern Row") == ("Lantern Row", None))
-check("a JSON string is not a title shape", detect("lantern?", '"Lantern Row"') == (None, None))
+check("a bare JSON string is the title", detect("lantern?", '"Lantern Row"') == ("Lantern Row", None))
+check("an empty JSON string falls through", detect("lantern?", '""') == (None, None))
 check("an empty LLM answer falls back to the regex",
       detect("tell me about copper tide") == ("copper tide", None))
 check("an unknown LLM shape falls back to the regex",
