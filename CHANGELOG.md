@@ -124,6 +124,11 @@ Condensed release history, newest first.
 - New: chats started from a home-page pill now teach the curator lasting rules (shown in the bell
   for review), and their memories keep the title they were about (#84).
 - The last evidence-guard probes are tested on the running code instead of source text (#85).
+- New: Deletions cards say when a title came via torrent, since deleting a seeding hardlink frees no
+  space (#86).
+- New: Challenge verdict asks before a second scan of the same proposal and can show the last answer
+  instead (#87).
+- New: the Level-2 scan is called Reconsider (Neu abwägen) (#90).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
