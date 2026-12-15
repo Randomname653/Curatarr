@@ -31,15 +31,16 @@ real cases right now, and the winners go in once they hold up on the local
 models. Until then the examples in
 [docs/CURATOR_EXAMPLES.md](docs/CURATOR_EXAMPLES.md) show the old voice.
 
-**Playlists and collections, checked against the live server**
+**Playlists and collections, in daily use**
 
-How reliably the "Curatarr Recommended" playlists and the collections
-follow the recommendations (they refresh weekly, the playlists earlier when
-the sync finds a member's picks all sampled), where they show up in Plex and
-Jellyfin, and whether collections should go on the home screen.
+The "Curatarr Recommended" playlists and the collections arrive on the
+server and follow the recommendations (weekly, the playlists earlier when
+the sync finds a member's picks all sampled). What I'm still finding out is
+how they feel to use: where they should show up in Plex and Jellyfin, and
+whether collections belong on the home screen.
 
 > *TL;DR: a new voice for the curator, and playlists and collections
-> checked on the live server.*
+> tried out in daily use.*
 
 ## Researching
 
@@ -126,13 +127,15 @@ built if that shows theme search misses these cases.
 - **Resolving anime through AniDB ids.** That id space drifts. Measured, it
   led to sequels and specials. Names in the offline snapshot, with the
   year, are the fallback instead.
+- **Requests through Overseerr or Jellyseerr.** They are mature apps that
+  do requests well. Curatarr stays out of their job instead of copying it.
 - **A "Leaving soon" grace period before a delete.** Tools that delete by
   rule on their own need one. Here nothing is deleted without your click
   and a countdown, a member's Keep protects a title, the card shows who
   watched it, and the arr's recycle bin catches the rest.
 
-> *TL;DR: no Docker socket, no facet compaction, no AniDB id matching,
-> no grace period before a delete.*
+> *TL;DR: no Docker socket, no facet compaction, no AniDB id matching, no
+> request handling, no grace period before a delete.*
 
 ## Standing principles
 
