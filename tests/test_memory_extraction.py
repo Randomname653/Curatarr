@@ -384,4 +384,50 @@ _, sched = _starter_run(1, own_t, principles=False)
 check("with principles off nothing is captured",
       not any(n and n.startswith("principle_capture") for n in sched), sched)
 
+
+# ── one-time backfill: finished starter chats from before starter mining ────
+
+import src.services.curator_principles as cp  # noqa: E402
+
+with conn.get_db_session() as db:
+    long_own = ChatStarter(user_id=1, text="Series C again?", anchor_title="Series C",
+                           anchor_media_type="show")
+    long_member = ChatStarter(user_id=2, text="Artist A on repeat?",
+                              anchor_title="Artist A", anchor_media_type="music")
+    db.add_all([long_own, long_member])
+    db.flush()
+    long_t, member_t = f"starter:{long_own.id}", f"starter:{long_member.id}"
+    for uid, t in ((1, long_t), (2, member_t)):
+        for i in range(4):
+            db.add(ConversationMessage(user_id=uid, role="user" if i % 2 == 0 else "assistant",
+                                       thread_id=t, content=f"turn {i}"))
+
+
+def _backfill(enabled=True):
+    mined = []
+
+    async def fake_capture(uid, tid, category=None):
+        mined.append((uid, tid, category))
+        return []
+
+    saved = cp.capture_principles_from_thread, getattr(MOD.settings, "PRINCIPLES_ENABLED", False)
+    cp.capture_principles_from_thread = fake_capture
+    MOD.settings.PRINCIPLES_ENABLED = enabled
+    try:
+        n = asyncio.run(MOD.backfill_starter_principles())
+    finally:
+        cp.capture_principles_from_thread, MOD.settings.PRINCIPLES_ENABLED = saved
+    return n, mined
+
+
+# The catch-up above already ran it on a DB without starter chats.
+state.pop(MOD._STARTER_BACKFILL_KEY, None)
+check("with principles off the backfill does nothing and stays due",
+      _backfill(enabled=False) == (0, []) and not state.get(MOD._STARTER_BACKFILL_KEY))
+n, mined = _backfill()
+check("the backfill mines only the owner's starter chats with four messages or more",
+      n == 1 and mined == [(1, long_t, "show")], (n, mined))
+check("...and marks itself done", bool(state.get(MOD._STARTER_BACKFILL_KEY)))
+check("a second run mines nothing", _backfill() == (0, []))
+
 check.done()

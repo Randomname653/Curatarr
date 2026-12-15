@@ -621,7 +621,64 @@ async def extract_catchup(min_quiet_minutes: int = 15) -> dict:
                 done += 1
             except Exception as e:
                 logger.warning("[memory] catch-up failed for %s: %s", tid, e)
-    return {"threads_caught_up": done}
+    out = {"threads_caught_up": done}
+    mined = await backfill_starter_principles()
+    if mined:
+        out["starter_threads_mined"] = mined
+    return out
+
+
+# Set once the starter threads from before starter mining were read. Their
+# cursors are past every message, so the live path never revisits them.
+_STARTER_BACKFILL_KEY = "principles_backfill:starter:v1"
+
+
+async def backfill_starter_principles() -> int:
+    """One-time: mine the owner's finished starter-pill chats for principles.
+
+    New principles land as shadow and show once in the bell, the same as a
+    live capture. Returns the number of threads mined."""
+    if not getattr(settings, "PRINCIPLES_ENABLED", False):
+        return 0
+    from src.services.app_state import get_state, set_state
+    if await run_read(get_state, _STARTER_BACKFILL_KEY):
+        return 0
+    from sqlalchemy import func
+    from src.database.models import ChatStarter, ConversationMessage
+    from src.services.curator_principles import (
+        _MIN_THREAD_MESSAGES, capture_principles_from_thread)
+
+    def _threads() -> list:
+        with get_db_session() as db:
+            rows = (db.query(ConversationMessage.user_id, ConversationMessage.thread_id)
+                    .filter(ConversationMessage.thread_id.like("starter:%"))
+                    .group_by(ConversationMessage.user_id, ConversationMessage.thread_id)
+                    .having(func.count(ConversationMessage.id) >= _MIN_THREAD_MESSAGES)
+                    .order_by(ConversationMessage.thread_id).all())
+            out = []
+            for uid, tid in rows:
+                try:
+                    sid = int(tid.split(":", 1)[1])
+                except (IndexError, ValueError):
+                    continue
+                cat = db.query(ChatStarter.anchor_media_type).filter(
+                    ChatStarter.id == sid, ChatStarter.user_id == uid).scalar()
+                out.append((uid, tid, cat))
+            return out
+
+    mined = 0
+    for uid, tid, cat in await run_read(_threads):
+        if not await run_read(is_admin_user, uid):
+            continue   # principles are the owner's
+        try:
+            await _carded(capture_principles_from_thread(uid, tid, cat),
+                          spec("task.mem.principles"), f"princ-{tid}")
+            mined += 1
+        except Exception as e:
+            logger.warning("[principles] starter backfill failed for %s: %s", tid, e)
+    await run_write(set_state, _STARTER_BACKFILL_KEY, datetime.utcnow().isoformat())
+    logger.info("[principles] starter backfill: %d thread(s) mined", mined)
+    return mined
 
 
 async def flush_all_pending_extractions() -> None:
