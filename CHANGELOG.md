@@ -138,6 +138,8 @@ Condensed release history, newest first.
   source (#93).
 - Docs: the roadmap is sorted by status (in development, researching, idea) and brought up to date
   (#94).
+- Test the subtitle metrics top-up and its tri-state on the running code instead of grepping the
+  source (#95).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
