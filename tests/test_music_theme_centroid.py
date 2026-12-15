@@ -1,10 +1,7 @@
 """Music taste keeps a centre over the THEME phrases (taste engine stage 3).
 
-An early check (nomic embeddings) found it ahead of the whole-profile
-embedding for newly heard artists; re-measured 2026-12 on embeddinggemma it
-was at chance, so the music ranking uses the stored-vector cosine first and
-the theme centre only for artists without a vector. Video never showed a
-gain, so only music builds one.
+The music ranking uses the stored-vector cosine first and the theme centre
+only for artists without a vector. Only music builds one.
 
 The real Chroma store (temp) and facet map, a fake embedder (one axis per
 phrase):

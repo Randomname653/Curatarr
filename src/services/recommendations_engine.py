@@ -3324,11 +3324,9 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
         return items[:top_n]
 
     # Music: the THEME centre (taste engine stage 3) only ranks artists
-    # that have no stored vector. Measured 2026-12 on a real listening
-    # history (embeddinggemma, does a newly heard artist get 5+ plays in
-    # 90 days?), the theme score was at chance while the profile embedding
-    # clearly found them, so the embedding goes first.
-    # Artists are matched to their facets by name.
+    # that have no stored vector; the profile embedding finds the artists
+    # a listener keeps, the theme centre does not. Artists are matched to
+    # their facets by name.
     theme_blocks: dict = {}
     if theme:
         from src.vector_store.chromadb_wrapper import get_chroma_db, run_chroma
