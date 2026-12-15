@@ -290,7 +290,7 @@ export async function loadIntegrations() {
       const sec = document.createElement(area.folded ? 'details' : 'section');
       sec.className = 'section';
       sec.id = `int-area-${area.key}`;
-      const head = `<h3>${th(area.title)}</h3><span class="section-hint">${th(area.hint)}</span>`;
+      const head = `<h2>${th(area.title)}</h2><span class="section-hint">${th(area.hint)}</span>`;
       sec.innerHTML = `${area.folded ? `<summary class="section-head">${head}</summary>` : `<div class="section-head">${head}</div>`}
         <div class="section-body"></div>`;
       const body = sec.querySelector('.section-body');

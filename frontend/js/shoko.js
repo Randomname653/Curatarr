@@ -56,7 +56,7 @@ export async function loadShokoUnmatched() {
     <div class="panel-item-head"><div class="panel-item-title">${esc(p.series)}<span class="panel-item-meta">${esc(_seasonLabel(p.season))}</span></div></div>
     ${_pinLine(p)}</div>`).join('');
   box.innerHTML = `
-    <div class="section-head"><h3>${th('shoko.without_episode')}</h3><span class="badge muted badge-sm">${r.total_groups || 0}</span>
+    <div class="section-head"><h2>${th('shoko.without_episode')}</h2><span class="badge muted badge-sm">${r.total_groups || 0}</span>
       <span class="section-hint">${th('shoko.without_episode_hint')}</span></div>
     <div class="section-body">
       ${_groups.length ? _groups.map(_row).join('') + more

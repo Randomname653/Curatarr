@@ -1776,6 +1776,7 @@
  "nav.deletions": "Deletions",
  "nav.deletions_running": "Deletion analysis running…",
  "nav.discover": "Discover",
+ "nav.main_aria": "Main",
  "nav.expand_title": "Expand sidebar",
  "nav.history": "History & Taste",
  "nav.install": "Install app",
@@ -3704,6 +3705,7 @@
  "set.int.clear_body_switch": "To stop using {name} and keep the key, switch it off at the top of its block instead.",
  "credits.opensubtitles": "Data sourced from OpenSubtitles.com — not affiliated with or endorsed by OpenSubtitles.",
  "settings.health": "Health",
+ "settings.nav_aria": "Settings sections",
  "set.health.lead": "What needs a hand: a service that refuses its key or does not answer, an update, plays Curatarr cannot place. Each goes by itself once it is solved.",
  "set.health.empty": "Everything runs. Nothing to fix or update.",
  "bell.health_line": {

@@ -117,7 +117,7 @@
 </div>
 
 <!-- APP -->
-<div id="topbar">
+<header id="topbar">
   <button id="sb-hamburger" data-action="toggleMobileSidebar" title="Menu" data-i18n-title="top.menu" aria-label="Open menu" data-i18n-aria-label="top.open_menu">
     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
   </button>
@@ -143,11 +143,11 @@
     <span class="avatar" id="user-avatar">?</span>
     <span id="user-name"></span>
   </button>
-</div>
+</header>
 
 <div id="layout">
   <div id="sb-backdrop" data-action="toggleMobileSidebar" data-args='[false]'></div>
-  <nav id="sidebar">
+  <nav id="sidebar" aria-label="Main" data-i18n-aria-label="nav.main_aria">
    <!-- Grouped by what the owner is doing: discovering, browsing the library,
         curating it (admin), running the system. Entries are links: the hash
         names the view, so views can be bookmarked and Back/Forward work
@@ -254,7 +254,7 @@
     </div>
   </nav>
 
-  <div id="content">
+  <main id="content">
     <!-- Pull-to-refresh indicator (phones): js/mobile.js moves and arms it -->
     <div id="ptr" aria-hidden="true">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 3 21 9 15 9"/></svg>
@@ -463,31 +463,31 @@
       </div>
       <div class="view-body">
         <details class="section" data-on-toggle="curationSection" data-args='["protections","$el"]'>
-          <summary class="section-head"><h3 data-i18n="cur.view.protections">Protected titles</h3>
+          <summary class="section-head"><h2 data-i18n="cur.view.protections">Protected titles</h2>
           </summary>
           <div class="section-body"><p class="section-hint cur-hint" data-i18n="cur.view.protections_hint">Titles Curatarr won't suggest deleting, and why. Lift a protection to have it assessed again on the next scan.</p><div id="protections-content"></div></div>
         </details>
 
         <details class="section" data-on-toggle="curationSection" data-args='["downscale","$el"]'>
-          <summary class="section-head"><h3 data-i18n="cur.view.downscale">Downscale candidates</h3>
+          <summary class="section-head"><h2 data-i18n="cur.view.downscale">Downscale candidates</h2>
           </summary>
           <div class="section-body"><p class="section-hint cur-hint" data-i18n="cur.view.downscale_hint">Kept, but bitrate outliers — reclaim storage without deleting. Click "Done" after transcoding.</p><div id="downscale-content"></div></div>
         </details>
 
         <details class="section" data-on-toggle="curationSection" data-args='["upgrades","$el"]'>
-          <summary class="section-head"><h3 data-i18n="cur.view.upgrades">Upgrade candidates</h3>
+          <summary class="section-head"><h2 data-i18n="cur.view.upgrades">Upgrade candidates</h2>
           </summary>
           <div class="section-body"><p class="section-hint cur-hint" data-i18n="cur.view.upgrades_hint">The inverse of downscale: titles you demonstrably love sitting on weak files (below 1080p or a lean bitrate). Acting on it is your click in the Arr app — nothing is re-grabbed automatically.</p><div id="upgrade-content"></div></div>
         </details>
 
         <details class="section" data-on-toggle="curationSection" data-args='["redundancy","$el"]'>
-          <summary class="section-head"><h3 data-i18n="cur.view.redundancy">Redundant storage</h3>
+          <summary class="section-head"><h2 data-i18n="cur.view.redundancy">Redundant storage</h2>
           </summary>
           <div class="section-body"><p class="section-hint cur-hint" data-i18n="cur.view.redundancy_hint">Duplicate versions of the same title (4K Remux + 1080p) and the same id kept as separate items — the GB you could reclaim without losing anything.</p><div id="redundancy-content"></div></div>
         </details>
 
         <details class="section" data-on-toggle="curationSection" data-args='["principles","$el"]'>
-          <summary class="section-head"><h3 data-i18n="cur.view.principles">Learned principles</h3>
+          <summary class="section-head"><h2 data-i18n="cur.view.principles">Learned principles</h2>
           </summary>
           <div class="section-body"><p class="section-hint cur-hint"><span data-i18n="cur.view.principles_hint1">Rules the curator extracted from your debates.</span> <strong data-i18n="cur.view.shadow">Shadow</strong> <span data-i18n="cur.view.principles_hint2">= captured but not yet applied;</span> <strong data-i18n="cur.view.activate">activate</strong> <span data-i18n="cur.view.principles_hint3">to apply it to deletion checks. contradiction = your call.</span></p><div id="principles-content"></div></div>
         </details>
@@ -539,7 +539,7 @@
           <div id="backfill-panel"></div>
           <div id="enrich-live-section" hidden></div>
           <section class="section">
-            <div class="section-head"><h3 data-i18n="kb.view.enrich_run">Enrichment run</h3><span class="section-hint" data-i18n="kb.view.enrich_run_hint">Maintenance runs this on its own schedule — these are the manual controls.</span></div>
+            <div class="section-head"><h2 data-i18n="kb.view.enrich_run">Enrichment run</h2><span class="section-hint" data-i18n="kb.view.enrich_run_hint">Maintenance runs this on its own schedule — these are the manual controls.</span></div>
             <div class="section-body">
               <div class="row mb-8">
                 <span class="fs-12 t3" data-i18n="kb.view.libraries">Libraries:</span>
@@ -571,13 +571,13 @@
           <!-- Kept apart from the everyday controls: one click here clears the
                metadata cache for whole libraries, so it never sits next to Refresh. -->
           <section class="section">
-            <div class="section-head"><h3><span data-i18n="kb.view.reenrich">Re-enrich everything</span> <span class="badge danger badge-sm" data-i18n="kb.view.destructive">Destructive</span></h3>
+            <div class="section-head"><h2><span data-i18n="kb.view.reenrich">Re-enrich everything</span> <span class="badge danger badge-sm" data-i18n="kb.view.destructive">Destructive</span></h2>
               <span class="section-hint" data-i18n="kb.view.reenrich_hint">Clears cached metadata for the libraries selected above and rebuilds it. Use after changing models.</span>
               <div class="section-actions"><button class="btn btn-danger btn-sm" data-action="startEnrichForce" data-args='["$el"]' data-i18n="kb.view.reenrich_all">Re-enrich all</button></div>
             </div>
           </section>
           <section class="section">
-            <div class="section-head"><h3 data-i18n="kb.view.mapping">Anime ID mapping</h3><span class="section-hint" data-i18n="kb.view.mapping_hint">Links your Sonarr anime to AniList through TVDB and AniDB ids.</span>
+            <div class="section-head"><h2 data-i18n="kb.view.mapping">Anime ID mapping</h2><span class="section-hint" data-i18n="kb.view.mapping_hint">Links your Sonarr anime to AniList through TVDB and AniDB ids.</span>
               <div class="section-actions">
                 <button class="btn btn-secondary btn-sm" data-action="loadMappingStats" data-args='["$el"]' data-i18n="kb.view.check_stats">Check stats</button>
                 <button class="btn btn-secondary btn-sm" data-action="checkMappingCoverage" data-args='["$el"]' data-i18n="kb.view.coverage">Coverage check</button>
@@ -590,7 +590,7 @@
         <!-- Music pipeline: the Spotify import phases (the custodian runs them; manual start + emergency stop here) -->
         <div class="kb-tab" data-kbtab="music" hidden>
           <section class="section">
-            <div class="section-head"><h3><span data-i18n="kb.view.spotify">Spotify import</span> <span class="badge amber badge-sm" id="music-running-badge" hidden data-i18n="kb.view.running">Running</span></h3>
+            <div class="section-head"><h2><span data-i18n="kb.view.spotify">Spotify import</span> <span class="badge amber badge-sm" id="music-running-badge" hidden data-i18n="kb.view.running">Running</span></h2>
               <div class="section-actions">
                 <label class="fs-12 t2 row" for="music-batch-input" title="Most tracks each step handles per run, for Spotify and Last.fm alike. The rest carry over to the next run." data-i18n-title="kb.view.batch_title"><span data-i18n="kb.view.batch">Batch size</span>
                   <input id="music-batch-input" class="w-70 input" type="number" min="50" max="2000" value="300"></label>
@@ -712,7 +712,7 @@
 
         <div id="act-panel-queue" role="tabpanel" aria-labelledby="act-tab-queue">
           <section class="section">
-            <div class="section-head"><h3 data-i18n="act.view.active_tasks">Active tasks</h3><span class="section-hint" id="act-queue-hint" role="status" aria-live="polite" data-i18n="act.view.queue_hint">streamed from the server</span></div>
+            <div class="section-head"><h2 data-i18n="act.view.active_tasks">Active tasks</h2><span class="section-hint" id="act-queue-hint" role="status" aria-live="polite" data-i18n="act.view.queue_hint">streamed from the server</span></div>
             <div class="section-body"><div id="tasks-list"><p class="loading" role="status" aria-live="polite" data-i18n="act.view.connecting">Connecting to task stream…</p></div></div>
           </section>
         </div>
@@ -754,7 +754,7 @@
         <div class="flex gap-24 items-start flex-wrap settings-shell">
 
           <!-- LEFT SUB-NAV -->
-          <nav class="side-col-200 settings-nav">
+          <nav class="side-col-200 settings-nav" aria-label="Settings sections" data-i18n-aria-label="settings.nav_aria">
             <button class="settings-tab active" data-pane="account" data-action="openSettingsPane" data-args='["account","$el"]' data-i18n="settings.account">Account</button>
             <button class="settings-tab" data-pane="notifications" data-action="openSettingsPane" data-args='["notifications","$el"]' data-i18n="settings.notifications">Notifications</button>
             <button class="settings-tab admin-action-row" hidden data-pane="health" data-action="openSettingsPane" data-args='["health","$el"]'><span data-i18n="settings.health">Health</span> <span class="sb-badge" hidden id="health-tab-badge">0</span></button>
@@ -774,7 +774,7 @@
                  plays (services/notifications HEALTH_KINDS). -->
             <section class="settings-pane" data-pane="health" hidden>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="settings.health">Health</h3><span class="section-hint" data-i18n="set.health.lead">What needs a hand: a service that refuses its key or does not answer, an update, plays Curatarr cannot place. Each goes by itself once it is solved.</span></div>
+                <div class="section-head"><h2 data-i18n="settings.health">Health</h2><span class="section-hint" data-i18n="set.health.lead">What needs a hand: a service that refuses its key or does not answer, an update, plays Curatarr cannot place. Each goes by itself once it is solved.</span></div>
                 <div class="section-body"><div id="health-list"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
               </section>
             </section>
@@ -782,14 +782,14 @@
             <!-- Account pane -->
             <section class="settings-pane" data-pane="account">
               <section class="section">
-                <div class="section-head"><h3 id="account-signed-in"></h3></div>
+                <div class="section-head"><h2 id="account-signed-in"></h2></div>
                 <div class="section-body" id="settings-plex-info">
                   <div class="fs-13"><b id="settings-plex-username">—</b> <span id="settings-plex-role" class="fs-12 t3"></span></div>
                   <div class="fs-12 t3 mt-4"><span data-i18n="account.plex_id">Plex ID:</span> <code id="settings-plex-id">—</code></div>
                 </div>
               </section>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="account.curator">Curator</h3><span class="section-hint" data-i18n="account.curator_hint">How the curator talks to you in chat, its openers and its messages. Saves immediately.</span></div>
+                <div class="section-head"><h2 data-i18n="account.curator">Curator</h2><span class="section-hint" data-i18n="account.curator_hint">How the curator talks to you in chat, its openers and its messages. Saves immediately.</span></div>
                 <div class="section-body">
                   <div class="pref-row">
                     <span class="pref-text" id="curator-voice-label"><span data-i18n="account.tone">Tone</span><small data-i18n="account.tone_hint">Sharp is a touch elitist about titles. Every tone is about the work, not you.</small></span>
@@ -803,7 +803,7 @@
                 </div>
               </section>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="account.language_head">Language</h3><span class="section-hint" data-i18n="account.language_hint">The words of Curatarr and every text it writes for you. The curator answers in the language you write in. Saves immediately.</span></div>
+                <div class="section-head"><h2 data-i18n="account.language_head">Language</h2><span class="section-hint" data-i18n="account.language_hint">The words of Curatarr and every text it writes for you. The curator answers in the language you write in. Saves immediately.</span></div>
                 <div class="section-body">
                   <div class="pref-row">
                     <span class="pref-text" id="ui-language-label"><span data-i18n="account.language">Language</span><small id="ui-language-detected"></small></span>
@@ -816,7 +816,7 @@
                 </div>
               </section>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="account.device">This device</h3><span class="section-hint" data-i18n="account.device_hint">Saved in this browser only.</span></div>
+                <div class="section-head"><h2 data-i18n="account.device">This device</h2><span class="section-hint" data-i18n="account.device_hint">Saved in this browser only.</span></div>
                 <div class="section-body">
                   <div class="pref-row">
                     <span class="pref-text" id="haptics-label"><span data-i18n="account.vibration">Vibration</span><small data-i18n="account.vibration_hint">Taps, sends and warnings. Android phones; iPhones don't let web apps vibrate. Off under reduced motion either way.</small></span>
@@ -836,7 +836,7 @@
                 </div>
               </section>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="account.session">Session</h3><span class="section-hint" data-i18n="account.session_hint">Ends your session on every device.</span>
+                <div class="section-head"><h2 data-i18n="account.session">Session</h2><span class="section-hint" data-i18n="account.session_hint">Ends your session on every device.</span>
                   <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="logout" data-i18n="account.sign_out_everywhere">Sign out everywhere</button></div></div>
               </section>
             </section>
@@ -844,7 +844,7 @@
             <!-- Notifications pane -->
             <section class="settings-pane" data-pane="notifications" hidden>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="settings.notifications">Notifications</h3><span class="section-hint" data-i18n="set.view.notif_hint">Choose what the curator may tell you about unprompted. Each fires at most once every few days. Changes save immediately.</span></div>
+                <div class="section-head"><h2 data-i18n="settings.notifications">Notifications</h2><span class="section-hint" data-i18n="set.view.notif_hint">Choose what the curator may tell you about unprompted. Each fires at most once every few days. Changes save immediately.</span></div>
                 <div class="section-body"><div id="notif-prefs"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
               </section>
             </section>
@@ -852,24 +852,24 @@
             <!-- Maintenance pane (admin only): one section per action, its status under it -->
             <section class="settings-pane" data-pane="maintenance" hidden>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="set.view.nodes">Compute nodes</h3><span class="section-hint" data-i18n="set.view.nodes_hint">This server and the node that lends its card. Name the node as you like; work for its card moves here while it is busy or away.</span>
+                <div class="section-head"><h2 data-i18n="set.view.nodes">Compute nodes</h2><span class="section-hint" data-i18n="set.view.nodes_hint">This server and the node that lends its card. Name the node as you like; work for its card moves here while it is busy or away.</span>
                   <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="loadNodes" data-i18n="set.view.check_again">Refresh</button></div></div>
                 <div class="section-body"><div id="maint-nodes"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
               </section>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="set.view.deps">Dependencies</h3><span class="section-hint" data-i18n="set.view.deps_hint">Pinned requirements versus the interpreter that runs this server. The launchers install; the server only reports.</span>
+                <div class="section-head"><h2 data-i18n="set.view.deps">Dependencies</h2><span class="section-hint" data-i18n="set.view.deps_hint">Pinned requirements versus the interpreter that runs this server. The launchers install; the server only reports.</span>
                   <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="loadDepsStatus" data-args='["$el"]' data-i18n="set.view.check_again">Refresh</button></div></div>
                 <div class="section-body"><div id="maint-deps"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
               </section>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="set.view.models">Model updates</h3><span class="section-hint" data-i18n="set.view.models_hint">Each model runs the weights it was installed with. When the registry has new ones, test old against new on your own titles and decide.</span>
+                <div class="section-head"><h2 data-i18n="set.view.models">Model updates</h2><span class="section-hint" data-i18n="set.view.models_hint">Each model runs the weights it was installed with. When the registry has new ones, test old against new on your own titles and decide.</span>
                   <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="loadModelUpdates" data-args='["$el", true]' data-i18n="set.view.check_now">Check for updates</button></div></div>
                 <div class="section-body"><div id="maint-models"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
               </section>
               <!-- Sync now / Force sync / Recompute taste live in History & Taste
                    (Sync now + More): this section repeated them. -->
               <section class="section" id="maint-reattribute">
-                <div class="section-head"><h3 data-i18n="set.view.reattribute">Re-attribute history</h3>
+                <div class="section-head"><h2 data-i18n="set.view.reattribute">Re-attribute history</h2>
                   <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="reattributeHistory" data-args='["$el"]' data-i18n="set.view.reattribute_run">Run re-attribution</button></div></div>
                 <div class="section-body">
                   <p class="lh-15 fs-12 t3">
@@ -880,12 +880,12 @@
                 </div>
               </section>
               <section class="section">
-                <div class="section-head"><h3><span data-i18n="set.view.stop_server">Stop server</span> <span class="badge danger badge-sm" data-i18n="set.view.stops_curatarr">Stops Curatarr</span></h3>
+                <div class="section-head"><h2><span data-i18n="set.view.stop_server">Stop server</span> <span class="badge danger badge-sm" data-i18n="set.view.stops_curatarr">Stops Curatarr</span></h2>
                   <div class="section-actions"><button class="btn btn-danger btn-sm" data-action="shutdownServer" data-i18n="set.view.stop_server">Stop server</button></div></div>
                 <div class="section-body"><p class="lh-15 fs-12 t3" data-i18n="set.view.stop_hint">Stops Curatarr gracefully: running jobs finish their current step first. Start it again on the server to come back.</p></div>
               </section>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="set.view.hide_orphans">Hide history for removed media</h3>
+                <div class="section-head"><h2 data-i18n="set.view.hide_orphans">Hide history for removed media</h2>
                   <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="cleanupOrphans" data-args='["$el"]' data-i18n="set.view.hide_orphans_btn">Hide history</button></div></div>
                 <div class="section-body">
                   <p class="lh-15 fs-12 t3" data-i18n="set.view.hide_orphans_hint">Hides watch history for titles that are no longer in any library of your media server from history, taste and recommendations. The plays are kept for your Wrap-Up, and come back if the title returns. Spotify history is never hidden. Nothing is hidden if a library can't be read.</p>
@@ -903,11 +903,11 @@
                 <span class="fs-12 t3" data-i18n="set.view.enrich_in_kb">Enrichment progress lives in the Knowledge Base.</span>
               </div>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="set.view.mapping">Category mapping</h3><span class="section-hint" data-i18n="set.view.mapping_hint">Assign each Plex library to a media category.</span></div>
+                <div class="section-head"><h2 data-i18n="set.view.mapping">Category mapping</h2><span class="section-hint" data-i18n="set.view.mapping_hint">Assign each Plex library to a media category.</span></div>
                 <div class="section-body"><div id="lib-config-content"><p class="loading" role="status" aria-live="polite" data-i18n="common.loading">Loading…</p></div></div>
               </section>
               <section class="section">
-                <div class="section-head"><h3 data-i18n="set.view.orphans">History from removed libraries</h3><span class="section-hint" data-i18n="set.view.orphans_hint">Watch history from Plex libraries that are no longer mapped, so it is missing from your taste profile.</span>
+                <div class="section-head"><h2 data-i18n="set.view.orphans">History from removed libraries</h2><span class="section-hint" data-i18n="set.view.orphans_hint">Watch history from Plex libraries that are no longer mapped, so it is missing from your taste profile.</span>
                   <div class="section-actions"><button class="btn btn-secondary btn-sm" data-action="checkOrphans" data-args='["$el"]' data-i18n="set.view.find_history">Find history</button></div></div>
                 <div class="section-body"><div id="orphan-content"></div></div>
               </section>
@@ -947,7 +947,7 @@
               <div class="toolbar"><button class="btn btn-secondary" data-action="loadUsers" data-args='[true]' data-i18n="history.refresh">Refresh</button><span class="fs-12 t3" data-i18n="set.view.users_hint">Disabling a user keeps their watch history for later re-attribution.</span></div>
               <div class="user-list-target" id="user-list-settings"></div>
               <section class="section mt-12">
-                <div class="section-head"><h3 data-i18n="set.view.spotify">Spotify history import</h3><span class="section-hint" data-i18n="set.view.spotify_hint">Drop an extended streaming history (the JSON files or the whole zip), pick whose listening it is, and import. Importing the same files twice adds nothing.</span></div>
+                <div class="section-head"><h2 data-i18n="set.view.spotify">Spotify history import</h2><span class="section-hint" data-i18n="set.view.spotify_hint">Drop an extended streaming history (the JSON files or the whole zip), pick whose listening it is, and import. Importing the same files twice adds nothing.</span></div>
                 <div class="section-body">
                   <div id="adm-sp-zone"></div>
                   <div class="row mt-12">
@@ -958,7 +958,7 @@
                 </div>
               </section>
               <section class="section mt-12">
-                <div class="section-head"><h3 data-i18n="set.view.netflix">Netflix history import</h3><span class="section-hint" data-i18n="set.view.netflix_hint">A household member's Netflix viewing counts like their Plex viewing. Drop the data export (or a profile's CSV), attach each profile to a member, and import. Importing the same files twice adds nothing.</span></div>
+                <div class="section-head"><h2 data-i18n="set.view.netflix">Netflix history import</h2><span class="section-hint" data-i18n="set.view.netflix_hint">A household member's Netflix viewing counts like their Plex viewing. Drop the data export (or a profile's CSV), attach each profile to a member, and import. Importing the same files twice adds nothing.</span></div>
                 <div class="section-body">
                   <div id="adm-nf-zone"></div>
                 </div>
@@ -970,7 +970,7 @@
       </div>
     </div>
 
-  </div>
+  </main>
 </div>
 
 <!-- MOBILE TAB BAR (≤768px): the thumb-reach shortcuts to the everyday views,

@@ -413,7 +413,7 @@ function metadataStepHtml() {
                  fields: [{id: 's-fanart', field: 'fanart_api_key', label: th('setup.api_key_of', {service: 'fanart.tv'}), ph: th('setup.v2.key_ph')}]})}
     </div>
     <details class="section mt-20" id="wiz-services">
-      <summary class="section-head"><h3>${th('ext.heading')}</h3></summary>
+      <summary class="section-head"><h2>${th('ext.heading')}</h2></summary>
       <p class="fs-12 t2 mt-8">${th('ext.lead')}</p>
       <div id="wiz-services-list" class="mt-8"></div>
     </details>`;

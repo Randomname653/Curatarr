@@ -31,7 +31,7 @@ export function renderArrCard(svc, info) {
     : `<span class="badge muted badge-sm">${th('libset.not_tested')}</span>`;
   const port = svc === 'sonarr' ? '8989' : svc === 'radarr' ? '7878' : '8686';
   card.innerHTML = `
-    <div class="section-head"><h3>${esc(ARR_LABELS[svc])} ${state}</h3></div>
+    <div class="section-head"><h2>${esc(ARR_LABELS[svc])} ${state}</h2></div>
     <div class="section-body">
       ${svc === 'lidarr' ? `<p class="fs-12 t3 mb-12">${th('libset.lidarr_optional')}</p>` : ''}
       <div id="arr-form-${svc}" class="grid-form-120 fs-12 mb-12">

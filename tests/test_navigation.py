@@ -44,7 +44,7 @@ def parse(html):
 
 
 def sidebar_html(m):
-    return m[m.index('<nav id="sidebar">'):m.index('</nav>', m.index('<nav id="sidebar">'))]
+    return m[m.index('<nav id="sidebar"'):m.index('</nav>', m.index('<nav id="sidebar"'))]
 
 
 def test_sidebar_entries_are_links_to_existing_views():

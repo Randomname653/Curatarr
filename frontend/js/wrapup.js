@@ -809,6 +809,6 @@ function _armCounters(root) {
 
 function _ledgerSlot(f) {
   if (!f.curatarr?.ledger || !state.currentUser?.is_admin) return '';
-  return `<details class="section wu-ledger"><summary class="section-head"><h3>${th('wrapup.ledger')}</h3>
+  return `<details class="section wu-ledger"><summary class="section-head"><h2>${th('wrapup.ledger')}</h2>
     <span class="section-hint">${th('wrapup.ledger_hint')}</span></summary><div id="wu-ledger" class="section-body"></div></details>`;
 }

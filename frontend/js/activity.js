@@ -607,7 +607,7 @@ function _renderScheduled(d) {
   // a group's name by its area id (the server's label where the id is new)
   const groupLabel = g => (_AREAS.includes(g.area) ? t(`activity.group.${g.area}`) : g.label);
   el.innerHTML = head + d.groups.map(g => `<section class="section">
-      <div class="section-head"><h3>${esc(groupLabel(g))} <span class="badge muted badge-sm">${g.jobs.length}</span></h3></div>
+      <div class="section-head"><h2>${esc(groupLabel(g))} <span class="badge muted badge-sm">${g.jobs.length}</span></h2></div>
       <div class="section-body"><div class="tbl-wrap"><table class="tbl tbl-cards act-sched"><thead><tr><th>${th('activity.col.task')}</th><th>${th('activity.col.interval')}</th><th>${th('activity.col.last_run')}</th><th>${th('activity.col.last_duration')}</th><th>${th('activity.col.last_result')}</th><th>${th('activity.col.next_run')}</th><th class="t-right"><span class="sr-only">${th('activity.col.actions')}</span></th></tr></thead>
       <tbody>${g.jobs.map(_schedRowHtml).join('')}</tbody></table></div></div></section>`).join('');
 }
@@ -771,7 +771,7 @@ export function updateEnrichLiveSection(tasks) {
   const cats = active.map(x => x.category).join('\u0001');
   if (el.dataset.cats !== cats) {            // a category started or finished: one rebuild
     el.innerHTML = `<section class="section">
-    <div class="section-head"><h3>${th('activity.enrich_running')} <span class="badge amber badge-sm">${th('activity.categories', {n: active.length})}</span></h3><span class="section-hint">${th('activity.enrich_parallel')}</span></div>
+    <div class="section-head"><h2>${th('activity.enrich_running')} <span class="badge amber badge-sm">${th('activity.categories', {n: active.length})}</span></h2><span class="section-hint">${th('activity.enrich_parallel')}</span></div>
     <div class="section-body">${active.map(_enrichRowHtml).join('')}</div></section>`;
     el.dataset.cats = cats;
     return;

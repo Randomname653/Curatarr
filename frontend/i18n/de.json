@@ -1776,6 +1776,7 @@
  "nav.deletions": "Löschvorschläge",
  "nav.deletions_running": "Löschanalyse läuft…",
  "nav.discover": "Entdecken",
+ "nav.main_aria": "Hauptnavigation",
  "nav.expand_title": "Seitenleiste ausklappen",
  "nav.history": "Verlauf & Geschmack",
  "nav.install": "App installieren",
@@ -3704,6 +3705,7 @@
  "set.int.clear_body_switch": "Um {name} nicht mehr zu nutzen und den Key zu behalten, schalte es stattdessen oben in seinem Block aus.",
  "credits.opensubtitles": "Daten von OpenSubtitles.com — nicht mit OpenSubtitles verbunden und nicht von OpenSubtitles unterstützt.",
  "settings.health": "Systemzustand",
+ "settings.nav_aria": "Einstellungsbereiche",
  "set.health.lead": "Was eine Hand braucht: ein Dienst, der seinen Key ablehnt oder nicht antwortet, ein Update, Wiedergaben, die Curatarr nicht zuordnen kann. Jeder Eintrag geht von selbst, sobald er gelöst ist.",
  "set.health.empty": "Alles läuft. Nichts zu beheben oder zu aktualisieren.",
  "bell.health_line": {
