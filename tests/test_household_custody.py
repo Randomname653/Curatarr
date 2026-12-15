@@ -178,13 +178,10 @@ eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-
 check("the deletion loop floors any household_claim CUT at STAGNANT",
       'if v == "CUT" and _claim:' in eng and '"verdict": "STAGNANT"' in eng)
 
-# ── principle capture: owner only ───────────────────────────────────────────
+# Principle capture is owner-only: tests/test_memory_extraction.py runs it
+# for an owner and a member thread.
 em_src = "\n".join((ROOT / f"src/services/{f}.py").read_text(encoding="utf-8")
                    for f in ("episodic_memory", "memory_extraction", "protection_intent"))
-_cap = em_src[em_src.index('(thread_id or "").startswith("deletion_proposal:")'):
-              em_src.index("capture_principles_from_thread(user_id")]
-check("principle capture from deletion debates is gated on the owner",
-      "await run_read(is_admin_user, user_id)" in _cap)
 from src.services.i18n import t  # noqa: E402
 _msg = em_src[em_src.index("if protected_titles:"):]
 check("a member's keep is announced as 'protected for you', the owner deciding",
