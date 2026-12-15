@@ -144,6 +144,7 @@ Condensed release history, newest first.
   greps (#96).
 - Fixed: music recommendations rank by your listening taste first again; the theme match only orders
   artists Curatarr has no profile vector for (#97).
+- Discussion dialogue evidence is tested on the running code instead of by source greps (#98).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
