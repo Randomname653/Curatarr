@@ -111,6 +111,7 @@ gate = {"start": 0, "done": 0, "evicted": []}
 
 async def _curator_start(owner="", **kw):
     gate["start"] += 1
+    warmup.append(("gate",))
     return _Lane()
 
 
@@ -142,6 +143,8 @@ llp.resolve_pitcher_model = _pitcher
 vc.bake_digest = _digest
 # The order of reception warm-ups and verdicts, as ("reception"/"judge", title).
 order: list = []
+# Dialogue-metric top-ups and the curator's GPU gate, in the order they happen.
+warmup: list = []
 
 
 async def _record_reception(title, category, **ids):
@@ -152,7 +155,14 @@ async def _record_reception(title, category, **ids):
 me.topup_significance = _no_topup
 reception.topup_reception = _record_reception
 wikidata.topup_wikidata = _no_topup
-subs.topup_subtitle_metrics = _no_topup
+
+
+async def _record_subtitles(title, category, **ids):
+    warmup.append(("subtitles", title, category, ids.get("tmdb_id"), ids.get("tvdb_id")))
+    return False
+
+
+subs.topup_subtitle_metrics = _record_subtitles
 transcript_calls: list = []
 
 
@@ -327,6 +337,7 @@ def item(title, cat, n, vec=FAR, size_mb=4000, **extra):
 def run(items, cat, monitor_task=None):
     judged_titles.clear()
     order.clear()
+    warmup.clear()
     monologues.clear()
     considered.clear()
     out = asyncio.run(eng.generate_deletion_proposals(1, items, category=cat,
@@ -424,6 +435,18 @@ check("reception is warmed for every judged title, BEFORE the first verdict",
 check("...with the title's category and ids",
       all(e[2] == "movie" and e[3] == MOVIES_BY_TITLE[e[1]]["tmdb_id"]
           for e in order if e[0] == "reception"), order)
+# The fetch is network I/O and build_evidence runs while the curator holds the
+# GPU, so the dialogue metrics are topped up in the warm-up, before the gate.
+_sub_warmed = [e[1] for e in warmup if e[0] == "subtitles"]
+_first_gate = warmup.index(("gate",))
+check("dialogue metrics are topped up for every judged title, BEFORE the GPU gate",
+      set(judged_titles) <= set(_sub_warmed)
+      and all(e[0] == "subtitles" for e in warmup[:_first_gate])
+      and all(e[0] == "gate" for e in warmup[_first_gate:]), warmup)
+check("...in the same warm-up slice as reception, with the title's category and ids",
+      sorted(_sub_warmed) == sorted(_warmed)
+      and all(e[2] == "movie" and e[3] == MOVIES_BY_TITLE[e[1]]["tmdb_id"] and e[4] is None
+              for e in warmup if e[0] == "subtitles"), warmup)
 check("the run never fetches a subtitle transcript (the Level-2 read is the discussion's)",
       transcript_calls == [], transcript_calls)
 check("CUT and STAGNANT verdicts become the run's proposals, in judge order",
