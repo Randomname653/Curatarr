@@ -277,6 +277,8 @@ def _proposal_dict(p: DeletionProposal) -> dict:
         # an "added Xd ago" badge per row.
         "latest_activity_at": p.latest_activity_at.isoformat() if p.latest_activity_at else None,
         "score_factors": _load_score_factors(p.score_factors),
+        # a re-evaluation already ran: the button asks before another
+        "scanned_at": p.scanned_at.isoformat() if getattr(p, "scanned_at", None) else None,
     }
 
 

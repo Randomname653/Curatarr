@@ -9,7 +9,7 @@ import { skeletonHtml, EL, EVENT, SVG_CHECK, SVG_TRASH, SVG_WARN, haptic, _errHt
 import { state } from './state.js';
 import { openMatchPicker } from './picker.js';
 import { api } from './api.js';
-import { _busyStreaming, enterThread, proposalOpener, sendMessage } from './chat.js';
+import { _busyStreaming, enterThread, onDiscussDeletion, proposalOpener, sendMessage } from './chat.js';
 import { tabToHash } from './nav.js';
 import { t, th, word } from './i18n.js';
 
@@ -214,7 +214,7 @@ function _delCardHtml(p) {
         : `<span class="badge muted badge-sm">${esc(tag.label)}</span>`).join('');
       const placeholder = t(p.service==='lidarr' ? 'del.note_ph.lidarr' : p.service==='radarr' ? 'del.note_ph.radarr' : 'del.note_ph.other');
       const limbo = p.status === 'limbo';
-      const ctx = `data-pid="${p.id}" data-title="${escAttr(p.title)}" data-pitch="${escAttr(word(p.pitch||p.reason||''))}" data-category="${escAttr(p.category||'')}" data-poster="${escAttr(p.poster_url||'')}" data-stagnant="${p.stagnant ? 1 : 0}"`;
+      const ctx = `data-pid="${p.id}" data-title="${escAttr(p.title)}" data-pitch="${escAttr(word(p.pitch||p.reason||''))}" data-category="${escAttr(p.category||'')}" data-poster="${escAttr(p.poster_url||'')}" data-stagnant="${p.stagnant ? 1 : 0}" data-scanned="${escAttr(p.scanned_at || '')}"`;
       return `
       <div class="card mb-12${p.stagnant ? ' is-stagnant' : ''}" data-del-id="${p.id}" data-title="${escAttr(p.title)}" data-service="${escAttr(p.service || '')}">
         <div class="poster-card">
@@ -1003,6 +1003,24 @@ export async function onReevaluateDeletion(btn) {
   const pitch    = btn.dataset.pitch    || '';
   const category = btn.dataset.category || '';
   const poster   = btn.dataset.poster   || '';
+
+  // Already challenged: say so and let the owner choose. "Show the answer"
+  // opens the discussion, where the last answer stands; only "Challenge
+  // again" spends another scan.
+  if (btn.dataset.scanned) {
+    const res = await confirmDialog({
+      title: t('del.challenged_title'),
+      body: t('del.challenged_body', {when: _fmtAbs(btn.dataset.scanned + 'Z')}),
+      confirmLabel: t('del.challenge_again'), cancelLabel: t('del.challenged_show'),
+    });
+    if (!res.ok) { onDiscussDeletion(btn); return; }
+  }
+  // the card is not re-rendered before the next visit: remember it here too
+  // (the server's naive UTC form)
+  const cached = (state._delProposalsAll || []).find(x => x.id === pid);
+  const now = new Date().toISOString().replace('Z', '');
+  if (cached) cached.scanned_at = now;
+  btn.dataset.scanned = now;
 
   // 1. Same context priming as the Discuss button, plus a one-shot
   //    ``reevaluate`` flag. ``sendMessage`` snapshots the context into

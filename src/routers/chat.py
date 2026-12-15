@@ -1078,6 +1078,17 @@ def _persist_turn(user_id: int, thread_id: str, user_text: str, reply: str,
         db2.commit()
 
 
+def _mark_scanned(user_id: int, proposal_id: int) -> None:
+    """Stamp the owner's proposal with the time its re-evaluation finished."""
+    from src.database.connection import get_db_session
+    from src.database.models import DeletionProposal
+    with get_db_session() as db:
+        db.query(DeletionProposal).filter(
+            DeletionProposal.id == proposal_id, DeletionProposal.user_id == user_id,
+        ).update({"scanned_at": datetime.utcnow()}, synchronize_session=False)
+        db.commit()
+
+
 def _schedule_post_turn(user_id: int, thread_id: str, user_text: str, reply: str,
                         domain: str | None) -> None:
     """Fire the post-chat background work for a persisted turn. Each step
@@ -1724,6 +1735,12 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     # the id, before the stream: no ORM attribute is touched after this.
     _owner = bool(user.is_admin)
     _uid = user.id
+    # A re-evaluation scan of a deletion proposal: its time goes on the
+    # proposal once the answer is saved (the button asks before another).
+    _dctx = message.discuss_context
+    _scan_pid = (_dctx.proposal_id if _dctx is not None and getattr(_dctx, "reevaluate", False)
+                 and (_dctx.kind or getattr(_dctx, "type", None) or _dctx.action) in ("deletion_proposal", "deletion")
+                 else None)
     _user_at = datetime.utcnow()
 
     # 5. Stream from Ollama
@@ -2071,6 +2088,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                     from src.database.runner import run_write
                     await run_write(_persist_turn, _uid, thread_id, message.message,
                                     reply, _user_at)
+                    if _scan_pid:
+                        await run_write(_mark_scanned, _uid, _scan_pid)
                 except Exception:
                     logger.exception("[chat] turn not persisted (thread=%s)", thread_id)
                     yield f"data: {json.dumps({'warning': _say('chat.warn.not_saved'), 'severity': 'moderate'})}\n\n"

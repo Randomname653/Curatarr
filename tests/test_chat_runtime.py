@@ -788,6 +788,30 @@ def test_waiting_for_ollamas_headers_keeps_the_stream_alive():
         assert _tokens(frames) == "Hello there"
 
 
+def test_a_finished_challenge_stamps_its_proposal_and_nothing_else_does():
+    import src.routers.chat as chat
+    from src.schemas.chat import DiscussContext
+    stamps = []
+    saved = chat._mark_scanned
+    chat._mark_scanned = lambda uid, pid: stamps.append((uid, pid))
+
+    def turn(rig, **kw):
+        async def run():
+            resp = await rig.start("look again", admin=True,
+                                   ctx=DiscussContext(kind="deletion_proposal", proposal_id=77, **kw))
+            return [f async for f in resp.body_iterator]
+        return asyncio.run(run())
+    try:
+        with _stream_rig(_OK) as rig:
+            turn(rig, reevaluate=True)
+            turn(rig)
+        with _stream_rig(_OK, status=500) as rig:
+            turn(rig, reevaluate=True)
+    finally:
+        chat._mark_scanned = saved
+    assert stamps == [(_UID, 77)], stamps
+
+
 def test_a_disconnect_while_ollama_has_not_answered_releases_everything():
     with _stream_rig(_OK, header_delay=5.0, heartbeat=0.05) as rig:
         _cancel_after(rig, lambda f: f == ": keepalive\n\n")
