@@ -231,7 +231,9 @@ def test_line_always_carries_its_caveat():
 # -- the wiring: where the numbers go, and what the law says about them ------
 # These are source-level guards, in the style of tests/test_evidence_guards.py:
 # the value of the metric depends entirely on the sentence that travels with
-# it, so a refactor must not be able to separate them silently.
+# it, so a refactor must not be able to separate them silently. The judge's
+# side (the evidence section, the law, the monologue strip) runs for real in
+# tests/test_dialogue_evidence.py.
 
 _SRC = Path(__file__).resolve().parents[1] / "src"
 _PILLARS = (_SRC / "services" / "pillars.py").read_text(encoding="utf-8")
@@ -242,31 +244,6 @@ def _chat_and_discuss() -> str:
     # the discussion context builder lives in services/chat_discuss
     return "\n".join((_SRC / rel).read_text(encoding="utf-8")
                      for rel in ("routers/chat.py", "services/chat_discuss.py"))
-
-
-def test_evidence_block_asks_for_the_dialogue_line():
-    assert "from src.services.subtitle_signals import subtitle_facts" in _PILLARS
-    # The facts are assembled as budget sections (prompt_budget.fit); the
-    # dialogue line is one of them — the first to go on a short window, as
-    # the weakest evidence the judge gets.
-    assert "dialogue_line" in _PILLARS and 'Section("dialogue", dialogue_line' in _PILLARS
-    assert '"dialogue_signal": False' in _PILLARS
-
-
-def test_law_forbids_reading_sparse_dialogue_as_a_defect():
-    # One edit to _PILLARS_BODY reaches the judge and the discussion alike,
-    # since both interpolate it — so this single check covers both surfaces.
-    assert "Sparse dialogue is not thin writing" in _PILLARS
-    assert "never a defect" in _PILLARS.lower() or "NEVER a defect" in _PILLARS
-    assert "condensed by design" in _PILLARS
-
-
-def test_dialogue_line_survives_the_monologue_strip():
-    # _lean_facts removes OWNER TASTE / TECH / OWNER SIGNAL before the prose
-    # pass. DIALOGUE is execution evidence the pitch may legitimately cite —
-    # it must NOT join that list.
-    strip_block = _PILLARS.split("def _lean_facts")[1][:600]
-    assert "DIALOGUE" not in strip_block
 
 
 def test_metrics_are_fetched_outside_the_gpu_gate():
