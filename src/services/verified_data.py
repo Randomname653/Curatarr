@@ -270,7 +270,9 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
             return
         if isinstance(val, list):
             val = ", ".join(str(v) for v in val if v)
-        val = scrub_untrusted(val)
+        # One field per line: a line break in a value would let the value
+        # write a field of its own (scan_verdict reads score lines by label).
+        val = " ".join(scrub_untrusted(val).split())
         if not val:
             return
         if cap and len(val) > cap:

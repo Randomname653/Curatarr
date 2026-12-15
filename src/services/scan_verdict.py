@@ -51,7 +51,17 @@ Copy, never paraphrase. When the FACTS hold no such line, write none."""
 
 _NONE = {"", "none", "n/a", "null", "-"}
 _NEGATED = re.compile(r"\bnot watched\b|\bnone have\b|\bno other\b|\bnever\b", re.I)
-_SCORE = re.compile(r"(?:IMDb|Rating):\s*([0-9]+(?:\.[0-9]+)?)/10\s*\(([0-9][0-9,]*)\s*votes\)")
+# Only a line that starts with the label is a score line: the same words
+# inside a note or a bio are third-party text, not the rating on record.
+_SCORE = re.compile(r"^[ \t]*(?:IMDb|Rating):\s*([0-9]+(?:\.[0-9]+)?)/10\s*\(([0-9][0-9,]*)\s*votes\)",
+                    re.M)
+# Fenced prose (a Wikipedia fallback, an arr overview) is quoted whole, line
+# breaks and all, so it can hold a line that looks like ours. The metadata
+# fence is one field per line (verified_data.format_verified_block). Third-
+# party text cannot write a marker (scrub_untrusted), and a fence cut short
+# by the prompt budget runs to the end.
+_PROSE_FENCE = re.compile(r"<<<UNTRUSTED_SOURCE:(?!metadata>>>)[^<>\n]*>>>.*?"
+                          r"(?:<<<END_UNTRUSTED_SOURCE>>>|\Z)", re.S)
 _WS = re.compile(r"\s+")
 
 # Two tiers per keep signal. Strong acclaim: a win, an Oscar nomination, a
@@ -77,9 +87,15 @@ def acclaim_strong(line: str) -> bool:
     return bool((rt and int(rt.group(1)) >= STRONG_RT) or (mc and int(mc.group(1)) >= STRONG_MC))
 
 
+def _own_lines(facts: str) -> str:
+    """The facts without fenced prose: what code may read a score or an
+    acclaim line from."""
+    return _PROSE_FENCE.sub("", facts or "")
+
+
 def facts_acclaim(facts: str) -> str:
     """The first acclaim line of the facts that is strong on its own, or ""."""
-    for m in _ACCLAIM_LINE.finditer(facts or ""):
+    for m in _ACCLAIM_LINE.finditer(_own_lines(facts)):
         if acclaim_strong(m.group(0)):
             return m.group(0).strip()
     return ""
@@ -105,13 +121,13 @@ def quoted(line: str, facts: str) -> str:
 def score_band(facts: str) -> tuple[str, str]:
     """("strong" | "weak" | "", the line) from the first IMDb / rating line
     with a vote count. Too few votes, or none, is no band."""
-    for m in _SCORE.finditer(facts or ""):
+    for m in _SCORE.finditer(_own_lines(facts)):
         score, votes = float(m.group(1)), int(m.group(2).replace(",", ""))
         if score >= STRONG_SCORE and votes >= STRONG_VOTES:
-            return "strong", m.group(0)
+            return "strong", m.group(0).strip()
         if score <= WEAK_SCORE and votes >= WEAK_VOTES:
-            return "weak", m.group(0)
-        return "", m.group(0)
+            return "weak", m.group(0).strip()
+        return "", m.group(0).strip()
     return "", ""
 
 
