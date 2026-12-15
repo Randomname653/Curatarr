@@ -49,7 +49,7 @@ export function _renderReclassify(res) {
     // One .section per group, like every other view: heading + count, the
     // group's own "Select all" at the right, the cards in its body.
     const all = mode === 'fix' ? `<div class="section-actions"><label class="chip"><input type="checkbox" ${actOn('change', 'rcToggleSection', EL)}> ${th('recl.select_all')}</label></div>` : '';
-    html += `<section class="section"><div class="section-head"><h3>${label}<span class="badge muted badge-sm">${items.length}</span></h3>${all}</div><div class="section-body"><div class="grid-cards">`;
+    html += `<section class="section"><div class="section-head"><h2>${label}<span class="badge muted badge-sm">${items.length}</span></h2>${all}</div><div class="section-body"><div class="grid-cards">`;
     for (const it of items) html += reclassifyCard(it, mode);
     html += '</div></div></section>';
   }

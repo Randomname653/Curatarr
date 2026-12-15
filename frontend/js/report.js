@@ -70,7 +70,7 @@ export function _renderReport(d) {
     </div>` : '';
 
   const section = (title, hint, body, actions) => `<section class="section">
-    <div class="section-head"><h3>${title}</h3>${hint ? `<span class="section-hint">${hint}</span>` : ''}${actions ? `<div class="section-actions">${actions}</div>` : ''}</div>
+    <div class="section-head"><h2>${title}</h2>${hint ? `<span class="section-hint">${hint}</span>` : ''}${actions ? `<div class="section-actions">${actions}</div>` : ''}</div>
     <div class="section-body">${body}</div></section>`;
 
   const stubborn = (d.stubbornness || []).length

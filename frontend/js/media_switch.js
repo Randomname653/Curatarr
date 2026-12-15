@@ -48,11 +48,11 @@ function _render() {
   stopJellyfinConnect();
   shell.innerHTML = `
     <section class="section">
-      <div class="section-head"><h3>${th('mswitch.runs_on', {server: LABEL[s.active]})}</h3><span class="section-hint">${th('mswitch.runs_on_hint', {server: LABEL[s.active]})}</span></div>
+      <div class="section-head"><h2>${th('mswitch.runs_on', {server: LABEL[s.active]})}</h2><span class="section-hint">${th('mswitch.runs_on_hint', {server: LABEL[s.active]})}</span></div>
       <div class="section-body">${_connectionsHtml(s)}</div>
     </section>
     <section class="section">
-      <div class="section-head"><h3>${th('mswitch.move_to', {server: LABEL[target]})}</h3><span class="section-hint">${th('mswitch.move_hint')}</span></div>
+      <div class="section-head"><h2>${th('mswitch.move_to', {server: LABEL[target]})}</h2><span class="section-hint">${th('mswitch.move_hint')}</span></div>
       <div class="section-body" id="ms-move">${_moveHtml(s, target)}</div>
     </section>
     ${s.undo && !['checking', 'switching'].includes(s.phase) ? `<details class="section">

@@ -188,7 +188,7 @@ export function _renderKbOverview(o, running, lastRun, statusErr = null) {
 
   document.getElementById('enrich-overview').innerHTML = `
     <section class="section">
-      <div class="section-head"><h3>${th('kb.coverage')}</h3>
+      <div class="section-head"><h2>${th('kb.coverage')}</h2>
         <span class="section-hint">${th('kb.coverage_hint')}</span>
         <div class="section-actions">
           ${running ? `<span class="badge amber badge-sm">${th('kb.enrichment_running')} <span id="enrich-pct-live"></span></span>` : ''}
@@ -203,11 +203,11 @@ export function _renderKbOverview(o, running, lastRun, statusErr = null) {
     </section>
     <div class="kb-pair">
       <section class="section">
-        <div class="section-head"><h3>${th('kb.wh_tracking')}</h3><span class="section-hint" title="${th('kb.wh_title')}">${th('kb.wh_hint')}</span></div>
+        <div class="section-head"><h2>${th('kb.wh_tracking')}</h2><span class="section-hint" title="${th('kb.wh_title')}">${th('kb.wh_hint')}</span></div>
         <div class="section-body"><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>${th('kb.col_category')}</th><th class="t-right">${th('kb.col_tracking')}</th><th class="t-right" title="${th('kb.col_enriched_title')}">${th('kb.col_enriched')}</th><th class="t-right" title="${th('kb.col_not_found_title')}">${th('kb.chip.not_found')}</th></tr></thead><tbody>${whRows}</tbody></table></div></div>
       </section>
       <section class="section">
-        <div class="section-head"><h3>${th('kb.storage')}</h3><span class="section-hint">${th('kb.in_all', {size: mb(st.total_mb)})}</span>
+        <div class="section-head"><h2>${th('kb.storage')}</h2><span class="section-hint">${th('kb.in_all', {size: mb(st.total_mb)})}</span>
           <div class="section-actions"><button type="button" class="btn btn-secondary btn-sm" ${act('loadCacheInventory', EL)} title="${th('kb.cache_inventory_title')}">${th('kb.cache_inventory')}</button></div></div>
         <div class="section-body"><div class="kb-store">${store}</div><div id="cache-inventory"></div></div>
       </section>
@@ -224,7 +224,7 @@ export function _renderKbOverview(o, running, lastRun, statusErr = null) {
     : '';
   const mpEl = document.getElementById('music-phases');
   if (mpEl) mpEl.innerHTML = `<section class="section">
-    <div class="section-head"><h3>${th('kb.mp_coverage')}</h3><span class="section-hint">${th('kb.mp_hint')}</span></div>
+    <div class="section-head"><h2>${th('kb.mp_coverage')}</h2><span class="section-hint">${th('kb.mp_hint')}</span></div>
     <div class="section-body"><div class="tbl-wrap"><table class="tbl tbl-cards"><thead><tr><th>${th('kb.col_phase')}</th><th class="t-right">${th('kb.col_progress')}</th><th></th></tr></thead><tbody>
       ${phase(th('kb.ph_plex'), mp.plex_match, th('kb.ph_plex_title'))}
       ${phase(th('kb.ph_mbid'), mp.mbid_resolve, th('kb.ph_mbid_title'))}
@@ -318,7 +318,7 @@ function _renderCustodianUnknown(msg) {
   if (!el) return;
   el.innerHTML = `<section class="section">
     <div class="section-head">
-      <h3>${th('kb.custodian')} <span class="badge muted badge-sm" title="${escAttr(msg)}">${th('kb.status_unknown_lc')}</span></h3>
+      <h2>${th('kb.custodian')} <span class="badge muted badge-sm" title="${escAttr(msg)}">${th('kb.status_unknown_lc')}</span></h2>
       <span class="section-hint load-err">${SVG_WARN} ${th('kb.custodian_unreadable', {error: msg})}</span>
     </div></section>`;
 }
@@ -427,7 +427,7 @@ export async function loadKbItems(cat, states, offset = 0) {
     const defs = Object.keys(r.definitions || {});
     el.innerHTML = `<section class="section">
       <div class="section-head">
-        <h3>${esc(CAT_LABELS[cat] || cat)} · ${esc(defs.map(_stateLabel).join(' / '))} <span class="badge muted badge-sm">${r.total.toLocaleString(loc())}</span></h3>
+        <h2>${esc(CAT_LABELS[cat] || cat)} · ${esc(defs.map(_stateLabel).join(' / '))} <span class="badge muted badge-sm">${r.total.toLocaleString(loc())}</span></h2>
         <span class="section-hint">${esc(defs.map(_stateWhy).join(' '))}</span>
         <div class="section-actions"><button type="button" class="btn btn-secondary btn-sm" ${act('closeKbDrilldown')}>${th('common.close')}</button></div>
       </div>
@@ -466,7 +466,7 @@ export async function loadKbAttention(offset = 0, reason = null) {
     const empty = reason ? emptyHtml(th('kb.nothing_in_group')) : emptyHtml(th('kb.nothing_needs_human'), null, null, {good: true});
     el.innerHTML = `<section class="section">
       <div class="section-head">
-        <h3>${th('kb.needs_attention')} <span class="badge amber badge-sm">${r.total.toLocaleString(loc())}</span></h3>
+        <h2>${th('kb.needs_attention')} <span class="badge amber badge-sm">${r.total.toLocaleString(loc())}</span></h2>
         <span class="section-hint">${reason ? esc(_attLabel(reason)) : th('kb.attention_hint')}</span>
       </div>
       <div class="section-body">
@@ -540,7 +540,7 @@ export function _renderCustodianBar(c) {
        <button type="button" class="btn btn-secondary btn-sm" ${act('startSprint', EL)} title="${th('kb.keep_working_title')}">${th('kb.keep_working')}</button>`;
   el.innerHTML = `<section class="section">
     <div class="section-head">
-      <h3>${th('kb.custodian')} ${due ? `<span class="badge amber badge-sm">${th('kb.tasks_due', {n: due})}</span>` : `<span class="badge muted badge-sm">${th('kb.all_caught_up')}</span>`}</h3>
+      <h2>${th('kb.custodian')} ${due ? `<span class="badge amber badge-sm">${th('kb.tasks_due', {n: due})}</span>` : `<span class="badge muted badge-sm">${th('kb.all_caught_up')}</span>`}</h2>
       <span class="section-hint" title="${th('kb.custodian_title')}">${esc(line)}</span>
       <div class="section-actions">${sprintCtl}<button type="button" class="btn btn-secondary btn-sm" ${act('runMaintenance', EL)}${allBusy ? ' disabled' : ''}>${th('kb.run_maintenance')}</button></div>
     </div></section>`;
@@ -582,7 +582,7 @@ export async function loadBackfillPanel() {
       </div>
     </div>`).join('');
   el.innerHTML = `<section class="section">
-    <div class="section-head"><h3>${th('kb.backfill')}</h3><span class="section-hint">${th('kb.backfill_hint', {pct: d.threshold_pct})}</span></div>
+    <div class="section-head"><h2>${th('kb.backfill')}</h2><span class="section-hint">${th('kb.backfill_hint', {pct: d.threshold_pct})}</span></div>
     <div class="section-body">${rows}</div></section>`;
 }
 

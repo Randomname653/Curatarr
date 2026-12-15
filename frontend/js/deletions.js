@@ -636,7 +636,7 @@ export function _renderReturned(items) {
       <div class="panel-item-meta">${esc(it.service || '')} · ${th('del.ret.deleted', {day: _day(it.deleted_at)})} · ${it.kind === 'returned' ? th('del.ret.back_since', {day: _day(it.back_since)}) : th('del.ret.still')}${it.size_gb ? ` · ${it.size_gb} GB` : ''}</div>
     </div>`).join('');
   box.innerHTML = `
-    <div class="section-head"><h3>${th('del.ret.head')} <span class="badge amber badge-sm">${items.length}</span></h3>
+    <div class="section-head"><h2>${th('del.ret.head')} <span class="badge amber badge-sm">${items.length}</span></h2>
       <span class="section-hint">${th('del.ret.hint')}</span></div>
     <div class="section-body">${rows}</div>`;
   const delContent = document.getElementById('del-content');

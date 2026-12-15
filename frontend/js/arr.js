@@ -528,7 +528,7 @@ export async function renderSpotifyBacklog(svc) {
 
   const header = `
     <section class="section">
-      <div class="section-head"><h3>${th('arr.tab.backlog')}</h3>
+      <div class="section-head"><h2>${th('arr.tab.backlog')}</h2>
         <span class="section-hint">${hint}</span>
         <div class="section-actions"><button type="button" class="btn btn-secondary btn-sm" ${act('renderSpotifyBacklog', svc)}>${th('arr.refresh')}</button></div>
       </div>
@@ -736,7 +736,7 @@ export async function renderWanted(svc) {
     : emptyHtml(th('arr.wanted_empty'));
   contentEl.innerHTML = `<section class="section">
     <div class="section-head">
-      <h3>${th('arr.tab.wanted')} <span class="badge muted badge-sm">${rows.length}</span></h3>
+      <h2>${th('arr.tab.wanted')} <span class="badge muted badge-sm">${rows.length}</span></h2>
       <span class="section-hint">${th('arr.wanted_hint_pre')} ${th(hintKey)}${th('arr.wanted_hint_post', {server: serverLabel()})}</span>
       <div class="section-actions"><button type="button" class="btn btn-secondary btn-sm" ${act('renderWanted', svc)}>${th('arr.refresh')}</button></div>
     </div>
