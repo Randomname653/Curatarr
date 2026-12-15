@@ -33,7 +33,7 @@ with conn.get_db_session() as db:
         user_id=uid,
         thread_id="deletion_proposal:42",
         role="user",
-        content="Run a Level 2 thematic scan on this deletion.",
+        content="Reconsider this deletion with all the data.",
         created_at=datetime.utcnow(),
     ))
 

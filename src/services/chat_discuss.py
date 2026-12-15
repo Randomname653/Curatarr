@@ -22,8 +22,8 @@ logger = logging.getLogger(__name__)
 # Level-2 challenge framing, injected into the deletion-discuss context block
 # when the frontend's 🔍 Reevaluate button fires the one-shot
 # ``discuss_context.reevaluate=true`` flag. Keeping the prompt on the backend
-# keeps the user's chat input clean (they send a short visible "Run a Level 2
-# thematic scan." instead of a 1.4 kB wall of text) and keeps the long primer
+# keeps the user's chat input clean (they send a short visible "Reconsider
+# this deletion with all the data." instead of a 1.4 kB wall of text) and keeps the long primer
 # out of ``ConversationMessage``, where it would confuse memory extraction.
 # What the framing must avoid: opening with a meta-disclaimer, treating the
 # training corpus as the knowledge base, a global hedging preface (hedge per
@@ -534,7 +534,7 @@ async def _build_discuss_context_block(
 
         # Append the Level-2 challenge framing when the frontend's
         # 🔍 Reevaluate button fired the one-shot flag. The user's visible
-        # message stays short ("Run a Level 2 thematic scan."); the long
+        # message stays short ("Reconsider this deletion with all the data."); the long
         # framing lives only in the system prompt for this single turn,
         # never in ConversationMessage. The frontend clears the flag after
         # the first send so follow-up turns don't re-inject this.
