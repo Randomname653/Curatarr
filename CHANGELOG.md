@@ -121,6 +121,8 @@ Condensed release history, newest first.
 - Weekly dependency refresh: the locks move to the newest versions within each pin's major (0.x:
   minor); the launchers raise them at the next start (#78).
 - The consistency-sweep prompt rules are tested on the running code instead of source text (#83).
+- New: chats started from a home-page pill now teach the curator lasting rules (shown in the bell
+  for review), and their memories keep the title they were about (#84).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
