@@ -222,3 +222,17 @@ def test_a_mark_after_watching_is_no_second_play():
     assert got["episodes"] == 3 and got["count"] == 6, got        # 8 rows minus 2 marks
     assert got["last"] == datetime(2026, 3, 5), got["last"]          # not the mark's moment
     assert "re-played S1E2 x2" in pattern and "S1E1 x" not in pattern, pattern
+
+
+def test_one_episode_played_is_not_a_run_up_to_it():
+    """"only S1E4; stopped after S1E4" came back in chat as "you stopped after
+    episode 4": one episode, months ago, must read as one episode."""
+    from src.services.watch_status import viewing_pattern
+    rows = [_ep(4, datetime(2025, 5, 1, 20, 0))]
+    with patch("src.database.connection.get_db_session", new=lambda: _Session(rows)):
+        pattern = viewing_pattern(1, "Series BF")
+    assert pattern.startswith("one episode played: S1E4, no other episode"), pattern
+    assert "stopped after" not in pattern and "nothing played since (" in pattern, pattern
+    rows = [_ep(1, datetime(2025, 5, 1, 20, 0)), _ep(2, datetime(2025, 5, 2, 20, 0))]
+    with patch("src.database.connection.get_db_session", new=lambda: _Session(rows)):
+        assert "stopped after S1E2" in viewing_pattern(1, "Series BF")   # a run keeps its stop point

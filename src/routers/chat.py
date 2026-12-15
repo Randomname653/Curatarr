@@ -845,7 +845,7 @@ def _get_user_stance_block(user_id: int, title: str, db: Session) -> str:
                 f"\n[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]\n"
                 f"You previously suggested DELETING this title. Your reasoning was:\n"
                 f"\"{proposal.reason or '(no reason recorded)'}\"\n"
-                f"Confidence: {confidence_pct}% · Storage to free: {size_gb:.1f} GB · Status: {proposal.status}\n"
+                f"Confidence: {confidence_pct}% · Storage to free: {size_gb:.1f} GB (the files on disk now) · Status: {proposal.status}\n"
                 f"This proposal is still pending — the user has not yet approved or rejected it.\n"
                 f"Maintain consistency with your prior stance. Do NOT silently flip your opinion just because the user asks "
                 f"the question again in a different context. If the user presents new arguments that genuinely change the calculus, "

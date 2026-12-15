@@ -124,7 +124,7 @@ try:
         "You previously suggested deleting 'Film CD'.\n"
         "  Reason: Unwatched for years.\n"
         "  Confidence: 82%\n"
-        "  Storage to free: 20.0 GB\n"
+        "  Storage to free: 20.0 GB (the files on disk now)\n"
         "  Status: pending\n"
         "The user is now responding to that suggestion.\n"), block[:300])
     check("verified data looked up by the arr doc key",
