@@ -279,15 +279,19 @@ function _factLines(p) {
   // The folder as the arr names it (its own view of the disk): checked
   // before a delete, selectable to copy.
   const path = f.path ? `<div class="meta-quiet mt-4 mono del-path" title="${escAttr(f.path)}">${esc(f.path)}</div>` : '';
+  // A torrent download can be a hardlink the client still seeds: deleting
+  // it in the arr frees nothing until the torrent goes too.
+  const via = (f.via === 'torrent' || f.via === 'mixed')
+    ? `<div class="meta-quiet mt-4" title="${th('del.facts.torrent_tip')}">${th(f.via === 'mixed' ? 'del.facts.torrent_some' : 'del.facts.torrent')}</div>` : '';
   // Older answers (a stale tab) carry no facts: no plays line rather than a wrong "nobody".
-  if (!Array.isArray(f.plays)) return `<div class="meta-quiet mt-8">${line}</div>${path}`;
+  if (!Array.isArray(f.plays)) return `<div class="meta-quiet mt-8">${line}</div>${path}${via}`;
   const series = p.category === 'show' || p.category === 'anime';
   const who = f.plays.map(m => {
     const n = series && m.episodes ? th('del.facts.member_episodes', {name: m.name, n: m.episodes})
       : th('del.facts.member_plays', {name: m.name, n: m.plays});
     return m.last ? `<span title="${th('del.facts.last', {day: m.last})}">${n}</span>` : n;
   }).join(' · ');
-  return `<div class="meta-quiet mt-8">${line}</div>${path}
+  return `<div class="meta-quiet mt-8">${line}</div>${path}${via}
             <div class="meta-quiet mt-4">${who ? `${th('del.facts.played')} ${who}` : th('del.facts.no_plays')}</div>`;
 }
 

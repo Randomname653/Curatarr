@@ -902,6 +902,11 @@ async def job_arr_sync():
         for p in all_proposals:
             by_cat.setdefault(p.get("category", "movie"), []).append(p)
 
+        # How each was downloaded (a torrent file may still be seeding) -
+        # network, so before the write.
+        from src.services.deletion_facts import grab_protocols
+        await grab_protocols(all_proposals)
+
         # One transaction on the writer thread: supersede + insert land
         # together, as they did in the one session before.
         def _write_proposals():

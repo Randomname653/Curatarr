@@ -293,6 +293,7 @@ def _migrate_columns() -> None:
         # The arr's path and import date for the card's fact line.
         ("deletion_proposals",    "file_path", "VARCHAR(1024)"),
         ("deletion_proposals",    "added_at", "DATETIME"),
+        ("deletion_proposals",    "download_via", "VARCHAR(16)"),
         # A wish sent to SoulSync's wishlist, and what SoulSync said.
         ("music_wishes",          "soulsync", "TEXT"),
         # Redundant-version (duplicate) tracking on the tech profile.

@@ -4836,5 +4836,8 @@
   "other": "{name} {n} Folgen"
  },
  "del.facts.last": "zuletzt {day}",
+ "del.facts.torrent": "Kam per Torrent: Seedet dein Client noch, wird der Platz erst frei, wenn der Torrent auch entfernt ist.",
+ "del.facts.torrent_some": "Teile kamen per Torrent: Seedet dein Client noch, wird dieser Platz erst frei, wenn der Torrent auch entfernt ist.",
+ "del.facts.torrent_tip": "Torrent-Downloads sind oft per Hardlink zwischen Download-Ordner und Bibliothek verbunden. Löschen in der Bibliothek entfernt nur einen Link; der Platz kommt zurück, wenn der letzte Link weg ist.",
  "del.facts.no_plays": "Im Haushalt keine Wiedergabe erfasst"
 }
