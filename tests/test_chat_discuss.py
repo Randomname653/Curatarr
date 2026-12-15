@@ -182,6 +182,13 @@ try:
           and "The ban is the REGISTER, not the list" in block)
     check("...and fresh coinages in the same voice are named as violations",
           "fresh coinages in the same voice violate it equally" in block)
+    check("after a decision or expressed interest, delete leaves the close",
+          "the delete path leaves the table — the close is keep /\nkeep+downscale only" in block)
+    check("attachment-strength ambiguity still reads owner-favouring",
+          "Ambiguity between attachment strengths still reads as the stronger\nsignal" in block)
+    check("a conceded keep binds later turns of the thread",
+          "CONCESSIONS ARE DURABLE: a keep you conceded earlier in this thread stands on\n"
+          "every later turn" in block)
     warmed = chat._get_thread_active_title(A, "deletion_proposal:41")
     check("the thread anchor is warmed with the verified payload",
           warmed and warmed[0] == "Film CD" and warmed[2] == "movie"

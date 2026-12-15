@@ -393,33 +393,12 @@ check("the verified block's plot is the fuller API text, not the OMDb-first pick
 # reevaluate turn, and size demoting keeps to "gray zone" without ever
 # arguing "for deletion".
 
-_re3 = (Path(__file__).resolve().parents[1]
-        / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-# The chat's rules live in services/chat_prompt and services/chat_discuss;
-# the router and both are read as one.
-_ch3 = "\n".join((Path(__file__).resolve().parents[1] / p).read_text(encoding="utf-8")
-                 for p in ("src/routers/chat.py", "src/services/chat_prompt.py",
-                           "src/services/chat_discuss.py"))
-_pl3 = (Path(__file__).resolve().parents[1]
-        / "src/services/pillars.py").read_text(encoding="utf-8")
-check("the legacy pitch no longer licenses size as a pitch point",
-      "SECONDARY & ONLY IF FLAGGED" not in _re3
-      and "DOWNSCALE NOTE, NEVER A DELETE REASON" in _re3)
-check("rule 7: the user's word about their own viewing is a fact, never a point to argue",
-      "the user says about their own viewing, time, interest, attachment" in _ch3
-      and "is a fact, never a point to argue" in _ch3)
-check("rule 7: a worth-it question gets an honest answer, even one that moves the position",
-      "A question whether a title is worth their time " in _ch3
-      and "even if that changes your position" in _ch3)
-check("after a decision or expressed interest, delete leaves the close",
-      "the delete path leaves the table" in _ch3)
-check("the unconditional SIZE SENSE rule: size is never a reason to delete a work",
-      "Size is housekeeping, never a reason to watch or to delete a work" in _ch3)
-check("a conceded keep binds later turns of the thread",
-      "CONCESSIONS ARE DURABLE" in _ch3)
-check("attachment-strength ambiguity still reads owner-favouring",
-      "attachment strengths still reads as the stronger" in _ch3)
-check("a bitrate outlier cannot demote a verdict tier",
-      "nor does an outlier LOWER a verdict tier" in _pl3)
+# That the legacy pitch argues size only as a downscale note is checked on the
+# prompt a legacy deletion run sends in test_deletion_run_characterisation.py;
+# rule 7 and the size sense rule on the built system prompt in
+# test_chat_prompt.py; the delete path leaving the table, durable concessions
+# and attachment ambiguity on the built discussion block in
+# test_chat_discuss.py; the pillar framework's no-demotion rule in
+# test_size_context.py.
 
 check.done()

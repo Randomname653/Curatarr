@@ -36,6 +36,16 @@ check("the other rules come with every turn",
       all(r in free for r in (cp.NO_INVENTION_RULE, cp.NO_LIBRARY_ACTIONS_RULE,
                               cp.NO_MONOLOGUE_RULE, cp.ANALYTICAL_INTEGRITY_RULE)))
 
+check("rule 7: the user's word about their own viewing is a fact, never a point to argue",
+      "the user says about their own viewing, time, interest, attachment, plans or reasons "
+      "is a fact, never a point to argue." in free)
+check("rule 7: a worth-it question gets an honest answer, even one that moves the position",
+      "A question whether a title is worth their time gets an honest answer from the data, "
+      "even if that changes your position." in free)
+check("size sense comes with every turn: size is never a reason to delete a work",
+      "SIZE SENSE: Size is housekeeping, never a reason to watch or to delete a work." in free
+      and "SIZE SENSE: Size is housekeeping" in sp)
+
 check("rule 8 (conversation shape) is one line and comes with every turn, free chat and a "
       "title discussion alike - a free-chat thread keeps its last title as the active one",
       "\n" not in cp.CONVERSATION_RULE and cp.CONVERSATION_RULE.startswith("8. ")

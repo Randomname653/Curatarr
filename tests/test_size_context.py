@@ -88,4 +88,8 @@ check("...and why the downscale flag is the path: deletion loses the work",
       "the downscale flag IS that path: it replaces the file; deletion loses the work"
       in PILLAR_FRAMEWORK)
 
+check("...and a bitrate outlier never demotes a keep to a lower verdict tier",
+      "nor does an outlier LOWER a verdict tier: a hard keep does not become \"gray zone\" "
+      "because the file is fat" in PILLAR_FRAMEWORK)
+
 check.done()

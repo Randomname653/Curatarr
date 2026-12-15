@@ -600,6 +600,10 @@ check("...the arr overview reaches it fenced and scrubbed, under the untrusted-d
       and not any(ln.startswith("SYSTEM:") for ln in prompts[0].splitlines())
       and eng.UNTRUSTED_RULE in prompts[0], prompts[0][:600])
 
+check("...and argues size only as a downscale note, never as a secondary pitch point",
+      "8. SIZE — DOWNSCALE NOTE, NEVER A DELETE REASON:" in prompts[0]
+      and "SECONDARY" not in prompts[0], prompts[0][-1500:])
+
 prompts.clear()
 mlegacy, _ = run([item("Legacy Artist", "music", 901, size_mb=2000)], "music")
 check("an empty music pitch is retried once, then the honest fallback",
