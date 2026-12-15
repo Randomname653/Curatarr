@@ -163,6 +163,25 @@ try:
     check("an unknown retention category becomes a principle offer, not a denial",
           "CATEGORIES YOU DO NOT HAVE ARE CATEGORIES TO LEARN" in block
           and "OFFER to record it as a learned curation" in block)
+    # After the owner speaks: a declared intention ends the deletion talk, a
+    # question gets an honest answer that then binds the close, and ambiguity
+    # is asked about. The forbidden register covers new words in the same voice.
+    check("a DECLARED intention to watch closes the deletion talk",
+          "EXPRESSED INTEREST — DECLARATION vs QUESTION" in block
+          and "renewing deletion pressure after a declaration is forbidden" in block)
+    check("a question is answered honestly, not counted as a keep signal",
+          "is NOT a keep\nsignal" in block
+          and '"no,\nthe pitch stands" is a legitimate answer' in block)
+    check("the curator's own 'worth your time' answer binds its close",
+          "YOUR ANSWER BINDS YOU" in block
+          and "never a recommendation and a delete offer in the same" in block)
+    check("question-vs-declaration ambiguity resolves by asking",
+          "ambiguity between question and declaration resolves by asking" in block)
+    check("the register ban is the register, not the word list",
+          '"digital\nlandfill"' in block
+          and "The ban is the REGISTER, not the list" in block)
+    check("...and fresh coinages in the same voice are named as violations",
+          "fresh coinages in the same voice violate it equally" in block)
     warmed = chat._get_thread_active_title(A, "deletion_proposal:41")
     check("the thread anchor is warmed with the verified payload",
           warmed and warmed[0] == "Film CD" and warmed[2] == "movie"
@@ -181,6 +200,13 @@ try:
     check("the Level-2 testimony paragraph keeps the owner's own viewing as evidence",
           "This applies ONLY to claims" in block2
           and "This applies ONLY to claims" not in block)
+    check("Level 2 weighs evidence both ways, then one of three verdicts",
+          "2. EVIDENCE BOTH WAYS" in block2
+          and "Missing data is no reason to delete." in block2
+          and "VERDICT: KEEP, VERDICT: DELETE or VERDICT: OWNER CALL" in block2)
+    check("Level 2: STAGNANT is a hand-off, not a delete verdict to defend",
+          "A STAGNANT verdict\n   is a hand-off to the owner's judgment, "
+          "not a delete verdict to defend." in block2)
     check("a reevaluate turn tops up significance and reception",
           topups == [("Film CD", "movie"), ("Film CD", "movie")], topups)
     _scan["result"] = sv.result_block("OWNER CALL", [], [])

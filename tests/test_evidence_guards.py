@@ -375,38 +375,11 @@ check("the verified block's plot is the fuller API text, not the OMDb-first pick
 # coin fresh contempt around the register list ("digital landfill",
 # "technical eyesore", "clear the clutter").
 
-_sn = (Path(__file__).resolve().parents[1]
-       / "src/services/size_norms.py").read_text(encoding="utf-8")
-_pl2 = (Path(__file__).resolve().parents[1]
-        / "src/services/pillars.py").read_text(encoding="utf-8")
-_ch2 = (Path(__file__).resolve().parents[1]
-        / "src/services/chat_discuss.py").read_text(encoding="utf-8")
-check("the size line no longer licenses size as a deletion argument",
-      "fair SECONDARY" not in _sn
-      and "DOWNSCALE of " in _sn and "never deletion of the WORK" in _sn)
-check("'delete now, re-acquire leaner later' is named as a forbidden path",
-      "re-acquire" in _sn and "downscale flag IS the" in _sn)
-check("the framework names the tiebreaker/most-importantly dodges",
-      "never a reason, tiebreaker" in _pl2
-      and "deletion loses the work" in _pl2)
-check("Level 2: evidence both ways, then one of three verdicts",
-      "EVIDENCE BOTH WAYS" in _ch2 and "Missing data is no reason to delete" in _ch2)
-check("Level 2: STAGNANT is a hand-off, not a delete verdict to defend",
-      "STAGNANT verdict" in _ch2 and "hand-off to the owner" in _ch2)
-check("a DECLARED intention to watch closes the deletion talk",
-      "EXPRESSED INTEREST — DECLARATION vs QUESTION" in _ch2
-      and "renewing deletion pressure after a declaration is forbidden" in _ch2)
-check("a question is answered honestly, not counted as a keep signal",
-      "NOT a keep\nsignal" in _ch2 and '"no,\nthe pitch stands" is a legitimate answer' in _ch2)
-check("the curator's own 'worth your time' answer binds its close",
-      "YOUR ANSWER BINDS YOU" in _ch2
-      and "never a recommendation and a delete offer in the same" in _ch2)
-check("question-vs-declaration ambiguity resolves by asking",
-      "resolves by asking" in _ch2)
-check("the register ban is the register, not the word list",
-      '"digital\nlandfill"' in _ch2 or '"digital landfill"' in _ch2)
-check("...and fresh coinages in the same voice are named as violations",
-      "fresh coinages in the same voice" in _ch2)
+# The size line arguing a downscale of the file, never deletion of the work,
+# is checked on the running code in test_size_context.py, with the pillar
+# framework's twin of the rule; the Level-2 evidence-both-ways spine and the
+# declaration / question / register rules, on the built discussion block in
+# test_chat_discuss.py.
 
 # -- the consistency sweep: the law is one law at every site ----------------
 # An adversarial cross-check of the four law sites found the size-license bug
