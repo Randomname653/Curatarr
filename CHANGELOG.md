@@ -136,6 +136,8 @@ Condensed release history, newest first.
   of source text (#92).
 - Test the subtitle source order and transcript sampling on the running code instead of grepping the
   source (#93).
+- Docs: the roadmap is sorted by status (in development, researching, idea) and brought up to date
+  (#94).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
