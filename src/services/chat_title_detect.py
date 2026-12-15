@@ -91,9 +91,11 @@ _TITLE_REGEX_FALLBACKS = [
         r'\bthe\s+(?:album|track|song|film|movie|show|series|anime|band|artist)\s+([^,.?!]{2,80}?)(?:\s+by\s|$|[,.?!])',
         _re.IGNORECASE,
     ),
-    # called X / titled X / named X / namens X
+    # called X / titled X / named X / namens X: runs to the clause end, so a
+    # multi-word title keeps all its words
     _re.compile(
-        r'\b(?:called|titled|named|namens)\s+"?([^",.?!]{2,80}?)"?(?=\s|$|[,.?!])',
+        r'\b(?:called|titled|named|namens)\s+"?([^",.?!]{2,80}?)"?'
+        r'(?=\s+(?:and|und|but|aber|from|von)\b|\s*[,.?!]|\s*$)',
         _re.IGNORECASE,
     ),
     # tell me about X / what (do you think) about X / what is X / what's X
@@ -166,7 +168,11 @@ async def _detect_media_in_query(query: str) -> tuple[str | None, int | None]:
             import json as _json
             try:
                 parsed = _json.loads(content)
-                title = _extract_title_from_dict(parsed)
+                if isinstance(parsed, str):
+                    # a bare JSON string is the title itself
+                    title = parsed.strip() or None
+                else:
+                    title = _extract_title_from_dict(parsed)
             except _json.JSONDecodeError:
                 # a model without JSON mode answers in plain text
                 if 0 < len(content) < 80 and not content.startswith("{"):
