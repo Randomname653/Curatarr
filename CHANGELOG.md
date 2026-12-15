@@ -123,6 +123,7 @@ Condensed release history, newest first.
 - The consistency-sweep prompt rules are tested on the running code instead of source text (#83).
 - New: chats started from a home-page pill now teach the curator lasting rules (shown in the bell
   for review), and their memories keep the title they were about (#84).
+- The last evidence-guard probes are tested on the running code instead of source text (#85).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
