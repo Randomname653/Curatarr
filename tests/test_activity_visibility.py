@@ -85,16 +85,8 @@ check("EVERY wrapper runner feeds its card (takes_task == not reports_own)",
       == {t.job_id for t in reg if not t.reports_own})
 
 root = Path(__file__).resolve().parents[1]
-dc = (root / "src/services/data_custodian.py").read_text(encoding="utf-8")
-check("tick wraps runners in a custodian card with stable id",
-      'task_monitor.create(name=label_spec(t), category="custodian"' in dc
-      and 'task_id=f"cust-{t.job_id}"' in dc)
-check("tick closes the card on done AND partial",
-      'spec("task.complete" if done else "task.partial")' in dc)
-check("tick surfaces runner failures on the card",
-      "task_monitor.error(mon, e.spec if isinstance(e, TaskFailed) and e.spec else _short_error(e))" in dc)
-check("facet runner passes the card through",
-      "run_facet_backfill(task=task)" in dc)
+# The custodian's wrapper card and its runners' card passthrough run for
+# real in test_custodian_cards.py.
 
 # ── 3. wiring: the previously-invisible paths ────────────────────────────────
 
@@ -166,9 +158,6 @@ me = (root / "src/services/media_enricher.py").read_text(encoding="utf-8")
 check("significance backfill: per-title progress into the card",
       "def run_significance_backfill(limit: int = 150, task=None)" in me
       and me.count("processed=checked, total=min(limit, total)") >= 1)
-check("custodian passes the card into the OMDb backfill (it already "
-      "supported task= for the manual path)",
-      "run_omdb_backfill(task=task, limit=limit)" in dc)
 
 mcs = (root / "src/services/music_catalog_sync.py").read_text(encoding="utf-8")
 check("catalog sync: paging + compare-loop + refresh progress",
@@ -184,12 +173,6 @@ check("music pipeline: 5-phase progress on the custodian card",
 do = (root / "src/services/discogs_offline.py").read_text(encoding="utf-8")
 check("discogs dump: MB progress against content-length",
       '"task.discogs.streaming_of"' in do and "content-length" in do)
-
-check("playlist pushes: per-user progress; collections: stage messages; "
-      "audit: card passthrough",
-      'message=spec("task.cust.push_playlists", user=u.plex_username)' in dc
-      and 'spec("task.cust.shelves_design")' in dc
-      and "_audit_enrichments(dry_run=False, task=task)" in dc)
 
 en = (root / "src/routers/enrichment.py").read_text(encoding="utf-8")
 check("audit reports its stages (ground truth -> scan -> requeue)",
