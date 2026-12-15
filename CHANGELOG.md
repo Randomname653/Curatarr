@@ -134,6 +134,8 @@ Condensed release history, newest first.
   it means the files on disk (#89).
 - The subtitle service's request and permanent-flag contract is tested on the running code instead
   of source text (#92).
+- Test the subtitle source order and transcript sampling on the running code instead of grepping the
+  source (#93).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
