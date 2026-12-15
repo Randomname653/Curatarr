@@ -149,6 +149,7 @@ Condensed release history, newest first.
   (#99).
 - **Security:** subtitle text read for a Reconsider scan is treated as outside text, so it can't
   steer the curator (#100).
+- Test the dialogue top-up before the GPU gate on the running code (#101).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
