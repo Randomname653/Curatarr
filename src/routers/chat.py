@@ -1600,6 +1600,10 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     # profile to it instead of keyword-guessing from the user's reply (whose
     # fallback is ALL categories: that is how a movie discussion got the
     # music profile). Free chat keeps the cross-category behaviour.
+    # How a page works, only when the message is about it (services/app_help):
+    # one short curator call, running while the retrieval below runs.
+    from src.services.app_help import help_for
+    _app_help_task = asyncio.create_task(help_for(message.message, _ui))
     taste_context = await get_user_taste_context(
         user.id, query=message.message, category=discuss_domain)
     # When a discussion is active, anchor the RAG / memory queries on the
@@ -1691,9 +1695,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     from src.services import curator_voice
     from src.services.chat_prompt import build_system_prompt
     voice = await run_read(curator_voice.voice_for, user.id, user.is_admin)
-    # How a page works, only when the message is about it (services/app_help).
-    from src.services.app_help import help_for
-    app_help = await help_for(message.message, _ui)
+    app_help = await _app_help_task
     # user_lang: the answer's language (this message); ui_lang: the language
     # of the UI the curator points to (the setting) - they can differ.
     def _system(**leave_out) -> str:

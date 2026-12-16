@@ -8,12 +8,14 @@ prompt only when the message is about that page, picked two ways:
 - by name: the message names the page or one of its distinctive buttons,
   in English or German (the UI names come from the i18n dictionaries, so
   a renamed button renames its trigger);
-- by meaning: the message's query vector is close to the section's vector.
-  The cut-off is per embedding model (cosines are not comparable across
-  models); a model without one answers by name only.
+- by the curator: one short call names the page the message asks about,
+  or none (by_model). It reads paraphrases that name no page;
+- by meaning, when that call cannot run (the GPU slot is taken, the model
+  does not answer): the message's query vector against the section's
+  sentences. The cut-off is per embedding model (cosines are not
+  comparable across models); a model without one answers by name only.
 
-At most MAX_SECTIONS sections, best first. Nothing here calls the chat
-model, and a failed embedding leaves the name match.
+At most MAX_SECTIONS sections, best first.
 """
 
 import logging
@@ -202,15 +204,83 @@ def pick(named: list[str], scored: list[tuple[str, float]], cutoff: float | None
     return out
 
 
+# What each page is for, as the curator's page question lists them.
+PAGE_PURPOSE: dict[str, str] = {
+    "recs": "recommendations, searching the own library by mood or a similar title, adding a recommended title",
+    "swipe": "rating titles one by one, including ones seen elsewhere, so the taste profile learns them",
+    "deletions": "deletion proposals: why a title is proposed, deleting, keeping or pausing a title, "
+                 "a wrong match on a card, deleted titles that came back",
+    "curation": "protected titles, downscale (kept but too big), upgrades, duplicates, the rules the curator learned",
+    "report": "the curation report: space freed, monthly and yearly review, stubbornness index",
+    "plex_shelves": "the Curatarr playlists and collection shelves inside Plex",
+    "kb": "metadata coverage, missing data, a wrong year or wrong match of a title, retries",
+    "library": "browsing all shows, movies or music, reclassifying anime",
+    "activity": "background jobs, syncs and their progress",
+    "settings": "the curator's tone, connections (arr apps, media server, integrations), members, "
+                "history imports, maintenance, nodes",
+}
+_PAGE_SYSTEM = (
+    "Say which page of the Curatarr app the message asks about, if it asks how to do "
+    "something in the app or where something is in it: "
+    + "; ".join(f"{k} = {v}" for k, v in PAGE_PURPOSE.items())
+    + ". Use an empty string when the message is not about using the app (opinions, "
+    "recommendations, plot, music talk). Answer with JSON only.")
+_PAGE_SCHEMA = {"type": "object",
+                "properties": {"app_page": {"type": "string", "enum": [""] + list(PAGE_PURPOSE)}},
+                "required": ["app_page"]}
+_PAGE_TIMEOUT_S = 30.0
+
+
+async def by_model(message: str):
+    """The page the curator says the message asks about, "" for none, or
+    None when it could not be asked: the GPU slot is taken (never queued
+    behind background work, like the title recognition) or the call failed."""
+    import json
+
+    from src.services.llm_priority import INTERACTIVE, curator_busy, curator_priority
+    from src.services.llm_utils import curator_payload
+    from src.services.ollama_hosts import host_for
+    from src.services.pc_guard import ollama_client
+    if curator_busy():
+        return None
+    try:
+        async with curator_priority("chat: which app page", priority=INTERACTIVE):
+            host = host_for("chat")
+            async with ollama_client(timeout=_PAGE_TIMEOUT_S) as client:
+                r = await client.post(f"{host.url}/api/chat", json=curator_payload(
+                    [{"role": "system", "content": _PAGE_SYSTEM},
+                     {"role": "user", "content": message[:1000]}],
+                    temperature=0.0, num_predict=24, fmt=_PAGE_SCHEMA, host=host))
+        if r.status_code != 200:
+            return None
+        page = json.loads(r.json().get("message", {}).get("content") or "{}").get("app_page")
+    except Exception as e:  # noqa: BLE001 - the vector match answers instead
+        logger.info("[app_help] page question failed: %s", e)
+        return None
+    return page if page in PAGE_PURPOSE or page == "" else None
+
+
+async def sections_for(message: str) -> list[str]:
+    """The help sections for ``message``, best first, at most MAX_SECTIONS."""
+    named = by_name(message)
+    page = await by_model(message)
+    if page is not None:
+        secs = ([page] if page else []) + [s for s in named if s != page]
+        secs = secs[:MAX_SECTIONS]
+    else:
+        from src.database.runner import run_read
+        from src.services.embed_service import get_profile
+        prof = await run_read(get_profile)
+        cutoff = VECTOR_CUTOFF.get(str(prof.get("model", "")).removesuffix(":latest"))
+        scored = await by_meaning(message, prof) if cutoff is not None else []
+        secs = pick(named, scored, cutoff)
+    return secs
+
+
 async def help_for(message: str, ui_lang: str = "en") -> str:
     """The APP HELP sections for ``message``, rendered in the UI's
     language; "" when it is not about the app."""
-    from src.database.runner import run_read
-    from src.services.embed_service import get_profile
-    prof = await run_read(get_profile)
-    cutoff = VECTOR_CUTOFF.get(str(prof.get("model", "")).removesuffix(":latest"))
-    scored = await by_meaning(message, prof) if cutoff is not None else []
-    secs = pick(by_name(message), scored, cutoff)
+    secs = await sections_for(message)
     if secs:
         logger.info("[chat] app help attached: %s", ", ".join(secs))
     return "".join(render(APP_HELP_TEMPLATES[s], ui_lang) for s in secs)

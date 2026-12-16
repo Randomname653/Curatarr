@@ -69,6 +69,12 @@ async def _fake_query(text, profile=None):
 from src.services import embed_service  # noqa: E402
 
 embed_service.embed_documents, embed_service.embed_query = _fake_docs, _fake_query
+
+
+async def _model_unavailable(message):
+    return None
+
+app_help.by_model = _model_unavailable  # the curator call cannot run: the vector match answers
 embed_service.get_profile = lambda: {"model": "embeddinggemma"}
 app_help._VECS.clear()
 out = asyncio.run(app_help.help_for("how do I rate things I saw at a friend's place", "de"))
@@ -78,5 +84,32 @@ check("...a film question gets none",
       asyncio.run(app_help.help_for("what did you think of Film A?", "en")) == "")
 check("a failed embedding still answers by name",
       "Activity" in asyncio.run(app_help.help_for("what is the Activity page?", "en")))
+
+
+
+# ── the curator names the page ───────────────────────────────────────────────
+def _model_says(page):
+    async def _f(message):
+        return page
+    return _f
+
+
+app_help.by_model = _model_says("report")
+check("the page the curator names comes first, even when no word names it",
+      asyncio.run(app_help.help_for("how much space did we win back", "en"))
+      == render(APP_HELP_TEMPLATES["report"], "en"))
+app_help.by_model = _model_says("")
+check("the curator saying 'not about the app' keeps the vector out",
+      asyncio.run(app_help.help_for("how do I rate things I saw at a friend's place", "en")) == "")
+check("...but a page named outright still comes",
+      "'Activity'" in asyncio.run(app_help.help_for("what is the Activity page?", "en")))
+app_help.by_model = _model_says("kb")
+out = asyncio.run(app_help.help_for("what does the Activity page show while the Knowledge Base fills?", "en"))
+check("the curator's page and a named one, at most two, no repeats",
+      out.startswith("APP HELP — 'Knowledge Base'") and "APP HELP — 'Activity'" in out and out.count("APP HELP —") == 2)
+
+check("the page question lists every section and allows 'none'",
+      set(app_help.PAGE_PURPOSE) == set(APP_HELP_TEMPLATES)
+      and app_help._PAGE_SCHEMA["properties"]["app_page"]["enum"][0] == "")
 
 check.done()
