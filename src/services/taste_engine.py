@@ -517,6 +517,44 @@ def _domain_corpus_mean(category: str):
 
 
 THEME_CENTROID_MIN = 20   # titles with theme facets needed for a centre
+# Music ranks a candidate by its nearest artists among the listener's
+# strongest ones (by taste weight: recent and often played), not by one
+# centre or a few clusters. The vectors ride in the taste blob as float16.
+NEIGHBOUR_ARTISTS = 200
+NEIGHBOUR_K = 10
+
+
+def pack_neighbours(pos: list) -> Optional[dict]:
+    """The NEIGHBOUR_ARTISTS heaviest (vector, weight) pairs as unit float16
+    vectors, base64; None with fewer than NEIGHBOUR_K (the reader then keeps
+    the centroid or the clusters)."""
+    import base64
+
+    import numpy as np
+    top = sorted((p for p in pos if p[0] is not None and p[1] > 0), key=lambda p: -p[1])[:NEIGHBOUR_ARTISTS]
+    if len(top) < NEIGHBOUR_K:
+        return None
+    m = np.asarray([p[0] for p in top], dtype=np.float32)
+    n = np.linalg.norm(m, axis=1, keepdims=True)
+    m = (m / np.where(n > 0, n, 1)).astype(np.float16)
+    return {"n": int(m.shape[0]), "dim": int(m.shape[1]),
+            "f16": base64.b64encode(m.tobytes()).decode("ascii")}
+
+
+def unpack_neighbours(packed) -> Optional["np.ndarray"]:
+    """pack_neighbours' matrix (n x dim, float32), or None when absent or
+    malformed."""
+    import base64
+
+    import numpy as np
+    try:
+        m = np.frombuffer(base64.b64decode(packed["f16"]), dtype=np.float16)
+        m = m.reshape(int(packed["n"]), int(packed["dim"])).astype(np.float32)
+    except (KeyError, TypeError, ValueError):
+        return None
+    return m if np.isfinite(m).all() and m.shape[0] >= NEIGHBOUR_K else None
+
+
 RECALL_MIN_SHARE = 0.15   # a taste cluster carries at least this share of the mass
 RECALL_MIN_CLUSTERS = 3   # ...and there are this many, or the one centroid serves
 
@@ -1428,6 +1466,7 @@ async def compute_taste_vector_for_user(
             _pos_titled, corpus_mean=_domain_corpus_mean(category),
             min_share=RECALL_MIN_SHARE, min_clusters=RECALL_MIN_CLUSTERS, dup_cos=_dup))
         if multimodal and len(_pos) >= 40 else None)
+    neighbours = pack_neighbours(_pos) if category == "music" else None
     theme_centroid = None
     if category == "music" and _pos_titled:
         try:
@@ -1499,6 +1538,7 @@ async def compute_taste_vector_for_user(
         "drop_embedding": drop_embedding,   # eval 2.3: scoring-side repulsion
         "cluster_centroids": cluster_centroids,   # multimodal pairs only
         "theme_centroid": theme_centroid,   # music only (stage 3)
+        "neighbours": neighbours,           # music only: the ranking's nearest artists
         "pre_norm": round(pre_norm, 4),     # multimodality diagnostic
         "embedding_items": len(embeddings_weights),
         "total_entries": len(entries),
@@ -1670,6 +1710,7 @@ def _store_taste_blobs(user_id: int, all_results: dict, summary_parts: list, sum
                     "drop_embedding": res.get("drop_embedding"),
                     "cluster_centroids": res.get("cluster_centroids"),
                     "theme_centroid": res.get("theme_centroid"),
+                    "neighbours": res.get("neighbours"),
                     "pre_norm": res.get("pre_norm"),
                     "embedding_items": res.get("embedding_items", 0),
                     "binges": res.get("binges", []),

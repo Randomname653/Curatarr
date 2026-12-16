@@ -50,7 +50,8 @@ For movies and series Curatarr matches a title against one average of your
 taste. On public data (MovieLens, about 3,000 users) matching against the
 titles closest to it does clearly better, and more so the longer someone's
 history. On my own library it's a tie so far, there isn't enough signal
-yet. Music already works this way.
+yet. Music now works this way: an artist is matched against the 200
+artists you play most and most recently.
 
 ## Ideas
 
@@ -102,7 +103,8 @@ yet. Music already works this way.
   from the data, the curator explains it), chats started from a home-page
   pill teach the curator lasting rules, and Deletions cards that show the
   folder, the date the arr added a title and whether it came via torrent,
-  and music recommendations that rank by your listening taste first again.
+  and music recommendations that rank by your listening taste first again,
+  matched against the artists you actually play most rather than an average.
 
 > *TL;DR: the details are in the changelog.*
 
