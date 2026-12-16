@@ -167,6 +167,7 @@ Condensed release history, newest first.
   source (#111).
 - The reception and significance walkers' Activity progress is tested by running them instead of
   grepping their source (#112).
+- Test the manual deletion analysis' Activity card on the running code (#113).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
