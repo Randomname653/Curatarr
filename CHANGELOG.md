@@ -159,6 +159,8 @@ Condensed release history, newest first.
   (#106).
 - **Fixed:** a Reconsider scan keeps a title you gave positive feedback on instead of handing it
   back as your call (#107).
+- The rec-cache refresh's Activity card is tested by running it instead of grepping its source
+  (#108).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
