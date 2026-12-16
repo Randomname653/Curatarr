@@ -1097,9 +1097,14 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
     # block trimmed before the taste line, which is the Ego pillar's only
     # evidence. On the large profile nothing here comes near the budget.
     from src.services.prompt_budget import Section, budget_for, fit
+    # The title and genres come from editable metadata; collapsed to one line
+    # so neither can start a line of its own that reads as a label (IMDb:,
+    # Critics:, OWNER:) to the judge or to scan_verdict.
+    title_line = " ".join(scrub_untrusted(title).split())
+    genres_line = " ".join(scrub_untrusted(genres_str).split())
     facts, trimmed = fit([
-        Section("title", f"TITLE: {scrub_untrusted(title)} ({year}) — {category}, "
-                         f"{scrub_untrusted(genres_str)}\n" + form_line, 0),
+        Section("title", f"TITLE: {title_line} ({year}) — {category}, "
+                         f"{genres_line}\n" + form_line, 0),
         Section("owner", f"OWNER: {owner_line}.\n", 0),
         Section("household", f"OTHER HOUSEHOLD USERS:\n{other_block}\n", 0),
         Section("acclaim", f"ACCLAIM & METADATA:\n{meta_block}\n", 2, min_chars=600),
