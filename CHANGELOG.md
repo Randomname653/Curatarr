@@ -165,6 +165,8 @@ Condensed release history, newest first.
 - Fixed: swipe cards highlight the genres and themes you like again (#110).
 - Chat memory extraction's Activity cards are tested by running them instead of grepping their
   source (#111).
+- The reception and significance walkers' Activity progress is tested by running them instead of
+  grepping their source (#112).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
