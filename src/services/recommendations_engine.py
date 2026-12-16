@@ -3280,6 +3280,8 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
             # stats but no blob yet (nothing embedded) raised UnboundLocalError.
             user_clusters = None
             theme = None
+            neighbours = None
+            corpus_mean = None
             disliked_lc: set = set()
             encrypted = db.query(EncryptedTasteVector).filter(
                 EncryptedTasteVector.user_id == user_id,
@@ -3302,6 +3304,10 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
                 user_vector = _blob.get("embedding")
                 user_clusters = _blob.get("cluster_centroids")
                 theme = _blob.get("theme_centroid") if category == "music" else None
+                if category == "music" and _blob.get("neighbours"):
+                    from src.services.taste_engine import unpack_neighbours
+                    neighbours = unpack_neighbours(_blob["neighbours"])
+                    corpus_mean = _blob.get("corpus_mean")
                 # its own step: one odd dislike entry used to throw away the
                 # taste vector parsed just above
                 try:
@@ -3310,9 +3316,10 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
                 except TypeError as e:
                     logger.warning("[recs] %s disliked_titles unreadable — ranking "
                                    "without recorded dislikes: %r", category, e)
-        return type_data, user_vector, user_clusters, disliked_lc, theme
+        return type_data, user_vector, user_clusters, disliked_lc, theme, neighbours, corpus_mean
 
-    type_data, user_vector, user_clusters, disliked_lc, theme = await run_read(_taste)
+    (type_data, user_vector, user_clusters, disliked_lc, theme,
+     neighbours, corpus_mean) = await run_read(_taste)
 
     ts = type_data.get(category, {}) if isinstance(type_data, dict) else {}
     genre_affinity = {g.lower(): s for g, s in (ts.get("genre_affinity") or {}).items()}
@@ -3356,6 +3363,20 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
         hits = [g for g in genres if (genre_affinity.get(g.lower()) or 0) > 0]
         return sorted(hits, key=lambda g: -genre_affinity[g.lower()])[:3]
 
+    # Music with enough history: a candidate scores the mean cosine of its
+    # NEIGHBOUR_K nearest among the listener's heaviest artists, both sides
+    # centred on the corpus mean (the embedding space is anisotropic). It
+    # finds what a listener keeps better than the centre or the clusters.
+    knn = None
+    if neighbours is not None:
+        from src.services.taste_engine import NEIGHBOUR_K
+        _mu = np.asarray(corpus_mean, dtype=np.float32) if corpus_mean else None
+        if _mu is not None and _mu.shape != (neighbours.shape[1],):
+            _mu = None
+        _p = neighbours - _mu if _mu is not None else neighbours
+        _p = _p / np.maximum(np.linalg.norm(_p, axis=1, keepdims=True), 1e-12)
+        knn = (_p, _mu, NEIGHBOUR_K)
+
     # Multimodal pairs rank by MAX over cluster centroids (ComiRec) — one
     # strong interest match wins; a blend of unrelated interests can't
     # dilute it. Single-centroid pairs behave exactly as before.
@@ -3381,7 +3402,7 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
         # user_vecs_n list but left this guard on the OLD name — NameError
         # for every user with taste data (endpoint 500, scheduler swallowed
         # it silently). Guard on what actually exists.
-        if not user_vecs_n:
+        if not user_vecs_n and knn is None:
             return None
         doc_id = str(item.get("plex_rating_key") or item.get("tmdb_id") or item.get("title") or "")
         if not doc_id:
@@ -3404,6 +3425,15 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
         # 0.1 monitored bonus.
         emb_n = _normalize_vec(emb)
         if emb_n is None:
+            return None
+        if knn is not None and knn[0].shape[1] == emb_n.shape[0]:
+            _p, _mu, _k = knn
+            x = emb_n - _mu if _mu is not None else emb_n
+            nx = float(np.linalg.norm(x))
+            if nx > 1e-12:
+                sims = _p @ (x / nx)
+                return float(np.partition(sims, -_k)[-_k:].mean())
+        if not user_vecs_n:
             return None
         if any(u.shape != emb_n.shape for u in user_vecs_n):
             _dim_mismatch[0] += 1
