@@ -131,15 +131,8 @@ check("...and every raw status maps to an outcome",
 
 # ── 4. inner progress inside the wrapper runners (the 0%-until-done fix) ─────
 
-rec = (root / "src/services/reception.py").read_text(encoding="utf-8")
-check("reception backfill: per-title progress into the card",
-      "def run_reception_backfill(limit: int = 40, task=None)" in rec
-      and "processed=checked, total=min(limit, total)" in rec)
-
-me = (root / "src/services/media_enricher.py").read_text(encoding="utf-8")
-check("significance backfill: per-title progress into the card",
-      "def run_significance_backfill(limit: int = 150, task=None)" in me
-      and me.count("processed=checked, total=min(limit, total)") >= 1)
+# The reception and significance walkers feed their cards for real in
+# test_walker_progress.py.
 
 mcs = (root / "src/services/music_catalog_sync.py").read_text(encoding="utf-8")
 check("catalog sync: paging + compare-loop + refresh progress",
