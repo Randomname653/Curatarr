@@ -163,6 +163,8 @@ Condensed release history, newest first.
   (#108).
 - Docs: roadmap updated after the taste-split measurement (#109).
 - Fixed: swipe cards highlight the genres and themes you like again (#110).
+- Chat memory extraction's Activity cards are tested by running them instead of grepping their
+  source (#111).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
