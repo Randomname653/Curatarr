@@ -1691,6 +1691,9 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     from src.services import curator_voice
     from src.services.chat_prompt import build_system_prompt
     voice = await run_read(curator_voice.voice_for, user.id, user.is_admin)
+    # How a page works, only when the message is about it (services/app_help).
+    from src.services.app_help import help_for
+    app_help = await help_for(message.message, _ui)
     # user_lang: the answer's language (this message); ui_lang: the language
     # of the UI the curator points to (the setting) - they can differ.
     def _system(**leave_out) -> str:
@@ -1700,7 +1703,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             discuss_block=discuss_block, active_title=active_title,
             pillar_framework=pillar_framework,
             hidden_metadata_context=hidden_metadata_context,
-            tonight_context=tonight_context, **blocks)
+            tonight_context=tonight_context, app_help=app_help, **blocks)
 
     # 3. Build message list with history, fitted HERE rather than by Ollama:
     # Ollama truncates from the front, which is the system prompt. The model

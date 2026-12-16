@@ -135,8 +135,8 @@ check("it removes itself when nothing is worth offering",
 
 from src.services import app_context
 check("the curator knows the panel disappears on purpose",
-      "Finish the backfill" in app_context.APP_MAP_BLOCK
-      and "disappears on its own" in app_context.APP_MAP_BLOCK)
+      "Finish the backfill" in app_context.APP_MANUAL_BLOCK
+      and "disappears on its own" in app_context.APP_MANUAL_BLOCK)
 
 _cust = (ROOT / "src/services/data_custodian.py").read_text(encoding="utf-8")
 check("a daily tick carries the remainder for the new source",

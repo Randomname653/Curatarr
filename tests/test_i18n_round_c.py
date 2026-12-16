@@ -97,14 +97,14 @@ else:
 # ── the curator names the admin buttons the user sees ───────────────────────
 from src.services import app_context  # noqa: E402
 
-de_map = app_context.render(app_context.APP_MAP_TEMPLATE, "de")
-en_map = app_context.render(app_context.APP_MAP_TEMPLATE, "en")
+de_map = app_context.render(app_context.APP_MANUAL_TEMPLATE, "de")
+en_map = app_context.render(app_context.APP_MANUAL_TEMPLATE, "en")
 check("the app map in German names the admin buttons as the German UI draws them",
       all(f"'{w}'" in de_map for w in ("Deine Entscheidung", "Löschkandidat", "Warum?", "Löschen", "Dauerhaft schützen",
                                          "Ausgewählte löschen", "Zuordnung korrigieren", "Geschützte Titel",
                                          "Kandidaten zum Verkleinern", "Gelernte Grundsätze")))
 check("...the English one is the map the curator always read",
-      en_map == app_context.APP_MAP_BLOCK and "'Your call'" in en_map and "'Protect permanently'" in en_map
+      en_map == app_context.APP_MANUAL_BLOCK and "'Your call'" in en_map and "'Protect permanently'" in en_map
       and "⟦" not in en_map + de_map)
 de_kb = app_context.render(app_context.KB_HEALING_TEMPLATE, "de")
 check("...the Knowledge Base's healing actions too",
