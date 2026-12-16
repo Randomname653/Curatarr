@@ -130,13 +130,7 @@ check("...and every raw status maps to an outcome",
 # ── 4. inner progress inside the wrapper runners (the 0%-until-done fix) ─────
 
 # The reception and significance walkers feed their cards for real in
-# test_walker_progress.py.
-
-mcs = (root / "src/services/music_catalog_sync.py").read_text(encoding="utf-8")
-check("catalog sync: paging + compare-loop + refresh progress",
-      'spec("task.mcs.fetching"' in mcs
-      and "processed=ai, total=len(ss_artists)" in mcs
-      and 'spec("task.mcs.refreshing"' in mcs)
+# test_walker_progress.py, the catalog sync in test_catalog_sync_progress.py.
 
 mm = (root / "src/services/music_matcher.py").read_text(encoding="utf-8")
 check("music pipeline: 5-phase progress on the custodian card",
