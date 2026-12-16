@@ -8,9 +8,9 @@ Guards the fix on three layers:
 2. The custodian registry invariant: a runner either carries reports_own
    (its inner code creates cards) or gets the tick's wrapper card — there
    is no third, invisible state.
-3. Wiring asserts for the previously-invisible paths: facet backfill,
-   rec-cache refresh, chat-memory extraction + post-chat curator calls,
-   manual deletion analysis, frontend icons.
+3. Wiring asserts for the previously-invisible paths: rec-cache refresh,
+   chat-memory extraction + post-chat curator calls, manual deletion
+   analysis, frontend icons.
 
     python tests/test_activity_visibility.py
 """
@@ -90,13 +90,8 @@ root = Path(__file__).resolve().parents[1]
 
 # ── 3. wiring: the previously-invisible paths ────────────────────────────────
 
-fi = (root / "src/services/facet_index.py").read_text(encoding="utf-8")
-check("facet backfill reports pages via task_monitor.update (dead "
-      "task.message attr gone)",
-      "task_monitor.update(task, processed=offset - start_offset" in fi
-      and "task.message =" not in fi)
-check("facet progress is tick-relative (resumed cursor must not fake the rate)",
-      "start_offset = offset" in fi and "titles indexed overall" in fi)
+# The facet backfill's progress runs for real in
+# test_facet_backfill_progress.py.
 
 sch = (root / "src/services/scheduler.py").read_text(encoding="utf-8")
 check("rec-cache refresh creates a per-user Activity card",
@@ -145,9 +140,6 @@ check("...and every raw status maps to an outcome",
           for s in ("running", "pending", "done", "error", "skipped")))
 
 # ── 4. inner progress inside the wrapper runners (the 0%-until-done fix) ─────
-
-check("facet backfill reports WITHIN each 500-title page (25-title cadence)",
-      "% 25 == 0" in fi and "_report(written, within=i + 1)" in fi)
 
 rec = (root / "src/services/reception.py").read_text(encoding="utf-8")
 check("reception backfill: per-title progress into the card",
