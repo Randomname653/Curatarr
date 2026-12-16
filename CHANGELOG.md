@@ -170,6 +170,7 @@ Condensed release history, newest first.
 - Test the manual deletion analysis' Activity card on the running code (#113).
 - Fixed: uploading a Spotify export again fills in album, listening time and skips for plays an
   earlier import stored without them (#114).
+- Docs: taste from poster images is on the roadmap's Decided against list for now (#115).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
