@@ -155,6 +155,8 @@ Condensed release history, newest first.
   (#103).
 - **Security:** a plot or article cannot stand in for the household's watch record in a Reconsider
   scan (#104).
+- The facet backfill's Activity progress is tested by running it instead of grepping its source
+  (#106).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
