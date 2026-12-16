@@ -8,9 +8,9 @@ Guards the fix on three layers:
 2. The custodian registry invariant: a runner either carries reports_own
    (its inner code creates cards) or gets the tick's wrapper card — there
    is no third, invisible state.
-3. Wiring asserts for the previously-invisible paths: rec-cache refresh,
-   chat-memory extraction + post-chat curator calls, manual deletion
-   analysis, frontend icons.
+3. Wiring asserts for the previously-invisible paths: chat-memory
+   extraction + post-chat curator calls, manual deletion analysis, frontend
+   icons (the rec-cache refresh runs for real in test_rec_cache_card.py).
 
     python tests/test_activity_visibility.py
 """
@@ -93,13 +93,7 @@ root = Path(__file__).resolve().parents[1]
 # The facet backfill's progress runs for real in
 # test_facet_backfill_progress.py.
 
-sch = (root / "src/services/scheduler.py").read_text(encoding="utf-8")
-check("rec-cache refresh creates a per-user Activity card",
-      'spec("task.recs.name", user=uname)' in sch
-      and 'task_id=f"recs-cache-{user_id}"' in sch)
-check("rec-cache card reports lane progress and closes",
-      '"task.recs.generating"' in sch
-      and 'task_monitor.done(task, spec("task.recs.done"' in sch)
+# The rec-cache refresh's card runs for real in test_rec_cache_card.py.
 
 em = (root / "src/services/memory_extraction.py").read_text(encoding="utf-8")
 check("chat memory extraction is carded, work-gated, per-thread id",
