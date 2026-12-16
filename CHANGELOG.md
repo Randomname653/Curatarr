@@ -173,6 +173,7 @@ Condensed release history, newest first.
 - Docs: taste from poster images is on the roadmap's Decided against list for now (#115).
 - New: music recommendations match an artist against the artists you play most, not an average
   (#116).
+- Test the catalog sync's Activity card progress on the running code (#117).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
