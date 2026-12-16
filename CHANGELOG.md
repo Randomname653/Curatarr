@@ -174,6 +174,8 @@ Condensed release history, newest first.
 - New: music recommendations match an artist against the artists you play most, not an average
   (#116).
 - Test the catalog sync's Activity card progress on the running code (#117).
+- New: the chat carries the app's manual only for the page a message asks about, which leaves more
+  room for your taste, memories and library (#118).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
