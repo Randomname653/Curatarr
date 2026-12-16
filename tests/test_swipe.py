@@ -24,7 +24,8 @@ import src.database.connection as conn  # noqa: E402
 import src.services.app_state as app_state  # noqa: E402
 import src.services.swipe as sw  # noqa: E402
 import src.vector_store.chromadb_wrapper as cw  # noqa: E402
-from src.database.models import Base, EncryptedTasteVector, SwipeRating, User, WatchHistoryEntry  # noqa: E402
+from src.database.models import (  # noqa: E402
+    Base, EncryptedTasteVector, SwipeRating, TasteVectorEntry, User, WatchHistoryEntry)
 
 
 from _checks import memory_engine  # noqa: E402
@@ -52,9 +53,11 @@ with fake_session() as db:
     db.flush()                  # foreign keys are enforced: the users first
     db.add(EncryptedTasteVector(user_id=1, media_category="show", salt="",
                                 encrypted_blob=json.dumps({"embedding": [1.0, 0.0],
-                                                           "cluster_centroids": [],
-                                                           "genre_affinity": {"Drama": 1.0, "Comedy": 0.1},
-                                                           "theme_affinity": {"island": 0.5}})))
+                                                           "cluster_centroids": []})))
+    # The affinities live where the taste engine writes them: the per-category
+    # stats, never the blob.
+    db.add(TasteVectorEntry(user_id=1, genre_affinity=json.dumps({
+        "show": {"genre_affinity": {"Drama": 1.0, "Comedy": 0.1}, "themes": {"island": 0.5}}})))
     db.add(EncryptedTasteVector(user_id=1, media_category="movie", salt="",
                                 encrypted_blob=json.dumps({"embedding": [1.0, 0.0], "cluster_centroids": [
                                     {"embedding": [1.0, 0.0], "top_titles": ["Film A", "Film EI"]},
