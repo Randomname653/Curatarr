@@ -1,6 +1,6 @@
 {
   "test_a11y_nav.py": 10,
-  "test_activity_visibility.py": 29,
+  "test_activity_visibility.py": 23,
   "test_agent_only.py": 11,
   "test_anime_crossref.py": 2,
   "test_anime_routing.py": 3,
