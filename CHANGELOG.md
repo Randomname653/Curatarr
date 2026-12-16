@@ -162,6 +162,7 @@ Condensed release history, newest first.
 - The rec-cache refresh's Activity card is tested by running it instead of grepping its source
   (#108).
 - Docs: roadmap updated after the taste-split measurement (#109).
+- Fixed: swipe cards highlight the genres and themes you like again (#110).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
