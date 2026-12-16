@@ -54,8 +54,6 @@ yet. Music already works this way.
 
 ## Ideas
 
-- **Search by how a title looks.** Poster images could tell glossy from
-  raw. Untested; tone on its own already turned out to add nothing.
 - **Release watchlist.** Follow directors, studios and creators, and tell
   the household when something new comes out that fits their taste.
 - **A bigger enrichment vocabulary.** The tag vocabulary is what search
@@ -126,9 +124,15 @@ yet. Music already works this way.
 - **Splitting taste into what, how and look.** Measured on my library and
   on MovieLens: separate profiles predicted worse than the one blend, at
   every history size. Tone is already in the blend.
+- **Taste from poster images, for now.** Tested on my library and on
+  MovieLens: posters looked like a gain, but almost all of it was release
+  year and how well known a film is. With those two taken out, too little
+  is left to justify a vision model. Worth another look only for very
+  long histories.
 
 > *TL;DR: no Docker socket, no facet compaction, no AniDB id matching, no
-> request handling, no grace period before a delete.*
+> request handling, no grace period before a delete, no taste split, no
+> poster taste for now.*
 
 ## Standing principles
 
