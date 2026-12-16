@@ -155,4 +155,9 @@ check("another member's finished watch, as build_evidence writes it, still keeps
 check("...also quoted without the leading dash",
       sv.decide(record(line.lstrip("- ")), s)[0] == "KEEP")
 
+fb = "OWNER FEEDBACK on this title (2025-01-02): positive \u2014 loved it"
+check("an owner's dated feedback line is household record and keeps",
+      sv.decide(record(fb), facts_with("").replace("OWNER TASTE", fb + "\nOWNER TASTE"))[0]
+      == "KEEP")
+
 check.done()

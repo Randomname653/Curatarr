@@ -96,7 +96,7 @@ def _own_lines(facts: str) -> str:
 # Where the household's own record stands: the OWNER line, the lines under
 # OTHER HOUSEHOLD USERS, the owner's feedback and signals. A plot or an
 # article that says "fans rewatch it" is no record of this household.
-_RECORD = re.compile(r"^OWNER(?: FEEDBACK| SIGNAL)?:.*$"
+_RECORD = re.compile(r"^OWNER(?: FEEDBACK[^:\n]*| SIGNAL)?:.*$"
                      r"|^OTHER HOUSEHOLD USERS:\n(?:[ \t]+.*(?:\n|\Z))*", re.M)
 
 
