@@ -8,9 +8,9 @@ Guards the fix on three layers:
 2. The custodian registry invariant: a runner either carries reports_own
    (its inner code creates cards) or gets the tick's wrapper card — there
    is no third, invisible state.
-3. Wiring asserts for the previously-invisible paths: chat-memory
-   extraction + post-chat curator calls, manual deletion analysis, frontend
-   icons (the rec-cache refresh runs for real in test_rec_cache_card.py).
+3. Wiring asserts for the previously-invisible paths: manual deletion
+   analysis, frontend icons (the rec-cache refresh runs for real in
+   test_rec_cache_card.py, chat memory extraction in test_memory_cards.py).
 
     python tests/test_activity_visibility.py
 """
@@ -95,12 +95,8 @@ root = Path(__file__).resolve().parents[1]
 
 # The rec-cache refresh's card runs for real in test_rec_cache_card.py.
 
-em = (root / "src/services/memory_extraction.py").read_text(encoding="utf-8")
-check("chat memory extraction is carded, work-gated, per-thread id",
-      'spec("task.memx.name")' in em and 'task_id=f"memx-{user_id}-{thread_id}"' in em)
-check("post-chat curator calls (principles, rec feedback) run under _carded",
-      'spec("task.mem.principles"), f"princ-{thread_id}"' in em
-      and 'spec("task.mem.rec_feedback"), f"recfb-{thread_id}"' in em)
+# Chat memory extraction and its post-chat curator calls run on their
+# cards for real in test_memory_cards.py.
 
 rr = (root / "src/routers/recommendations.py").read_text(encoding="utf-8")
 check("manual deletion analysis creates a curation card",
