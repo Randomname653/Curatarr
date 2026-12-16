@@ -153,6 +153,8 @@ Condensed release history, newest first.
 - **Fixed:** screen readers get page landmarks and a heading outline without gaps (#102).
 - The custodian's Activity-card wiring is tested by running it instead of grepping its source
   (#103).
+- **Security:** a plot or article cannot stand in for the household's watch record in a Reconsider
+  scan (#104).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
