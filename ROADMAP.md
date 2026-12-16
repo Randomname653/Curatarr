@@ -44,29 +44,18 @@ whether collections belong on the home screen.
 
 ## Researching
 
-**Taste split by what, how and how it looks**
+**Comparing against your closest titles, not one average**
 
-Right now Curatarr keeps a member's taste in a category as one blend over
-whole titles. Split up, it would know separately what you like a title to
-be about, how it should feel and how it should look. Then deletions and
-recommendations can match on the part that actually carries your taste,
-not on a blend of all three. I'm measuring this on my own library first:
-does a split taste predict what someone watches next better than the
-blend does?
-
-**Search by look and tone**
-
-Search finds titles by their themes today. Next it should also tell apart
-how something looks and what tone it takes: glossy and formulaic vs.
-experimental, or a genre piece vs. a story that takes the genre
-apart. It stands on the same measurement as the taste split, and only gets
-built if that shows theme search misses these cases.
-
-> *TL;DR: taste split by what a title is about, how it feels and how it
-> looks, and search by look and tone, both only if the numbers say so.*
+For movies and series Curatarr matches a title against one average of your
+taste. On public data (MovieLens, about 3,000 users) matching against the
+titles closest to it does clearly better, and more so the longer someone's
+history. On my own library it's a tie so far, there isn't enough signal
+yet. Music already works this way.
 
 ## Ideas
 
+- **Search by how a title looks.** Poster images could tell glossy from
+  raw. Untested; tone on its own already turned out to add nothing.
 - **Release watchlist.** Follow directors, studios and creators, and tell
   the household when something new comes out that fits their taste.
 - **A bigger enrichment vocabulary.** The tag vocabulary is what search
@@ -112,7 +101,8 @@ built if that shows theme search misses these cases.
   ARM boxes (linux/arm64), Reconsider (the verdict on a second look comes
   from the data, the curator explains it), chats started from a home-page
   pill teach the curator lasting rules, and Deletions cards that show the
-  folder, the date the arr added a title and whether it came via torrent.
+  folder, the date the arr added a title and whether it came via torrent,
+  and music recommendations that rank by your listening taste first again.
 
 > *TL;DR: the details are in the changelog.*
 
@@ -133,6 +123,9 @@ built if that shows theme search misses these cases.
   rule on their own need one. Here nothing is deleted without your click
   and a countdown, a member's Keep protects a title, the card shows who
   watched it, and the arr's recycle bin catches the rest.
+- **Splitting taste into what, how and look.** Measured on my library and
+  on MovieLens: separate profiles predicted worse than the one blend, at
+  every history size. Tone is already in the blend.
 
 > *TL;DR: no Docker socket, no facet compaction, no AniDB id matching, no
 > request handling, no grace period before a delete.*
