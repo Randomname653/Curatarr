@@ -3115,6 +3115,7 @@
  "task.model_review.failed": "Bewertung fehlgeschlagen: {error}",
  "task.import.spotify": "Spotify-Verlauf importieren",
  "task.import.spotify_done": "{imported} Wiedergaben importiert, {duplicates} Duplikate übersprungen",
+ "task.import.spotify_filled": "{imported} Wiedergaben importiert, {filled} frühere Wiedergaben ergänzt, {skips} Überspringer",
  "task.import.netflix": "Netflix-Verlauf importieren",
  "task.import.netflix_done": "{imported} Wiedergaben importiert ({in_library} von {plays} zu Titeln in der Bibliothek), {duplicates} Duplikate übersprungen",
  "task.switch.check": "Medienserver-Prüfung: zu {server}",

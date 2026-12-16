@@ -122,6 +122,9 @@ async def spotify_run(payload: dict, _admin=Depends(require_admin)):
             _last_result.update(stats)
             if stats.get("error"):
                 task_monitor.error(card, stats["error"])
+            elif stats.get("filled"):
+                task_monitor.done(card, spec("task.import.spotify_filled", imported=num(stats["imported"]),
+                                             filled=num(stats["filled"]), skips=num(stats["skips"])))
             else:
                 task_monitor.done(card, spec("task.import.spotify_done", imported=num(stats["imported"]),
                                              duplicates=num(stats["duplicates"])))
