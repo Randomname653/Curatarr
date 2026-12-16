@@ -93,6 +93,19 @@ def _own_lines(facts: str) -> str:
     return _PROSE_FENCE.sub("", facts or "")
 
 
+# Where the household's own record stands: the OWNER line, the lines under
+# OTHER HOUSEHOLD USERS, the owner's feedback and signals. A plot or an
+# article that says "fans rewatch it" is no record of this household.
+_RECORD = re.compile(r"^OWNER(?: FEEDBACK| SIGNAL)?:.*$"
+                     r"|^OTHER HOUSEHOLD USERS:\n(?:[ \t]+.*(?:\n|\Z))*", re.M)
+
+
+def _record_lines(facts: str) -> str:
+    """The facts' household-record lines: where an owner_record_line quote
+    must stand."""
+    return "\n".join(m.group(0) for m in _RECORD.finditer(_own_lines(facts)))
+
+
 def facts_acclaim(facts: str) -> str:
     """The first acclaim line of the facts that is strong on its own, or ""."""
     for m in _ACCLAIM_LINE.finditer(_own_lines(facts)):
@@ -144,7 +157,7 @@ def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
     acclaim = quoted(s.get("acclaim_line", ""), facts)
     if not (acclaim and acclaim_strong(acclaim)):
         acclaim = facts_acclaim(facts) or acclaim
-    record = quoted(s.get("owner_record_line", ""), facts)
+    record = quoted(s.get("owner_record_line", ""), _record_lines(facts))
     if record and _NEGATED.search(record):
         record = ""
     weak_text = quoted(s.get("weak_reception_line", ""), facts)
