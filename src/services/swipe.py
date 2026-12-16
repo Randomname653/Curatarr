@@ -59,17 +59,20 @@ def star_weight(seen: bool, stars: Optional[int]) -> float:
 
 
 def _taste_profile(user_id: int, category: str) -> dict:
-    """The parts of the user's taste blob the stack reads: ``queries`` (its
+    """What the stack reads of the user's taste: ``queries`` (the blob's
     cluster centroids, or the single average; [] without a profile),
     ``because`` (each query's strongest titles, [] for the single average)
-    and the genre / theme affinities."""
+    and the genre / theme affinities, which live in the per-category stats
+    (TasteVectorEntry), not in the blob."""
     from src.database.connection import get_db_session
-    from src.database.models import EncryptedTasteVector
+    from src.database.models import EncryptedTasteVector, TasteVectorEntry
     empty = {"queries": [], "because": [], "genres": {}, "themes": {}}
     with get_db_session() as db:
         row = (db.query(EncryptedTasteVector.encrypted_blob)
                .filter(EncryptedTasteVector.user_id == user_id,
                        EncryptedTasteVector.media_category == category).first())
+        stats_row = (db.query(TasteVectorEntry.genre_affinity)
+                     .filter(TasteVectorEntry.user_id == user_id).first())
     if not row or not row[0]:
         return empty
     try:
@@ -88,11 +91,25 @@ def _taste_profile(user_id: int, category: str) -> dict:
     else:
         return empty
 
+    try:
+        stats = json.loads(stats_row[0]).get(category) if stats_row and stats_row[0] else None
+    except (TypeError, ValueError, AttributeError):
+        stats = None
+    stats = stats if isinstance(stats, dict) else {}
+
     def _aff(key):
-        d = blob.get(key)
-        return {str(k).strip().lower(): float(v) for k, v in d.items()} if isinstance(d, dict) else {}
+        d = stats.get(key)
+        if not isinstance(d, dict):
+            return {}
+        out = {}
+        for k, v in d.items():
+            try:
+                out[str(k).strip().lower()] = float(v)
+            except (TypeError, ValueError):
+                continue
+        return out
     return {"queries": queries, "because": because,
-            "genres": _aff("genre_affinity"), "themes": _aff("theme_affinity")}
+            "genres": _aff("genre_affinity"), "themes": _aff("themes")}
 
 
 def _taste_queries(user_id: int, category: str) -> list:
