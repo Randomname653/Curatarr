@@ -3115,6 +3115,7 @@
  "task.model_review.failed": "Review failed: {error}",
  "task.import.spotify": "Spotify history import",
  "task.import.spotify_done": "{imported} plays imported, {duplicates} duplicates skipped",
+ "task.import.spotify_filled": "{imported} plays imported, {filled} earlier plays completed, {skips} skips",
  "task.import.netflix": "Netflix history import",
  "task.import.netflix_done": "{imported} plays imported ({in_library} of {plays} on library titles), {duplicates} duplicates skipped",
  "task.switch.check": "Media server check: to {server}",

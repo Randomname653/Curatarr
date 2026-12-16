@@ -229,13 +229,21 @@ def _play_key(uri, artist, title, at) -> tuple:
     return (uri or f"{artist}|{title}", at.strftime("%Y-%m-%dT%H:%M:%S"))
 
 
-def _existing_plays(db, user_id: int, rows: list) -> set:
+def _existing_plays(db, user_id: int, rows: list) -> dict:
+    """The stored plays in the rows' time span: play key -> (id, album)."""
     from src.database.models import WatchHistoryEntry as W
     lo, hi = min(r["viewed_at"] for r in rows), max(r["viewed_at"] for r in rows)
-    return {_play_key(u, a, t, v) for u, a, t, v in db.query(
-        W.spotify_uri, W.series_title, W.title, W.viewed_at).filter(
+    return {_play_key(u, a, t, v): (rid, album) for rid, u, a, t, v, album in db.query(
+        W.id, W.spotify_uri, W.series_title, W.title, W.viewed_at, W.album).filter(
         W.user_id == user_id, W.media_type == "music", W.source == "spotify",
         W.viewed_at >= lo, W.viewed_at <= hi)}
+
+
+def _fill(row_id: int, play: dict) -> dict:
+    """The columns an earlier import left empty, for a stored play."""
+    return {"id": row_id, "album": play["album"], "listened_ms": play["listened_ms"],
+            "platform": play["platform"], "reason_end": play["reason_end"],
+            "shuffle": play["shuffle"]}
 
 
 def _existing_skips(db, user_id: int, rows: list) -> set:
@@ -273,28 +281,37 @@ def run_import(user_id: int, import_dir: Path = None, task=None) -> dict:
         task_monitor.update(task, processed=0, total=len(files),
                             message=spec("task.import.history"))
 
-    imported = skipped = dupes = bad_ts = skips = 0
+    imported = skipped = dupes = bad_ts = skips = filled = 0
     buffer: list = []
     skip_buffer: list = []
     # one folder per member: Delete data removes that member's files
     done_dir = import_dir / "imported" / str(user_id)
 
     def _flush_buffer(db):
-        nonlocal imported, dupes, skips
+        nonlocal imported, dupes, skips, filled
         if buffer:
             seen = _existing_plays(db, user_id, buffer)
-            to_insert = []
+            to_insert, to_fill = [], []
             for item in buffer:
                 k = _play_key(item["spotify_uri"], item["series_title"], item["title"],
                               item["viewed_at"])
                 if k in seen:
                     dupes += 1
+                    # A play an earlier import stored without its details:
+                    # the same file uploaded again fills them in.
+                    row = seen[k]
+                    if row is not None and row[1] is None:
+                        to_fill.append(_fill(row[0], item))
+                        seen[k] = None
                 else:
                     to_insert.append({**item, "user_id": user_id, "plex_user_id": plex_user_id})
-                    seen.add(k)
+                    seen[k] = None
             if to_insert:
                 db.bulk_insert_mappings(WatchHistoryEntry, to_insert)
                 imported += len(to_insert)
+            if to_fill:
+                db.bulk_update_mappings(WatchHistoryEntry, to_fill)
+                filled += len(to_fill)
         if skip_buffer:
             seen = _existing_skips(db, user_id, skip_buffer)
             new = []
@@ -349,6 +366,7 @@ def run_import(user_id: int, import_dir: Path = None, task=None) -> dict:
         _flush_buffer(db)
 
     stats = {"imported": imported, "skipped": skipped, "duplicates": dupes, "skips": skips,
+             "filled": filled,
              "bad_timestamp": bad_ts, "files": len(files), "user_id": user_id}
     if bad_ts:
         logger.warning("[spotify-import] %d plays skipped: unreadable timestamp", bad_ts)
@@ -413,9 +431,7 @@ def reread_file(path: Path) -> dict:
                     continue
                 owners[hit[1]] += 1
                 if hit[2] is None:
-                    updates.append({"id": hit[0], "album": p["album"], "listened_ms": p["listened_ms"],
-                                    "platform": p["platform"], "reason_end": p["reason_end"],
-                                    "shuffle": p["shuffle"]})
+                    updates.append(_fill(hit[0], p))
             if updates:
                 db.bulk_update_mappings(W, updates)
                 out["filled"] = len(updates)
@@ -445,6 +461,10 @@ async def reread_imported(task=None) -> bool:
     if (await run_read(get_state, REREAD_KEY)) == "1":
         return True
     files = imported_files()
+    if not files:
+        # Nothing to read (the files are gone, or never were): not done.
+        # Uploading the export again fills the plays through run_import.
+        return True
     total = {"filled": 0, "skips": 0, "unattributed_skips": 0}
     for i, f in enumerate(files, 1):
         got = await run_write(reread_file, f)
