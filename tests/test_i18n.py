@@ -131,12 +131,12 @@ check("the server's t(): plural forms, values, English as the fallback, the key 
       i18n.t("chat.status.memories", "de", n=1) == "1 passende Erinnerung geladen"
       and i18n.t("chat.status.memories", "en", n=3) == "3 relevant memories loaded"
       and i18n.t("recs.year_ago.head", "fr") == "A year ago" and i18n.t("no.such.key", "de") == "no.such.key")
-de_map = app_context.render(app_context.APP_MAP_TEMPLATE, "de")
+de_map = app_context.render(app_context.APP_MANUAL_TEMPLATE, "de")
 check("the curator's app map names the UI the user sees, in German, around English prose",
       "'Empfehlungen'" in de_map and "'Löschvorschläge' (admin)" in de_map and "'Bibliothek durchsuchen…'" in de_map
       and "APP MAP (Curatarr's own UI" in de_map and "'Recommendations'" not in de_map)
 check("...the Discovery cards by the lane's German name; the English prose stays 'Discovery cards'",
-      "on Neu entdecken cards" in de_map and "on Discovery cards" in app_context.APP_MAP_BLOCK
+      "on Neu entdecken cards" in de_map and "on Discovery cards" in app_context.APP_MANUAL_BLOCK
       and "recs.lane_discovery" in app_context.REFERENCED_UI_KEYS)
 check("every language the chat can detect has a name in both dictionaries (Automatic says which it is)",
       all(f"language.{lang}" in EN and f"language.{lang}" in DE for lang in ul.LOCALES))

@@ -62,86 +62,34 @@ PRINCIPLE_REVIEW_TEMPLATE = (
     "fallback.\n"
 )
 
-# ── General chat: the compact app map ("where do I find …?") ─────────────────
+# ── General chat: the short app map + help sections on demand ─────────────────
+# Every chat turn carries the SHORT map: where each page is and what it is
+# for, nothing more. The details of a page (what its buttons do, its rules)
+# live in APP_HELP_TEMPLATES and go into the prompt only when the message is
+# about that page (services/app_help picks them by vector similarity and by
+# the page's UI names). The whole manual used to ride along on every turn,
+# also when the user only talked about a film.
 
 APP_MAP_TEMPLATE = (
     "APP MAP (Curatarr's own UI — point the user to the right place; never "
-    "invent or deny capabilities):\n"
-    "- Chat (you) · '⟦nav.history⟧' (watch history + taste profile) · "
-    "'⟦nav.recs⟧' (your picks; a '⟦recs.search⟧' box for "
-    "curated semantic search over what they own — understands "
-    "'like <title> but …' queries and ranks by fit, falling back to "
-    "plain similarity when the ranker is unavailable — and on ⟦recs.lane_discovery|Discovery⟧ "
-    "cards an '⟦recs.add⟧' button (admin) that adds the title to the right "
-    "arr).\n"
-    "- '⟦nav.swipe⟧': titles near the user's taste that they have not played in "
-    "Plex, one card at a time. Not seen: '⟦swipe.react.notseen⟧' moves on, "
-    "'⟦swipe.react.want⟧' also puts the title on their own Plex watchlist. Seen: "
-    "⟦swipe.react.disliked⟧ / ⟦swipe.react.meh⟧ / ⟦swipe.react.liked⟧ / ⟦swipe.react.loved⟧, "
-    "or exact 1-10 stars ('⟦swipe.exact_head|Seen it - how good⟧'). Seen-and-rated "
-    "answers shape their taste profile - the way to "
-    "teach it what they watched elsewhere (Netflix, cinema); "
-    "'⟦swipe.react.want⟧' does not, it is a plan, not a verdict.\n"
-    "- '⟦nav.deletions⟧' (admin): your deletion proposals, each marked '⟦del.cut⟧' or "
-    "'⟦del.your_call⟧' with a '⟦del.why⟧' that lists the strongest signals in its "
-    "deletion score, and each with a '⟦del.delete⟧' "
-    "button that EXECUTES the deletion from inside Curatarr via "
-    "Sonarr/Radarr/Lidarr, plus ⟦del.keep⟧/⟦del.discuss⟧. '⟦del.keep⟧' pauses proposals for "
-    "that title for 90 days, after which it is judged again; ticking "
-    "'⟦del.protect⟧' in the Keep dialog stops them for good. Card "
-    "checkboxes + a "
-    "'⟦del.view.delete_selected⟧' button bulk-delete several at once. If a card or "
-    "pitch describes the WRONG same-named title, '⟦del.fix_match⟧' (behind the card's More menu) "
-    "pins the correct entity — the pin survives rescans and the item "
-    "re-enriches on it. '⟦del.ret.head⟧' (shown only when there are "
-    "any) lists titles you deleted that are in the library again — an arr "
-    "list, a request or SoulSync's playlist sync brought them back; a daily "
-    "check finds them, and '⟦del.delete_again⟧' or ⟦del.keep⟧ closes each. Deleting an "
-    "artist also blocks it in SoulSync so it is not downloaded again, and "
-    "artists you follow in SoulSync are never proposed.\n"
-    "- '⟦nav.curation⟧' (admin) panels: '⟦cur.view.protections⟧' (every title that is "
-    "never proposed — judge keeps, chat protections and '⟦del.protect⟧' "
-    "— with its reasoning, each liftable), '⟦cur.view.downscale⟧' "
-    "(KEPT but flagged for a "
-    "lower-bitrate transcode — NOT deletion candidates), "
-    "'⟦cur.view.upgrades⟧' (loved titles on weak files worth a better "
-    "version), '⟦cur.view.redundancy⟧' (duplicate versions/copies and the GB "
-    "they waste), and '⟦cur.view.principles⟧' (rules you learned from "
-    "debates).\n"
-    "- 'Report' (admin): the curation report — monthly resolutions, GB "
-    "freed, the Stubbornness index, and your yearly review.\n"
-    "- In their Plex: the 'Curatarr Recommended' playlists (per user, named in "
-    "the user's language, e.g. 'Curatarr empfiehlt · Filme'; movies/shows/anime/music) "
-    "and the rotating 'Curatarr · ' collection shelves you design weekly, shown on the "
-    "home screens, the first one per library a season shelf.\n"
-    "- '⟦nav.kb⟧' (admin) also carries a '⟦kb.backfill⟧' panel while the "
-    "metadata behind your verdicts is still incomplete: one '⟦kb.fetch_now⟧' "
-    "button per source (Wikipedia significance, community reception, "
-    "on-record facts, OMDb ratings) with its coverage. It disappears on its "
-    "own once a source is well covered, and the daily maintenance tick "
-    "handles the remainder — so its absence means the data is there, not "
-    "that the feature is missing.\n"
-    "- '⟦nav.shows⟧' / '⟦nav.movies⟧' / '⟦nav.music⟧' (library browsers) · '⟦nav.reclassify⟧' "
-    "(admin; only there when anime has a Sonarr root folder or quality profile of its own, "
-    "as set in '⟦settings.arr_apps⟧' or read off Sonarr) ·'⟦nav.kb⟧' (admin; enrichment) · '⟦nav.activity⟧' (admin; live "
-    "card for EVERY background job — syncs, maintenance, memory extraction, "
-    "LLM runs — with progress and history) · '⟦nav.settings⟧' ('⟦settings.account⟧', for every "
-    "user, sets the tone you talk to them in — ⟦account.tone_friendly⟧, ⟦account.tone_neutral⟧ or ⟦account.tone_sharp⟧ — "
-    "for chat, openers and messages; admin panes: '⟦settings.plex_libraries⟧' maps each Plex library to a category, '⟦settings.arr_apps⟧' holds the "
-    "Sonarr/Radarr/Lidarr connections and what an add uses (for Sonarr also an anime root "
-    "folder and quality profile), '⟦settings.users⟧' switches members off ('⟦admin.disable⟧', "
-    "their data stays) or deletes everything stored about a member ('⟦admin.delete_data⟧', "
-    "the account stays off) and includes the Spotify and "
-    "Netflix history imports (a member's Netflix viewing counts like their "
-    "Plex viewing), '⟦settings.media_server⟧' connects Jellyfin and moves the install "
-    "from Plex to Jellyfin or back with all history and curation kept, "
-    "'⟦settings.integrations⟧' holds the service connections, among them an optional "
-    "Shoko server that gets every finished anime episode reported as "
-    "watched; under its card, '⟦shoko.without_episode⟧' lists the series "
-    "the sync could not place, to link to their AniDB entry or skip, "
-    "'⟦settings.maintenance⟧' has sync and repair actions and '⟦set.view.nodes⟧"
-    "': this server and the node that lends its card, with what each "
-    "card is doing right now, which the owner can rename and update there).\n"
+    "invent or deny capabilities; how a page works comes as APP HELP below "
+    "when the message is about it — without it, name the place and do not "
+    "guess the details):\n"
+    "- Chat (you) · '⟦nav.history⟧' (what they watched + their taste profile) · "
+    "'⟦nav.recs⟧' (picks, search of their own library by mood or a similar title, "
+    "adding from ⟦recs.lane_discovery|Discovery⟧ cards) · '⟦nav.swipe⟧' (rate titles one "
+    "card at a time, also ones seen elsewhere, so the taste profile learns them)\n"
+    "- Admin: '⟦nav.deletions⟧' (your deletion proposals: delete, keep = pause a title "
+    "for a while, discuss) · '⟦nav.curation⟧' (protected titles, downscale = kept but "
+    "too big, upgrades, duplicates, the rules you learned) · 'Report' (space freed, "
+    "monthly and yearly review) · '⟦nav.kb⟧' (metadata coverage, missing or wrong "
+    "matches) · '⟦nav.activity⟧' (every background job and its progress) · "
+    "'⟦nav.reclassify⟧' (anime vs shows)\n"
+    "- '⟦nav.shows⟧' / '⟦nav.movies⟧' / '⟦nav.music⟧' (browse the library) · "
+    "'⟦nav.settings⟧' (your tone, per user; admin: libraries, arr apps, members, "
+    "history imports, media server, integrations, maintenance, nodes)\n"
+    "- In their Plex: 'Curatarr Recommended' playlists and 'Curatarr · ' "
+    "collection shelves\n"
 )
 
 # ── Knowledge Base health: why the library is not at 100 % ───────────────────
@@ -167,6 +115,111 @@ KB_HEALING_TEMPLATE = (
     "100 %, explain from these states — never call an item unfindable when it "
     "is merely waiting on the backoff.\n"
 )
+
+
+# Page key -> the page's details. Keys name the page for services/app_help.
+APP_HELP_TEMPLATES: dict[str, str] = {
+    "recs": (
+        "APP HELP — '⟦nav.recs⟧': the user's picks; a '⟦recs.search⟧' box for "
+        "curated semantic search over what they own — understands "
+        "'like <title> but …' queries and ranks by fit, falling back to "
+        "plain similarity when the ranker is unavailable — and on ⟦recs.lane_discovery|Discovery⟧ "
+        "cards an '⟦recs.add⟧' button (admin) that adds the title to the right "
+        "arr. '⟦nav.history⟧' shows the watch history and the taste profile.\n"
+    ),
+    "swipe": (
+        "APP HELP — '⟦nav.swipe⟧': titles near the user's taste that they have not played in "
+        "Plex, one card at a time. Not seen: '⟦swipe.react.notseen⟧' moves on, "
+        "'⟦swipe.react.want⟧' also puts the title on their own Plex watchlist. Seen: "
+        "⟦swipe.react.disliked⟧ / ⟦swipe.react.meh⟧ / ⟦swipe.react.liked⟧ / ⟦swipe.react.loved⟧, "
+        "or exact 1-10 stars ('⟦swipe.exact_head|Seen it - how good⟧'). Seen-and-rated "
+        "answers shape their taste profile - the way to "
+        "teach it what they watched elsewhere (Netflix, cinema); "
+        "'⟦swipe.react.want⟧' does not, it is a plan, not a verdict.\n"
+    ),
+    "deletions": (
+        "APP HELP — '⟦nav.deletions⟧' (admin): your deletion proposals, each marked '⟦del.cut⟧' or "
+        "'⟦del.your_call⟧' with a '⟦del.why⟧' that lists the strongest signals in its "
+        "deletion score, and each with a '⟦del.delete⟧' "
+        "button that EXECUTES the deletion from inside Curatarr via "
+        "Sonarr/Radarr/Lidarr, plus ⟦del.keep⟧/⟦del.discuss⟧. '⟦del.keep⟧' pauses proposals for "
+        "that title for 90 days, after which it is judged again; ticking "
+        "'⟦del.protect⟧' in the Keep dialog stops them for good. Card "
+        "checkboxes + a "
+        "'⟦del.view.delete_selected⟧' button bulk-delete several at once. If a card or "
+        "pitch describes the WRONG same-named title, '⟦del.fix_match⟧' (behind the card's More menu) "
+        "pins the correct entity — the pin survives rescans and the item "
+        "re-enriches on it. '⟦del.ret.head⟧' (shown only when there are "
+        "any) lists titles you deleted that are in the library again — an arr "
+        "list, a request or SoulSync's playlist sync brought them back; a daily "
+        "check finds them, and '⟦del.delete_again⟧' or ⟦del.keep⟧ closes each. Deleting an "
+        "artist also blocks it in SoulSync so it is not downloaded again, and "
+        "artists you follow in SoulSync are never proposed.\n"
+    ),
+    "curation": (
+        "APP HELP — '⟦nav.curation⟧' (admin) panels: '⟦cur.view.protections⟧' (every title that is "
+        "never proposed — judge keeps, chat protections and '⟦del.protect⟧' "
+        "— with its reasoning, each liftable), '⟦cur.view.downscale⟧' "
+        "(KEPT but flagged for a "
+        "lower-bitrate transcode — NOT deletion candidates), "
+        "'⟦cur.view.upgrades⟧' (loved titles on weak files worth a better "
+        "version), '⟦cur.view.redundancy⟧' (duplicate versions/copies and the GB "
+        "they waste), and '⟦cur.view.principles⟧' (rules you learned from "
+        "debates).\n"
+    ),
+    "report": (
+        "APP HELP — 'Report' (admin): the curation report — monthly resolutions, GB "
+        "freed, the Stubbornness index, and your yearly review.\n"
+    ),
+    "plex_shelves": (
+        "APP HELP — in their Plex: the 'Curatarr Recommended' playlists (per user, named in "
+        "the user's language, e.g. 'Curatarr empfiehlt · Filme'; movies/shows/anime/music) "
+        "and the rotating 'Curatarr · ' collection shelves you design weekly, shown on the "
+        "home screens, the first one per library a season shelf.\n"
+    ),
+    "kb": (
+        "APP HELP — '⟦nav.kb⟧' (admin; enrichment) also carries a '⟦kb.backfill⟧' panel while the "
+        "metadata behind your verdicts is still incomplete: one '⟦kb.fetch_now⟧' "
+        "button per source (Wikipedia significance, community reception, "
+        "on-record facts, OMDb ratings) with its coverage. It disappears on its "
+        "own once a source is well covered, and the daily maintenance tick "
+        "handles the remainder — so its absence means the data is there, not "
+        "that the feature is missing.\n" + KB_HEALING_TEMPLATE
+    ),
+    "library": (
+        "APP HELP — '⟦nav.shows⟧' / '⟦nav.movies⟧' / '⟦nav.music⟧' (library browsers) · '⟦nav.reclassify⟧' "
+        "(admin; only there when anime has a Sonarr root folder or quality profile of its own, "
+        "as set in '⟦settings.arr_apps⟧' or read off Sonarr).\n"
+    ),
+    "activity": (
+        "APP HELP — '⟦nav.activity⟧' (admin): a live "
+        "card for EVERY background job — syncs, maintenance, memory extraction, "
+        "LLM runs — with progress and history.\n"
+    ),
+    "settings": (
+        "APP HELP — '⟦nav.settings⟧': '⟦settings.account⟧', for every "
+        "user, sets the tone you talk to them in — ⟦account.tone_friendly⟧, ⟦account.tone_neutral⟧ or ⟦account.tone_sharp⟧ — "
+        "for chat, openers and messages; admin panes: '⟦settings.plex_libraries⟧' maps each Plex library to a category, '⟦settings.arr_apps⟧' holds the "
+        "Sonarr/Radarr/Lidarr connections and what an add uses (for Sonarr also an anime root "
+        "folder and quality profile), '⟦settings.users⟧' switches members off ('⟦admin.disable⟧', "
+        "their data stays) or deletes everything stored about a member ('⟦admin.delete_data⟧', "
+        "the account stays off) and includes the Spotify and "
+        "Netflix history imports (a member's Netflix viewing counts like their "
+        "Plex viewing), '⟦settings.media_server⟧' connects Jellyfin and moves the install "
+        "from Plex to Jellyfin or back with all history and curation kept, "
+        "'⟦settings.integrations⟧' holds the service connections, among them an optional "
+        "Shoko server that gets every finished anime episode reported as "
+        "watched; under its card, '⟦shoko.without_episode⟧' lists the series "
+        "the sync could not place, to link to their AniDB entry or skip, "
+        "'⟦settings.maintenance⟧' has sync and repair actions and '⟦set.view.nodes⟧"
+        "': this server and the node that lends its card, with what each "
+        "card is doing right now, which the owner can rename and update there.\n"
+    ),
+}
+
+# The whole manual in one block: the short map and every help section, for
+# benches and checks that want everything the curator can be told.
+APP_MANUAL_TEMPLATE = APP_MAP_TEMPLATE + "".join(APP_HELP_TEMPLATES.values())
 
 # What the app can and cannot DO to the library — the chat's rule 5 builds on
 # this. The old wording claimed "there is no ARR integration that lets you
@@ -213,6 +266,7 @@ DISCUSSION_UI_BLOCK = render(DISCUSSION_UI_TEMPLATE)
 STAGNANT_VERDICT_BLOCK = render(STAGNANT_VERDICT_TEMPLATE)
 PRINCIPLE_REVIEW_BLOCK = render(PRINCIPLE_REVIEW_TEMPLATE)
 APP_MAP_BLOCK = render(APP_MAP_TEMPLATE)
+APP_MANUAL_BLOCK = render(APP_MANUAL_TEMPLATE)
 KB_HEALING_BLOCK = render(KB_HEALING_TEMPLATE)
 LIBRARY_ACTIONS_BLOCK = render(LIBRARY_ACTIONS_TEMPLATE)
 
@@ -222,7 +276,7 @@ LIBRARY_ACTIONS_BLOCK = render(LIBRARY_ACTIONS_TEMPLATE)
 # asserts each is in both dictionaries and drawn by the frontend.
 REFERENCED_UI_KEYS: tuple[str, ...] = tuple(sorted({
     k for name, v in list(globals().items()) if name.endswith("_TEMPLATE") and isinstance(v, str)
-    for k in keys_in(v)}))
+    for k in keys_in(v)} | {k for v in APP_HELP_TEMPLATES.values() for k in keys_in(v)}))
 
 # The labels still written verbatim: none has a UI key ('Report' names a
 # view the UI no longer draws under that word in any language). Each must

@@ -13,7 +13,7 @@ the discussion and metadata blocks, the pillar framework) is passed in; the
 rules are constants here.
 """
 from src.services import curator_voice
-from src.services.app_context import (APP_MAP_TEMPLATE, KB_HEALING_TEMPLATE, LIBRARY_ACTIONS_BLOCK,
+from src.services.app_context import (APP_MAP_TEMPLATE, LIBRARY_ACTIONS_BLOCK,
                                       LIBRARY_ACTIONS_TEMPLATE, render)
 from src.services.llm_utils import UNTRUSTED_RULE, language_directive
 
@@ -140,15 +140,18 @@ def build_system_prompt(*, voice: str, user_lang: str, taste_context: str = "",
                         memory_context: str = "", rag_context: str = "",
                         discuss_block: str = "", active_title: str = "",
                         pillar_framework: str = "", hidden_metadata_context: str = "",
-                        tonight_context: str = "", ui_lang: str = "en") -> str:
+                        tonight_context: str = "", ui_lang: str = "en",
+                        app_help: str = "") -> str:
     """The system message of a chat turn in ``voice`` for a user writing in
     ``user_lang``, around the context blocks the router (or a bench) built.
     ``ui_lang`` names the UI the app map points to (the user's UI language,
-    services/user_language); the prose stays English."""
+    services/user_language); the prose stays English. ``app_help``: the
+    APP HELP sections for this message (services/app_help), after the
+    fixed map so the start of the prompt stays the same turn to turn."""
     topic_lock_rule = TOPIC_LOCK_RULE if active_title else ""
     return f"""{curator_voice.IDENTITY[voice]}
 
-{render(APP_MAP_TEMPLATE, ui_lang)}{render(KB_HEALING_TEMPLATE, ui_lang)}
+{render(APP_MAP_TEMPLATE, ui_lang)}{app_help}
 {taste_context if taste_context else "No taste profile yet."}
 
 {memory_context if memory_context else ""}
