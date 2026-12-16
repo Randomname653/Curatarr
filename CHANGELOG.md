@@ -151,6 +151,8 @@ Condensed release history, newest first.
   steer the curator (#100).
 - Test the dialogue top-up before the GPU gate on the running code (#101).
 - **Fixed:** screen readers get page landmarks and a heading outline without gaps (#102).
+- The custodian's Activity-card wiring is tested by running it instead of grepping its source
+  (#103).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
