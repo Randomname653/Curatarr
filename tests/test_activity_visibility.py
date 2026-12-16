@@ -8,9 +8,10 @@ Guards the fix on three layers:
 2. The custodian registry invariant: a runner either carries reports_own
    (its inner code creates cards) or gets the tick's wrapper card — there
    is no third, invisible state.
-3. Wiring asserts for the previously-invisible paths: manual deletion
-   analysis, frontend icons (the rec-cache refresh runs for real in
-   test_rec_cache_card.py, chat memory extraction in test_memory_cards.py).
+3. Wiring asserts for the previously-invisible paths: frontend icons (the
+   rec-cache refresh runs for real in test_rec_cache_card.py, chat memory
+   extraction in test_memory_cards.py, the manual deletion analysis in
+   test_deletion_analysis_card.py).
 
     python tests/test_activity_visibility.py
 """
@@ -98,11 +99,8 @@ root = Path(__file__).resolve().parents[1]
 # Chat memory extraction and its post-chat curator calls run on their
 # cards for real in test_memory_cards.py.
 
-rr = (root / "src/routers/recommendations.py").read_text(encoding="utf-8")
-check("manual deletion analysis creates a curation card",
-      'name=spec("task.del.name"' in rr)
-check("manual analysis feeds the card into generate_deletion_proposals "
-      "(phase/per-pitch progress)", rr.count("monitor_task=mtask") == 2)
+# The manual deletion analysis runs on its card for real in
+# test_deletion_analysis_card.py.
 
 # The 2026-09 prettification removed the per-category emoji map (TASK_ICONS)
 # on purpose: a task's identity is its backend-sent NAME, rendered verbatim
