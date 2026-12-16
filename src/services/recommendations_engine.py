@@ -1123,8 +1123,7 @@ def _normalize_vec(vec):
 
 def _cosine_anchors(cos_vals: list) -> tuple:
     """p10/p90 of a batch of cosines — the stretch anchors that map the model's
-    anisotropic, narrow cosine band (movies cluster ~0.6-0.74) onto a full
-    [0, 1] mismatch range. Falls back to sensible defaults when too few
+    anisotropic, narrow cosine band onto a full [0, 1] mismatch range. Falls back to sensible defaults when too few
     embeddings are present, and guarantees hi > lo. Non-finite cosines are
     ignored: one NaN made both percentiles NaN, and with them every
     candidate's mismatch."""
@@ -3337,12 +3336,9 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
             logger.warning("[recs] music theme vectors unreadable - old ranking: %s", e)
             theme_blocks = {}
 
-    # Rank-based flags instead of flat score bonuses (eval finding 1.2):
-    # the observed cosine band is only ~0.14 wide (anisotropic space), so
-    # the old +0.10/-0.25 additive bonus was 70-180% of the entire usable
-    # taste signal — monitored status could outrank any taste fit. As sort-
-    # tuple components they can only group (dislikes last) and break ties
-    # (monitored first), never drown the cosine.
+    # Rank flags, not score bonuses: the cosines sit in a narrow band, so a
+    # flat bonus would outweigh the taste fit. As sort-tuple components
+    # they only group (dislikes last) and break ties (monitored first).
     def _dislike_rank(item: dict) -> int:
         return 0 if (item.get("title") or "").lower() in disliked_lc else 1
 
