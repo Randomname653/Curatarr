@@ -175,8 +175,9 @@ async def _section_vectors(profile: dict) -> dict[str, list]:
 async def by_meaning(message: str, profile: dict | None = None) -> list[tuple[str, float]]:
     """(section, cosine) for every section, best first; [] when the
     embedder does not answer."""
+    from src.database.runner import run_read
     from src.services.embed_service import embed_query, get_profile
-    prof = profile or get_profile()
+    prof = profile or await run_read(get_profile)
     try:
         sections = await _section_vectors(prof)
         q = await embed_query(message, profile=prof) if sections else None
@@ -204,8 +205,9 @@ def pick(named: list[str], scored: list[tuple[str, float]], cutoff: float | None
 async def help_for(message: str, ui_lang: str = "en") -> str:
     """The APP HELP sections for ``message``, rendered in the UI's
     language; "" when it is not about the app."""
+    from src.database.runner import run_read
     from src.services.embed_service import get_profile
-    prof = get_profile()
+    prof = await run_read(get_profile)
     cutoff = VECTOR_CUTOFF.get(str(prof.get("model", "")).removesuffix(":latest"))
     scored = await by_meaning(message, prof) if cutoff is not None else []
     secs = pick(by_name(message), scored, cutoff)

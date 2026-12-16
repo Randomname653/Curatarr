@@ -24,8 +24,13 @@ from sqlalchemy.orm import sessionmaker                  # noqa: E402
 
 from _checks import memory_engine, real_state, with_users  # noqa: E402
 import src.services.llm_priority as lp                   # noqa: E402
+from src.services import app_help                        # noqa: E402
 from src.database.models import (                        # noqa: E402
     Base, ConversationMessage, DeletionProposal, ProactiveMessage)
+
+
+async def _empty_str() -> str:
+    return ""
 
 
 def _src(rel: str) -> str:
@@ -565,6 +570,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
         (conn, "get_db_session", db_session),
         (chat, "get_user_taste_context", none),
         (chat, "_get_rag_context", none),
+        (app_help, "help_for", lambda *a: _empty_str()),   # retrieval, like the RAG above
         (chat, "_match_library_title", lambda m: None),
         (ctd, "_match_library_title", lambda m: None),
         (chat, "_persist_turn", persist),
