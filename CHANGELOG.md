@@ -161,6 +161,7 @@ Condensed release history, newest first.
   back as your call (#107).
 - The rec-cache refresh's Activity card is tested by running it instead of grepping its source
   (#108).
+- Docs: roadmap updated after the taste-split measurement (#109).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
