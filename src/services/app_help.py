@@ -9,7 +9,8 @@ prompt only when the message is about that page, picked two ways:
   in English or German (the UI names come from the i18n dictionaries, so
   a renamed button renames its trigger);
 - by the curator: one short call names the page the message asks about,
-  or none (by_model). It reads paraphrases that name no page;
+  or none (by_model). It reads paraphrases that name no page, and its
+  "none" also overrules a name match: page names are everyday words too;
 - by meaning, when that call cannot run (the GPU slot is taken, the model
   does not answer): the message's query vector against the section's
   sentences. The cut-off is per embedding model (cosines are not
@@ -264,8 +265,13 @@ async def sections_for(message: str) -> list[str]:
     """The help sections for ``message``, best first, at most MAX_SECTIONS."""
     named = by_name(message)
     page = await by_model(message)
+    if page == "":
+        # The curator read the whole message as not about the app: a page
+        # name in it is the everyday word ("the setting", "an upgrade",
+        # "a collection"), not the page.
+        return []
     if page is not None:
-        secs = ([page] if page else []) + [s for s in named if s != page]
+        secs = [page] + [s for s in named if s != page]
         secs = secs[:MAX_SECTIONS]
     else:
         from src.database.runner import run_read

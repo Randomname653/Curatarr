@@ -101,7 +101,11 @@ check("the page the curator names comes first, even when no word names it",
 app_help.by_model = _model_says("")
 check("the curator saying 'not about the app' keeps the vector out",
       asyncio.run(app_help.help_for("how do I rate things I saw at a friend's place", "en")) == "")
-check("...but a page named outright still comes",
+check("...and overrules a page name used as an everyday word",
+      asyncio.run(app_help.help_for("you keep saying the setting is generic, and the plot makes progress", "en")) == ""
+      and app_help.by_name("you keep saying the setting is generic, and the plot makes progress") != [])
+app_help.by_model = _model_says(None)
+check("...while a curator that cannot answer leaves the name match standing",
       "'Activity'" in asyncio.run(app_help.help_for("what is the Activity page?", "en")))
 app_help.by_model = _model_says("kb")
 out = asyncio.run(app_help.help_for("what does the Activity page show while the Knowledge Base fills?", "en"))
