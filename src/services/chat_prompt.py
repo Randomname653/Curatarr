@@ -150,6 +150,24 @@ CONTEXT_OPEN = "[CONTEXT FOR THIS TURN — from Curatarr, not written by the use
 CONTEXT_CLOSE = "[END OF CONTEXT — the user's message follows]"
 
 
+# The rules that tip in a long debate, once more after the context: the full
+# rules sit at the top of the cached system message, and the model weighs
+# what comes last most. Short and fixed, so it costs a few tokens a turn.
+DEBATE_REMINDER = (
+    "REMINDER: Change your position only on new facts, never on pushback alone. "
+    "Do not raise a deletion again that the user has set aside. "
+    "Use only facts from the context blocks; say so when one is missing."
+)
+
+
+def focus_line(active_title: str) -> str:
+    """The last line of the "cache" context in a discussion: the blocks just
+    before the user's message (library items, taste) name other titles, and
+    the model weighs what comes last most."""
+    return (f"FOCUS: This conversation is about '{active_title}'. Other titles in this "
+            f"context are background; stay on '{active_title}' unless the user asks about another.")
+
+
 def _rules(voice: str, user_lang: str, ui_lang: str, active_title: str, layout: str) -> str:
     topic_lock_rule = TOPIC_LOCK_RULE if active_title else ""
     given, blocks = "above", "The metadata blocks above"
@@ -220,6 +238,8 @@ def build_prompt_parts(*, voice: str, user_lang: str, taste_context: str = "",
 {render(APP_MAP_TEMPLATE, ui_lang)}"""
     rules = _rules(voice, user_lang, ui_lang, active_title, layout)
     if layout == "cache":
+        if active_title:
+            message = f"{message.rstrip()}\n\n{focus_line(active_title)}\n{DEBATE_REMINDER}\n"
         return f"{head}\n{rules}{thread}", message
     return f"{head}{message}{thread}\n{rules}", ""
 

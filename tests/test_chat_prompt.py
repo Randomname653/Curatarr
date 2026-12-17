@@ -118,6 +118,9 @@ check("...it carries the thread's blocks after the rules, the focus line include
 check("...and none of the per-message context",
       not any(x in s1 for x in ("TASTE-1", "RAG-1", "MEM-1", "APP HELP — X")))
 check("...which goes to the user turn", all(x in c1 for x in ("TASTE-1", "RAG-1", "MEM-1", "APP HELP — X")))
+check("...ending on the focus line in a discussion, so the title comes last before the user's words",
+      c1.rstrip().endswith(f"{cp.focus_line('Series A')}\n{cp.DEBATE_REMINDER}")
+      and cp.DEBATE_REMINDER not in cp.build_prompt_parts(layout="cache", **{**_one, "active_title": ""})[1])
 check("...the rules no longer point above for the blocks",
       "The metadata blocks above" not in s1 and "The context blocks are such material" in s1)
 u = cp.with_context(c1, "what about it?")
