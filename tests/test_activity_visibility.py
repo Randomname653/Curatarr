@@ -130,12 +130,8 @@ check("...and every raw status maps to an outcome",
 # ── 4. inner progress inside the wrapper runners (the 0%-until-done fix) ─────
 
 # The reception and significance walkers feed their cards for real in
-# test_walker_progress.py, the catalog sync in test_catalog_sync_progress.py.
-
-mm = (root / "src/services/music_matcher.py").read_text(encoding="utf-8")
-check("music pipeline: 5-phase progress on the custodian card",
-      "def run_music_pipeline(user_id: int, batch: int = 300, task=None)" in mm
-      and "processed=done, total=5" in mm)
+# test_walker_progress.py, the catalog sync in test_catalog_sync_progress.py,
+# the music pipeline in test_music_pipeline_progress.py.
 
 do = (root / "src/services/discogs_offline.py").read_text(encoding="utf-8")
 check("discogs dump: MB progress against content-length",
