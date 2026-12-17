@@ -295,6 +295,7 @@ def _migrate_columns() -> None:
         ("deletion_proposals",    "added_at", "DATETIME"),
         ("deletion_proposals",    "download_via", "VARCHAR(16)"),
         ("deletion_proposals",    "scanned_at", "DATETIME"),
+        ("deletion_proposals",    "scan_result", "TEXT"),
         # A wish sent to SoulSync's wishlist, and what SoulSync said.
         ("music_wishes",          "soulsync", "TEXT"),
         # Redundant-version (duplicate) tracking on the tech profile.

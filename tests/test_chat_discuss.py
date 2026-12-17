@@ -248,6 +248,12 @@ try:
           block4[-300:])
     block5, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie"))
     check("...a plain discussion turn does not", "AN EARLIER RE-EVALUATION" not in block5)
+    check("...but carries the stored scan result, so a later turn knows where the verdict came from",
+          "[EARLIER SCAN RESULT" in block5 and "VERDICT: OWNER CALL" in block5
+          and "Explain this result" not in block5.split("[EARLIER SCAN RESULT", 1)[-1], block5[-600:])
+    with conn.get_db_session() as db:
+        check("the scan result is stored on the owner's proposal",
+              "VERDICT: OWNER CALL" in (db.get(DeletionProposal, 41).scan_result or ""))
 
     block3, anchor3, _ = run(ctx(kind="deletion_proposal", proposal_id=43, category="movie"))
     check("no verified data → the proposal-time snapshot, labelled partial",

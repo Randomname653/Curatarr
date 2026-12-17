@@ -110,4 +110,10 @@ check("with a result the weighing steps give way to explaining it",
       "EVIDENCE BOTH WAYS" not in framed and "4. VERDICT" not in framed
       and framed.endswith(block) and "CLAIM CHECK" in framed and "UNVERIFIED TESTIMONY" in framed)
 
+carried = sv.carried_block(sv.result_block(v, keep, delete))
+check("the carried result keeps the verdict and its lines, not the one-turn instruction",
+      "VERDICT: DELETE" in carried and "tires of courtroom drama" in carried
+      and "Explain this result" not in carried and "OWNER CALL when it points both ways" in carried)
+check("...and nothing stored carries nothing", sv.carried_block("") == "" and sv.carried_block(None) == "")
+
 check.done()

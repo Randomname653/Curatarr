@@ -10,7 +10,7 @@ import asyncio
 import json
 import logging
 
-from src.database.runner import run_read
+from src.database.runner import run_read, run_write
 from src.services.chat_timing import mark as _tmark
 from src.services.enrichment_state import log_topup_failure
 from src.services.watch_status import (
@@ -164,6 +164,18 @@ def level2_framing(result: str) -> str:
     return (head + "2. SCAN RESULT: Curatarr decided the verdict below from quoted "
             "data lines; explain it from them and close with its VERDICT line.\n"
             + tail + result)
+
+
+def _store_scan_result(proposal_id: int, user_id: int, result: str) -> None:
+    """Keep the re-evaluation's scan result on the proposal for the
+    discussion's later turns."""
+    from src.database.connection import get_db_session
+    from src.database.models import DeletionProposal
+    with get_db_session() as db:
+        db.query(DeletionProposal).filter(
+            DeletionProposal.id == proposal_id, DeletionProposal.user_id == user_id,
+        ).update({"scan_result": result}, synchronize_session=False)
+        db.commit()
 
 
 async def _build_discuss_context_block(
@@ -553,6 +565,8 @@ async def _build_discuss_context_block(
             from src.services.scan_verdict import scan_result
             _result = await scan_result(proposal)
             block += level2_framing(_result)
+            if _result:
+                await run_write(_store_scan_result, proposal.id, proposal.user_id, _result)
             if getattr(proposal, "scanned_at", None):
                 # The owner asked for another one after being told: the
                 # last answer is in the thread history.
@@ -560,6 +574,9 @@ async def _build_discuss_context_block(
                           f"{proposal.scanned_at:%Y-%m-%d %H:%M} UTC; your answer then "
                           f"is in this thread. Open with one line on what changed since "
                           f"then, or that nothing did.\n")
+        elif getattr(proposal, "scan_result", None):
+            from src.services.scan_verdict import carried_block
+            block += carried_block(proposal.scan_result)
 
         _tmark("d:scan")
         return block, proposal.title, proposal.category or domain

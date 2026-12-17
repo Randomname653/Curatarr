@@ -301,6 +301,9 @@ class DeletionProposal(Base):
     download_via = Column(String(16), nullable=True)
     # when the owner's last re-evaluation scan of this proposal finished
     scanned_at = Column(DateTime, nullable=True)
+    # that scan's verdict and the data lines it was decided from, carried
+    # into every later turn of the discussion (scan_verdict.carried_block)
+    scan_result = Column(Text, nullable=True)
 
     __table_args__ = (
         Index("idx_dp_user_status", "user_id", "status"),
