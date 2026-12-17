@@ -88,4 +88,21 @@ line = ct.summary(ct.TurnClock(), reuse={"first": True}, done={})
 check("line without Ollama numbers", line.startswith("[chat] timing: prep")
       and "first turn" in line and "wrote" not in line, line)
 
+# Code the router calls into marks on the running turn's clock (contextvar),
+# and does nothing outside a turn.
+ct.mark("d:outside")
+_c = ct.TurnClock()
+_tok = ct.current_clock.set(_c)
+ct.mark("d:verified")
+ct.current_clock.reset(_tok)
+ct.mark("d:after")
+check("mark() books on the turn's clock only while it is set",
+      list(_c.phases) == ["d:verified"], list(_c.phases))
+_disc = open("src/services/chat_discuss.py", encoding="utf-8").read()
+check("the discussion block builder splits its time into marks",
+      all(f'_tmark("d:{n}")' in _disc for n in ("proposal+facts", "verified", "wikipedia+rest", "scan")))
+_pi = open("src/services/protection_intent.py", encoding="utf-8").read()
+check("the protection scan on the curator waits out most of the keep window, not seconds",
+      "quiet_s=max(CURATOR_IDLE_KEEP_S - 60, 30)" in _pi and "quiet_s=3," not in _pi)
+
 check.done()

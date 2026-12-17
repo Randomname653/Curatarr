@@ -654,6 +654,12 @@ async def _call_protection_classifier(prompt: str) -> Optional[str]:
     it — through background_curator_call, i.e. queued behind any interactive
     turn and aborted (then re-run) the moment the user sends one. Only when
     no curator is resident does it take the summariser, after making room.
+
+    It waits until the user has been quiet for most of CURATOR_IDLE_KEEP_S: Ollama
+    keeps one prompt cache per slot, and a scan between two chat turns
+    overwrites the chat's, so the next turn would read its whole prompt
+    again. A keep lands a few minutes later; nothing is deleted without
+    the owner's click in the meantime.
     """
     from src.services import llm_priority as lp
     host = host_for("chat")
@@ -676,7 +682,11 @@ async def _call_protection_classifier(prompt: str) -> Optional[str]:
             r.raise_for_status()
             return r.json()
         try:
-            data = await lp.background_curator_call("protection check", _post, quiet_s=3,
+            from src.services.llm_utils import CURATOR_IDLE_KEEP_S
+            # a minute short of the keep window: still on the warm curator,
+            # before background summarising takes its place
+            data = await lp.background_curator_call("protection check", _post,
+                                                    quiet_s=max(CURATOR_IDLE_KEEP_S - 60, 30),
                                                     role="chat")
             return strip_think_tags((data.get("message") or {}).get("content", "").strip())
         except Exception as e:
