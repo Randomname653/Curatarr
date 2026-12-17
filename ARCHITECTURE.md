@@ -1779,6 +1779,10 @@ link and watchlist add.
 - `src/services/chat_prompt.py`: the chat's system prompt in one place; it
   replaced the baked persona, so what the curator says in chat is shaped
   here and in `curator_voice`.
+- `src/services/chat_timing.py`: one `[chat] timing:` log line per turn:
+  the preparation phases, the wait for the GPU slot, Ollama's load, prompt
+  and generation numbers, and how much of the prompt starts like the
+  thread's last one (what the prompt cache can keep; measurement only).
 - `src/services/curator_voice.py`: the per-user voice (friendly, neutral,
   elite) plus the shared guardrails.
 - `src/services/episodic_memory.py`: the curator's memory: events written as
