@@ -17,8 +17,6 @@ Guards the fix on three layers:
 """
 from _harness import check  # noqa: I001 - first: temp stores
 
-from pathlib import Path
-
 
 # ── 1. task_monitor semantics the wrapper depends on ─────────────────────────
 
@@ -85,7 +83,6 @@ check("EVERY wrapper runner feeds its card (takes_task == not reports_own)",
       {t.job_id for t in reg if t.takes_task}
       == {t.job_id for t in reg if not t.reports_own})
 
-root = Path(__file__).resolve().parents[1]
 # The custodian's wrapper card and its runners' card passthrough run for
 # real in test_custodian_cards.py.
 
@@ -132,14 +129,8 @@ check("...and every raw status maps to an outcome",
 # The reception and significance walkers feed their cards for real in
 # test_walker_progress.py, the catalog sync in test_catalog_sync_progress.py,
 # the music pipeline in test_music_pipeline_progress.py, the Discogs dump
-# stream in test_discogs_stream_progress.py.
-
-en = (root / "src/routers/enrichment.py").read_text(encoding="utf-8")
-check("audit reports its stages (ground truth -> scan -> requeue)",
-      'spec("task.audit.auditing"' in en
-      # healing 2026-09: only the findings that earned their one automatic
-      # requeue are requeued, not every hit
-      and 'spec("task.audit.requeue", n=num(len(to_requeue)))' in en)
+# stream in test_discogs_stream_progress.py, the enrichment audit's stages in
+# test_audit_stage_cards.py.
 
 check("frontend hides the fake 0% chip when a running card has no total "
       "(an indeterminate pulse instead)",
