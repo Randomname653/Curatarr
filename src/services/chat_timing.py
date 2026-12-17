@@ -24,6 +24,7 @@ from __future__ import annotations
 import re
 import time
 from collections import OrderedDict
+from contextvars import ContextVar
 from typing import Optional
 
 # Last prompt per user:thread, in memory only. Bounded: one prompt is tens of
@@ -53,6 +54,19 @@ class TurnClock:
 
     def since_start(self) -> float:
         return time.perf_counter() - self._t0
+
+
+# The turn's clock for code the chat router calls into (the discussion block
+# builder): marks there split the router's own phases without passing the
+# clock through every signature.
+current_clock: ContextVar[Optional[TurnClock]] = ContextVar("chat_turn_clock", default=None)
+
+
+def mark(name: str) -> None:
+    """Mark on the running turn's clock; a no-op outside a chat turn."""
+    clock = current_clock.get()
+    if clock is not None:
+        clock.mark(name)
 
 
 def _serialize(messages: list) -> list[tuple[str, str]]:

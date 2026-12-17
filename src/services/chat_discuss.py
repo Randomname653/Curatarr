@@ -11,6 +11,7 @@ import json
 import logging
 
 from src.database.runner import run_read
+from src.services.chat_timing import mark as _tmark
 from src.services.enrichment_state import log_topup_failure
 from src.services.watch_status import (
     watched_lookup as _watched_lookup,
@@ -339,12 +340,14 @@ async def _build_discuss_context_block(
                             f"{fence_untrusted('dialogue findings', _df)}\n")
             except Exception as _e:
                 log_topup_failure(logger, "[chat] level-2 dialogue", proposal.title, _e)
+        _tmark("d:proposal+facts")
         verified_payload = await _verified_for_chat(
             proposal.title, proposal.category or "movie",
             tvdb_id=proposal.tvdb_id, tmdb_id=proposal.tmdb_id,
             plex_rating_key=_doc_key)
         # run_read: a series' edition line is a main-DB lookup
         verified_block = await run_read(format_verified_block, verified_payload)
+        _tmark("d:verified")
         # The curator knows the title is in the library but not whether the USER
         # has actually SEEN it — the signal that separates "delete unwatched
         # clutter" from "they watched this, it earned its place". Surface it.
@@ -444,6 +447,7 @@ async def _build_discuss_context_block(
             from src.services.wikipedia_client import split_wiki_plot
             # The verified record's id and year pick the right same-name work.
             _vp = verified_payload or {}
+            _tmark("d:viewing+arr")
             _wiki = await fetch_wikipedia_summary(
                 proposal.title, proposal.category or "movie",
                 imdb_id=_vp.get("imdb_id"), year=_vp.get("year"))
@@ -544,6 +548,7 @@ async def _build_discuss_context_block(
         # never in ConversationMessage. The frontend clears the flag after
         # the first send so follow-up turns don't re-inject this.
         block += _OWNER_TESTIMONY_RULES
+        _tmark("d:wikipedia+rest")
         if getattr(ctx, "reevaluate", False):
             from src.services.scan_verdict import scan_result
             _result = await scan_result(proposal)
@@ -556,6 +561,7 @@ async def _build_discuss_context_block(
                           f"is in this thread. Open with one line on what changed since "
                           f"then, or that nothing did.\n")
 
+        _tmark("d:scan")
         return block, proposal.title, proposal.category or domain
 
     # ── Curator-opened conversation (starter chip) ──────────────────────────

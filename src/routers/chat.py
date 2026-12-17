@@ -1247,8 +1247,9 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     def _say(key: str, **values) -> str:
         return _i18n_t(key, _ui, **values)
     # Where the turn spends its time, logged once at the end (services/chat_timing).
-    from src.services.chat_timing import TurnClock, prefix_reuse, summary as _timing_summary
+    from src.services.chat_timing import TurnClock, current_clock, prefix_reuse, summary as _timing_summary
     _clock = TurnClock()
+    current_clock.set(_clock)
     # One host for the whole turn: its window budgets the history and the
     # answer, its url takes the request.
     chat_host = host_for("chat")
