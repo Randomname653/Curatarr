@@ -178,6 +178,8 @@ Condensed release history, newest first.
   room for your taste, memories and library (#118).
 - Test the music pipeline's Activity card progress on the running code (#119).
 - Test the Discogs dump stream's Activity card progress on the running code (#120).
+- Fixed: the deletion judge no longer re-judges every unwatched title after one unrelated play, and
+  Reconsider no longer runs a needless protection check (#121).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
