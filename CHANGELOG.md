@@ -182,6 +182,9 @@ Condensed release history, newest first.
   Reconsider no longer runs a needless protection check (#121).
 - New: the log shows where a chat turn spends its time before the first word (#122).
 - Test the enrichment audit's Activity card stages on the running code (#123).
+- Fixed: retrieval in a chat no longer stalls behind a curator reload started by background
+  summarising - New: `CHAT_PROMPT_LAYOUT=cache` keeps the chat's system prompt stable between turns
+  so the model can reuse its prompt cache (opt-in) (#124).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
