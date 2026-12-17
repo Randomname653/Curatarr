@@ -34,6 +34,13 @@ check("the pre-gate is log-only: a turn without a keep cue still runs",
       pi.PROTECTION_PREGATE_ENFORCED is False
       and pi.protection_gate("thanks!", "Show B", log=False) is True)
 
+from src.services.i18n import t  # noqa: E402
+check("the Reconsider button's own text, in either language, never runs the check",
+      pi.protection_gate(t("disc.level2", "en"), "Show B", log=False) is False
+      and pi.protection_gate(" " + t("disc.level2", "de") + " ", "Show B", log=False) is False)
+check("...a message that adds the user's own words to it still does",
+      pi.protection_gate(t("disc.level2", "en") + " I want to keep it", "Show B", log=False) is True)
+
 check.table("_user_delete_intent", [
     ("dispose idiom", "no, away with it already", True),
     ("bare delete it is not a veto", "fine, delete it then", False),
