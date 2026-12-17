@@ -2,7 +2,8 @@
 
 No Ollama, no GPU — the pressure and game signals are injected. Covers the
 routing rules, the request options the call sites receive, the honest chat
-notice and the wiring into llm_utils, the custodian, chat and enrichment.
+notice and the wiring into llm_utils, chat and enrichment (the custodian's
+side runs in test_custodian_lane.py).
 
     python tests/test_llm_lane.py
 """
@@ -228,19 +229,6 @@ def test_the_wiring():
     # every cause read, no short circuit, so the loop's cached verdicts stay fresh
     # (another program's GPU compute can join the game and the full card)
     assert "pressed = gpu_pressure()\n    game = game_process_running()\n    computing = local_foreign_compute()" in pm
-
-    cust = (_ROOT / "src/services/data_custodian.py").read_text(encoding="utf-8")
-    assert 'llm_role: str = "curator"' in cust, "curator is the safe default"
-    assert cust.count('llm_role="summarizer"') == 9, "the nine summariser-class tasks (nanogenre_names the ninth)"
-    for job in ("memory_catchup", "custodian_enrich", "custodian_signif",
-                "custodian_recept", "custodian_taste", "lyrics_profile", "arr_pre_enrich",
-                "nanogenre_names"):
-        entry = cust.split(f'Task("{job}"')[1].split("),")[0]
-        assert 'llm_role="summarizer"' in entry, job
-    for job in ("arr_sync", "chat_starters", "custodian_recs", "plex_collections", "plex_followup"):
-        entry = cust.split(f'Task("{job}"')[1].split("),")[0]
-        assert "llm_role" not in entry, f"{job} drives the curator — it must keep waiting"
-    assert 'result": "skipped (GPU busy)"' in cust
 
     chat = (_ROOT / "src/routers/chat.py").read_text(encoding="utf-8")
     assert "from src.services.llm_lane import busy_message, curator_available" in chat
