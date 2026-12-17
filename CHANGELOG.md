@@ -187,6 +187,8 @@ Condensed release history, newest first.
   so the model can reuse its prompt cache (opt-in) (#124).
 - Fixed: the background protection check no longer throws away the chat's prompt cache between two
   turns (#125).
+- Fixed: the chat no longer pulls in app help when a page name is just an everyday word in the
+  message (#126).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
