@@ -181,6 +181,7 @@ Condensed release history, newest first.
 - Fixed: the deletion judge no longer re-judges every unwatched title after one unrelated play, and
   Reconsider no longer runs a needless protection check (#121).
 - New: the log shows where a chat turn spends its time before the first word (#122).
+- Test the enrichment audit's Activity card stages on the running code (#123).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
