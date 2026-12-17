@@ -1702,7 +1702,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     # guardrails come with every voice (services/curator_voice). The app
     # map, the rules and the layout are in services/chat_prompt.
     from src.services import curator_voice
-    from src.services.chat_prompt import build_system_prompt
+    from src.services.chat_prompt import LAYOUTS, build_prompt_parts, with_context
+    _layout = settings.CHAT_PROMPT_LAYOUT if settings.CHAT_PROMPT_LAYOUT in LAYOUTS else "classic"
     voice = await run_read(curator_voice.voice_for, user.id, user.is_admin)
     _clock.mark("lang+principles+tonight+voice")
     app_help = await _app_help_task
@@ -1710,14 +1711,20 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     _clock.mark("app_help_wait")
     # user_lang: the answer's language (this message); ui_lang: the language
     # of the UI the curator points to (the setting) - they can differ.
-    def _system(**leave_out) -> str:
+    def _parts(**leave_out) -> tuple[str, str]:
         blocks = {"memory_context": memory_context, "rag_context": rag_context, **leave_out}
-        return build_system_prompt(
+        return build_prompt_parts(
             voice=voice, user_lang=user_lang, ui_lang=_ui, taste_context=taste_context,
             discuss_block=discuss_block, active_title=active_title,
             pillar_framework=pillar_framework,
             hidden_metadata_context=hidden_metadata_context,
-            tonight_context=tonight_context, app_help=app_help, **blocks)
+            tonight_context=tonight_context, app_help=app_help, layout=_layout, **blocks)
+
+    def _system(**leave_out) -> str:
+        # The fitting counts the whole of it; in the "cache" layout the
+        # context is moved into the user turn afterwards, same size.
+        system, context = _parts(**leave_out)
+        return f"{system}\n\n{context}" if context else system
 
     # 3. Build message list with history, fitted HERE rather than by Ollama:
     # Ollama truncates from the front, which is the system prompt. The model
@@ -1737,6 +1744,10 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     if _dropped:
         logger.info("[chat] dropped the %d oldest history message(s) to fit the "
                     "%d-token window", _dropped, chat_host.num_ctx)
+    if _layout == "cache":
+        _system_text, _context_text = _parts(**{k: "" for k in _left_out})
+        messages = [{**messages[0], "content": _system_text}, *messages[1:-1],
+                    {**messages[-1], "content": with_context(_context_text, messages[-1]["content"])}]
     _clock.mark("fit")
     _reuse = prefix_reuse(f"{user.id}:{thread_id}", messages)
 
