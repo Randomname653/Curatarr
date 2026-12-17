@@ -188,7 +188,8 @@ against metadata services with quotas. So:
   recommendation run per user, one Plex sync for the whole server, one
   taste rebuild per user (three per ten minutes), a few music pipeline
   starts and sync triggers per ten minutes, small budgets on forced arr
-  refreshes and on "re-fetch metadata" in chat. Generous for a person,
+  refreshes, on "re-fetch metadata" in chat and on wrap-up stories (ten
+  per ten minutes). Generous for a person,
   tight for a script, and they expire on their own, so a dropped connection
   locks nobody out.
 - **Admin only:** enrichment runs, backfills, migrations, game
