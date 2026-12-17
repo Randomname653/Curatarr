@@ -131,11 +131,8 @@ check("...and every raw status maps to an outcome",
 
 # The reception and significance walkers feed their cards for real in
 # test_walker_progress.py, the catalog sync in test_catalog_sync_progress.py,
-# the music pipeline in test_music_pipeline_progress.py.
-
-do = (root / "src/services/discogs_offline.py").read_text(encoding="utf-8")
-check("discogs dump: MB progress against content-length",
-      '"task.discogs.streaming_of"' in do and "content-length" in do)
+# the music pipeline in test_music_pipeline_progress.py, the Discogs dump
+# stream in test_discogs_stream_progress.py.
 
 en = (root / "src/routers/enrichment.py").read_text(encoding="utf-8")
 check("audit reports its stages (ground truth -> scan -> requeue)",
