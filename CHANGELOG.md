@@ -177,6 +177,7 @@ Condensed release history, newest first.
 - New: the chat carries the app's manual only for the page a message asks about, which leaves more
   room for your taste, memories and library (#118).
 - Test the music pipeline's Activity card progress on the running code (#119).
+- Test the Discogs dump stream's Activity card progress on the running code (#120).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
