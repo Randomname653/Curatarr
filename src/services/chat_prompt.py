@@ -137,11 +137,13 @@ CONVERSATION_RULE = (
 
 
 # Where the turn's context goes. "classic": inside the system message, after
-# the app map. "cache": the system message holds only what stays the same
-# turn to turn (identity, map, rules), and the context rides in front of the
-# user's newest message. Ollama re-reads a prompt from the first character
-# that differs from the last request; with the context up top, every turn
-# re-read the rules and the whole history.
+# the app map. "cache": the system message holds what stays the same through
+# a thread (identity, map, rules, then the discussion, pillar and metadata
+# blocks of the title being talked about), and what changes with every
+# message (app help, taste, memories, library items, tonight) rides in front
+# of the user's newest message. Ollama re-reads a prompt from the first
+# character that differs from the last request; with the context up top,
+# every turn re-read the rules and the whole history.
 LAYOUTS = ("classic", "cache")
 
 CONTEXT_OPEN = "[CONTEXT FOR THIS TURN — from Curatarr, not written by the user]"
@@ -152,9 +154,7 @@ def _rules(voice: str, user_lang: str, ui_lang: str, active_title: str, layout: 
     topic_lock_rule = TOPIC_LOCK_RULE if active_title else ""
     given, blocks = "above", "The metadata blocks above"
     if layout == "cache":
-        topic_lock_rule = topic_lock_rule.replace("[CURRENT DISCUSSION CONTEXT] below",
-                                                  "[CURRENT DISCUSSION CONTEXT]")
-        given, blocks = "in this turn's context", "The context blocks"
+        given, blocks = "in this conversation's context blocks", "The context blocks"
     return f"""CRITICAL BEHAVIOR RULES:
 1. {language_directive(user_lang)}
 {curator_voice.chat_tone(voice)}
@@ -178,8 +178,7 @@ FORMATTING RULES:
 """
 
 
-def _context(*, app_help, taste_context, memory_context, rag_context, tonight_context,
-             discuss_block, active_title, pillar_framework, hidden_metadata_context) -> str:
+def _per_message(*, app_help, taste_context, memory_context, rag_context, tonight_context) -> str:
     return f"""{app_help}
 {taste_context if taste_context else "No taste profile yet."}
 
@@ -189,7 +188,11 @@ RELEVANT LIBRARY ITEMS:
 {rag_context if rag_context else ""}
 
 {tonight_context}
+"""
 
+
+def _per_thread(*, discuss_block, active_title, pillar_framework, hidden_metadata_context) -> str:
+    return f"""
 {discuss_block}
 {f"CURRENT FOCUS: The title under discussion is '{active_title}'." if active_title else ""}
 {pillar_framework}
@@ -206,18 +209,19 @@ def build_prompt_parts(*, voice: str, user_lang: str, taste_context: str = "",
     """(system message, context for the user turn). "classic" puts all of it
     in the system message and returns "" as the context; "cache" keeps the
     system message to what stays the same through a thread (see LAYOUTS)."""
-    context = _context(app_help=app_help, taste_context=taste_context,
-                       memory_context=memory_context, rag_context=rag_context,
-                       tonight_context=tonight_context, discuss_block=discuss_block,
-                       active_title=active_title, pillar_framework=pillar_framework,
-                       hidden_metadata_context=hidden_metadata_context)
+    message = _per_message(app_help=app_help, taste_context=taste_context,
+                           memory_context=memory_context, rag_context=rag_context,
+                           tonight_context=tonight_context)
+    thread = _per_thread(discuss_block=discuss_block, active_title=active_title,
+                         pillar_framework=pillar_framework,
+                         hidden_metadata_context=hidden_metadata_context)
     head = f"""{curator_voice.IDENTITY[voice]}
 
 {render(APP_MAP_TEMPLATE, ui_lang)}"""
     rules = _rules(voice, user_lang, ui_lang, active_title, layout)
     if layout == "cache":
-        return f"{head}\n{rules}", context
-    return f"{head}{context}\n{rules}", ""
+        return f"{head}\n{rules}{thread}", message
+    return f"{head}{message}{thread}\n{rules}", ""
 
 
 def with_context(context: str, user_text: str) -> str:
