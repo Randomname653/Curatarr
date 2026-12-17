@@ -232,6 +232,30 @@ check("...and evicts the idle curator before the 8B loads after a turn",
 check("...once", warm is False)
 
 
+async def _make_room_keeps():
+    import src.services.llm_utils as lu
+    evicted = []
+
+    async def fake_evict(model, url=None):
+        evicted.append(model)
+
+    orig, orig_keep = lp.evict_if_resident, lu.CURATOR_IDLE_KEEP_S
+    lp.evict_if_resident, lu.CURATOR_IDLE_KEEP_S = fake_evict, 0.6
+    try:
+        await lp.curator_start("chat", priority=lp.INTERACTIVE)
+        lp.curator_done()                     # a turn just ended: the user is reading
+        t0 = asyncio.get_running_loop().time()
+        await lp.make_room_for_summarizer(0)
+        return asyncio.get_running_loop().time() - t0, evicted
+    finally:
+        lp.evict_if_resident, lu.CURATOR_IDLE_KEEP_S = orig, orig_keep
+
+
+waited, evicted = run(_make_room_keeps)
+check("right after a turn the warm curator stays until the user has been away "
+      "CURATOR_IDLE_KEEP_S, then goes", waited >= 0.5 and len(evicted) == 1, (waited, evicted))
+
+
 # ── 4. lexical pre-gates ────────────────────────────────────────────────────
 print("pre-gates")
 import src.services.episodic_memory as em      # noqa: E402
