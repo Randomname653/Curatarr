@@ -185,6 +185,8 @@ Condensed release history, newest first.
 - Fixed: retrieval in a chat no longer stalls behind a curator reload started by background
   summarising - New: `CHAT_PROMPT_LAYOUT=cache` keeps the chat's system prompt stable between turns
   so the model can reuse its prompt cache (opt-in) (#124).
+- Fixed: the background protection check no longer throws away the chat's prompt cache between two
+  turns (#125).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
