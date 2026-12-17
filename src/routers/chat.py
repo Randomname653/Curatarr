@@ -1246,6 +1246,9 @@ async def _send_message_guarded(message: ChatMessage, user: User,
 
     def _say(key: str, **values) -> str:
         return _i18n_t(key, _ui, **values)
+    # Where the turn spends its time, logged once at the end (services/chat_timing).
+    from src.services.chat_timing import TurnClock, prefix_reuse, summary as _timing_summary
+    _clock = TurnClock()
     # One host for the whole turn: its window budgets the history and the
     # answer, its url takes the request.
     chat_host = host_for("chat")
@@ -1569,6 +1572,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                     log_topup_failure(logger, "[chat] household use", active_title, _e)
 
 
+    _clock.mark("anchor")
     # 2. Build context — infer domain for hard data-level quarantine
     # Prefer the discuss-context's category when set (server-validated), else
     # fall back to keyword inference on the user message.
@@ -1603,9 +1607,11 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     # How a page works, only when the message is about it (services/app_help):
     # one short curator call, running while the retrieval below runs.
     from src.services.app_help import help_for
+    _clock.mark("album")
     _app_help_task = asyncio.create_task(help_for(message.message, _ui))
     taste_context = await get_user_taste_context(
         user.id, query=message.message, category=discuss_domain)
+    _clock.mark("taste")
     # When a discussion is active, anchor the RAG / memory queries on the
     # actual title under discussion — using the user's free-form reply ("lets
     # actually discuss this") as the embedding query was pulling in random
@@ -1614,11 +1620,13 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         f"{active_title}: {message.message}" if active_title else message.message
     )
     rag_context = await _get_rag_context(retrieval_query, domain=domain, user_id=user.id)
+    _clock.mark("rag")
 
     conversation = await run_read(
         _in_session, _load_conversation,
         user.id, thread_id=thread_id, topic_changed=topic_changed,
     )
+    _clock.mark("history")
 
     # Retrieve relevant episodic memories — scoped to the same domain when known
     pre_stream_status.append(_say("chat.status.loading_taste"))
@@ -1632,6 +1640,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         # (no metadata.title) stay because they're cross-cutting.
         memories = _filter_memories_for_topic(memories, active_title)
     memory_context = format_memories_for_context(memories)
+    _clock.mark("memories")
     if memories:
         pre_stream_status.append(_say("chat.status.memories", n=len(memories)))
 
@@ -1695,7 +1704,10 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     from src.services import curator_voice
     from src.services.chat_prompt import build_system_prompt
     voice = await run_read(curator_voice.voice_for, user.id, user.is_admin)
+    _clock.mark("lang+principles+tonight+voice")
     app_help = await _app_help_task
+    # Only the wait left after everything above: help_for ran alongside it.
+    _clock.mark("app_help_wait")
     # user_lang: the answer's language (this message); ui_lang: the language
     # of the UI the curator points to (the setting) - they can differ.
     def _system(**leave_out) -> str:
@@ -1725,6 +1737,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     if _dropped:
         logger.info("[chat] dropped the %d oldest history message(s) to fit the "
                     "%d-token window", _dropped, chat_host.num_ctx)
+    _clock.mark("fit")
+    _reuse = prefix_reuse(f"{user.id}:{thread_id}", messages)
 
     # 4. The user turn is NOT saved here: _persist_turn writes it together
     # with the reply once the stream has finished. A turn that never got its
@@ -1796,6 +1810,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             # to cover is the acquire finishing in the same tick as the cancel.
             # INTERACTIVE: served before every queued background job, and
             # preempts an in-flight background_curator_call holding the slot.
+            _clock.mark("stream:before_queue")
             acquire = asyncio.ensure_future(curator_start("chat", priority=INTERACTIVE))
             try:
                 while not acquire.done():
@@ -1803,6 +1818,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                     if not acquire.done():
                         yield ": keepalive\n\n"
                 _chat_lane = acquire.result()   # the card this turn holds
+                _clock.mark("stream:queue")
             except BaseException:
                 if not acquire.done():
                     acquire.cancel()
@@ -1988,6 +2004,11 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                     last_emit = loop.time()
                                             if chunk.get("done"):
                                                 saw_done = True
+                                                if _first_at is not None:
+                                                    _clock.extra["first_word_s"] = _first_at - _sent_at
+                                                logger.info("%s", _timing_summary(
+                                                    _clock, reuse=_reuse, done=chunk,
+                                                    counted_tokens=_prompt_tokens))
                                                 # Ollama's own count of the prompt it read,
                                                 # next to ours: the check on the window.
                                                 # The timing beside it: how long a turn

@@ -647,6 +647,44 @@ def test_a_finished_turn_is_one_commit_and_the_guard_is_held_through_it():
         assert resp.headers.get("cache-control") == "no-cache"
 
 
+def test_a_finished_turn_logs_where_its_time_went():
+    # services/chat_timing: one line per turn with the preparation phases,
+    # Ollama's own numbers and how much of the prompt starts like the last
+    # turn's in the thread (what the prompt cache can keep).
+    import logging
+    from src.services import chat_timing as ct
+    ct._LAST_PROMPT.clear()
+    seen: list[str] = []
+
+    class Grab(logging.Handler):
+        def emit(self, record):
+            msg = record.getMessage()
+            if msg.startswith("[chat] timing:"):
+                seen.append(msg)
+
+    log = logging.getLogger("src.routers.chat")
+    h, old_level = Grab(), log.level
+    log.addHandler(h)
+    log.setLevel(logging.INFO)
+    done = {"done": True, "prompt_eval_count": 1200, "prompt_eval_duration": 6e8,
+            "load_duration": 0, "eval_count": 2, "eval_duration": 1e8}
+    try:
+        with _stream_rig(_OK[:-1] + [done]) as rig:
+            _frames(rig, "first question")
+            _frames(rig, "second question")
+    finally:
+        log.removeHandler(h)
+        log.setLevel(old_level)
+    assert len(seen) == 2, seen
+    assert "prep " in seen[0] and "queue " in seen[0], seen[0]
+    assert "1200 new tokens" in seen[0] and "wrote 2 tokens at 20.0 t/s" in seen[0], seen[0]
+    assert "first turn seen in this thread" in seen[0], seen[0]
+    # The second turn carries the first as history: the system prompt and the
+    # first question start the same, the difference is past them.
+    assert "same as the last turn, first difference in msg" in seen[1], seen[1]
+    assert "(system)" not in seen[1], f"an unchanged system prompt read as changed: {seen[1]}"
+
+
 def test_an_ollama_error_is_shown_but_never_persisted():
     with _stream_rig(status=404) as rig:
         _, frames = _frames(rig)
