@@ -99,4 +99,35 @@ cb.PROMPT["mode"] = "bake"
 check("curator_bench --prompt bake still sends the baked persona, for the old runs",
       cb.system_prompt(ctx).startswith(cb.CURATOR_SYSTEM_PROMPT) and cp.EARLIER_CHATS_RULE not in cb.system_prompt(ctx))
 
+# ── the "cache" layout: what holds through a thread in the system message,
+#    what changes with every message in the user turn ─────────────────────────
+_one = dict(voice="neutral", user_lang="en", ui_lang="en", active_title="Series A",
+            taste_context="TASTE-1", memory_context="MEM-1", rag_context="RAG-1",
+            discuss_block="DISC-1", pillar_framework="PILL-1", hidden_metadata_context="META-1",
+            app_help="APP HELP — X\n")
+_two = {**_one, "taste_context": "TASTE-2", "rag_context": "RAG-2", "memory_context": "MEM-2",
+        "app_help": ""}
+s1, c1 = cp.build_prompt_parts(layout="cache", **_one)
+s2, c2 = cp.build_prompt_parts(layout="cache", **_two)
+check("cache layout: the system message is the same turn to turn while the per-message context changes",
+      s1 == s2 and c1 != c2)
+check("...it carries the thread's blocks after the rules, the focus line included",
+      all(x in s1 for x in ("DISC-1", "PILL-1", "META-1",
+                            "CURRENT FOCUS: The title under discussion is 'Series A'."))
+      and s1.index("DISC-1") > s1.index("CRITICAL BEHAVIOR RULES") and cp.TOPIC_LOCK_RULE in s1)
+check("...and none of the per-message context",
+      not any(x in s1 for x in ("TASTE-1", "RAG-1", "MEM-1", "APP HELP — X")))
+check("...which goes to the user turn", all(x in c1 for x in ("TASTE-1", "RAG-1", "MEM-1", "APP HELP — X")))
+check("...ending on the focus line in a discussion, so the title comes last before the user's words",
+      c1.rstrip().endswith(f"{cp.focus_line('Series A')}\n{cp.DEBATE_REMINDER}")
+      and cp.DEBATE_REMINDER not in cp.build_prompt_parts(layout="cache", **{**_one, "active_title": ""})[1])
+check("...the rules no longer point above for the blocks",
+      "The metadata blocks above" not in s1 and "The context blocks are such material" in s1)
+u = cp.with_context(c1, "what about it?")
+check("the user turn: the context marked as Curatarr's, then the user's words last",
+      u.startswith(cp.CONTEXT_OPEN) and u.endswith(cp.CONTEXT_CLOSE + "\n\nwhat about it?"))
+check("...nothing to add: the user's words alone", cp.with_context("  \n", "hi") == "hi")
+check("classic layout: build_system_prompt as before, no context apart",
+      cp.build_prompt_parts(layout="classic", **_one) == (cp.build_system_prompt(**_one), ""))
+
 check.done()

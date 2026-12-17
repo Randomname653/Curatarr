@@ -134,6 +134,11 @@ class Settings(BaseSettings):
     # fallback for constrained setups (the wizard's write_env doesn't emit
     # this key, so a fresh install gets THIS value, not .env.example's).
     PILLARS_ENABLED: bool = True
+    # Where a chat turn's context goes (services/chat_prompt.LAYOUTS):
+    # "classic" in the system message, "cache" in front of the user's newest
+    # message so the system message and the history stay the same turn to
+    # turn and Ollama's prompt cache can keep them. Experimental: "classic".
+    CHAT_PROMPT_LAYOUT: str = "classic"
     # Open deletion proposals each category keeps (recommendations_engine's
     # pool): the Deletions view pages through them ten at a time, and a run
     # judges only as many new titles as the pool lacks. Clamped to 10-200.

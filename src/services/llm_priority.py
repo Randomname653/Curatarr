@@ -942,8 +942,14 @@ async def make_room_for_summarizer(quiet_s: float = 45.0) -> None:
 
     It also waits while a summariser switch replaces the bake and the
     settings follow (services/summariser_switch): a call in between would
-    send the old placement against the new model."""
+    send the old placement against the new model.
+
+    A warm curator is kept until the user has been away CURATOR_IDLE_KEEP_S,
+    as the gate's own idle eviction does: someone reading a long reply and
+    typing the next message would otherwise find it gone and wait for the
+    reload, the chat's library search waiting with them behind the load."""
     from src.config import settings
+    from src.services.llm_utils import CURATOR_IDLE_KEEP_S
     from src.services.summariser_switch import wait_while_switching
     await wait_while_switching()
     await wait_quiet(quiet_s)
@@ -953,6 +959,10 @@ async def make_room_for_summarizer(quiet_s: float = 45.0) -> None:
     # clear: skips the /api/ps probe on every bulk-enrichment item otherwise.
     if ln.active or not ln.warm:
         return      # (a curator call that got in meanwhile evicts US, not vice versa)
+    await wait_quiet(CURATOR_IDLE_KEEP_S)
+    await wait_for_curator()
+    if ln.active or not ln.warm:
+        return
     await evict_if_resident(settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL, url=ln.url)
     if not ln.active:
         ln.warm = False
