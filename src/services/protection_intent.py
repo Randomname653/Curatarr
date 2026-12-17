@@ -742,9 +742,19 @@ _AFFIRM_ONLY = re.compile(
 PROTECTION_PREGATE_ENFORCED = False
 
 
+def _button_text(user_message: str) -> bool:
+    """The message is the Reconsider button's own text (any UI language):
+    the app's words, not the user's, so there is no keep in it to find."""
+    from src.services.i18n import LANGUAGES, t
+    msg = (user_message or "").strip().casefold()
+    return bool(msg) and any(msg == t("disc.level2", lang).strip().casefold() for lang in LANGUAGES)
+
+
 def protection_gate(user_message: str, anchor_title: Optional[str] = None, *,
                     log: bool = True) -> bool:
     """Whether the post-turn protection check runs for this turn."""
+    if _button_text(user_message):
+        return False
     if protection_worth_checking(user_message, anchor_title):
         return True
     if log:
