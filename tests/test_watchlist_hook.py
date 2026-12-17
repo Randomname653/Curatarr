@@ -95,7 +95,9 @@ check("the curator announces the protection and claims nothing the app has not d
 from src.services import chat_prompt as _cp  # noqa: E402
 check("the chat LLM still executes no library actions itself",
       _cp.NO_LIBRARY_ACTIONS_RULE in _cp.build_system_prompt(voice="neutral", user_lang="en")
-      and "build_system_prompt(" in _ch)
+      and _cp.NO_LIBRARY_ACTIONS_RULE in _cp.build_prompt_parts(
+          voice="neutral", user_lang="en", layout="cache")[0]
+      and "build_prompt_parts(" in _ch)
 
 # ── size_norms: the deterministic bloat probe ──────────────────────────────
 
