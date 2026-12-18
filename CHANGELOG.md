@@ -192,6 +192,8 @@ Condensed release history, newest first.
 - The custodian's CPU-lane roles are tested on the running code instead of grepped (#128).
 - **Security:** starting wrap-up stories has a per-member limit, like chat and recommendation
   refreshes (#127).
+- **Fixed:** one movie or series with missing genres or size no longer hides all of Radarr's or
+  Sonarr's deletion candidates (#130).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
