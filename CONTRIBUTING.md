@@ -167,6 +167,8 @@ is the line. The workflow reads it once, so fix it before merging.
   in `ruff.toml` is small on purpose: undefined names, unused imports and
   variables. An import that is there for a side effect or a test says so:
   `# noqa: F401 - <why>`.
+- `npm run lint` (ESLint over `frontend/`) must pass too. Node is only a
+  dev tool: `npm ci` once, the app itself needs no Node.
 - Comments explain **why** (limits, traps, history), not what the next line
   does. Match how much is commented around your change.
 - Knowledge about the UI and the app lives in blocks in

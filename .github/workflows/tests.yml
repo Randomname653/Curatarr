@@ -48,6 +48,12 @@ jobs:
         run: |
           pip install --require-hashes -r lock/requirements-ruff.txt
           ruff check --output-format=github .
+      - name: Lint frontend
+        # eslint.config.mjs holds the rule set; package-lock.json pins the
+        # versions with their integrity hashes. The runner's own Node is enough.
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run lint
       - name: Test battery
         run: python tests/run_all.py
       - name: Status on main's commit - result

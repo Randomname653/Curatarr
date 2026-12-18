@@ -386,7 +386,6 @@ export async function loadDeletions(category=null, btn=null, refresh=false) {
   _loadReturned(category);
 
   const recentParams = _delRecentParams();
-  const recentActive = recentParams.length > 0;
 
   // ── Pass 25: piggy-back on an in-flight Analyse ──────────────────────────
   // If the user is coming back to this view while a previous Analyse is
@@ -590,7 +589,7 @@ export async function startArrPreEnrich(btn) {
 // A failed check used to read as "nothing came back" (the section vanished);
 // it says it could not check instead.
 export async function _loadReturned(category) {
-  let items = [];
+  let items;
   try {
     const q = category ? `?category=${encodeURIComponent(category)}` : '';
     items = (await api(`/api/recommendations/deletions/returned${q}`)).items || [];

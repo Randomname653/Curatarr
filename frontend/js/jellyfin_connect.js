@@ -62,7 +62,7 @@ export function jellyfinConnectHtml(url, connected, onConnected) {
 export async function findJellyfinServers() {
   const box = document.getElementById('jf-found');
   if (!box) return;
-  let servers = [];
+  let servers;
   try { servers = (await api('/api/setup/jellyfin/servers')).servers || []; }
   catch (e) { box.innerHTML = `<span class="t3 fs-12">${th('jfconn.search_failed', {error: _errMsg(e)})}</span>`; return; }
   if (!document.getElementById('jf-found')) return;   // the step moved on meanwhile

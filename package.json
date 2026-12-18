@@ -1,0 +1,13 @@
+{
+  "name": "curatarr-dev-tools",
+  "private": true,
+  "description": "Dev tools only (ESLint for frontend/). The app itself needs no Node.",
+  "scripts": {
+    "lint": "eslint frontend"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0"
+  }
+}
