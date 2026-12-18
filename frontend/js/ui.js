@@ -1,4 +1,3 @@
-/* global DOMPurify, marked */
 import { state } from './state.js';
 import { setNumberLocale, t, th, word } from './i18n.js';
 
@@ -130,7 +129,7 @@ export function _errMsg(e) {
   } catch {}
   // A proxy's own error page (a gateway timeout page) came back as the
   // message: its HTML would fill an error box.
-  if (/^\s*<(!doctype|html|head|body)/i.test(e?.message || '')) return t('common.server_slow');
+  if (/^\s*<(!doctype|html|head|body)\b/i.test(e?.message || '')) return t('common.server_slow');
   return e?.message || t('common.something_wrong');
 }
 // Standard "this view failed to load" block: reuses the .loading slot's

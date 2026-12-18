@@ -255,7 +255,7 @@ export function periodLabel(p) {
   if ((m = k.match(/^month:(\d{4})-(\d{2})$/))) {
     return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc(), {month: 'long', year: 'numeric', timeZone: 'UTC'});
   }
-  if ((m = k.match(/^season:(\d{4})-(winter|spring|summer|fall)$/))) return seasonLabel(k, true);
+  if (/^season:(\d{4})-(winter|spring|summer|fall)$/.test(k)) return seasonLabel(k, true);
   if ((m = k.match(/^year:(\d{4})$/))) return t('wrapup.period.year', {y: m[1]});
   if (['30d', '6m', 'all'].includes(k)) return t(`wrapup.period.${k}`);
   return p?.label || '';

@@ -7,7 +7,7 @@
 // that fills the bench's values in, and the model fields as lists of the
 // catalog's choices marked installed / too big for that card.
 import { api } from './api.js';
-import { EL, _errMsg, act, actOn, btnBusy, btnDone, esc, escAttr, setStatus } from './ui.js';
+import { EL, _errMsg, act, actOn, btnBusy, btnDone, esc, setStatus } from './ui.js';
 import { t, th, word } from './i18n.js';
 import { renderMinibench } from './setup.js';
 import { CANCELLED, followCard } from './task_progress.js';

@@ -1,6 +1,6 @@
 // ── Protections (judge auto-saves AND chat-intent grants, both liftable) ─────
 import { api } from './api.js';
-import { CAT_LABELS, EL, SVG_CHECK, _errHtml, _errMsg, act, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, loc, toast, loadingHtml, skeletonHtml } from './ui.js';
+import { CAT_LABELS, EL, SVG_CHECK, _errHtml, _errMsg, act, btnBusy, btnDone, confirmDialog, emptyHtml, esc, loc, toast, loadingHtml, skeletonHtml } from './ui.js';
 import { startTaskStream, stopTaskStream } from './activity.js';
 import { brandMark } from './brand.js';
 import { t, th, word } from './i18n.js';
@@ -314,7 +314,6 @@ export async function loadRedundancy() {
         ? `<a href="${esc(e.arr_url)}" target="_blank" aria-label="${th('cur.open_title_in', {title: e.title || t('cur.media'), app: ARR[e.media_type] || 'arr'})}" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: ARR[e.media_type] || 'arr'})}</a>` : '';
       return plex + arr;
     };
-    const techBadge = (e) => `<span class="badge muted">${esc(e.resolution || '?')}${e.is_remux ? ' remux' : ''}${e.codec ? ' ' + esc(e.codec) : ''} · ${e.size_gb} GB</span>`;
 
     const intraCard = (e) => `<div class="panel-item">
       <div class="panel-item-head">

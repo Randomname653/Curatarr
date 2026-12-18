@@ -315,7 +315,7 @@ async function findOllama() {
   const server = isJellyfin() ? d.jellyfin_url : ((d.plex_servers || []).find(x => x.server_id === d.plex_server_id)?.url || d.plex_url);
   let near = '';
   try { near = server ? new URL(server).hostname : ''; } catch (_) { /* not a URL: ask without it */ }
-  let found = [];
+  let found;
   try { found = (await api(`/api/setup/ollama/find?near=${encodeURIComponent(near)}`)).found || []; }
   catch (_) { found = []; }
   el.innerHTML = found.length
@@ -363,7 +363,7 @@ function renderAiPlan() {
 export async function loadSetupPrograms() {
   const el = document.getElementById('wiz-program-list');
   if (!el) return;
-  let names = [];
+  let names;
   try { names = (await api('/api/setup/processes')).processes || []; }
   catch (e) { el.innerHTML = `<span class="test-status err">${esc(_errMsg(e))}</span>`; return; }
   const games = new Set(state.setupData.games || []);
@@ -542,7 +542,7 @@ async function findArrApps() {
   const server = isJellyfin() ? d.jellyfin_url : ((d.plex_servers || []).find(s => s.server_id === d.plex_server_id)?.url || d.plex_url);
   let near = '';
   try { near = server ? new URL(server).hostname : ''; } catch (_) { /* not a URL: ask without it */ }
-  let found = {};
+  let found;
   try { found = (await api(`/api/setup/arr/find?near=${encodeURIComponent(near)}`)).found || {}; }
   catch (_) { found = {}; }
   collectStep();

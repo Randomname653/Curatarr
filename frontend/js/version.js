@@ -13,7 +13,7 @@ const REFRESH_MS = 15 * 60_000;
 let _last = null;
 
 export async function loadVersion() {
-  let v = null;
+  let v;
   try { v = await api('/api/system/version'); } catch { return; }
   _last = v;
   const el = document.getElementById('sb-version');
@@ -177,7 +177,7 @@ function _changesHtml(v, u) {
 function _howHtml(u) {
   const key = u.how_key || '';
   const cmd = c => `<div class="update-cmd"><code>${esc(c)}</code><button type="button" class="btn btn-ghost btn-sm" ${act('copyUpdateCmd', '$el')}>${th('version.copy')}</button></div>`;
-  let steps = '', tip = '';
+  let steps, tip = '';
   if (key === 'container' || key === 'container-main') {
     steps = `<li>${th('version.how_truenas')}${cmd(`docker pull ${IMAGE}:${key === 'container' ? 'latest' : 'main'}`)}</li>
       <li>${th('version.how_compose')}${cmd('docker compose pull && docker compose up -d')}</li>`;

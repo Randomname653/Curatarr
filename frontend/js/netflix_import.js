@@ -5,7 +5,6 @@
 // (services/netflix_import). Profiles left on "skip" are not imported.
 import { EL, EVENT, _errMsg, act, actOn, esc } from './ui.js';
 import { api, authHeaders } from './api.js';
-import { state } from './state.js';
 import { dropzoneLeave } from './spotify_import.js';
 import { t, th } from './i18n.js';
 

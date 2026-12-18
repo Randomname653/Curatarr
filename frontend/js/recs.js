@@ -55,7 +55,7 @@ const _catNoun = c => (['movie', 'show', 'anime'].includes(c) ? t(`common.noun.$
 // (services/on_this_day). Only on days that have one; each title can be
 // hidden for good. No curator text, no push.
 async function _yearAgoRow(category) {
-  let items = [];
+  let items;
   try { items = (await api('/api/recommendations/on-this-day')).items || []; } catch { return ''; }
   if (category) items = items.filter(x => x.category === category);
   if (!items.length) return '';
@@ -201,7 +201,7 @@ let _membersWishViaPlex = false;
 // showed an error.
 let _addTargets = null;
 async function _refreshWishMode() {
-  let st = null;
+  let st;
   try { st = (await api('/api/library/status')) || {}; } catch { st = null; }
   const lid = (st || {}).lidarr || {};
   _membersWishViaPlex = !state.currentUser?.is_admin && !lid.configured && !!lid.music_source;
