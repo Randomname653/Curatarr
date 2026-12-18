@@ -476,6 +476,33 @@ def test_unload_http_error_is_logged():
           out == [] and warnings(recs, "500"))
 
 
+def test_unload_stops_when_ollama_does_not_answer():
+    # /api/ps unreadable: every model of ours would be tried, each waiting
+    # its own timeout, and a game watcher tick outlasted its 30 s.
+    real_client = httpx.AsyncClient
+    tried = []
+
+    def handler(req):
+        if req.url.path == "/api/generate":
+            tried.append(req.url.path)
+        raise httpx.ReadTimeout("no answer", request=req)
+
+    httpx.AsyncClient = lambda **kw: real_client(transport=httpx.MockTransport(handler))
+    real_ours = pm._our_models
+
+    async def ours():
+        return ["model-a", "model-b", "model-c"]
+    pm._our_models = ours
+    try:
+        with captured("src.services.process_monitor") as recs:
+            out = run(pm.unload_llm_models())
+    finally:
+        httpx.AsyncClient = real_client
+        pm._our_models = real_ours
+    check("unload: Ollama not answering stops after the first model, with a WARNING",
+          out == [] and len(tried) == 1 and warnings(recs, "not answering"))
+
+
 # ── setup wizard ────────────────────────────────────────────────────────────
 
 def test_icacls_failure_is_a_warning():

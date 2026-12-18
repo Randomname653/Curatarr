@@ -382,7 +382,12 @@ async def poll_once(fetch=None) -> None:
     await _load_card()
     url = _settings().PC_AGENT_URL.rstrip("/") + "/status"
     try:
-        report = await (fetch or _fetch)(url, token())
+        # One deadline for the whole call: httpx's timeout is per phase
+        # (connect, read, ...), so a PC half away took 6-9 s, longer than
+        # the POLL_S tick, and the scheduler skipped the next poll with a
+        # warning.
+        async with asyncio.timeout(TIMEOUT_S + 0.5):
+            report = await (fetch or _fetch)(url, token())
     except asyncio.CancelledError:
         # The app is stopping (the scheduler cancels the poll in flight): no
         # missed poll, and no ERROR traceback in every shutdown's log.

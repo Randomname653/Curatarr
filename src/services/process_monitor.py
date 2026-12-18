@@ -707,6 +707,13 @@ async def unload_llm_models(url: "str | None" = None) -> list[str]:
                     # Unlogged before: the game watcher believed VRAM was freed.
                     logger.warning("Model unload for %s: Ollama answered HTTP %s — it may still "
                                    "hold VRAM", model, r.status_code)
+            except httpx.TransportError as e:
+                # Ollama does not answer (timeout, refused): the next model
+                # would wait the same 10 s per phase, and a game watcher tick
+                # outlasted its 30 s. The next tick tries again.
+                logger.warning("Model unload failed for %s: %s - Ollama not answering, "
+                               "the rest waits for the next try", model, e)
+                break
             except Exception as e:
                 logger.warning("Model unload failed for %s: %s", model, e)
     return unloaded
