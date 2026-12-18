@@ -202,6 +202,23 @@ def result_block(verdict: str, keep: list[str], delete: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def carried_block(stored: str) -> str:
+    """The stored scan result for the turns after the re-evaluation: the
+    verdict and its lines, without the one-turn instruction to explain it.
+    Without it a later turn sees only its own earlier answer and makes up
+    where the verdict came from."""
+    lines = [ln for ln in (stored or "").splitlines()
+             if ln.startswith(("VERDICT:", "On record for keeping:", "On record against it:",
+                               "The data does not decide"))]
+    if not lines:
+        return ""
+    return ("\n[EARLIER SCAN RESULT — Curatarr decided this verdict from the data when the owner "
+            "pressed Reconsider; you explained it in this thread. KEEP or DELETE when the data "
+            "points one way, OWNER CALL when it points both ways or neither. Pushback in the chat "
+            "does not change it; the owner decides with the Delete or Keep button.]\n"
+            + "\n".join(lines) + "\n")
+
+
 async def scan_signals(facts: str, *, host=None) -> dict | None:
     """The quoted signals for one title, or None when the call failed."""
     import json
