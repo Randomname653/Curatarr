@@ -17,7 +17,7 @@ import logging
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
-from src.services.i18n import UserError, said
+from src.services.i18n import UserError, said, spec
 from pydantic import BaseModel, Field, field_validator
 from typing import Literal, Optional
 
@@ -243,13 +243,31 @@ async def minibench(req: MinibenchRequest,
     # the enrichment for the card and measuring that (a check
     # started beside the first enrichment ran into its timeout).
     from src.services.llm_priority import INTERACTIVE, curator_priority
-    async with curator_priority("speed check", priority=INTERACTIVE, url=endpoint):
-        result = await run_minibench(endpoint, settings.CURATOR_MODEL,
-                                     num_ctx=rec.get("num_ctx") if same else None,
-                                     num_gpu=rec.get("num_gpu") if same else None,
-                                     expected_gen_tok_s=((pkg.get("estimate") or {}).get("gen_tok_s")
-                                                         or (rec.get("expected") or {}).get("gen_tok_s"))
-                                     if same else None)
+    from src.services.setup_minibench import FIXTURES
+    from src.services.task_monitor import task_monitor
+    # A card in Activity, as every wait: the page's panel follows it (its
+    # own id prefix), with each call as a named step and Cancel.
+    card = task_monitor.create(name=spec("task.speed.name"), category="models",
+                               total=len(FIXTURES) + 2, task_id=task_monitor._next_id("speed-check"))
+    task_monitor.start(card)
+    task_monitor.log(card, spec("task.speed.waiting"))
+    try:
+        async with curator_priority("speed check", priority=INTERACTIVE, url=endpoint):
+            result = await run_minibench(endpoint, settings.CURATOR_MODEL, card=card,
+                                         num_ctx=rec.get("num_ctx") if same else None,
+                                         num_gpu=rec.get("num_gpu") if same else None,
+                                         expected_gen_tok_s=((pkg.get("estimate") or {}).get("gen_tok_s")
+                                                             or (rec.get("expected") or {}).get("gen_tok_s"))
+                                         if same else None)
+    except Exception as e:
+        if card.live:
+            task_monitor.error(card, spec("task.speed.failed", error=f"{type(e).__name__}: {e}"))
+        raise
+    if card.live:
+        if result.get("ok"):
+            task_monitor.done(card, spec("task.speed.done"))
+        else:
+            task_monitor.error(card, result.get("error_i18n") or spec("task.speed.failed", error=""))
     if same:
         result["package"] = {"tier_gb": pkg.get("tier_gb"), "model": rec.get("model"),
                              "expected": rec.get("expected"), "estimate": pkg.get("estimate"),

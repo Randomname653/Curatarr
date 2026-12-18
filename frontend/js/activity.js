@@ -2,7 +2,7 @@
 // Moved state.taskEventSource to state
 // Moved state.taskStreamRetries to state
 import { state } from './state.js';
-import { CAT_LABELS, EL, EVENT, SVG_CHECK, SVG_WARN, SVG_X, _errHtml, _errMsg, _fmtAbs, _fmtRel, act, btnBusy, btnDone, emptyHtml, esc, escAttr, hydrateStyles, loc, pulseHeldBy, setBadge, setPulse, toast } from './ui.js';
+import { CAT_LABELS, EL, EVENT, SVG_CHECK, SVG_WARN, SVG_X, _errHtml, _errMsg, _fmtAbs, _fmtRel, act, btnBusy, btnDone, emptyHtml, esc, escAttr, hydrateStyles, loc, pulseHeldBy, setBadge, setPulse, sizeText, toast } from './ui.js';
 import { _swrInvalidate, _swrRun, api, noteBuild, sessionEnded } from './api.js';
 import { t, th, word } from './i18n.js';
 
@@ -328,7 +328,8 @@ function _etaText(run) {
 function _metaLine(run) {
   if (_outcomeOf(run) !== 'running' || run.phased) return '';
   return [
-    run.total > 0 && run.processed > 0 ? `${_num(run.processed)} / ${_num(run.total)}` : '',
+    run.unit === 'bytes' ? esc(sizeText(run))
+      : run.total > 0 && run.processed > 0 ? `${_num(run.processed)} / ${_num(run.total)}` : '',
     esc(_etaText(run)),
   ].filter(Boolean).join(' · ');
 }

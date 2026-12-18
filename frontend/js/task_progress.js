@@ -8,6 +8,9 @@
 import { t } from './i18n.js';
 import { thinkingIndicator } from './brand.js';
 import { turnProgress } from './turn_progress.js';
+import { sizeText } from './ui.js';
+import { api } from './api.js';
+import { watchTasks } from './activity.js';
 
 const DONE = new Set(['completed', 'warning', 'partial']);
 const ENDED = new Set(['cancelled', 'skipped']);
@@ -26,7 +29,9 @@ export function progressPanel(container, { onCancel, stall } = {}) {
 
   // A run (an Activity card): queued, running with its last log line,
   // then its outcome. Returns the outcome once it has ended, else null.
-  function pushRun(run) {
+  // ``detail``: a second run whose count belongs to this step (the download
+  // a build is waiting for).
+  function pushRun(run, detail) {
     if (ended || !run) return ended;
     const o = run.outcome || 'running';
     if (o === 'queued') {
@@ -37,7 +42,8 @@ export function progressPanel(container, { onCancel, stall } = {}) {
       const last = run.logs?.slice(-1)[0]?.msg || run.message || t('activity.working');
       const phase = run.phased && run.total > 0
         ? `${t('activity.step_of', { n: Math.min((run.processed || 0) + 1, run.total), total: run.total })} · ` : '';
-      p.push({ step: 'task', state: 'run', status: phase + last });
+      const size = sizeText(run) || sizeText(detail);
+      p.push({ step: 'task', state: 'run', status: phase + last + (size ? ` · ${size}` : '') });
       return null;
     }
     if (o === 'failed') p.push({ step: 'task', state: 'fail', status: run.error || run.summary || t('chat.stream.no_response') });
@@ -78,3 +84,42 @@ export async function withProgress(container, status, work, { delay = 700, stall
     panel?.stop();
   }
 }
+
+// A server run the page waits on with one POST (Rebuild models, the speed
+// check): the POST returns at the end; meanwhile the panel follows the run's
+// Activity card, found by its id prefix, with the size of the download it
+// waits for. Cancel stops the run (and its download). Returns the POST's
+// answer, or CANCELLED.
+export async function followCard(container, prefix, request, { title, stall = { task: 600 } } = {}) {
+  let cardId = null, stopWaiting;
+  const cancelled = new Promise(r => { stopWaiting = r; });
+  const panel = progressPanel(container, {
+    stall,
+    onCancel: async () => {
+      stopWaiting(CANCELLED);
+      if (cardId) { try { await api(`/api/tasks/${encodeURIComponent(cardId)}/cancel`, 'POST'); } catch (_) { /* ended meanwhile */ } }
+    },
+  });
+  if (title) panel.push({ step: 'task', state: 'run', status: title });
+  // The card is the live one when this POST went out (the server's clock is
+  // not the browser's: no time comparison).
+  const live = r => r.outcome === 'running' || r.outcome === 'queued';
+  const unwatch = watchTasks(tasks => {
+    const card = cardId ? tasks.find(r => r.id === cardId)
+      : tasks.find(r => r.id.startsWith(prefix) && live(r));
+    if (!card) return;
+    cardId = card.id;
+    const dl = tasks.find(r => r.category === 'models' && r.unit === 'bytes' && r.outcome === 'running');
+    panel.pushRun(card, dl);
+  });
+  try {
+    return await Promise.race([request(), cancelled]);
+  } finally {
+    unwatch();
+    panel.stop();
+  }
+}
+
+// "Rebuild models" (Settings, the bell).
+export const followModelBuild = (container, request) =>
+  followCard(container, 'build-models-', request, { title: t('task.build.name') });

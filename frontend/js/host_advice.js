@@ -10,6 +10,7 @@ import { api } from './api.js';
 import { EL, _errMsg, act, actOn, btnBusy, btnDone, esc, escAttr, setStatus } from './ui.js';
 import { t, th, word } from './i18n.js';
 import { renderMinibench } from './setup.js';
+import { CANCELLED, followCard } from './task_progress.js';
 
 // Which form field holds which value, per host card.
 export const ADVICE_FIELDS = {
@@ -164,9 +165,12 @@ export async function runSpeedCheck(btn, host) {
   btnBusy(btn, t('setup.mb_running'));
   let mb = null, mbErr = null;
   try {
-    mb = await api('/api/setup/minibench', 'POST', {vram_gb: card.vram_gb ?? null, gpu_name: card.name ?? null});
+    // Each call of the check live, with Cancel (its Activity card).
+    mb = await followCard(el, 'speed-check-',
+      () => api('/api/setup/minibench', 'POST', {vram_gb: card.vram_gb ?? null, gpu_name: card.name ?? null}),
+      {title: t('task.speed.name'), stall: {task: 180}});
   } catch (e) { mbErr = _errMsg(e); }
-  if (el) el.innerHTML = renderMinibench(mb, mbErr);
+  if (el) el.innerHTML = mb === CANCELLED ? th('task.cancelled') : renderMinibench(mb, mbErr);
   btnDone(btn);
 }
 

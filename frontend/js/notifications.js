@@ -11,6 +11,7 @@ import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { showView } from './nav.js';
 import { t, th } from './i18n.js';
 import { openWrapupPeriod } from './wrapup.js';
+import { CANCELLED, followModelBuild } from './task_progress.js';
 // Consecutive failed polls. The whole poll sat in `catch {}`: the badge and
 // list froze at their last values for as long as the server failed.
 let _bellFails = 0;
@@ -208,13 +209,21 @@ export async function answerPitcherSwitch(action, btn) {
 // The weights are there already, so it is a re-bake: under a minute.
 export async function rebuildFromBell(host, btn) {
   btnBusy(btn, t('bell.rebuilding'));
+  // The build's steps live under the bell item, with Cancel.
+  const wait = document.createElement('div');
+  wait.className = 'mt-8';
+  btn.parentElement?.after(wait);
   try {
-    const r = await api(`/api/setup/build-models?host=${host === 'pc' ? 'pc' : 'main'}`, 'POST');
-    const ok = r.curator && r.summarizer;
-    toast(t(ok ? 'bell.rebuilt' : 'set.int.build_failed_toast'), ok ? 'success' : 'danger', {ms: 8000});
+    const r = await followModelBuild(wait,
+      () => api(`/api/setup/build-models?host=${host === 'pc' ? 'pc' : 'main'}`, 'POST'));
+    if (r !== CANCELLED) {
+      const ok = r.curator && r.summarizer;
+      toast(t(ok ? 'bell.rebuilt' : 'set.int.build_failed_toast'), ok ? 'success' : 'danger', {ms: 8000});
+    }
   } catch (e) {
     toast(_errMsg(e), e.status === 409 ? 'info' : 'danger');
   }
+  wait.remove();
   btnDone(btn);
   loadUnreadMessages();
 }
