@@ -2552,16 +2552,25 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .act-list { display: flex; flex-direction: column; }
 .act-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 16px; border-top: 1px solid var(--border); }
 .act-row:first-child { border-top: none; }
-/* The running row's tint follows its bar: filled to --act-p (set per row), a
-   sweep while the count is unknown. Registered so the fill glides between ticks. */
-@property --act-p { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
-.act-row.act-running { background: linear-gradient(90deg, var(--amber-dim) var(--act-p), transparent calc(var(--act-p) + 6%)); transition: --act-p .6s ease; }
-.act-row.act-running.act-indet { background: linear-gradient(90deg, transparent, var(--amber-dim), transparent) no-repeat; background-size: 35% 100%; animation: act-row-sweep 1.4s ease-in-out infinite; }
-@keyframes act-row-sweep { 0% { background-position: -50% 0; } 100% { background-position: 150% 0; } }
+/* Zones: Now / Waiting / Recent, each with a small head. */
+.act-zone + .act-zone { border-top: 1px solid var(--border); }
+.act-zone-head { font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); padding: 10px 16px 0; margin: 0; }
+/* The GPU line: what the card does right now, in words. */
+.act-gpu { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); color: var(--text2); }
+.act-gpu::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--text3); flex-shrink: 0; }
+.act-gpu[data-state="busy"]::before { background: var(--amber); }
+.act-gpu[data-state="paused"]::before { background: transparent; border: 2px solid var(--amber-line); width: 6px; height: 6px; }
+/* A running run's mark: a steady amber dot that breathes, not a spinner. */
+.act-live { display: inline-block; width: 9px; height: 9px; margin-top: 3px; border-radius: 50%; background: var(--amber); animation: act-live 2.4s ease-in-out infinite; }
+@keyframes act-live { 0%, 100% { box-shadow: 0 0 0 0 var(--amber-line); } 50% { box-shadow: 0 0 0 5px transparent; } }
+.act-stall { color: var(--amber); font-size: var(--fs-sm); margin-top: 4px; }
+.act-why { color: var(--danger-fg); white-space: pre-line; }
+.act-recent .act-step { color: var(--text3); }
+.act-recent .act-step.act-why { color: var(--danger-fg); }
 .act-ico { padding-top: 2px; display: flex; justify-content: center; }
 .act-main { min-width: 0; }
 .act-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--fs-base); }
-.act-step { color: var(--text2); font-size: var(--fs-sm); margin-top: 4px; }
+.act-step { color: var(--text); font-size: var(--fs-sm); margin-top: 4px; }
 .act-meta { color: var(--text3); font-size: var(--fs-sm); margin-top: 6px; font-variant-numeric: tabular-nums; }
 .act-side { display: flex; align-items: center; gap: 10px; }
 .act-elapsed { color: var(--text3); font-size: var(--fs-sm); min-width: 52px; text-align: right; }
@@ -2598,7 +2607,6 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
   .act-sum, .act-hist .act-sum { max-width: 100%; white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .act-spin, .progress-bar.indeterminate .progress-fill, .act-row.act-running.act-indet, .ob-sync-mark .brand-arcs, .sk { animation: none; }
-  .act-row.act-running { transition: none; }
+  .act-spin, .act-live, .progress-bar.indeterminate .progress-fill, .ob-sync-mark .brand-arcs, .sk { animation: none; }
   .act-fade { animation: none; opacity: .6; }
 }

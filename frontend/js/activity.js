@@ -100,6 +100,10 @@ async function _openTaskStream() {
     if (el && (el.querySelector('.js-stream-down') || /Connecting|disconnected/.test(el.textContent))) el.innerHTML = '';
   };
 
+  es.addEventListener('gpu', (e) => {
+    try { renderGpuLine(JSON.parse(e.data)); } catch (err) { console.warn('[activity] gpu line', err); }
+  });
+
   es.onmessage = (e) => {
     let data;
     try { data = JSON.parse(e.data); } catch (err) {
@@ -220,7 +224,7 @@ function _outcomeBadge(o, label) {
 }
 
 function _icon(o) {
-  if (o === 'running') return '<span class="act-spin" aria-hidden="true"></span>';
+  if (o === 'running') return '<span class="act-live" aria-hidden="true"></span>';
   if (o === 'queued') return `<span class="t3" aria-hidden="true">${SVG_CLOCK}</span>`;
   if (o === 'failed') return `<span class="t-danger" aria-hidden="true">${SVG_X}</span>`;
   if (o === 'cancelled' || o === 'skipped') return `<span class="t3" aria-hidden="true">${SVG_X}</span>`;
@@ -240,7 +244,7 @@ function _barHtml(pct, indeterminate, hidden) {
 // leaves FADE_MS later, whatever the server's grace window says.
 const _finishedSeen = new Map();
 let _fadeTimer = 0;
-let _lastLive = [];
+let _lastLive = null;
 
 // The Deletions entry pulses while a deletion analysis runs ANYWHERE —
 // the task id is del-analysis-<user>, whichever tab pressed Analyse. When
@@ -276,33 +280,59 @@ export function renderTasks(tasks) {
   _tasksRaf = requestAnimationFrame(() => { _tasksRaf = 0; _renderTasksNow(_tasksPending || []); });
 }
 
-function _metaLine(x) {
-  const o = _outcomeOf(x);
-  if (o !== 'running') return '';
+// ── One row per run: what it does now, one indicator ─────────────────────────
+// A running row says its current step (and for how long), shows ONE bar —
+// a width only while the count is real, a pulse for phases, a lead-in or an
+// uncountable step — and the count under it. No percentage text, no tinted
+// background: the bar says it once. The time left shows only once it holds
+// still (see _etaText). Technical numbers (items per second) stay in the
+// tooltip.
+
+// When nothing has moved this long, the row says so (with the time).
+const STALL_S = 180;
+
+function _rateTitle(r) {
+  if (!(r > 0)) return '';
+  return r >= 0.1 ? t('activity.rate_s', {x: _dec1(r)}) : t('activity.rate_min', {x: _dec1(r * 60)});
+}
+
+// The time left, only when it has held still: the readings of the last
+// 30 s (at least three, the oldest 20 s back) predict an end that lies
+// within a fifth of the time left. A jumping guess ("2 min", "9 min",
+// "40 s") is worse than none.
+const _etaSeen = new Map();
+function _etaText(run) {
+  const key = String(run.run_id || run.id);
+  if (!(run.eta_s > 0)) { _etaSeen.delete(key); return ''; }
+  const now = Date.now() / 1000;
+  const seen = _etaSeen.get(key) || [];
+  if (!seen.length || now - seen[seen.length - 1][0] >= 1.5) seen.push([now, now + run.eta_s]);
+  while (seen.length && now - seen[0][0] > 30) seen.shift();
+  _etaSeen.set(key, seen);
+  if (seen.length < 3 || now - seen[0][0] < 20) return '';
+  const ends = seen.map(s => s[1]);
+  const spread = Math.max(...ends) - Math.min(...ends);
+  if (spread > Math.max(10, run.eta_s * 0.2)) return '';
+  return t('activity.eta', {time: fmtTime(Math.max(...ends) - now)});
+}
+
+function _metaLine(run) {
+  if (_outcomeOf(run) !== 'running' || run.phased) return '';
   return [
-    x.total > 0 ? `${_num(x.processed)} / ${_num(x.total)}` : '',
-    _rate(x.rate),
-    x.eta_s ? `<span class="t-amber">${th('activity.eta', {time: fmtTime(x.eta_s)})}</span>` : '',
+    run.total > 0 && run.processed > 0 ? `${_num(run.processed)} / ${_num(run.total)}` : '',
+    esc(_etaText(run)),
   ].filter(Boolean).join(' · ');
 }
 
-// A slow job read "0.0/s": below one item per ten seconds the rate is per minute.
-function _rate(r) {
-  if (!(r > 0)) return '';
-  return r >= 0.1 ? t('activity.rate_s', {x: _dec1(r)})
-    : t('activity.rate_min', {x: _dec1(r * 60)});
-}
-
 // Sub-steps of a grouped run (the per-category taste vectors of one
-// recompute) as one compact badge row instead of rows of their own.
+// recompute) as one compact row of pills instead of rows of their own.
 function _subStepsHtml(run, kids) {
   const seen = new Set();
   const pills = kids.map(k => {
     const label = (k.tags && k.tags[0]) || k.name;
     seen.add(label);
     const o = _outcomeOf(k);
-    const extra = o === 'running' && k.total > 0 ? ` ${th('activity.pct', {pct: k.progress})}` : '';
-    return `<span class="act-sub s-${o}" title="${escAttr(`${k.name}: ${OUTCOME[o]?.label || o}`)}">${o === 'running' ? '<span class="act-spin sm" aria-hidden="true"></span>' : _icon(o)}${esc(CAT_LABELS[label] || label)}${extra}</span>`;
+    return `<span class="act-sub s-${o}" title="${escAttr(`${k.name}: ${OUTCOME[o]?.label || o}`)}">${_icon(o)}${esc(CAT_LABELS[label] || label)}</span>`;
   });
   if (_isLive(run) && kids.length) {          // a grouped run: the steps still to come
     for (const tag of run.tags || []) {
@@ -312,13 +342,23 @@ function _subStepsHtml(run, kids) {
   return pills.join('');
 }
 
-// A run's name, its error and summary and its log lines are the server's
-// (job names are technical identifiers): they pass through as they came.
+// The step line: the last thing the run said it is doing (its log; a job's
+// words are the server's and pass through), "step 3 of 6" for a run made of
+// phases, and how long that step has been going. A queued run says why it
+// waits; a finished one its result.
 function _stepLine(run) {
   const o = _outcomeOf(run);
-  if (!LIVE.has(o)) return run.error || run.summary || '';
-  if (o === 'queued') return t('activity.waiting_slot');
-  return run.logs?.slice(-1)[0]?.msg || '';
+  if (!LIVE.has(o)) return esc(run.error || run.summary || '');
+  if (o === 'queued') return th('activity.waiting_slot');
+  const last = run.logs?.slice(-1)[0];
+  const text = last?.msg || t('activity.working');
+  const phase = run.phased ? `${th('activity.step_of', {n: Math.min(run.processed + 1, run.total), total: run.total})} · ` : '';
+  return `${phase}${esc(text)}`;
+}
+
+function _stallText(run) {
+  return _outcomeOf(run) === 'running' && run.idle_s >= STALL_S
+    ? th('activity.stalled', {time: fmtTime(run.idle_s)}) : '';
 }
 
 function _queueRowHtml(run, kids) {
@@ -326,18 +366,17 @@ function _queueRowHtml(run, kids) {
   const live = LIVE.has(o);
   const meta = _metaLine(run);
   const step = _stepLine(run);
+  const stall = _stallText(run);
   const subs = _subStepsHtml(run, kids);
   const pct = live ? (run.progress || 0) : 100;
-  const showBar = o === 'running' || (!live && o !== 'cancelled' && o !== 'skipped' && o !== 'failed');
-  const pctLabel = o === 'running' && !run.indeterminate ? `<span class="t-amber b fs-12">${th('activity.pct', {pct: run.progress || 0})}</span>` : '';
-  // The row's tint follows the bar: filled to its percentage, a sweep while
-  // the count is unknown (it stood as a fixed 40 % gradient).
-  const tint = Math.max(0, Math.min(100, pct || 0));
-  return `<div class="act-row act-${o}${live ? '' : ' act-fade'}${o === 'running' && run.indeterminate ? ' act-indet' : ''}" role="listitem" data-run-id="${escAttr(String(run.run_id || run.id))}" data-started="${escAttr(run.started_at || '')}" data-pct="${tint}">
+  const showBar = o === 'running';
+  const tip = o === 'running' ? _rateTitle(run.rate) : '';
+  return `<div class="act-row act-${o}${live ? '' : ' act-fade'}" role="listitem" data-run-id="${escAttr(String(run.run_id || run.id))}" data-started="${escAttr(run.started_at || '')}" data-idle="${Number(run.idle_s) || 0}"${tip ? ` title="${escAttr(tip)}"` : ''}>
       <div class="act-ico js-ico">${_icon(o)}</div>
       <div class="act-main">
-        <div class="act-title js-title"><span class="b">${esc(run.name)}</span>${kids.length ? '' : _tagPills(run.tags)}${_outcomeBadge(o)}${pctLabel}</div>
-        <div class="act-step ellipsis js-step"${step ? '' : ' hidden'} title="${escAttr(step)}">${esc(step)}</div>
+        <div class="act-title js-title"><span class="b">${esc(run.name)}</span>${kids.length ? '' : _tagPills(run.tags)}${live ? '' : _outcomeBadge(o)}</div>
+        <div class="act-step js-step"${step ? '' : ' hidden'}>${step}</div>
+        <div class="act-stall js-stall"${stall ? '' : ' hidden'}>${stall}</div>
         ${_barHtml(pct, !!run.indeterminate, !showBar)}
         <div class="act-meta js-meta"${meta ? '' : ' hidden'}>${meta}</div>
         <div class="act-subs js-subs"${subs ? '' : ' hidden'}>${subs}</div>
@@ -352,11 +391,13 @@ function _queueRowHtml(run, kids) {
 function _patchRow(row, fresh) {
   if (row.className !== fresh.className) row.className = fresh.className;
   row.dataset.started = fresh.dataset.started;
-  for (const sel of ['.js-ico', '.js-title', '.js-step', '.js-meta', '.js-subs', '.js-elapsed']) {
+  row.dataset.idle = fresh.dataset.idle;
+  row.dataset.idleAt = String(Date.now());
+  if (fresh.title) row.title = fresh.title; else row.removeAttribute('title');
+  for (const sel of ['.js-ico', '.js-title', '.js-step', '.js-stall', '.js-meta', '.js-subs', '.js-elapsed']) {
     const a = row.querySelector(sel), b = fresh.querySelector(sel);
     if (a.innerHTML !== b.innerHTML) a.innerHTML = b.innerHTML;
     a.hidden = b.hidden;
-    if (b.title !== undefined && a.title !== b.title) a.title = b.title;
   }
   const pa = row.querySelector('.js-bar'), pb = fresh.querySelector('.js-bar');
   pa.hidden = pb.hidden;
@@ -365,6 +406,67 @@ function _patchRow(row, fresh) {
   pa.firstElementChild.style.width = pb.firstElementChild.style.width;
   // The Cancel button is never replaced: a "Cancelling…" busy state survives the next tick.
   row.querySelector('.js-actions').hidden = fresh.querySelector('.js-actions').hidden;
+}
+
+// ── Zones: Now / Waiting / Recent ────────────────────────────────────────────
+// Now: what runs. Waiting: what is queued, and why. Recent: what ended in
+// the last hours (from the History), a failure with its reason in full.
+const ZONES = ['now', 'waiting', 'recent'];
+const RECENT_MS = 3 * 3600e3;
+const RECENT_MAX = 5;
+
+function _zonesEl(el) {
+  let box = el.querySelector(':scope > .act-zones');
+  if (!box) {
+    el.innerHTML = `<div class="act-zones">${ZONES.map(z => `<div class="act-zone" data-zone="${z}" hidden>
+        <h3 class="act-zone-head">${th(`activity.zone.${z}`)}</h3>
+        <div class="act-list" role="list" aria-label="${th(`activity.zone.${z}`)}"></div></div>`).join('')}
+      <div class="js-idle" hidden></div></div>`;
+    box = el.firstElementChild;
+  }
+  return box;
+}
+
+function _syncList(list, items, rowHtml) {
+  const rows = new Map([...list.children].map(r => [r.dataset.runId, r]));
+  const scratch = document.createElement('div');
+  let prev = null;
+  for (const x of items) {
+    const key = String(x.run_id || x.id);
+    scratch.innerHTML = rowHtml(x);
+    const fresh = scratch.firstElementChild;
+    let row = rows.get(key);
+    if (row && row.dataset.kind === 'recent' && fresh.dataset.kind === 'recent') {
+      rows.delete(key);
+      if (row.outerHTML !== fresh.outerHTML) { row.replaceWith(fresh); row = fresh; }
+    } else if (row && !row.dataset.kind && !fresh.dataset.kind) { _patchRow(row, fresh); rows.delete(key); }
+    else { if (row) { row.remove(); rows.delete(key); } row = fresh; row.dataset.idleAt = String(Date.now()); }
+    const want = prev ? prev.nextSibling : list.firstChild;
+    if (row !== want) list.insertBefore(row, want);
+    prev = row;
+  }
+  for (const r of rows.values()) r.remove();
+}
+
+function _recentRowHtml(r) {
+  const o = r.outcome || 'completed';
+  const when = r.finished_at || r.started_at;
+  const failed = o === 'failed';
+  const text = r.error || r.summary || '';
+  return `<div class="act-row act-recent act-${o}" role="listitem" data-kind="recent" data-run-id="${escAttr(String(r.run_id || r.id))}">
+      <div class="act-ico">${_icon(o)}</div>
+      <div class="act-main">
+        <div class="act-title"><span class="b">${esc(r.name)}</span>${r.steps?.length ? '' : _tagPills(r.tags)}${_outcomeBadge(o)}</div>
+        ${text ? `<div class="act-step${failed ? ' act-why' : ' ellipsis'}"${failed ? '' : ` title="${escAttr(text)}"`}>${esc(text)}</div>` : ''}
+      </div>
+      <div class="act-side"><span class="act-elapsed t3">${when ? `<span title="${escAttr(_fmtAbs(when))}">${esc(_fmtRel(when) || t('time.now'))}</span>` : ''}</span></div>
+    </div>`;
+}
+
+function _recentRuns(liveKeys) {
+  const since = Date.now() - RECENT_MS;
+  return (_runs?.runs || []).filter(r => !liveKeys.has(String(r.run_id || r.id))
+    && Date.parse(r.finished_at || '') > since && (!r.noop || r.outcome === 'failed')).slice(0, RECENT_MAX);
 }
 
 function _renderTasksNow(tasks) {
@@ -391,47 +493,34 @@ function _renderTasksNow(tasks) {
   }
   if (_finishedSeen.size > 200) _finishedSeen.clear();
   if (finishedNow) _onRunFinished();
-  // Re-render when the next fading row is due to leave.
   clearTimeout(_fadeTimer);
   if (visible.some(x => !_isLive(x))) _fadeTimer = setTimeout(() => renderTasks(_lastLive), 400);
 
+  const running = visible.filter(x => _outcomeOf(x) !== 'queued');   // a just-finished row fades where it ran
+  const queued = visible.filter(x => _outcomeOf(x) === 'queued');
   const liveCount = visible.filter(_isLive).length;
   const hint = document.getElementById('act-queue-hint');
   if (hint) hint.textContent = liveCount ? t('activity.n_active', {n: liveCount}) : t('activity.idle');
 
-  if (!visible.length) {
-    if (!el.querySelector(':scope > .empty')) {
-      el.innerHTML = emptyHtml(th('activity.queue_empty'), null, null, {good: true});
-    }
-    _syncElapsedTicker();
-    return;
+  const box = _zonesEl(el);
+  const zone = z => box.querySelector(`[data-zone="${z}"]`);
+  const keys = new Set(visible.map(x => String(x.run_id || x.id)));
+  const recent = _recentRuns(keys);
+  const parts = {now: running, waiting: queued, recent};
+  for (const z of ZONES) {
+    const zEl = zone(z);
+    zEl.hidden = !parts[z].length;
+    _syncList(zEl.querySelector('.act-list'), parts[z],
+      z === 'recent' ? _recentRowHtml : x => _queueRowHtml(x, kidsOf.get(x.id) || []));
   }
-  let list = el.querySelector(':scope > .act-list');
-  if (!list) {
-    el.innerHTML = `<div class="act-list" role="list" aria-label="${th('activity.active_aria')}"></div>`;
-    list = el.firstElementChild;
-  }
-  const rows = new Map([...list.children].map(r => [r.dataset.runId, r]));
-  const scratch = document.createElement('div');
-  let prev = null;
-  for (const x of visible) {
-    const key = String(x.run_id || x.id);
-    scratch.innerHTML = _queueRowHtml(x, kidsOf.get(x.id) || []);
-    const fresh = scratch.firstElementChild;
-    let row = rows.get(key);
-    if (row) { _patchRow(row, fresh); rows.delete(key); }
-    else row = fresh;
-    row.style.setProperty('--act-p', `${fresh.dataset.pct || 0}%`);   // the tint glides (CSS @property)
-    const want = prev ? prev.nextSibling : list.firstChild;
-    if (row !== want) list.insertBefore(row, want);
-    prev = row;
-  }
-  for (const r of rows.values()) r.remove();
+  const idle = box.querySelector('.js-idle');
+  idle.hidden = !!liveCount;
+  if (!liveCount && !idle.firstChild) idle.innerHTML = emptyHtml(th('activity.queue_empty'), null, null, {good: true});
   _syncElapsedTicker();
 }
 
-// Running rows count their elapsed time up every second, between the
-// server's progress events (a job that reports rarely looked frozen).
+// Running rows count their elapsed time (and a stalled step its quiet time)
+// up every second, between the server's events.
 let _elapsedTimer = 0;
 function _syncElapsedTicker() {
   const need = !!document.querySelector('#tasks-list .act-running');
@@ -442,11 +531,32 @@ function _syncElapsedTicker() {
       for (const r of rows) {
         const t0 = Date.parse(r.dataset.started || '');
         if (!isNaN(t0)) r.querySelector('.js-elapsed').textContent = fmtTime((Date.now() - t0) / 1000);
+        const idle = Number(r.dataset.idle || 0) + (Date.now() - Number(r.dataset.idleAt || Date.now())) / 1000;
+        const stall = r.querySelector('.js-stall');
+        if (idle >= STALL_S) { stall.textContent = t('activity.stalled', {time: fmtTime(idle)}); stall.hidden = false; }
+        else stall.hidden = true;
       }
     }, 1000);
   } else if (!need && _elapsedTimer) {
     clearInterval(_elapsedTimer); _elapsedTimer = 0;
   }
+}
+
+// ── The GPU line ─────────────────────────────────────────────────────────────
+// What the GPU does right now, in words (the stream's "gpu" event): free,
+// which kind of work holds it and how many wait, or why it is paused.
+export function renderGpuLine(g) {
+  const el = document.getElementById('act-gpu');
+  if (!el || !g) return;
+  let text;
+  if (g.lane === 'game') text = t('activity.gpu.game');
+  else if (g.lane === 'paused') text = t('activity.gpu.paused');
+  else if (g.work) text = t(`activity.gpu.work.${g.work}`);
+  else text = t(g.lane === 'cpu' ? 'activity.gpu.cpu' : 'activity.gpu.free');
+  if (g.waiting > 0) text += ` · ${t('activity.gpu.waiting', {n: g.waiting})}`;
+  el.textContent = text;
+  el.dataset.state = g.lane === 'game' || g.lane === 'paused' ? 'paused' : g.work ? 'busy' : 'free';
+  el.hidden = false;
 }
 
 // A run just finished: the History and the Scheduled tab have news.
@@ -710,6 +820,7 @@ function _historyRowHtml(r) {
 function _renderHistory(d) {
   (d.runs || []).forEach(localiseRun);
   _runs = d;
+  if (_lastLive) renderTasks(_lastLive);      // the Queue's Recent zone reads the same runs
   const el = document.getElementById('tasks-history');
   if (!el) return;
   const runs = d.runs || [];
