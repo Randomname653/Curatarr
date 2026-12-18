@@ -111,6 +111,8 @@ def test_a_delete_says_switched_off_and_retires_the_proposal():
     p = db.query(DeletionProposal).get(2)
     assert out["ok"] is False and out["limbo"] is False and out["status"] == "superseded"
     assert "switched off" in out["error"] and "Nothing was deleted" in out["error"]
+    # the refusal carries its key, so a German UI reads it in German
+    assert out["error_i18n"]["i18n"].startswith("err.del.switched_off")
     assert p.status == "superseded" and p.resolved_at is not None
     assert p.user_comment == "Deleted after in-chat discussion", "the user's note stays"
 

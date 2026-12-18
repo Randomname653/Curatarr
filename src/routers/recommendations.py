@@ -39,7 +39,7 @@ from src.services.deletion_candidates import (  # noqa: F401 - routes, scheduler
 )
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
-from src.services.i18n import UserError, failed, spec, said
+from src.services.i18n import UserError, error_of, failed, spec, said
 from src.services.rec_art import (  # noqa: F401 - tests import them here
     _DeezerAway, _deezer_body, _deezer_pic, _fetch_deezer_artist, _fetch_poster, _fetch_tmdb,
     fetch_rec_art, poster_query,
@@ -802,10 +802,10 @@ async def _serve_proposals(user_id: int, category: Optional[str], recent_only: b
     # Rows whose arr history was unreadable at the last analysis carry
     # no stamp; the Just-arrived filter above drops them, so say why.
     unavailable = await _load_activity_unavailable(category) if recent_only else []
-    message = None
+    message: dict = {}
     if not page["total"]:
-        message = (_activity_unavailable_message(unavailable) if unavailable
-                   else "No proposals yet. Select 'Run analysis' to generate them.")
+        message = (_activity_unavailable_said("message", unavailable) if unavailable
+                   else said("message", "del.none_yet"))
     from src.services.display_tags import attach_tags
     return {
         "proposals": await asyncio.to_thread(attach_tags, cached),
@@ -818,9 +818,9 @@ async def _serve_proposals(user_id: int, category: Optional[str], recent_only: b
         "stale": cache_stale,
         "last_run": deletion_run_summary(category),
         **({"queued_note": deletion_queue.note(_queued)} if (_queued := await deletion_queue.pending()) else {}),
-        **({"message": message} if message else {}),
+        **message,
         **({"activity_unavailable": unavailable,
-            "activity_note": _activity_unavailable_message(unavailable)}
+            **_activity_unavailable_said("activity_note", unavailable)}
            if unavailable else {}),
         **extra,
     }
@@ -944,7 +944,7 @@ async def get_deletion_proposals(
                 return {
                     "proposals": [], "total_gb": 0,
                     "activity_unavailable": activity_unavailable,
-                    "message": _activity_unavailable_message(activity_unavailable),
+                    **_activity_unavailable_said("message", activity_unavailable),
                 }
             return {
                 "proposals": [], "total_gb": 0,
@@ -1168,13 +1168,12 @@ async def update_comment(
 
     return {"ok": True, "is_kept": is_kept}
 
-def _switched_off_message(service: str) -> str:
-    name = (service or "?").capitalize()
+def _switched_off_message(service: str) -> dict:
+    """The refusal for a proposal whose arr is switched off, as an answer's
+    error fields (English plus the key, drawn in the UI's language)."""
     if service == "lidarr":
-        return ("Lidarr is switched off, so this Lidarr proposal cannot be carried out. "
-                "Nothing was deleted; the next deletion scan proposes music from the Plex index.")
-    return (f"{name} is switched off, so this proposal cannot be carried out. "
-            f"Nothing was deleted; it comes back once {name} is connected again.")
+        return error_of("err.del.switched_off_lidarr")
+    return error_of("err.del.switched_off", service=(service or "?").capitalize())
 
 
 def _replace_scope(category: str, service: str, proposed_ids):
@@ -1240,10 +1239,9 @@ async def approve_deletion(
     reachable = await _probe_arr(p.service)
     if not reachable and not _service_configured(p.service):
         # Switched off, not unreachable: limbo would keep it for good.
-        msg = _switched_off_message(p.service)
         await run_write(_on_row, p, _transition_if_open, "superseded",
                         resolved_at=datetime.utcnow())
-        return {"ok": False, "limbo": False, "status": p.status, "error": msg}
+        return {"ok": False, "limbo": False, "status": p.status, **_switched_off_message(p.service)}
     if not reachable:
         # Keep the proposal alive in "limbo" — the user can retry at any time.
         await run_write(_on_row, p, _transition_if_open, "limbo")
@@ -1262,9 +1260,9 @@ async def approve_deletion(
     if success and ban_warning(p):
         out["warning"] = ban_warning(p)
     if not success and p.status == "rejected":
-        out["error"] = f'"{p.title}" was kept / is protected — it was NOT deleted.'
+        out.update(error_of("err.del.kept_not_deleted", title=p.title))
     elif not success and p.status not in ("limbo", "error"):
-        out["error"] = f'"{p.title}" is {p.status} — it was NOT deleted again.'
+        out.update(error_of("err.del.not_deleted_again", title=p.title, status=p.status))
     return out
 
 
@@ -1406,10 +1404,16 @@ async def delete_returned(
         with get_db_session() as db:
             p = _open_return(db, user.id, proposal_id)
             info = _json(p.returned_info)
+            service = info.get("service") or p.service
             new = DeletionProposal(
                 user_id=user.id, media_id=str(info.get("media_id") or ""),
-                title=info.get("title") or p.title, service=info.get("service") or p.service,
+                title=info.get("title") or p.title, service=service,
                 category=p.category,
+                # The arr link is built from the title slug / artist id, the
+                # same for the copy that came back; a Plex link names the old
+                # rating key, which the new copy does not have.
+                arr_url=p.arr_url if service == p.service and service in ("radarr", "sonarr", "lidarr") else None,
+                latest_activity_at=p.latest_activity_at,
                 reason=(english("stored.back_on", date=p.resolved_at.strftime("%Y-%m-%d"))
                         if p.resolved_at else english("stored.back_earlier")),
                 confidence=p.confidence, storage_mb=float(info.get("size_mb") or 0),
@@ -1656,12 +1660,10 @@ def _arr_enrichment_coverage(category: Optional[str] = None) -> dict:
 _ACTIVITY_UNAVAILABLE_KEY = "deletion_activity_unavailable"
 
 
-def _activity_unavailable_message(services) -> str:
-    names = ", ".join(s.capitalize() for s in services)
-    return (f"Couldn't read the {names} import history, so 'Just-arrived only' "
-            f"can't tell which of those titles arrived recently — they are left "
-            f"out of this list. Try again once {names} is reachable, or turn off "
-            f"'Just-arrived only' to see the full library.")
+def _activity_unavailable_said(field: str, services) -> dict:
+    """Why the Just-arrived view is short, as the answer's ``field``:
+    English plus its key (js/api.js draws it in the UI's language)."""
+    return said(field, "del.activity_unavailable", names=", ".join(s.capitalize() for s in services))
 
 
 async def _store_activity_unavailable(checked, unavailable) -> None:

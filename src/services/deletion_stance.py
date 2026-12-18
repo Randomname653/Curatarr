@@ -16,6 +16,19 @@ _VERDICT_LINE = re.compile(
     r"REVERSE\w*|KEEP|DELETE)", re.I)
 
 
+# A no/not/never in the few words before a legacy token, in the same clause,
+# turns it around: "NOT REVERSED" is no flip, "not confirmed" no confirmation.
+_NEGATED = re.compile(r"\b(?:NOT|NICHT|NEVER|NIE|NO|KEIN\w*|ISN'T|WASN'T|AREN'T)\b"
+                      r"[^\w.,;:!?]+(?:\w+[^\w.,;:!?]+){0,2}$")
+
+
+def _said(upper: str, token: str) -> bool:
+    """``token`` stands in ``upper`` as a word at least once without a
+    negation just before it."""
+    return any(not _NEGATED.search(upper[max(0, m.start() - 40):m.start()])
+               for m in re.finditer(rf"\b{token}\b", upper))
+
+
 def stance_polarity(content: str) -> Optional[str]:
     """The curator's last verdict in a reply, as resolution polarity.
 
@@ -30,9 +43,9 @@ def stance_polarity(content: str) -> Optional[str]:
             return None
         return "REVERSED" if v.startswith(("KEEP", "REVERSE")) else "CONFIRMED"
     upper = (content or "").upper()
-    if "REVERSED" in upper:
+    if _said(upper, "REVERSED"):
         return "REVERSED"
-    if "CONFIRMED" in upper or "CONFIRM DELETION" in upper:
+    if _said(upper, "CONFIRMED") or _said(upper, "CONFIRM DELETION"):
         return "CONFIRMED"
     return None
 

@@ -107,8 +107,11 @@ async def _plex_music_candidates() -> list:
     items = []
     for a in arts:
         key = str(a["artist_key"])
+        link: Optional[str]
         if jf is not None:
             link = jf.deep_link(key)
+        elif service == "jellyfin":
+            link = None     # no adapter, no link; a Plex page would be wrong
         else:
             link = (f"{base}/web/index.html#!/server/{mid}/details?key=%2Flibrary%2Fmetadata%2F{key}"
                     if mid else f"{base}/web/index.html")

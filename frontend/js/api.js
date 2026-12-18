@@ -100,7 +100,7 @@ export async function api(path, method='GET', body=null, _retried=false, headers
 // drawn here, once, in the UI language, so every reader of r.error /
 // r.message / r.reason gets the sentence. A field that is itself a spec is
 // drawn too; the *_i18n fields stay for resultError(); plain text passes.
-const _SAID = ['error', 'message', 'warning', 'reason', 'note', 'summary', 'detail'];
+const _SAID = ['error', 'message', 'warning', 'reason', 'note', 'summary', 'detail', 'activity_note'];
 function _isSpec(v) { return v && typeof v === 'object' && !Array.isArray(v) && ('i18n' in v || Array.isArray(v.join)); }
 export function _drawn(j) {
   if (!j || typeof j !== 'object' || Array.isArray(j)) return j;

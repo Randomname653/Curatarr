@@ -328,7 +328,8 @@ def test_keep_and_delete_again_endpoints():
     info = {"state": "open", "kind": "returned", "service": "radarr", "media_id": "501",
             "title": "Film A", "size_mb": 2048, "match": "id"}
     _p(db, 1, "Film A", "movie", "radarr", tmdb_id=900001, returned_at=datetime(2026, 6, 2),
-       returned_info=json.dumps(info))
+       returned_info=json.dumps(info), arr_url="http://radarr.test/movie/film-a",
+       latest_activity_at=datetime(2026, 3, 1))
     _p(db, 2, "Film C", "movie", "radarr", returned_info=json.dumps({**info, "title": "Film C"}))
     db.commit()
     user = types.SimpleNamespace(id=1)
@@ -354,6 +355,9 @@ def test_keep_and_delete_again_endpoints():
     assert (new.media_id, new.service, new.title, new.status, new.tmdb_id) == \
         ("501", "radarr", "Film A", "pending", 900001)
     assert "deleted on 2026-04-03" in new.reason and new.storage_mb == 2048
+    # outside review 2026-12-18: the reopened card keeps its arr link and activity sort
+    assert new.arr_url == "http://radarr.test/movie/film-a"
+    assert new.latest_activity_at == datetime(2026, 3, 1)
     old = json.loads(db.get(DeletionProposal, 1).returned_info)
     assert old["state"] == "deleted_again" and old["new_proposal_id"] == new.id
 
