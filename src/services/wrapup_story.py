@@ -367,6 +367,10 @@ def _voice(user_id: int, cards: list) -> tuple:
     return lang, quotes
 
 
+class _Cancelled(Exception):
+    """The run's card was cancelled: stop between phases."""
+
+
 async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: bool, task,
                           ahead: bool = False) -> None:
     """Facts → drift → artwork → story → checks → stored. Reports each phase
@@ -380,6 +384,10 @@ async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: b
     from src.services.wrapup_writer import write
 
     def step(i):
+        # Cancelled by its user (the card's Cancel): stop before the next
+        # phase; the cancel already closed the card.
+        if getattr(task, "cancelled", False):
+            raise _Cancelled
         task_monitor.update(task, processed=i, message=PHASES[i])
 
     try:
@@ -424,6 +432,8 @@ async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: b
         await run_write(save_story, user_id, scope, period_key, facts["facts_hash"], done, source, model)
         task_monitor.done(task, spec("task.wrapup.written" if source != "fallback"
                                      else "task.wrapup.written_fallback"))
+    except _Cancelled:
+        logger.info("[wrapup] %s/%s/%s cancelled by its user", user_id, scope, period_key)
     except Exception as e:                  # a task must never die silently
         logger.warning("[wrapup] generation failed for %s/%s/%s: %s", user_id, scope, period_key, e)
         try:

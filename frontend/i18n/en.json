@@ -2013,7 +2013,6 @@
   "one": "{n} episode",
   "other": "{n} episodes"
  },
- "recs.generating": "Generating recommendations from your library and beyond — about 2–4 minutes the first time. This view updates on its own.",
  "recs.lane": "Lane",
  "recs.lane.because.sub": "close to all three · from your library",
  "recs.lane.because.title": "Because you watched",
@@ -2047,7 +2046,6 @@
  "recs.regen_title": "Regenerate the recommendations?",
  "recs.regenerate": "Regenerate",
  "recs.regenerate_now": "Regenerate now",
- "recs.regenerating": "Regenerating both lanes — library picks and fresh discoveries across every category, ~2-4 min. The view updates on its own.",
  "recs.search": "Search your library…",
  "recs.search_aria": "Search your library",
  "recs.search_button": "Semantic search over what you own",
@@ -4895,5 +4893,8 @@
  "del.facts.torrent": "Came via torrent: if your client still seeds it, the space frees only once the torrent is removed too.",
  "del.facts.torrent_some": "Some of it came via torrent: if your client still seeds it, that space frees only once the torrent is removed too.",
  "del.facts.torrent_tip": "Torrent downloads are often hardlinked between the download folder and the library. Deleting the library copy removes one link; the disk space comes back when the last link is gone.",
- "del.facts.no_plays": "No plays recorded in the household"
+ "del.facts.no_plays": "No plays recorded in the household",
+ "recs.build_cancelled": "Stopped. Whatever was already written stays.",
+ "recs.generating_step": "Building your recommendations from your library and beyond…",
+ "recs.regenerating_step": "Rebuilding your recommendations for every category…"
 }

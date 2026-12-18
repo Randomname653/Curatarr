@@ -760,7 +760,13 @@ body.turn-gpu #logo .brand-spark { animation: brand-breathe 3.2s ease-in-out inf
 .turn-clock { font-size: var(--fs-xs); color: var(--text3); font-variant-numeric: tabular-nums; margin-left: auto; }
 .turn-line.is-fail .turn-text { animation: none; background: none; color: var(--danger-fg); font-style: normal; white-space: pre-line; }
 .turn-slow { font-size: var(--fs-xs); color: var(--amber); }
-.msg.turn-ended .thinking-mark *, .msg.turn-ended .turn-text { animation: none; }
+.msg.turn-ended .thinking-mark *, .turn-ended .turn-text, .turn-panel.turn-ended .thinking-mark * { animation: none; }
+/* The same progress on a page (task_progress.js): the mark beside it. */
+.turn-panel { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg2); max-width: 640px; }
+.turn-panel .thinking { flex-shrink: 0; position: relative; width: var(--chat-badge); height: var(--chat-badge); }
+.turn-panel .thinking-mark { position: static; }
+.turn-panel .thinking-label { display: none; }
+.turn-panel .turn-progress { flex: 1; min-width: 0; }
 .turn-cancel { align-self: flex-start; }
 .turn-steps { font-size: var(--fs-xs); color: var(--text3); }
 .turn-steps > summary { cursor: pointer; width: fit-content; }
@@ -2061,10 +2067,6 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wu-empty-title { margin: 0 0 8px; }
 .wu-ledger { margin-top: 28px; }
 
-.wu-ticker { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0; margin: 0; font-size: var(--fs-sm); color: var(--text3); }
-.wu-ticker li.is-done { color: var(--text2); }
-.wu-ticker li.is-done::before { content: '✓ '; color: var(--amber); }
-.wu-ticker li.is-now { color: var(--amber); animation: wu-pulse 1.4s ease-in-out infinite; }
 @keyframes wu-pulse { 50% { opacity: .45; } }
 
 .wu-snap-layouts { justify-content: center; margin-bottom: 12px; }

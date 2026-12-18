@@ -48,7 +48,7 @@ function _devText(dev) {
   return Object.entries(dev || {}).map(([k, v]) => `${k}=${v}`).join(' · ');
 }
 
-export function turnProgress(bubble, { onCancel } = {}) {
+export function turnProgress(bubble, { onCancel, stall } = {}) {
   const mark = bubble.querySelector('.thinking-mark');
   const box = bubble.appendChild(_el('div', 'turn-progress'));
   const line = box.appendChild(_el('div', 'turn-line'));
@@ -92,7 +92,7 @@ export function turnProgress(bubble, { onCancel } = {}) {
     const s = (Date.now() - cur.start) / 1000;
     clock.textContent = fmtSeconds(s);
     rowTime(cur).textContent = fmtSeconds(s);
-    const lim = STALL_S[cur.step];
+    const lim = stall?.[cur.step] ?? STALL_S[cur.step];
     if (lim && s > lim && cur.state === 'run' && slow.hidden) {
       slow.hidden = false;
       slow.textContent = t('chat.progress.slow');

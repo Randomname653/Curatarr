@@ -54,6 +54,15 @@ function _showStreamDown(why) {
   </p>`;
 }
 
+// A page that waits on its own run (recommendations being built) follows
+// the same stream: watchTasks(fn) hands it every snapshot; the returned
+// function stops it.
+const _watchers = new Set();
+export function watchTasks(fn) {
+  _watchers.add(fn);
+  return () => _watchers.delete(fn);
+}
+
 export function stopTaskStream() {
   clearTimeout(_taskStreamRetry);
   _taskStreamRetry = null;
@@ -114,7 +123,7 @@ async function _openTaskStream() {
     tasks.forEach(localiseRun);
     // Only the parse is expected to fail; a render bug must be seen, and one
     // broken renderer must not stop the other two.
-    for (const render of [renderTasks, updateTaskBadge, updateEnrichLiveSection]) {
+    for (const render of [renderTasks, updateTaskBadge, updateEnrichLiveSection, ..._watchers]) {
       try { render(tasks); } catch (err) { console.error(`[activity] ${render.name} failed`, err); }
     }
   };

@@ -2013,7 +2013,6 @@
   "one": "{n} Folge",
   "other": "{n} Folgen"
  },
- "recs.generating": "Erstellt Empfehlungen aus deiner Bibliothek und darüber hinaus – beim ersten Mal etwa 2–4 Minuten. Die Ansicht aktualisiert sich selbst.",
  "recs.lane": "Bereich",
  "recs.lane.because.sub": "nah an allen dreien · aus deiner Bibliothek",
  "recs.lane.because.title": "Weil du geschaut hast",
@@ -2047,7 +2046,6 @@
  "recs.regen_title": "Empfehlungen neu erstellen?",
  "recs.regenerate": "Neu erstellen",
  "recs.regenerate_now": "Jetzt neu erstellen",
- "recs.regenerating": "Erstellt beide Bereiche neu – Tipps aus der Bibliothek und frische Entdeckungen in jeder Kategorie, ~2–4 Min. Die Ansicht aktualisiert sich selbst.",
  "recs.search": "Bibliothek durchsuchen…",
  "recs.search_aria": "Bibliothek durchsuchen",
  "recs.search_button": "Semantische Suche in deiner Bibliothek",
@@ -4895,5 +4893,8 @@
  "del.facts.torrent": "Kam per Torrent: Seedet dein Client noch, wird der Platz erst frei, wenn der Torrent auch entfernt ist.",
  "del.facts.torrent_some": "Teile kamen per Torrent: Seedet dein Client noch, wird dieser Platz erst frei, wenn der Torrent auch entfernt ist.",
  "del.facts.torrent_tip": "Torrent-Downloads sind oft per Hardlink zwischen Download-Ordner und Bibliothek verbunden. Löschen in der Bibliothek entfernt nur einen Link; der Platz kommt zurück, wenn der letzte Link weg ist.",
- "del.facts.no_plays": "Im Haushalt keine Wiedergabe erfasst"
+ "del.facts.no_plays": "Im Haushalt keine Wiedergabe erfasst",
+ "recs.build_cancelled": "Abgebrochen. Was schon geschrieben war, bleibt.",
+ "recs.generating_step": "Baue deine Empfehlungen aus deiner Bibliothek und darüber hinaus…",
+ "recs.regenerating_step": "Baue deine Empfehlungen für jede Kategorie neu…"
 }

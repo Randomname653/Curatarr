@@ -27,7 +27,7 @@ router = APIRouter()
 # whom ("Deletion analysis: anime", "Plex sync", a memory extraction for a
 # thread). A member sees the tasks that are theirs — the ids carry the user
 # id for those — and nothing else; an admin sees everything.
-_OWNED_TASK_ID = re.compile(r"^(?:del-analysis|recs-cache)-(\d+)$|^memx-(\d+)-")
+_OWNED_TASK_ID = re.compile(r"^(?:del-analysis|recs-cache)-(\d+)$|^(?:memx|wrapup)-(\d+)-")
 
 
 def _owner_of(task_id: str):
@@ -129,13 +129,16 @@ def get_stream_ticket(user: User = Depends(get_current_user)):
 
 
 @router.post("/{task_id}/cancel")
-def cancel_task(task_id: str, _admin: User = Depends(require_admin)):
-    """Request cancellation of a running task. Admin only.
+def cancel_task(task_id: str, user: User = Depends(get_current_user)):
+    """Request cancellation of a running task.
 
-    Tasks are server-wide (sync, enrichment, music pipeline, etc.); cancelling
-    them affects every user, so this is gated behind admin auth.
+    Server-wide tasks (sync, enrichment, music pipeline, etc.) affect every
+    user: only an admin cancels those. A member cancels their own runs (the
+    ids that carry their user id: recommendations, a Wrap-Up, a deletion
+    analysis) — Cancel must always work for what the user started.
     """
-    ok = task_monitor.cancel(task_id)
+    # Someone else's run answers like a missing one (never confirm an id).
+    ok = (user.is_admin or _owner_of(task_id) == user.id) and task_monitor.cancel(task_id)
     if not ok:
         raise HTTPException(status_code=404, detail="task_not_found_or_already_finished")
     return {"ok": True, "task_id": task_id}

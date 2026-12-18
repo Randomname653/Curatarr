@@ -31,6 +31,7 @@ import src.routers as routers_pkg  # noqa: E402
 import src.routers.chat as chat  # noqa: E402
 import src.routers.library as library  # noqa: E402
 import src.routers.messages as messages  # noqa: E402
+import src.routers.tasks as tasks  # noqa: E402
 import src.routers.wrapup as wrapup  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
 
@@ -121,6 +122,16 @@ def wstatus(uid, tid):
     return lambda: wrapup.status(tid, who(uid))
 
 
+def seed_running_wrapup(owner):
+    tid = seed_wrapup_task(owner)
+    task_monitor.start(task_monitor._tasks[tid])
+    return tid
+
+
+def cancel(uid, tid):
+    return lambda: tasks.cancel_task(tid, who(uid))
+
+
 # (label, seed, act, an id that does not exist, the household owner may act too)
 OWNED = [
     ("proactive message read", seed_message, read, 999_999, False),
@@ -128,6 +139,8 @@ OWNED = [
     ("chat starter used", seed_starter, starter, 999_999, False),
     ("music wish removal", seed_wish, wish, 999_999, True),       # owner decision
     ("wrap-up generation status", seed_wrapup_task, wstatus, "wrapup-3-all-30d", False),
+    # Cancel must always work for what a user started; an admin cancels any run.
+    ("cancel of an own run", seed_running_wrapup, cancel, "wrapup-3-all-30d", True),
 ]
 
 for label, seed, act, missing, owner_may in OWNED:
@@ -167,6 +180,7 @@ OWNED_ROUTES = {
     "messages POST /{message_id}/read",
     "messages POST /{message_id}/verdict",
     "wrapup GET /status/{task_id}",
+    "tasks POST /{task_id}/cancel",
 }
 
 # The pre-login codes are not per-user rows, but they are bearer-like: only the

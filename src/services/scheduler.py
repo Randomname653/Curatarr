@@ -1882,6 +1882,10 @@ async def _cache_recommendations(user_id: int):
         lanes_done = 0
 
         for cat in categories:
+            # Cancel (the user's own, POST /api/tasks/{id}/cancel): stop at
+            # the next lane; what is cached so far stays.
+            if task.cancelled:
+                break
             # DISCOVERY runs on taste alone (no pool). LIBRARY needs an
             # owned-but-unwatched, taste-scored candidate pool — build it once.
             lane_inputs = [("discovery", None)]
@@ -1899,6 +1903,8 @@ async def _cache_recommendations(user_id: int):
                 task_monitor.update(task, total=max(task.total - 1, 1))
 
             for lane, arr_lib in lane_inputs:
+                if task.cancelled:
+                    break
                 lanes_done += 1
                 task_monitor.update(task, processed=lanes_done,
                                     message=spec("task.recs.generating", cat=cat_name(cat), lane=lane))
@@ -1949,6 +1955,8 @@ async def _cache_recommendations(user_id: int):
             # more. Both written even when empty, so a lane about last month's
             # viewing does not stay.
             extra_lanes = []
+            if task.cancelled:
+                break
             if cat != "music":
                 from src.routers.recommendations import _fetch_arr_candidates
                 from src.services.because_recs import because_recs
