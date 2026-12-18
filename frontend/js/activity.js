@@ -308,20 +308,28 @@ function _rateTitle(r) {
 // The time left, only when it has held still: the readings of the last
 // 30 s (at least three, the oldest 20 s back) predict an end that lies
 // within a fifth of the time left. A jumping guess ("2 min", "9 min",
-// "40 s") is worse than none.
+// "40 s") is worse than none. Once shown it stays until the guess jumps by
+// more than half the time left: a count that moves in pages (the Plex
+// history) wobbles past a fifth now and then, and a time that comes and
+// goes reads worse than one that stays.
 const _etaSeen = new Map();
+const _etaShown = new Set();
 function _etaText(run) {
   const key = String(run.run_id || run.id);
-  if (!(run.eta_s > 0)) { _etaSeen.delete(key); return ''; }
+  if (!(run.eta_s > 0)) { _etaSeen.delete(key); _etaShown.delete(key); return ''; }
   const now = Date.now() / 1000;
-  const seen = _etaSeen.get(key) || [];
+  // A new step counts a new total: the last step's guesses say nothing.
+  let seen = _etaSeen.get(key) || [];
+  if (seen.total !== run.total) { seen = []; seen.total = run.total; _etaShown.delete(key); }
   if (!seen.length || now - seen[seen.length - 1][0] >= 1.5) seen.push([now, now + run.eta_s]);
   while (seen.length && now - seen[0][0] > 30) seen.shift();
   _etaSeen.set(key, seen);
   if (seen.length < 3 || now - seen[0][0] < 20) return '';
   const ends = seen.map(s => s[1]);
   const spread = Math.max(...ends) - Math.min(...ends);
-  if (spread > Math.max(10, run.eta_s * 0.2)) return '';
+  const limit = _etaShown.has(key) ? 0.5 : 0.2;
+  if (spread > Math.max(10, run.eta_s * limit)) { _etaShown.delete(key); return ''; }
+  _etaShown.add(key);
   return t('activity.eta', {time: fmtTime(Math.max(...ends) - now)});
 }
 
