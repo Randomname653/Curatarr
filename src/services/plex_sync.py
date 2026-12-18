@@ -258,15 +258,26 @@ async def _section_confirmed_gone(client, plex_url: str, headers: dict, sec_key)
     return await run_write(_bump_section_miss, sec_key) >= SECTION_MISS_LIMIT
 
 
-# Where the running sync is, for the onboarding's bar (GET /api/history/
-# sync-state). The plays land in the database in one go at the end, so a
-# row count jumped 0 -> 2,000 -> 8,000 and said nothing in between. Plex names its total on the first page.
-SYNC_PROGRESS: dict = {}
+# Where the running sync is goes onto its Activity card, the one place
+# every reader takes it from (the Activity page, the onboarding through GET
+# /api/history/sync-state): which library it reads, then the plays read of
+# Plex's own total (named on the first page), then the saving. A row count
+# said nothing in between: the plays land in the database in one go.
+_CARD: dict = {"task": None, "phase": None}
 
 
 def _progress(phase: str, done: int = 0, total: int = 0, label: str = "") -> None:
-    SYNC_PROGRESS.clear()
-    SYNC_PROGRESS.update(phase=phase, done=done, total=total, label=label)
+    task = _CARD["task"]
+    if task is None or not task.live:
+        return
+    if phase == "library":
+        task_monitor.update(task, message=spec("setup.v2.sync_library", name=label, n=done + 1, total=total))
+    elif phase == "history":
+        task_monitor.update(task, processed=done, total=max(total, done),
+                            message=spec("task.plex.reading_plays") if _CARD["phase"] != "history" else None)
+    elif phase == "saving":
+        task_monitor.update(task, message=spec("setup.v2.sync_saving"))
+    _CARD["phase"] = phase
 
 
 async def sync_plex_history(job_id: Optional[int] = None, force: bool = False,
@@ -283,10 +294,9 @@ async def sync_plex_history(job_id: Optional[int] = None, force: bool = False,
         # cooldown skip below, which means history is already fresh.
         return {"skipped": True, "busy": True, **said("reason", "err.sync.busy")}
     try:
-        _progress("start")
         return await _sync_plex_history_impl(job_id, force, recompute_taste)
     finally:
-        SYNC_PROGRESS.clear()
+        _CARD.update(task=None, phase=None)
         await run_write(release_state_lock, "plex_sync_running")
 
 
@@ -332,6 +342,7 @@ async def _sync_plex_history_impl(job_id: Optional[int] = None, force: bool = Fa
         category="sync"
     )
     task_monitor.start(_sync_task)
+    _CARD.update(task=_sync_task, phase=None)
     # Every exit must close the card: an early return or an unguarded Plex
     # call raising used to leave it RUNNING forever — and create() then
     # handed that same stuck card to every later sync of the same name.

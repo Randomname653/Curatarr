@@ -57,9 +57,11 @@ export function turnProgress(bubble, { onCancel, stall } = {}) {
   clock.setAttribute('aria-hidden', 'true');
   const slow = box.appendChild(_el('div', 'turn-slow'));
   slow.hidden = true;
-  const cancel = box.appendChild(_el('button', 'btn btn-sm btn-ghost turn-cancel', t('chat.progress.cancel')));
+  // No onCancel, no button: a step that cannot be stopped does not offer it.
+  const cancel = _el('button', 'btn btn-sm btn-ghost turn-cancel', t('chat.progress.cancel'));
   cancel.type = 'button';
   cancel.addEventListener('click', () => onCancel?.());
+  if (onCancel) box.appendChild(cancel);
   const details = box.appendChild(_el('details', 'turn-steps'));
   const summary = details.appendChild(_el('summary', null, t('chat.progress.steps')));
   const list = details.appendChild(_el('ol'));

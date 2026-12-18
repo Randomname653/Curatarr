@@ -1181,11 +1181,7 @@ h1[tabindex="-1"]:focus, .setup-heading[tabindex="-1"]:focus { outline: none; }
 .wiz-programs { display: flex; flex-wrap: wrap; gap: 6px; }
 .ob-logo .setup-logo-svg { width: 150px; margin: 0 0 12px; }
 .ob-sync { text-align: center; padding: 8px 0 4px; }
-.ob-sync .ob-sync-mark { display: inline-block; width: 64px; height: 64px; padding: 12px; margin-bottom: 8px; border-radius: 50%; background: var(--amber-dim); border: 1px solid var(--amber-line); box-sizing: border-box; }
-.ob-sync-mark .brand-logo { width: 100%; height: 100%; display: block; overflow: visible; }
-/* The C turns while the sync runs; the diamond stays the brand's own colour
-   (a ruby diamond means the curator is thinking). */
-.ob-sync-mark .brand-arcs { transform-box: view-box; transform-origin: 1029.04px 1000px; animation: brand-turn 2.6s infinite; }
+.ob-sync .turn-panel { text-align: left; margin: 0 auto; }
 .wiz-logo { width: 20px; height: 20px; object-fit: contain; border-radius: 4px; flex-shrink: 0; margin-right: 8px; vertical-align: middle; }
 .wiz-choice .wiz-logo { width: 28px; height: 28px; margin: 0; }
 .wiz-icon { width: 16px; height: 16px; object-fit: contain; }
@@ -2609,6 +2605,6 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
   .act-sum, .act-hist .act-sum { max-width: 100%; white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .act-spin, .act-live, .progress-bar.indeterminate .progress-fill, .ob-sync-mark .brand-arcs, .sk { animation: none; }
+  .act-spin, .act-live, .progress-bar.indeterminate .progress-fill, .sk { animation: none; }
   .act-fade { animation: none; opacity: .6; }
 }

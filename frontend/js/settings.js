@@ -1,6 +1,7 @@
 // ── ADMIN MAINTENANCE ACTIONS ─────────────────────────────────────────────────
 import { EL, _errHtml, _errMsg, _showTestResult, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, haptic, loc, openModal, setLocale, setStatus, toast, trackDirty, loadingHtml } from './ui.js';
 import { setLanguage, t, th } from './i18n.js';
+import { CANCELLED, withProgress } from './task_progress.js';
 // _muEval and _muHistory name a vote tally `t` (tests read it): they say their words through these.
 const _t = t, _th = th;
 import { api } from './api.js';
@@ -405,7 +406,8 @@ export function renderIntegrationCard(card, cfg) {
         <button type="button" class="btn btn-primary btn-sm" id="int-save-${card.key}" ${act('saveIntegrations', card.key, EL)}>${th('set.int.save')}</button>
         ${testBtn}${rebuild}
         <span id="int-msg-${card.key}" class="status"></span>
-      </div>` : '';
+      </div>
+      <div id="int-wait-${card.key}" class="mt-8"></div>` : '';
   const links = sv ? [
     sv.key_url ? `<a class="t-amber" href="${esc(sv.key_url)}" target="_blank" rel="noopener noreferrer">${th('ext.get_key')}</a>` : '',
     sv.terms_url ? `<a href="${esc(sv.terms_url)}" target="_blank" rel="noopener noreferrer">${th('ext.terms')}</a>` : '',
@@ -558,8 +560,15 @@ export async function testIntegration(cardKey, btn) {
   btnBusy(btn, t('set.int.testing_btn'));
   setStatus(msg, t('set.int.testing'), 'busy');
   try {
-    _showTestResult(msg, await api('/api/setup/test', 'POST', body));
-  } catch (e) { setStatus(msg, _errMsg(e), 'err'); }
+    const wait = document.getElementById(`int-wait-${cardKey}`);
+    const r = await withProgress(wait, t('set.int.testing'), () => api('/api/setup/test', 'POST', body));
+    wait?.replaceChildren();
+    if (r === CANCELLED) setStatus(msg, t('task.cancelled'), '');
+    else _showTestResult(msg, r);
+  } catch (e) {
+    document.getElementById(`int-wait-${cardKey}`)?.replaceChildren();
+    setStatus(msg, _errMsg(e), 'err');
+  }
   btnDone(btn);
 }
 

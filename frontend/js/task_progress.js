@@ -56,3 +56,25 @@ export function progressPanel(container, { onCancel, stall } = {}) {
     el: panel,
   };
 }
+
+// A short wait (a connection test): the caller's own "Testing…" line until
+// ``delay`` ms have passed, then the panel with its time and Cancel. Returns
+// what ``work`` returns, or CANCELLED when the user stopped waiting (the
+// request itself still ends on the server; its answer is dropped).
+export const CANCELLED = Symbol('cancelled');
+export async function withProgress(container, status, work, { delay = 700, stall = { task: 20 } } = {}) {
+  let panel = null, settled = false, stopWaiting;
+  const cancelled = new Promise(r => { stopWaiting = r; });
+  const timer = setTimeout(() => {
+    if (settled || !container?.isConnected) return;
+    panel = progressPanel(container, { stall, onCancel: () => stopWaiting(CANCELLED) });
+    panel.push({ step: 'task', state: 'run', status });
+  }, delay);
+  try {
+    return await Promise.race([work(), cancelled]);
+  } finally {
+    settled = true;
+    clearTimeout(timer);
+    panel?.stop();
+  }
+}

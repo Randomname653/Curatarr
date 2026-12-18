@@ -465,11 +465,23 @@ check("all of them kept for the next run",
 
 # ── the onboarding's bar follows the sync ───────────────────────────────────
 from src.services import plex_sync  # noqa: E402
+from src.services.task_monitor import task_monitor as _tm  # noqa: E402
+_card = _tm.create(name="Plex sync", category="sync")
+_tm.start(_card)
+plex_sync._CARD.update(task=_card, phase=None)
+plex_sync._progress("library", 0, 2, "Library A")
 plex_sync._progress("history", 12000, 20000)
-check("the sync says where it is: the plays read of Plex's own total",
-      hist.sync_state(user=SimpleNamespace(id=1))["progress"] == {"phase": "history", "done": 12000,
-                                                                "total": 20000, "label": ""})
-plex_sync.SYNC_PROGRESS.clear()
+plex_sync._progress("history", 14000, 20000)
+_st = hist.sync_state(user=SimpleNamespace(id=1, is_admin=True))
+check("the sync says where it is on its Activity card: the plays read of Plex's own total, "
+      "one step per phase",
+      _st["card"]["processed"] == 14000 and _st["card"]["total"] == 20000
+      and [l["msg"] for l in _st["card"]["logs"]][-2:] == ["Reading the library Library A (1 of 2)",
+                                                          "Reading the play history"], _st["card"])
+check("...a member is not shown the server's card",
+      hist.sync_state(user=SimpleNamespace(id=2, is_admin=False))["card"] is None)
+_tm.done(_card)
+plex_sync._CARD.update(task=None, phase=None)
 
 # ── the shelves wait until the library is known ─────────────────────────────
 pushed = []

@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Iterable, Optional
 
-from src.services.i18n import error_of, said, joined
+from src.services.i18n import error_of, joined, num, said, spec
 from src.services.media_server.base import LiveSession, MediaItem, Play, ServerUser
 
 logger = logging.getLogger(__name__)
@@ -700,30 +700,52 @@ async def sync_history(*, adapter=None, followup: bool = True) -> dict:
     if _sync_lock.locked():
         return {"busy": True, **said("reason", "err.sync.busy_server", server="Jellyfin")}
     async with _sync_lock:
+        from src.services.task_monitor import task_monitor
         adapter = adapter or get_adapter()
         synced = merged = 0
         per_user = {}
-        for uid, key in await run_read(_user_rows):
-            try:
-                rep = await import_report(adapter, uid, key)
-                poll = await poll_user(adapter, uid, key)
-            except Exception as e:  # noqa: BLE001 - one member's failure must not cost the others; logged
-                logger.warning("[jellyfin] history of user %s not synced: %s", uid, e)
-                per_user[uid] = {"error": type(e).__name__}
-                continue
-            synced += rep.get("inserted", 0) + poll.get("inserted", 0)
-            merged += rep.get("merged", 0) + poll.get("merged", 0)
-            per_user[uid] = {"report": rep, "poll": poll}
-            try:
-                per_user[uid]["ratings"] = await sync_ratings(adapter, uid, key)
-            except Exception as e:  # noqa: BLE001 - the plays are stored; ratings retry next sync; logged
-                logger.warning("[jellyfin] ratings of user %s not synced: %s", uid, e)
-                per_user[uid]["ratings"] = {"error": type(e).__name__}
+        users = await run_read(_user_rows)
+        # The same Activity card the Plex sync has: the Activity page and the
+        # onboarding (GET /api/history/sync-state) read it, member by member.
+        card = task_monitor.create(name=spec("task.jf.sync"), category="sync", total=len(users))
+        task_monitor.start(card)
+        try:
+            out = await _sync_members(adapter, users, card, per_user)
+        except Exception as e:
+            task_monitor.error(card, spec("task.jf.failed", error=f"{type(e).__name__}: {e}"))
+            raise
+        synced, merged = out
+        task_monitor.done(card, spec("task.jf.done", n=num(synced)), noop=synced == 0)
         if synced and followup:
             # The flag scheduler.job_plex_sync sets for Plex: a fresh value,
             # so a follow-up already running does not clear these plays.
             await _note_state("plex_followup_pending", datetime.utcnow().isoformat())
         return {"synced": synced, "merged": merged, "users": per_user}
+
+
+async def _sync_members(adapter, users, card, per_user) -> tuple:
+    """Each member's backfill and delta poll, and their ratings; one
+    member's failure costs only that member. Returns (synced, merged)."""
+    from src.services.task_monitor import task_monitor
+    synced = merged = 0
+    for i, (uid, key) in enumerate(users):
+        task_monitor.update(card, processed=i, message=spec("task.jf.member"))
+        try:
+            rep = await import_report(adapter, uid, key)
+            poll = await poll_user(adapter, uid, key)
+        except Exception as e:  # noqa: BLE001 - one member's failure must not cost the others; logged
+            logger.warning("[jellyfin] history of user %s not synced: %s", uid, e)
+            per_user[uid] = {"error": type(e).__name__}
+            continue
+        synced += rep.get("inserted", 0) + poll.get("inserted", 0)
+        merged += rep.get("merged", 0) + poll.get("merged", 0)
+        per_user[uid] = {"report": rep, "poll": poll}
+        try:
+            per_user[uid]["ratings"] = await sync_ratings(adapter, uid, key)
+        except Exception as e:  # noqa: BLE001 - the plays are stored; ratings retry next sync; logged
+            logger.warning("[jellyfin] ratings of user %s not synced: %s", uid, e)
+            per_user[uid]["ratings"] = {"error": type(e).__name__}
+    return synced, merged
 
 
 # The item type watch history stores per category (as plex_sync's
