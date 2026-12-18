@@ -190,6 +190,8 @@ Condensed release history, newest first.
 - Fixed: the chat no longer pulls in app help when a page name is just an everyday word in the
   message (#126).
 - The custodian's CPU-lane roles are tested on the running code instead of grepped (#128).
+- **Security:** starting wrap-up stories has a per-member limit, like chat and recommendation
+  refreshes (#127).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
