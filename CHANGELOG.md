@@ -196,6 +196,8 @@ Condensed release history, newest first.
   Sonarr's deletion candidates (#130).
 - Move the curator-stance reader and the service-configured check out of the recommendations router
   (#131).
+- New: live progress everywhere you wait (chat, Activity, Recommendations, search, Wrap-Up, setup),
+  with a named step, honest bars and Cancel; Reconsider gives no verdict without its check (#132).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
