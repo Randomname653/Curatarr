@@ -207,6 +207,7 @@ Condensed release history, newest first.
   (#135).
 - New: the roadmap lists notifications outside the app as an idea, and an OpenAI-compatible endpoint
   under Decided against for now (#136).
+- Fixed: the roadmap lists the curator's new voice as done instead of in development (#137).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
