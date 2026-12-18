@@ -2229,13 +2229,13 @@ async def generate_deletion_proposals(
     # pool's stored proposals sit somewhere in the ranking too, since a new
     # keep-value may retire one.
     _reach = judge_cap * (1 + REUSE_FACTOR) + len(pooled)
-    scored_candidates = await _apply_keep_values(user_id, category, scored_candidates, _reach)
-    if scored_candidates is None:
+    _kv_scored = await _apply_keep_values(user_id, category, scored_candidates, _reach)
+    if _kv_scored is None:
         _why = spec("task.del.why.considerations")
         _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
         _record_deletion_run(category, stopped=_why, degraded=taste_degraded)
         return []
-
+    scored_candidates = _kv_scored
     # The pool: a stored proposal that is still a candidate stands, unjudged;
     # one that is not (watched, kept, protected, below the bar, gone) is
     # retired when the run is saved (pool_kept). Only the open slots are
