@@ -174,8 +174,9 @@ export function turnProgress(bubble, { onCancel, stall } = {}) {
     tick();
   }
 
-  // The first word: the line and the button go, the list stays above the
-  // reply as a closed "took 14 s · 5 steps" for whoever wants to look.
+  // The first word: the line goes, the list stays above the reply as a
+  // closed "took 14 s · 5 steps" for whoever wants to look. Cancel moves
+  // under the reply: writing can be stopped too, until stop() ends the turn.
   function handoff() {
     if (stopped) return null;
     if (cur?.step !== 'write') {
@@ -183,6 +184,7 @@ export function turnProgress(bubble, { onCancel, stall } = {}) {
       cur = addRow({ step: 'write', state: 'run', status: t('chat.status.writing') });
     }
     setGpu(true);
+    if (onCancel) bubble.after(cancel);
     box.remove();
     details.open = false;
     details.classList.add('is-past');
