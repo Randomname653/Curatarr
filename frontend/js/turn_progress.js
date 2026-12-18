@@ -114,7 +114,12 @@ export function turnProgress(bubble, { onCancel } = {}) {
       dev.textContent = _devText(f.dev);
     }
     if (f.state === 'done' || f.state === 'fail') {
-      if (cur && cur.step === f.step) {
+      if (cur && cur.step === f.step && f.state === 'fail' && f.status && f.status !== cur.text) {
+        // Keep what was running (or waiting) and put the reason under it.
+        close(cur, cur.state === 'wait' ? 'done' : 'fail');
+        cur = null;
+        close(addRow(f), 'fail');
+      } else if (cur && cur.step === f.step) {
         if (f.status && f.status !== cur.text) cur.li.querySelector('.turn-step-text').textContent = f.status;
         close(cur, f.state);
         cur = null;
