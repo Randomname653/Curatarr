@@ -198,6 +198,8 @@ Condensed release history, newest first.
   (#131).
 - New: live progress everywhere you wait (chat, Activity, Recommendations, search, Wrap-Up, setup),
   with a named step, honest bars and Cancel; Reconsider gives no verdict without its check (#132).
+- New: model downloads, builds and the speed check show their progress (gigabytes, steps, time left)
+  and can be cancelled (#133).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
