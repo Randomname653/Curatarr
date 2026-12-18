@@ -752,7 +752,7 @@ async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str,
             if blocked:
                 skipped += 1
                 task_monitor.update(task, processed=i,
-                                    message=f"{title}: skipped — {blocked}",
+                                    message=spec("task.bulk.skipped_one", title=title, why=blocked),
                                     level="warn")
                 continue
             if not reachable.get(p.service) and not _service_configured(p.service):
@@ -767,7 +767,7 @@ async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str,
                 await run_write(_on_row, p, _transition_if_open, "limbo")
                 limbo += 1
                 task_monitor.update(task, processed=i,
-                                    message=f"{title}: {p.service} unreachable → limbo",
+                                    message=spec("task.bulk.limbo_one", title=title, service=p.service),
                                     level="warn")
                 continue
             # Mass-drift breaker: several file-less lidarr artists in
@@ -800,7 +800,7 @@ async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str,
                 if success:
                     ok += 1
                     freed_mb += float(p.storage_mb or 0)
-                    task_monitor.update(task, processed=i, message=f"Deleted {title}")
+                    task_monitor.update(task, processed=i, message=spec("task.bulk.deleted_one", title=title))
                 elif p.status == "limbo":
                     # freshness guard parked it (stale index / drift), or
                     # the delete's outcome could not be confirmed

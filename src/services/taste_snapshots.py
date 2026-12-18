@@ -29,6 +29,7 @@ from typing import Optional
 
 from src.database import orphaned
 from src.database.connection import get_db_session
+from src.services.i18n import category as cat_name, spec
 
 logger = logging.getLogger(__name__)
 
@@ -147,7 +148,7 @@ async def run_taste_snapshots(task=None, now: Optional[datetime] = None) -> bool
             continue
         await run_write(_save, uid, cat, month, rows, mean, nvec)
         if task is not None:
-            task_monitor.update(task, processed=i, total=len(batch), message=f"{cat} {month}")
+            task_monitor.update(task, processed=i, total=len(batch), message=spec("task.snapshot.month", cat=cat_name(cat), month=month))
     if batch:
         logger.info("[taste-snapshots] built %d month(s), %d still due", len(batch),
                     len(todo) - len(batch))

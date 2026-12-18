@@ -1123,7 +1123,7 @@ async def get_deletion_proposals(
         raise
     finally:
         await run_write(release_state_lock, "deletion_run")
-    task_monitor.done(mtask, f"{len(proposals_with_ids)} proposal(s) saved")
+    task_monitor.done(mtask, spec("task.del.saved", n=len(proposals_with_ids)))
     logger.info("[deletions] regeneration done — wrote %d new proposals", len(proposals_with_ids))
 
     # The run's answer is the view's first page, read like every other load

@@ -527,7 +527,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         task_monitor.done(setup_task, _pipeline_start_line(total, active_cats), noop=True)
 
         main_task = task_monitor.create(
-            name="Enrichment",
+            name=spec("task.enrich.name"),
             category="enrichment",
             total=total,
             tags=active_cats,
@@ -1084,7 +1084,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         # finished long ago once the pipeline runs.
         _live = [t for t in (locals().get("main_task"), setup_task)
                  if t is not None and t.live]
-        task_monitor.skip(_live[0] if _live else setup_task, "Cancelled")
+        task_monitor.skip(_live[0] if _live else setup_task, spec("task.cancelled"))
         await run_write(set_state, "enrichment_interrupted", "0")
     finally:
         await run_write(set_state, "enrichment_running", "0")

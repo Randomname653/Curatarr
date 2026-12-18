@@ -307,7 +307,7 @@ async def _sync_plex_history_impl(job_id: Optional[int] = None, force: bool = Fa
     if not force and last_sync:
         age_min = (datetime.utcnow() - last_sync).total_seconds() / 60
         if age_min < 60:
-            return {"skipped": True, "reason": f"Synced {age_min:.0f}m ago", "last_sync": last_sync.isoformat()}
+            return {"skipped": True, **said("reason", "task.plex.synced_recently", min=int(age_min)), "last_sync": last_sync.isoformat()}
 
     # Load library config from DB — before the Activity card exists, so a
     # not-yet-configured install doesn't leave a card behind on every trigger.
@@ -453,7 +453,7 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
             logger.info("Library %r (cat=%s): %d %s items",
                         sec_title, category, len(items),
                         "new/updated" if last_sync_ts else "watched")
-            task_monitor.log(_sync_task, f"{sec_title}: {len(items)} items")
+            task_monitor.log(_sync_task, spec("task.plex.section", section=sec_title, n=len(items)))
 
             for item in items:
                 item["_category"] = category

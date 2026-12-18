@@ -328,7 +328,7 @@ async def sync_tech_profiles(force: bool = False, include_music: bool = False) -
                 scanned.add(category)
             else:
                 incomplete.add(category)   # partial or empty: this category is not pruned
-            task_monitor.log(_task, f"{sec_title}: {n_items} parts")
+            task_monitor.log(_task, spec("task.tech.section", section=sec_title, n=n_items))
             # Shows: merge series ids/title from the show items (type 2).
             if category in ("show", "anime"):
                 for sh in await _fetch_section_all(client, plex_url, headers, sec_key, "2"):

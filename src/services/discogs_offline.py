@@ -324,7 +324,7 @@ async def refresh_discogs_styles(max_bytes: int = None, force: bool = False,
         # near-empty result for MAX_AGE_DAYS. "error" keeps the task due.
         logger.warning("[discogs] stream stopped (%s) after %.0f MB - existing "
                        "styles DB kept", stopped, read_c / 1e6)
-        return {"error": f"stopped: {stopped}", "read_mb": round(read_c / 1e6, 1)}
+        return {**error_of("err.discogs.stopped", why=str(stopped)), "read_mb": round(read_c / 1e6, 1)}
 
     def _rebuild() -> None:
         # Drop, refill and index the styles DB: seconds of SQLite and JSON

@@ -1386,7 +1386,7 @@ async def compute_taste_vector_for_user(
             _tv_task,
             processed=_embed_done,
             total=embed_total,
-            message=f"Chunk {i // CHUNK + 1}: +{chunk_hits} vectors",
+            message=spec("task.taste.chunk", k=i // CHUNK + 1, n=num(chunk_hits)),
         )
 
     # Collect canonical titles that had enrichment data — needed for vector_ready tracking.
@@ -1532,7 +1532,7 @@ async def compute_taste_vector_for_user(
                 genre_aversion[g] = round(rate, 3)
     genre_aversion = dict(sorted(genre_aversion.items(), key=lambda x: -x[1])[:10])
 
-    task_monitor.done(_tv_task, f"Complete: {len(embeddings_weights)} embeddings, {len(entries)} entries")
+    task_monitor.done(_tv_task, spec("task.taste.vector_done", vectors=num(len(embeddings_weights)), plays=num(len(entries))))
     from src.services.taste_vectors import compute_temporal_patterns
     return {
         "embedding": taste_embedding,

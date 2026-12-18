@@ -26,6 +26,8 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta
 
+from src.services.i18n import spec
+
 logger = logging.getLogger(__name__)
 
 PROPOSAL_SUPERSEDED_DAYS = 90
@@ -97,6 +99,6 @@ async def run_retention(task=None) -> bool:
     removed = await run_write(retention_pass)
     msg = ", ".join(f"{k}: {v}" for k, v in removed.items())
     if task is not None:
-        task_monitor.update(task, message=f"Removed — {msg}")
+        task_monitor.update(task, message=spec("task.retention.removed", what=msg))
     logger.info("[retention] removed %s", msg)
     return True

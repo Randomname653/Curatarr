@@ -63,6 +63,10 @@ TASK_ARGS = frozenset({"name", "message", "summary", "reason", "error"})
 WRAPPERS = frozenset({"_prog", "_report", "_tick", "_say", "_msg", "msg", "_begin", "_carded",
                       "TaskFailed", "enforce", "enter_or_409"})
 _PROSE = re.compile(r"[A-Za-z]{2,}\s+[A-Za-z]{2,}")
+# A lowercase word of three letters next to a space: "Deleted {title}",
+# "{n} pinned" - not a key ("bell.key_{why}_title"), an id ("princ-{tid}")
+# or a code ("HTTP {status}").
+_WORD = re.compile(r"(?:^|\s)[A-Za-z]?[a-z]{2,}|[A-Za-z]?[a-z]{2,}(?:\s|$)")
 # Module-level constants that hold prose (NAME = "Some English sentence"),
 # over all of src/: a constant handed into a UI answer by name is English
 # too (NEW_ADDRESS_NEEDS_KEY went into a result's "error" that
@@ -90,8 +94,11 @@ def _prose(node) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return bool(_PROSE.search(node.value))
     if isinstance(node, ast.JoinedStr):
+        # One word around the values is words already ("Deleted {title}",
+        # "{n} pinned"): two were needed once, and a dozen Activity lines
+        # stayed English that way.
         text = "".join(v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str))
-        return bool(_PROSE.search(text))
+        return bool(" " in text and _WORD.search(text))
     # "a" + f"b" + ..., and "a" if x else "b": the pieces of one text
     # (a deletion run's closing line can hide in a + chain).
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
@@ -195,6 +202,10 @@ _msg(f"{cat}: done" + (f" ({n} kept by the owner)" if n else ""))     # wrap (a 
 NEEDS_KEY = "Enter the key for this new address"
 LANE = "summarizer"
 res3 = {"ok": False, "error": NEEDS_KEY, "reason": LANE}             # ui (a prose constant), a code
+task_monitor.update(task, message=f"Deleted {title}")                # task (one word is words)
+task_monitor.update(task, message=f"{n} pinned")                     # task
+_msg(f"bell.key_{why}_title")                                        # a key, not words
+_msg(f"HTTP {status}")                                               # a code
 '''
     tree = ast.parse(sample)
     _CONSTS.clear()
@@ -213,7 +224,7 @@ if __name__ == "__main__" and "--update" in sys.argv:
 
 check("the counter: details (written or passed through), prose labels, task messages and their "
       "wrappers count; keys, codes and ids do not",
-      _self_check() == {"detail": 2, "passed": 1, "ui": 4, "task": 1, "wrap": 4}, _self_check())
+      _self_check() == {"detail": 2, "passed": 1, "ui": 4, "task": 3, "wrap": 4}, _self_check())
 
 base = json.loads(BASELINE.read_text(encoding="utf-8"))
 now = current()

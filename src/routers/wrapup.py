@@ -11,7 +11,7 @@ import logging
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Request
-from src.services.i18n import UserError
+from src.services.i18n import UserError, spec
 
 from src.database.models import User
 from src.routers.auth import get_current_user
@@ -669,7 +669,7 @@ async def start_wrapup(body: dict, user: User = Depends(get_current_user)):
     from src.services import rate_limit as _rl
     _rl.enforce("wrapup", user.id, _rl.WRAPUP_GENERATIONS_PER_10MIN, 600)
     tid = _task_id(user.id, scope, period)
-    task = task_monitor.create(f"Wrap-up: {scope} · {period}", "wrapup",
+    task = task_monitor.create(spec("task.wrapup.name", scope=scope, period=period), "wrapup",
                                total=len(PHASES), task_id=tid)
     task_monitor.start(task)
 

@@ -4894,7 +4894,45 @@
  "del.facts.torrent_some": "Some of it came via torrent: if your client still seeds it, that space frees only once the torrent is removed too.",
  "del.facts.torrent_tip": "Torrent downloads are often hardlinked between the download folder and the library. Deleting the library copy removes one link; the disk space comes back when the last link is gone.",
  "del.facts.no_plays": "No plays recorded in the household",
+ "err.discogs.stopped": "The dump stream stopped: {why}",
+ "err.extids.unavailable": "{what} not reachable",
  "recs.build_cancelled": "Stopped. Whatever was already written stays.",
  "recs.generating_step": "Building your recommendations from your library and beyond…",
- "recs.regenerating_step": "Rebuilding your recommendations for every category…"
+ "recs.regenerating_step": "Rebuilding your recommendations for every category…",
+ "task.backfill.failed": "{source} failed: {error}",
+ "task.bulk.deleted_one": "Deleted {title}",
+ "task.bulk.limbo_one": "{title}: {service} not reachable – parked in limbo",
+ "task.bulk.skipped_one": "{title}: skipped – {why}",
+ "task.credits.step": "{new} new, {updated} updated",
+ "task.crossref.pinned": {
+  "one": "{n} pinned",
+  "other": "{n} pinned"
+ },
+ "task.cust.shelves_pushed": "Pushed: {res}",
+ "task.del.judging": "{cat}: weighing title {n} ({flagged} of {target} proposed) – {title}",
+ "task.del.saved": {
+  "one": "{n} proposal saved",
+  "other": "{n} proposals saved"
+ },
+ "task.ed.tally": "{checked} checked, {failed} failed, {left} left",
+ "task.emb.embedded": "Embedded {n} {label}",
+ "task.emb.page": "{label}: re-embedded {done} of {total} ({failed} failed) – {on}",
+ "task.enrich.name": "Enrichment",
+ "task.ledger.step": "{svc}: {added} arrivals, {upgrades} upgrades",
+ "task.mu.unreadable": "answer unreadable ({kind})",
+ "task.plex.section": {
+  "one": "{section}: {n} item",
+  "other": "{section}: {n} items"
+ },
+ "task.plex.synced_recently": "Synced {min} min ago",
+ "task.retention.removed": "Removed – {what}",
+ "task.snapshot.month": "{cat} · {month}",
+ "task.taste.chunk": "Batch {k}: +{n} vectors",
+ "task.taste.vector_done": "Done: {vectors} title vectors from {plays} plays",
+ "task.tech.section": {
+  "one": "{section}: {n} file",
+  "other": "{section}: {n} files"
+ },
+ "task.wrapup.name": "Wrap-Up: {scope} · {period}",
+ "task.wrapup.writing_for": "Writing the wrap-up for {name} ({period})…"
 }

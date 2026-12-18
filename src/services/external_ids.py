@@ -301,7 +301,7 @@ async def harvest(cache=None, *, limit: int = 0, task=None, should_stop=None,
         logger.warning("[external-ids] harvest skipped — %s library unavailable",
                        ", ".join(failed))
         return {"source": "external_ids", "visited": 0, "added": 0,
-                "reverted": 0, "error": f"{', '.join(failed)} unavailable"}
+                "reverted": 0, **error_of("err.extids.unavailable", what=", ".join(failed))}
     if not any(index[f]["by_name"] or index[f]["by_id"] for f in index):
         return {"source": "external_ids", "visited": 0, "added": 0,
                 "reverted": 0}

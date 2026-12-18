@@ -388,7 +388,7 @@ async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: b
         # phase; the cancel already closed the card.
         if getattr(task, "cancelled", False):
             raise _Cancelled
-        task_monitor.update(task, processed=i, message=PHASES[i])
+        task_monitor.update(task, processed=i, message=spec(f"wrapup.phase.{i}"))
 
     try:
         step(0)
@@ -589,8 +589,8 @@ async def pregenerate_all(task=None) -> bool:
                 continue
             if task is not None:
                 task_monitor.update(task, processed=i, total=len(users),
-                                    message=f"Writing {name}'s wrap-up ({period})…")
-            sub = task_monitor.create(f"Wrap-up: {scope} · {period}", "wrapup",
+                                    message=spec("task.wrapup.writing_for", name=name, period=period))
+            sub = task_monitor.create(spec("task.wrapup.name", scope=scope, period=period), "wrapup",
                                       total=len(PHASES), task_id=tid)
             task_monitor.start(sub)
             await generate_wrapup(uid, scope, period, admin, sub, ahead=_weekly(period))
