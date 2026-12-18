@@ -60,6 +60,13 @@ check("...Ollama's statuses become named steps, each once",
       steps[:4] == ["Asking the registry for the model", "Downloading the model files",
                     "Checking the download", "Saving the model"], steps)
 
+resumed = task_monitor.create(name="Download E", category="models", unit="bytes")
+task_monitor.start(resumed)
+task_monitor.update(resumed, processed=150, total=500)
+check("a resumed download: the bytes it already had are not this run's speed",
+      resumed.count_p0 == 150, resumed.count_p0)
+task_monitor.done(resumed)
+
 print("\n-- failures close the card with a reason --")
 ok = _with(lambda req: httpx.Response(200, content=_lines({"status": "pulling manifest"},
                                                          {"error": "file does not exist"})),

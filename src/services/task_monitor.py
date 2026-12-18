@@ -442,7 +442,10 @@ class TaskMonitor:
             task.count_t0, task.count_p0 = now, float(processed)   # a new count
         if total is not None:
             if task.total <= 0 < total and task.count_t0 is None:
-                task.count_t0, task.count_p0 = now, float(task.processed)   # the count is known now
+                # The count is known now. What it already holds then (a
+                # resumed download's bytes) was not done in this run's time.
+                task.count_t0 = now
+                task.count_p0 = float(processed if processed is not None else task.processed)
             task.total = total
         if processed is not None:
             task.processed = processed

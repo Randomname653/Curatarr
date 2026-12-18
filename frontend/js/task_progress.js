@@ -85,31 +85,32 @@ export async function withProgress(container, status, work, { delay = 700, stall
   }
 }
 
-// "Rebuild models" (Settings, the bell): the POST waits for the whole build;
-// meanwhile the panel follows the build's Activity card, with the size of
-// the download it waits for. Cancel stops the build and its download.
-// Returns the POST's answer, or CANCELLED.
-export async function followModelBuild(container, request) {
-  let buildId = null, stopWaiting;
+// A server run the page waits on with one POST (Rebuild models, the speed
+// check): the POST returns at the end; meanwhile the panel follows the run's
+// Activity card, found by its id prefix, with the size of the download it
+// waits for. Cancel stops the run (and its download). Returns the POST's
+// answer, or CANCELLED.
+export async function followCard(container, prefix, request, { title, stall = { task: 600 } } = {}) {
+  let cardId = null, stopWaiting;
   const cancelled = new Promise(r => { stopWaiting = r; });
   const panel = progressPanel(container, {
-    stall: { task: 600 },
+    stall,
     onCancel: async () => {
       stopWaiting(CANCELLED);
-      if (buildId) { try { await api(`/api/tasks/${encodeURIComponent(buildId)}/cancel`, 'POST'); } catch (_) { /* ended meanwhile */ } }
+      if (cardId) { try { await api(`/api/tasks/${encodeURIComponent(cardId)}/cancel`, 'POST'); } catch (_) { /* ended meanwhile */ } }
     },
   });
-  panel.push({ step: 'task', state: 'run', status: t('task.build.name') });
-  // The build card is the live one when this POST went out (the server's
-  // clock is not the browser's: no time comparison).
+  if (title) panel.push({ step: 'task', state: 'run', status: title });
+  // The card is the live one when this POST went out (the server's clock is
+  // not the browser's: no time comparison).
   const live = r => r.outcome === 'running' || r.outcome === 'queued';
   const unwatch = watchTasks(tasks => {
-    const build = buildId ? tasks.find(r => r.id === buildId)
-      : tasks.find(r => r.id.startsWith('build-models-') && live(r));
-    if (!build) return;
-    buildId = build.id;
+    const card = cardId ? tasks.find(r => r.id === cardId)
+      : tasks.find(r => r.id.startsWith(prefix) && live(r));
+    if (!card) return;
+    cardId = card.id;
     const dl = tasks.find(r => r.category === 'models' && r.unit === 'bytes' && r.outcome === 'running');
-    panel.pushRun(build, dl);
+    panel.pushRun(card, dl);
   });
   try {
     return await Promise.race([request(), cancelled]);
@@ -118,3 +119,7 @@ export async function followModelBuild(container, request) {
     panel.stop();
   }
 }
+
+// "Rebuild models" (Settings, the bell).
+export const followModelBuild = (container, request) =>
+  followCard(container, 'build-models-', request, { title: t('task.build.name') });

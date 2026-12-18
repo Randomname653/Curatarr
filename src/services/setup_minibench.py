@@ -151,10 +151,25 @@ def classify(warm: dict, judges: list[dict], card_free_mib: int | None,
 
 async def run_minibench(endpoint: str, model: str, *, num_ctx: int | None = None,
                         num_gpu: int | None = None,
-                        expected_gen_tok_s: float | None = None) -> dict:
-    """Measure ``model`` (the baked curator) on this Ollama. Never raises."""
+                        expected_gen_tok_s: float | None = None, card=None) -> dict:
+    """Measure ``model`` (the baked curator) on this Ollama. Never raises.
+    ``card``: the speed check's Activity card; each call is a named step on
+    it, and its Cancel stops the check between the calls."""
+    from src.services.i18n import failed, spec
     from src.services.pillars import VERDICT_SCHEMA, _parse_verdict, judge_system_prompt
     from src.services.setup_wizard import detect_gpu, tls_context, warmup_check
+    from src.services.task_monitor import task_monitor
+
+    def step(i: int, key: str, **v) -> bool:
+        if card is None:
+            return True
+        if card.cancelled:
+            return False
+        task_monitor.update(card, processed=i, message=spec(key, **v))
+        return True
+
+    if not step(0, "task.speed.load"):
+        return failed("err.minibench.cancelled")
     warm = await warmup_check(endpoint, model)
     if not warm.get("ok"):
         from src.services.i18n import failed
@@ -167,7 +182,9 @@ async def run_minibench(endpoint: str, model: str, *, num_ctx: int | None = None
     try:
         timeout = httpx.Timeout(connect=10.0, read=600.0, write=10.0, pool=10.0)
         async with httpx.AsyncClient(verify=tls_context(), timeout=timeout) as client:
-            for key, facts in FIXTURES:
+            for n, (key, facts) in enumerate(FIXTURES, 1):
+                if not step(n, "task.speed.verdict", n=n, total=len(FIXTURES)):
+                    return failed("err.minibench.cancelled")
                 j = await _timed_chat(client, endpoint, {
                     "model": model, "format": VERDICT_SCHEMA, "keep_alive": "5m",
                     "messages": [{"role": "system", "content": judge_system_prompt()},
@@ -181,6 +198,8 @@ async def run_minibench(endpoint: str, model: str, *, num_ctx: int | None = None
                     j["valid"], j["error"] = False, str(e)[:120]
                 j["title"] = key
                 judges.append(j)
+            if not step(len(FIXTURES) + 1, "task.speed.note"):
+                return failed("err.minibench.cancelled")
             note = await _timed_chat(client, endpoint, {
                 "model": model, "keep_alive": "5m",
                 "messages": [{"role": "user", "content":

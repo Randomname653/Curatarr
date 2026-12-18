@@ -90,9 +90,14 @@ let _locale;
 export function setLocale(tag) { _locale = tag || undefined; setNumberLocale(_locale); }
 export const loc = () => _locale;
 
-// A download's count (a run with unit "bytes"): "4.2 of 19.0 GB".
+// A download's count (a run with unit "bytes"): "4.2 of 19.0 GB", under a
+// gigabyte "212 of 523 MB".
 export function sizeText(run) {
   if (run?.unit !== 'bytes' || !(run.total > 0)) return '';
+  if (run.total < 1e9) {
+    const mb = b => Math.round(b / 1e6).toLocaleString(loc());
+    return t('activity.size_of_mb', {done: mb(run.processed || 0), total: mb(run.total)});
+  }
   const gb = b => (b / 1e9).toLocaleString(loc(), {minimumFractionDigits: 1, maximumFractionDigits: 1});
   return t('activity.size_of', {done: gb(run.processed || 0), total: gb(run.total)});
 }

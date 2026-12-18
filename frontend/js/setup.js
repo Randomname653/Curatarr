@@ -1029,8 +1029,48 @@ export function renderRecSelect(id, entries, installed, role) {
 let onboardingStep = null;
 let onboardingEntries = 0;
 
+// The wizard's Save starts the model build in the background (a fresh
+// install downloads many gigabytes). Under every onboarding step the same
+// panel follows its Activity card and the download it waits for, with
+// Cancel; the task stream only opens with the app, so this polls.
+let _buildPoll = null;
+function _stopSetupBuild() { clearInterval(_buildPoll); _buildPoll = null; }
+function _followSetupBuild() {
+  if (_buildPoll) return;
+  const box = document.getElementById('ob-models');
+  let panel = null, buildId = null, misses = 0;
+  const live = r => r.outcome === 'running' || r.outcome === 'queued';
+  const tick = async () => {
+    let tasks;
+    try { tasks = (await api('/api/tasks/live')).tasks || []; } catch (_) { return; }   // the next tick asks again
+    tasks.forEach(localiseRun);
+    const build = buildId ? tasks.find(r => r.id === buildId)
+      : tasks.find(r => r.id.startsWith('build-models-') && live(r));
+    if (!build) {
+      // None running: nothing to show (or it ended between two looks).
+      if (buildId || ++misses > 5) { panel?.stop(); _stopSetupBuild(); }
+      return;
+    }
+    buildId = build.id;
+    if (!panel && box) {
+      box.hidden = false;
+      panel = progressPanel(box, {
+        stall: {task: 900},
+        onCancel: async () => {
+          try { await api(`/api/tasks/${encodeURIComponent(buildId)}/cancel`, 'POST'); } catch (_) { /* ended meanwhile */ }
+        },
+      });
+    }
+    const dl = tasks.find(r => r.category === 'models' && r.unit === 'bytes' && r.outcome === 'running');
+    if (panel?.pushRun(build, dl)) _stopSetupBuild();
+  };
+  _buildPoll = setInterval(tick, 3000);
+  tick();
+}
+
 export async function showOnboarding(step) {
   onboardingStep = step;
+  if (state.currentUser?.is_admin) _followSetupBuild();
   const overlay = document.getElementById('onboarding-overlay');
   _brandHeader('ob-logo');
   overlay.classList.remove('hidden');
@@ -1049,6 +1089,7 @@ export async function showOnboarding(step) {
 // monitor, until the next page load (Docker walkthrough).
 export async function hideOnboarding() {
   document.getElementById('onboarding-overlay').classList.add('hidden');
+  _stopSetupBuild();
   const { showApp } = await import('./auth.js');
   await showApp();
 }
