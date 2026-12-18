@@ -664,6 +664,10 @@ async def start_wrapup(body: dict, user: User = Depends(get_current_user)):
     running = _running_task(user.id, scope, period)
     if running:
         return {"task_id": running}
+    # Per-member budget: one generation per period at a time does not bound
+    # a script that walks every week, month and year of five scopes.
+    from src.services import rate_limit as _rl
+    _rl.enforce("wrapup", user.id, _rl.WRAPUP_GENERATIONS_PER_10MIN, 600)
     tid = _task_id(user.id, scope, period)
     task = task_monitor.create(f"Wrap-up: {scope} · {period}", "wrapup",
                                total=len(PHASES), task_id=tid)

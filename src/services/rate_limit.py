@@ -54,6 +54,7 @@ ARR_REFRESHES_PER_10MIN = 3        # member-forced live arr pulls (Lidarr's take
 ANCHOR_CORRECTIONS_PER_10MIN = 5   # each drops a SHARED enrichment row → a re-fetch cascade
 MEMBER_WISHES_PER_HOUR = 20        # each one is work for the owner in SoulSync
 MEMBER_OPEN_WISHES = 50            # open wishes one member may hold at once
+WRAPUP_GENERATIONS_PER_10MIN = 10  # each one is a facts build plus curator calls
 
 
 def enforce(scope: str, key: Hashable, limit: int, window_s: float,
