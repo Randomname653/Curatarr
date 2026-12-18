@@ -26,6 +26,7 @@ from src.config import settings
 from src.database.connection import get_db_session
 from src.database.models import CuratorResolutionLog, DeletionProposal
 from src.database.runner import run_read, run_write
+from src.services import deletion_candidates, deletion_stance
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
@@ -388,12 +389,23 @@ def _save_changes(db: Session, row) -> None:
     db.commit()
 
 
+def _service_configured(service: str) -> bool:
+    """Whether the service a proposal was made for is set up at all. A
+    proposal from a service switched off since (e.g. Lidarr) can never be
+    carried out, so it is retired instead of parked in limbo as unreachable."""
+    if service == "plex":
+        return bool(settings.effective_plex_url and settings.effective_plex_token)
+    if service == "jellyfin":
+        return bool(settings.JELLYFIN_URL and settings.JELLYFIN_API_KEY)
+    url, key = {"radarr": (settings.RADARR_URL, settings.RADARR_API_KEY),
+                "sonarr": (settings.SONARR_URL, settings.SONARR_API_KEY),
+                "lidarr": (settings.LIDARR_URL, settings.LIDARR_API_KEY)}.get(service, (None, None))
+    return bool(url and key)
+
+
 def _curator_stance(user_id: int, proposal_id: int, fallback_pitch: Optional[str]):
-    # Lazy: the stance reader stays with the reject route and chat that also
-    # use it, and the router imports this module.
-    from src.routers.recommendations import _latest_curator_stance_for_proposal
     with get_db_session() as db:
-        return _latest_curator_stance_for_proposal(
+        return deletion_stance._latest_curator_stance_for_proposal(
             db, user_id, proposal_id, fallback_pitch=fallback_pitch)
 
 
@@ -714,10 +726,6 @@ async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str,
     drift_hits = 0          # lidarr freshness-guard blocks this run
     freed_mb = 0.0
     try:
-        # Router-resident probes, resolved at call time so patches on the
-        # router module still intercept.
-        from src.routers.recommendations import _probe_arr, _service_configured
-
         def _load() -> list:
             with get_db_session() as db:
                 return [_Proposal(r) for r in db.query(DeletionProposal).filter(
@@ -729,7 +737,7 @@ async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str,
         task_monitor.update(task, total=len(props))
 
         # ONE reachability probe per distinct arr, not per item.
-        reachable = {svc: await _probe_arr(svc)
+        reachable = {svc: await deletion_candidates._probe_arr(svc)
                      for svc in {p.service for p in props}}
 
         for i, p in enumerate(props, 1):

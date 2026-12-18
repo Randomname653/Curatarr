@@ -1568,6 +1568,10 @@ note the claim, and no real delete lasts a day.
   guard, outcome + resolution-log row) the approve / bulk routes and the
   limbo reconciler share; and the bulk-delete runner with its
   one-run-at-a-time guard.
+- `src/services/deletion_stance.py`: the curator's stance when a proposal
+  is resolved (its last reply in the proposal's thread, or the pitch) and
+  the verdict polarity read from it, for the resolution log of the approve,
+  bulk and reject paths.
 - `src/services/semantic_search.py`: the library search core, shared by the
   chat's retrieval and `GET /api/library/semantic-search` (Curated search v3
   above).

@@ -7,7 +7,7 @@ the scan no longer asks for, so nearly every scan logged no stance.
 """
 from _harness import check  # noqa: I001 - first: temp stores
 
-from src.routers.recommendations import stance_polarity
+from src.services.deletion_stance import stance_polarity
 from src.services.chat_discuss import _LEVEL_2_REEVAL_FRAMING
 
 check.table("the closing verdict line decides the polarity", [

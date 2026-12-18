@@ -30,6 +30,7 @@ from sqlalchemy.pool import StaticPool
 
 import src.routers.recommendations as recs
 import src.services.deletion_actions as da
+import src.services.deletion_stance as ds
 import src.services.episodic_memory as em
 import src.services.protection_intent as pi
 from src.config import settings
@@ -64,7 +65,7 @@ recs.get_db_session = fake_db_session
 da.get_db_session = fake_db_session
 em.get_db_session = fake_db_session
 pi.get_db_session = fake_db_session
-recs._latest_curator_stance_for_proposal = (
+ds._latest_curator_stance_for_proposal = (
     lambda db, uid, pid, fallback_pitch=None: (fallback_pitch or "s", "CONFIRMED"))
 
 _next_id = [100]

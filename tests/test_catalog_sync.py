@@ -13,6 +13,7 @@ from pathlib import Path
 import src.routers.library as lib
 import src.routers.recommendations as recs
 import src.services.deletion_actions as da
+import src.services.deletion_stance as ds
 import src.services.app_state as app_state
 import src.services.music_catalog_sync as mcs
 import src.services.soulsync_client as sc
@@ -179,7 +180,7 @@ def fake_stance(dbx, uid, pid, fallback_pitch=None):
 
 
 da._execute_arr_delete = fake_exec
-recs._latest_curator_stance_for_proposal = fake_stance
+ds._latest_curator_stance_for_proposal = fake_stance
 
 
 async def guard_drift(p):
