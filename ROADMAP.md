@@ -142,10 +142,14 @@ artists you play most and most recently.
   year and how well known a film is. With those two taken out, too little
   is left to justify a vision model. Worth another look only for very
   long histories.
+- **An OpenAI-compatible endpoint, for now.** Curatarr is built around
+  local models on your own card through Ollama: the curator, the summaries
+  and the benches all assume it. A second kind of backend doesn't fit that
+  right now.
 
 > *TL;DR: no Docker socket, no facet compaction, no AniDB id matching, no
 > request handling, no grace period before a delete, no taste split, no
-> poster taste for now.*
+> poster taste and no OpenAI-compatible endpoint for now.*
 
 ## Standing principles
 
