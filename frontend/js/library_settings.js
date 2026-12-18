@@ -2,6 +2,7 @@
 import { api } from './api.js';
 import { EL, _errHtml, _errMsg, _showTestResult, act, btnBusy, btnDone, esc, escAttr, setStatus, toast, trackDirty, loadingHtml } from './ui.js';
 import { t, th } from './i18n.js';
+import { CANCELLED, withProgress } from './task_progress.js';
 export async function loadLibrarySettings() {
   const shell = document.getElementById('library-settings-shell');
   if (!shell) return;
@@ -45,6 +46,7 @@ export function renderArrCard(svc, info) {
         <button type="button" class="btn btn-secondary btn-sm" ${act('testArr', svc, EL)}>${th('libset.test_connection')}</button>
         <span id="arr-msg-${svc}" class="status"></span>
       </div>
+      <div id="arr-wait-${svc}" class="mt-8"></div>
       <div class="rule-top" id="arr-defaults-${svc}"${info.configured ? '' : ' hidden'}>
         ${info.configured ? `<div class="row"><span class="fs-11 t3">${th('libset.defaults_hint')}</span><button type="button" class="btn btn-secondary btn-sm row-end" ${act('loadArrProfiles', svc, EL)}>${th('libset.load_profiles')}</button></div>` : ''}
       </div>
@@ -66,10 +68,18 @@ export async function testArr(svc, btn) {
     const body = { service: svc };
     if (url) body.url = url;
     if (key) body.api_key = key;
-    // Pass 97: _showTestResult renders the privacy warning under the
-    // result line so the user sees it even when the connection is fine.
-    _showTestResult(msg, await api('/api/library/test', 'POST', body));
-  } catch (e) { setStatus(msg, _errMsg(e), 'err'); }
+    // A slow answer gets the live step with its time and Cancel, as every
+    // other wait does. _showTestResult renders the privacy warning under
+    // the result line so the user sees it even when the connection is fine.
+    const wait = document.getElementById(`arr-wait-${svc}`);
+    const r = await withProgress(wait, t('libset.testing'), () => api('/api/library/test', 'POST', body));
+    wait?.replaceChildren();
+    if (r === CANCELLED) setStatus(msg, t('task.cancelled'), '');
+    else _showTestResult(msg, r);
+  } catch (e) {
+    document.getElementById(`arr-wait-${svc}`)?.replaceChildren();
+    setStatus(msg, _errMsg(e), 'err');
+  }
   btnDone(btn);
 }
 
