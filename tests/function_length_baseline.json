@@ -1,0 +1,20 @@
+{
+  "src/database/connection.py::_migrate_columns": 384,
+  "src/main.py::lifespan": 313,
+  "src/routers/chat.py::_send_message_guarded": 994,
+  "src/routers/chat.py::_send_message_guarded.generate": 417,
+  "src/routers/enrichment.py::_audit_enrichments": 458,
+  "src/routers/recommendations.py::get_deletion_proposals": 307,
+  "src/services/chat_discuss.py::_build_discuss_context_block": 830,
+  "src/services/enrichment_pipeline.py::_run_enrichment": 1015,
+  "src/services/media_enricher.py::enrich_media_item": 403,
+  "src/services/media_enricher.py::fetch_and_prepare_raw": 399,
+  "src/services/music_matcher.py::enrich_music_genres_lastfm": 305,
+  "src/services/pillars.py::build_evidence": 543,
+  "src/services/plex_sync.py::_run_plex_sync": 842,
+  "src/services/plex_sync.py::_run_plex_sync._write_entries": 361,
+  "src/services/recommendations_engine.py::generate_deletion_proposals": 1956,
+  "src/services/recommendations_engine.py::generate_deletion_proposals._load_phase_a": 320,
+  "src/services/recommendations_engine.py::generate_recommendations": 340,
+  "src/services/taste_engine.py::compute_taste_vector_for_user": 623
+}
