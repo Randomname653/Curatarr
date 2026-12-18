@@ -137,6 +137,6 @@ check("the pitch is reused per language and guard, a guard's note per stance ver
       and "|{_guard}|v{GUARD_STANCE_VERSION}" in loop)
 check("the weights' digest is read once per run", loop.count("verdict_cache.bake_digest(") == 1)
 check("every title the run can reach has its keep-value scored, and it never goes further",
-      "_consider_slice = scored_candidates[:_reach]" in loop and "or _ci >= _reach):" in loop)
+      "_apply_keep_values(user_id, category, scored_candidates, _reach)" in loop and "or _ci >= _reach):" in loop)
 
 check.done()
