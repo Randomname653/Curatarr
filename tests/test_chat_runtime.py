@@ -835,9 +835,15 @@ def test_waiting_for_ollamas_headers_keeps_the_stream_alive():
 def test_a_finished_challenge_stamps_its_proposal_and_nothing_else_does():
     import src.routers.chat as chat
     from src.schemas.chat import DiscussContext
+    from src.services import scan_verdict as sv
     stamps = []
-    saved = chat._mark_scanned
+    saved = chat._mark_scanned, chat._build_discuss_context_block
     chat._mark_scanned = lambda uid, pid: stamps.append((uid, pid))
+    block = {"text": sv.result_block("KEEP", ["IMDb: 8.0/10 (9,000 votes)"], [])}
+
+    async def _discuss(ctx, user_id):
+        return block["text"], "Film F", "movie"
+    chat._build_discuss_context_block = _discuss
 
     def turn(rig, **kw):
         async def run():
@@ -851,8 +857,11 @@ def test_a_finished_challenge_stamps_its_proposal_and_nothing_else_does():
             turn(rig)
         with _stream_rig(_OK, status=500) as rig:
             turn(rig, reevaluate=True)
+        block["text"] = sv.failed_block("the model did not answer in time")
+        with _stream_rig(_OK) as rig:
+            turn(rig, reevaluate=True)     # the check did not run: no stamp
     finally:
-        chat._mark_scanned = saved
+        chat._mark_scanned, chat._build_discuss_context_block = saved
     assert stamps == [(_UID, 77)], stamps
 
 

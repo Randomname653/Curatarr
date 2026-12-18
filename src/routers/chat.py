@@ -918,6 +918,7 @@ def _get_user_stance_block(user_id: int, title: str, db: Session) -> str:
 
 
 from src.services.chat_discuss import _build_discuss_context_block  # noqa: E402
+from src.services.scan_verdict import is_verdict  # noqa: E402
 
 
 def _load_conversation(
@@ -1772,6 +1773,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     _scan_pid = (_dctx.proposal_id if _dctx is not None and getattr(_dctx, "reevaluate", False)
                  and (_dctx.kind or getattr(_dctx, "type", None) or _dctx.action) in ("deletion_proposal", "deletion")
                  else None)
+    if _scan_pid and not is_verdict(discuss_block):
+        _scan_pid = None   # the check did not run: no stamp, the next press is no "again"
     _user_at = datetime.utcnow()
 
     # 5. Stream from Ollama

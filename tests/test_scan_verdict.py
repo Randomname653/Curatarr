@@ -1,4 +1,4 @@
-"""The Level-2 scan verdict is decided in code from quoted data lines.
+"""The Reconsider scan verdict is decided in code from quoted data lines.
 
 The model only copies lines into fields; code checks each quote against the
 facts and decides. A field left "none" is no vote, so missing acclaim can
@@ -115,5 +115,133 @@ check("the carried result keeps the verdict and its lines, not the one-turn inst
       "VERDICT: DELETE" in carried and "tires of courtroom drama" in carried
       and "Explain this result" not in carried and "OWNER CALL when it points both ways" in carried)
 check("...and nothing stored carries nothing", sv.carried_block("") == "" and sv.carried_block(None) == "")
+
+# ── Hardening (outside review 2026-12): where each quote may stand ──────────
+FENCED = ("TITLE: Film D\nIMDb: 6.1/10 (3,000 votes)\n"
+          "<<<UNTRUSTED_SOURCE:wikipedia>>>\nThe hero won the championship and the story "
+          "was panned as dull by the town paper.\n<<<END_UNTRUSTED_SOURCE>>>\n"
+          "  Director note: The director won a festival prize for an earlier film.\n"
+          "  Themes: sports, rivalry\n"
+          "OWNER TASTE: tires of sports dramas.")
+SPORTS = {"taste_line": "tires of sports dramas", "clashing_trait_line": "Themes: sports, rivalry"}
+check.table("a quote only counts where that kind of line stands", [
+    ("a plot that says 'won' is no award: thin, not strong",
+     FENCED, {"acclaim_line": "The hero won the championship", **SPORTS}, "OWNER CALL"),
+    ("a director note's prize is no award for this title",
+     FENCED, {"acclaim_line": "The director won a festival prize for an earlier film.", **SPORTS},
+     "OWNER CALL"),
+    ("weak reception from third-party prose does not vote it out",
+     FENCED, {"weak_reception_line": "was panned as dull by the town paper"}, "OWNER CALL"),
+    ("the taste side must come from the OWNER TASTE line",
+     FENCED, {"taste_line": "Themes: sports, rivalry", "clashing_trait_line": "Themes: sports, rivalry"},
+     "OWNER CALL"),
+    ("the trait side may not be the taste line itself",
+     FENCED, {"taste_line": "tires of sports dramas", "clashing_trait_line": "tires of sports dramas"},
+     "OWNER CALL"),
+    ("the real clash still deletes", FENCED, SPORTS, "DELETE"),
+], lambda facts, sig, want=None: sv.decide({**NONE, **sig}, facts)[0])
+
+HOUSE = ("TITLE: Series B\nOWNER: not watched by the owner.\n"
+         "OWNER FEEDBACK (chat): never gets old, I rewatch it every winter (you said so in a chat)\n"
+         "OTHER HOUSEHOLD USERS:\n  Member B: watched 3x, completed.\n"
+         "IMDb: 6.0/10 (800 votes)")
+check.table("a negated part drops only itself", [
+    ("the owner's 'not watched' next to a member who finished it",
+     {"owner_record_line": "not watched by the owner."}, "OWNER CALL"),
+    ("a member's record after a negated line still keeps",
+     {"owner_record_line": "OTHER HOUSEHOLD USERS:\n  Member B: watched 3x, completed."}, "KEEP"),
+    ("'never gets old' is praise, not a negation",
+     {"owner_record_line": "never gets old, I rewatch it every winter (you said so in a chat)"}, "KEEP"),
+], lambda sig, want=None: sv.decide({**NONE, **sig}, HOUSE)[0])
+check("a quote holding both parts keeps the member's",
+      sv._drop_negated("not watched by the owner.\n  Member B: watched 3x, completed.")
+      == "Member B: watched 3x, completed.")
+
+check.table("the score band reads the best-voted line", [
+    ("a thin line first does not hide a strong IMDb", "Rating: 6.0/10 (40 votes)\nIMDb: 8.3/10 (20,000 votes)", "strong"),
+    ("a thin line first does not hide a weak IMDb", "Rating: 7.9/10 (12 votes)\nIMDb: 4.1/10 (2,000 votes)", "weak"),
+    ("the better-voted source wins a disagreement", "IMDb: 8.0/10 (90,000 votes)\nRating: 4.0/10 (300 votes)", "strong"),
+], lambda f: sv.score_band(f)[0])
+
+check.table("Oscar nominations in their common spellings", [
+    ("OMDb's count", "Nominated for 2 Oscars. 5 wins total", True),
+    ("an Oscar", "Significance: nominated for an Oscar for its score", True),
+    ("the Academy Award", "Significance: nominated for the Academy Award for Best Picture", True),
+    ("Academy Awards in words", "nominated for two Academy Awards", True),
+    ("Oscar-nominated", "an Oscar-nominated screenplay", True),
+    ("another prize", "nominated for a Golden Globe", False),
+], sv.acclaim_strong)
+
+
+# ── Fail-closed and the judge's context ────────────────────────────────────
+import asyncio  # noqa: E402
+import types  # noqa: E402
+from datetime import datetime  # noqa: E402
+
+from src.services import deletion_candidates as dc  # noqa: E402
+from src.services import pillars  # noqa: E402
+
+
+def _proposal(**kw):
+    base = dict(id=7, user_id=1, title="Film E", category="movie", service="radarr",
+                media_id="42", tmdb_id=900001, tvdb_id=None, genres="Drama",
+                synopsis="A quiet story.", added_at=datetime(2025, 3, 1))
+    return types.SimpleNamespace(**{**base, **kw})
+
+
+_listing = {"items": [{"service": "radarr", "arr_id": 42, "title": "Film E", "year": 2011,
+                       "imdb_id": "tt0000042", "overview": "The arr's overview.",
+                       "plex_rating_key": "radarr:42", "genres": "Drama, Crime"}]}
+
+
+async def _fake_fetch(category=None):
+    if isinstance(_listing["items"], Exception):
+        raise _listing["items"]
+    return _listing["items"]
+_saved = (dc._fetch_arr_candidates, pillars.build_evidence, sv.scan_signals)
+dc._fetch_arr_candidates = _fake_fetch
+try:
+    it = asyncio.run(sv.judge_item(_proposal()))
+    check("Reconsider reads the judge's item: year, imdb id, arr overview, key",
+          it["year"] == 2011 and it["imdb_id"] == "tt0000042"
+          and it["overview"] == "The arr's overview." and it["plex_rating_key"] == "radarr:42"
+          and it["tmdb_id"] == 900001 and it["added"] == "2025-03-01T00:00:00", it)
+    _listing["items"] = RuntimeError("arr down")
+    it = asyncio.run(sv.judge_item(_proposal()))
+    check("...an unreachable arr still leaves the proposal's own fields",
+          it["plex_rating_key"] == "radarr:42" and it["overview"] == "A quiet story."
+          and it["tmdb_id"] == 900001 and "year" not in it, it)
+    it = asyncio.run(sv.judge_item(_proposal(service="plex", media_id="555", category="music")))
+    check("...a media-server music proposal keys on the server's own key",
+          it["plex_rating_key"] == "555", it)
+
+    async def _ev(item, user_id, category, db=None, host=None):
+        return {"facts": "TITLE: Film E\nIMDb: 8.4/10 (50,000 votes)"}
+    pillars.build_evidence = _ev
+
+    async def _sig_timeout(facts, host=None):
+        raise sv.ScanFailed(sv._reason(TimeoutError()))
+    sv.scan_signals = _sig_timeout
+    out = asyncio.run(sv.scan_result(_proposal()))
+    check("a failed signals call gives no verdict, and says why",
+          "DID NOT RUN" in out and "did not answer in time" in out
+          and not sv.is_verdict(out) and "VERDICT: KEEP" not in out, out)
+
+    async def _ev_boom(*a, **k):
+        raise RuntimeError("evidence broke")
+    pillars.build_evidence = _ev_boom
+    out = asyncio.run(sv.scan_result(_proposal()))
+    check("...so does a broken evidence build", "DID NOT RUN" in out and not sv.is_verdict(out), out)
+
+    pillars.build_evidence = _ev
+
+    async def _sig_ok(facts, host=None):
+        return dict(NONE)
+    sv.scan_signals = _sig_ok
+    out = asyncio.run(sv.scan_result(_proposal()))
+    check("a check that ran gives its verdict", sv.is_verdict(out) and "VERDICT: KEEP" in out, out)
+finally:
+    dc._fetch_arr_candidates, pillars.build_evidence, sv.scan_signals = _saved
+
 
 check.done()
