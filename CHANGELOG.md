@@ -209,6 +209,7 @@ Condensed release history, newest first.
   under Decided against for now (#136).
 - Fixed: the roadmap lists the curator's new voice as done instead of in development (#137).
 - Tests: no function over 300 lines; the 18 that still are may only shrink (#138).
+- Lint: ruff runs in CI; unused imports cleaned up across the code (#139).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
