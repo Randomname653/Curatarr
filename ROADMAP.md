@@ -1,6 +1,6 @@
 # Roadmap
 
-_Last updated: 2026-12-15. I go over this page with every release._
+_Last updated: 2026-12-18. I go over this page with every release._
 
 This is my working plan, not a promise. Things move around as I learn from
 using it every day. What already shipped is in [CHANGELOG.md](CHANGELOG.md).
@@ -85,9 +85,17 @@ artists you play most and most recently.
   one thing nobody wants.
 - **Stronger remote sign-in.** Hardware keys through the identity provider
   in front of the public address.
+- **Notifications outside the app.** Today everything lands in the bell.
+  The plan is one URL field per target through Apprise (Discord, Telegram,
+  ntfy, Gotify, email and many more) with a Test button, for three things:
+  new deletion proposals are ready, a job failed or a service is down, and
+  an update is out. One message per run, not one per title. Off by
+  default, and counts only unless you turn titles on, because the titles
+  would end up on someone else's server.
 
 > *TL;DR: bigger projects without a date: release alerts, a movie-night
-> vote, Tautulli, Emby, more music and per-episode knowledge.*
+> vote, Tautulli, Emby, more music, per-episode knowledge and
+> notifications outside the app.*
 
 ## Done since the last update
 
@@ -134,10 +142,14 @@ artists you play most and most recently.
   year and how well known a film is. With those two taken out, too little
   is left to justify a vision model. Worth another look only for very
   long histories.
+- **An OpenAI-compatible endpoint, for now.** Curatarr is built around
+  local models on your own card through Ollama: the curator, the summaries
+  and the benches all assume it. A second kind of backend doesn't fit that
+  right now.
 
 > *TL;DR: no Docker socket, no facet compaction, no AniDB id matching, no
 > request handling, no grace period before a delete, no taste split, no
-> poster taste for now.*
+> poster taste and no OpenAI-compatible endpoint for now.*
 
 ## Standing principles
 
