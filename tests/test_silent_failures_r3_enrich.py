@@ -358,12 +358,12 @@ def test_soulsync_failures_visible_and_follow_veto_closed():
         with mock_http(lambda req: httpx.Response(200, json={"data": {"artists": []}})):
             wl = asyncio.run(ss.watchlist_artists())
         check("SoulSync: an empty watchlist is [] (follows nobody)", wl == [])
-    eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-    blk = eng[eng.index("_names = await watchlist_artists()"):]
-    blk = blk[:blk.index("followed = {")]
-    check("deletions: SoulSync configured but silent stops the music run",
-          "if _names is None and _ss_on():" in blk
-          and "_record_deletion_run(category, stopped=_why)" in blk and "return []" in blk)
+        import src.services.recommendations_engine as eng
+        ss._healthy = True
+        with mock_http(lambda req: httpx.Response(500)), capture(ss.logger):
+            follows = asyncio.run(eng._soulsync_follows("music", {"Some Artist"}))
+        check("deletions: SoulSync configured but silent stops the music run "
+              "(the follow list reads None, not empty)", follows is None)
 
 
 # ── 7. Plex playlists / collections ──────────────────────────────────────────

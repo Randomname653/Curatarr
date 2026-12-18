@@ -1648,6 +1648,31 @@ async def _apply_keep_values(user_id: int, category: str, scored_candidates: lis
     return scored_candidates
 
 
+async def _soulsync_follows(category: str, candidate_titles: set) -> set[str] | None:
+    """The artists the owner follows in SoulSync, normalised; other
+    categories follow nobody. A followed artist is the owner's decision to
+    keep it: its watchlist would fetch every new release again anyway.
+
+    None when SoulSync is configured but not answering: the caller stops
+    the run, since an empty follow list would make followed artists
+    deletable.
+    """
+    if category != "music":
+        return set()
+    from src.services.soulsync_client import norm_name as _ss_norm
+    from src.services.soulsync_client import watchlist_artists, _configured as _ss_on
+    _names = await watchlist_artists()
+    if _names is None and _ss_on():
+        return None
+    followed = {_ss_norm(n) for n in _names or []}
+    _hit = sorted(t for t in candidate_titles if _ss_norm(t) in followed)
+    if _hit:
+        logger.info("[deletions] %d/%d candidates skipped — followed in SoulSync: %s",
+                    len(_hit), len(candidate_titles), ", ".join(_hit[:5])
+                    + (", ..." if len(_hit) > 5 else ""))
+    return followed
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -1728,27 +1753,15 @@ async def generate_deletion_proposals(
     taste_degraded = (spec("task.del.degraded", what=joined(_ctx["taste_unreadable"]))
                       if _ctx["taste_unreadable"] else "")
 
-    # SoulSync follows (the owner's decision): an artist the owner
-    # follows there is wanted, and its watchlist would fetch every new release
-    # again anyway. SoulSync configured but not answering used to mean "no
-    # follow veto this run" — followed artists became deletable. Stop instead.
-    followed: set[str] = set()
     from src.services.soulsync_client import norm_name as _ss_norm
-    if category == "music":
-        from src.services.soulsync_client import watchlist_artists, _configured as _ss_on
-        _names = await watchlist_artists()
-        if _names is None and _ss_on():
-            _why = spec("task.del.why.watchlist")
-            _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
-            logger.warning("[deletions] %s: skipped — %s", category, word(_why, "en"))
-            _record_deletion_run(category, stopped=_why)
-            return []
-        followed = {_ss_norm(n) for n in _names or []}
-        _hit = sorted(t for t in candidate_titles if _ss_norm(t) in followed)
-        if _hit:
-            logger.info("[deletions] %d/%d candidates skipped — followed in SoulSync: %s",
-                        len(_hit), len(candidate_titles), ", ".join(_hit[:5])
-                        + (", ..." if len(_hit) > 5 else ""))
+    _follows = await _soulsync_follows(category, candidate_titles)
+    if _follows is None:
+        _why = spec("task.del.why.watchlist")
+        _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
+        logger.warning("[deletions] %s: skipped — %s", category, word(_why, "en"))
+        _record_deletion_run(category, stopped=_why)
+        return []
+    followed = _follows
 
     _msg(spec("task.del.scoring", cat=cat_label(category), n=num(len(arr_items))))
     scored_candidates = []
