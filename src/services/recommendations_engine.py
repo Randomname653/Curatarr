@@ -1550,6 +1550,100 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
     }
 
 
+async def _apply_keep_values(user_id: int, category: str, scored_candidates: list,
+                             reach: int) -> list | None:
+    """Move each reachable candidate's score by what the owner wants kept.
+
+    Two sources, over the first ``reach`` candidates: the learned
+    considerations (a keep principle stated about one title reaches new,
+    never-discussed ones; soft and capped, never a hard protection) and the
+    typed keep and delete reasons (services/keep_aspects). Returns the
+    re-ranked shortlist without the titles pushed under the bar, or None
+    when the considerations could not be read: no candidate is judged
+    without its learned protections.
+    """
+    from src.services.episodic_memory import retrieve_considerations_many
+    _CONSIDER_CAP = 45.0
+    _consider_slice = scored_candidates[:reach]
+    _profiles = []
+    for cand in _consider_slice:
+        it = cand["item"]
+        g = it.get("genres") or it.get("genre") or ""
+        if isinstance(g, list):
+            g = ", ".join(str(x) for x in g)
+        _profiles.append(" — ".join(p for p in (
+            str(it.get("title") or ""),
+            str(g),
+            (it.get("overview") or it.get("synopsis") or "")[:200],
+        ) if p.strip()))
+    # One batched lookup: the queries share /api/embed calls and the
+    # memories are decoded once.
+    try:
+        _cons_all = await retrieve_considerations_many(
+            user_id, _profiles, media_category=category, top_k=3)
+    except Exception as e:
+        # No lookup is not "no keep-value": deferred to the next scan.
+        logger.warning("[deletions] considerations lookup failed — "
+                       "deferred: %s", e)
+        _cons_all = None
+    for _ci, cand in enumerate(_consider_slice):
+        if _cons_all is None:
+            cand["considerations_failed"] = True
+            continue
+        cons = _cons_all[_ci]
+        keep_pts = round(min(_CONSIDER_CAP, sum(c["strength"] for c in cons) * 30.0), 1)
+        cand["considerations"] = cons
+        cand["keep_value_pts"] = keep_pts
+        cand["score"] = cand["score"] - keep_pts
+    _cons_failed = sum(1 for c in _consider_slice if c.get("considerations_failed"))
+    if _consider_slice and _cons_failed == len(_consider_slice):
+        return None
+    if _cons_failed:
+        scored_candidates = [c for c in scored_candidates
+                             if not c.get("considerations_failed")]
+    if any(c.get("keep_value_pts") for c in _consider_slice):
+        scored_candidates.sort(key=_judge_order, reverse=True)
+        _before = len(scored_candidates)
+        scored_candidates = [c for c in scored_candidates
+                             if c["score"] > SHORTLIST_SCORE or c.get("owner_low")]
+        _dropped = _before - len(scored_candidates)
+        _protected = [(c["item"].get("title"), c["keep_value_pts"])
+                      for c in _consider_slice if c.get("keep_value_pts")]
+        logger.info(
+            "[deletions] learned considerations nudged %d item(s); %d fell below "
+            "the bar (soft-kept). Protected: %s",
+            len(_protected), _dropped, _protected[:8],
+        )
+
+    # Typed reasons: a title, franchise, person, genre, theme or style the
+    # owner named moves the score (a keep reason down, a delete reason up),
+    # and "Why?" says which and where it was said. Memories that became such
+    # reasons are skipped by the considerations above (episodic_memory).
+    from src.services.keep_aspects import aspect_points, topic_context
+    try:
+        _items = [c["item"] for c in _consider_slice]
+        _tp = await topic_context(user_id, category, _items)
+        _ap = await run_read(aspect_points, user_id, category, _items, _tp)
+    except Exception as e:  # noqa: BLE001 - no reasons this run: the scan goes on without them
+        logger.warning("[deletions] %s: keep reasons not applied: %s", category, e)
+        _ap = {}
+    if _ap:
+        for _i, _hit in _ap.items():
+            cand = _consider_slice[_i]
+            cand["aspect_factors"] = _hit["factors"]
+            cand["score"] = cand["score"] + _hit["points"]
+        scored_candidates.sort(key=_judge_order, reverse=True)
+        _before = len(scored_candidates)
+        scored_candidates = [c for c in scored_candidates
+                             if c["score"] > SHORTLIST_SCORE or c.get("owner_low")]
+        logger.info(
+            "[deletions] %s: keep reasons moved %d candidate(s), %d fell below the bar: %s",
+            category, len(_ap), _before - len(scored_candidates),
+            "; ".join(f"{_consider_slice[i]['item'].get('title')!r} {h['points']:+g}"
+                      for i, h in list(_ap.items())[:8]))
+    return scored_candidates
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -2126,109 +2220,17 @@ async def generate_deletion_proposals(
         for _c in scored_candidates:
             _c["item"]["_library_ages"] = _ages
 
-    # ── Learned considerations (the "three pillars" and beyond) ───────────────
-    # Let the user's standing "keep / value" preferences — kept franchises,
-    # partner favourites, cultural value, and ANY other keep-feedback they've
-    # given — pull a candidate DOWN the deletion list. Retrieved PER ITEM so a
-    # principle the user stated about ONE title generalises to new, never-
-    # discussed ones (the whole point: the curator should learn from feedback,
-    # not just remember it). SOFT and capped: a strong taste mismatch still
-    # surfaces; this never hard-protects. Only the slice the judge can reach
-    # (JUDGE_CAP) is scored, to bound the per-item embedding calls — it was
-    # [:30] while the judge walked to 60, so ranks 31-60 were judged without
-    # their keep-value deductions.
-    from src.services.episodic_memory import retrieve_considerations_many
-    _CONSIDER_CAP = 45.0
-    # The run's REACH: reused verdicts let it walk past judge_cap (up to
-    # REUSE_FACTOR x more), and every title it can reach gets its
-    # keep-value scored - the same slice bug the comment above describes.
-    # The pool's stored proposals sit somewhere in the ranking too, and a new
-    # keep-consideration may retire one, so the slice reaches past them.
+    # Learned keep-values, over every title the run can reach: reused
+    # verdicts let it walk past judge_cap (up to REUSE_FACTOR x more), and the
+    # pool's stored proposals sit somewhere in the ranking too, since a new
+    # keep-value may retire one.
     _reach = judge_cap * (1 + REUSE_FACTOR) + len(pooled)
-    _consider_slice = scored_candidates[:_reach]
-    _profiles = []
-    for cand in _consider_slice:
-        it = cand["item"]
-        g = it.get("genres") or it.get("genre") or ""
-        if isinstance(g, list):
-            g = ", ".join(str(x) for x in g)
-        _profiles.append(" — ".join(p for p in (
-            str(it.get("title") or ""),
-            str(g),
-            (it.get("overview") or it.get("synopsis") or "")[:200],
-        ) if p.strip()))
-    # ONE batched lookup for the whole slice: the queries share /api/embed
-    # calls and the memories are decoded once (it was a serial embed + full
-    # memory read per candidate).
-    try:
-        _cons_all = await retrieve_considerations_many(
-            user_id, _profiles, media_category=category, top_k=3)
-    except Exception as e:
-        # No lookup is not "no keep-value": deferred to the next scan
-        # instead of being judged without its learned protections.
-        logger.warning("[deletions] considerations lookup failed — "
-                       "deferred: %s", e)
-        _cons_all = None
-    for _ci, cand in enumerate(_consider_slice):
-        if _cons_all is None:
-            cand["considerations_failed"] = True
-            continue
-        cons = _cons_all[_ci]
-        keep_pts = round(min(_CONSIDER_CAP, sum(c["strength"] for c in cons) * 30.0), 1)
-        cand["considerations"] = cons
-        cand["keep_value_pts"] = keep_pts
-        cand["score"] = cand["score"] - keep_pts
-    _cons_failed = sum(1 for c in _consider_slice if c.get("considerations_failed"))
-    if _consider_slice and _cons_failed == len(_consider_slice):
+    scored_candidates = await _apply_keep_values(user_id, category, scored_candidates, _reach)
+    if scored_candidates is None:
         _why = spec("task.del.why.considerations")
         _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
         _record_deletion_run(category, stopped=_why, degraded=taste_degraded)
         return []
-    if _cons_failed:
-        scored_candidates = [c for c in scored_candidates
-                             if not c.get("considerations_failed")]
-    if any(c.get("keep_value_pts") for c in _consider_slice):
-        scored_candidates.sort(key=_judge_order, reverse=True)
-        _before = len(scored_candidates)
-        scored_candidates = [c for c in scored_candidates
-                             if c["score"] > SHORTLIST_SCORE or c.get("owner_low")]
-        _dropped = _before - len(scored_candidates)
-        _protected = [(c["item"].get("title"), c["keep_value_pts"])
-                      for c in _consider_slice if c.get("keep_value_pts")]
-        logger.info(
-            "[deletions] learned considerations nudged %d item(s); %d fell below "
-            "the bar (soft-kept). Protected: %s",
-            len(_protected), _dropped, _protected[:8],
-        )
-
-    # Keep and delete reasons as typed aspects (services/keep_aspects,
-    # Phase B): a title, franchise, person or genre the owner named moves the
-    # score - a keep reason down, a delete reason up - and "Why?" says which
-    # and where it was said. Memories that became such reasons no longer go
-    # through the sentence matching above (episodic_memory skips them).
-    from src.services.keep_aspects import aspect_points, topic_context
-    try:
-        _items = [c["item"] for c in _consider_slice]
-        # themes and styles against each title's theme phrases (Phase C)
-        _tp = await topic_context(user_id, category, _items)
-        _ap = await run_read(aspect_points, user_id, category, _items, _tp)
-    except Exception as e:  # noqa: BLE001 - no reasons this run: the scan goes on without them
-        logger.warning("[deletions] %s: keep reasons not applied: %s", category, e)
-        _ap = {}
-    if _ap:
-        for _i, _hit in _ap.items():
-            cand = _consider_slice[_i]
-            cand["aspect_factors"] = _hit["factors"]
-            cand["score"] = cand["score"] + _hit["points"]
-        scored_candidates.sort(key=_judge_order, reverse=True)
-        _before = len(scored_candidates)
-        scored_candidates = [c for c in scored_candidates
-                             if c["score"] > SHORTLIST_SCORE or c.get("owner_low")]
-        logger.info(
-            "[deletions] %s: keep reasons moved %d candidate(s), %d fell below the bar: %s",
-            category, len(_ap), _before - len(scored_candidates),
-            "; ".join(f"{_consider_slice[i]['item'].get('title')!r} {h['points']:+g}"
-                      for i, h in list(_ap.items())[:8]))
 
     # The pool: a stored proposal that is still a candidate stands, unjudged;
     # one that is not (watched, kept, protected, below the bar, gone) is

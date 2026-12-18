@@ -293,6 +293,7 @@ def test_source_pins():
           and mm.index("if profile is TRANSIENT:") < mm.index('reason="musicbrainz: no match"'))
 
     gen = (inspect.getsource(reng._load_deletion_inputs)
+           + inspect.getsource(reng._apply_keep_values)
            + inspect.getsource(reng.generate_deletion_proposals))
     for label in ("cooldown", "stances", "recent_watch", "artist_ratings"):
         check(f"deletion veto '{label}' fails closed",
