@@ -11,6 +11,7 @@ import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, b
 import { asOf, closeWrapupStory, periodLabel, playStory, seasonLabel, shareWrapupSummary } from './wrapup_story.js';
 import { t, th } from './i18n.js';
 import { brandMarkHtml } from './brand.js';
+import { progressPanel } from './task_progress.js';
 
 // A day as the reader writes it: the peak line printed the raw ISO date
 // ("2026-03-10") in the showpiece view.
@@ -276,7 +277,7 @@ function _hero(f, d) {
   const badges = (f.traits || []).filter(x => x.key !== mainTrait).slice(0, 3)
     .map(x => `<span class="wu-badge" title="${esc(x.evidence)}">${esc(_traitLabel(x.key))}</span>`).join('');
   const sub = s?.archetype_subhead || (f.traits?.[0]?.evidence ? `${f.traits[0].evidence}.` : '');
-  const gen = d.generating ? _ticker(0) : _genButton(d);
+  const gen = d.generating ? '' : _genButton(d);   // _follow fills the slot
   return `<section class="card wu-hero" aria-labelledby="wu-arch">${art}
     <div class="wu-hero-text">
       <div class="wu-eyebrow">${esc(periodLabel(f.period))} · ${esc(SCOPES.includes(f.scope) ? _scopeLabel(f.scope) : '')}${asOf(f.period) ? ` · ${esc(asOf(f.period))}` : ''}</div>
@@ -752,32 +753,49 @@ export async function generateWrapup(btn) {
   }
 }
 
-function _ticker(phase) {
-  return `<ol class="wu-ticker" role="status" aria-live="polite">${Array.from({length: PHASES}, (_, i) =>
-    `<li class="${i < phase ? 'is-done' : i === phase ? 'is-now' : ''}">${th(`wrapup.phase.${i}`)}</li>`).join('')}</ol>`;
-}
-
+// The writing as live steps (task_progress.js): the phase it is in and for
+// how long, Cancel, the phases done underneath. The status poll gives the
+// run's phase index; the words are the page's own (wrapup.phase.N).
 function _follow(taskId) {
   clearInterval(wu.poll);
   const slot = () => document.getElementById('wu-gen');
   const key = _periodKey(), scope = wu.scope;
-  if (slot()) slot().innerHTML = _ticker(0);
+  if (!slot()) return;
+  const panel = progressPanel(slot(), {
+    // the curator's writing is one long phase on a shared GPU
+    stall: {task: 240},
+    onCancel: async () => {
+      clearInterval(wu.poll);
+      panel.stop();
+      try { await api(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, 'POST'); } catch (_) { /* ended meanwhile */ }
+      loadWrapup();
+    },
+  });
+  const run = st => ({
+    outcome: st.status === 'pending' ? 'queued' : st.status === 'running' ? 'running'
+      : st.status === 'error' ? 'failed' : st.status === 'skipped' ? 'cancelled' : 'completed',
+    phased: true, processed: st.phase || 0, total: st.total || PHASES,
+    message: t(`wrapup.phase.${Math.min(st.phase || 0, PHASES - 1)}`), error: st.error,
+  });
+  panel.pushRun({outcome: 'running', phased: true, processed: 0, total: PHASES, message: t('wrapup.phase.0')});
   wu.poll = setInterval(async () => {
     // Left the view, or switched period/scope: stop asking (nav.js's own
     // test for the open view). The task keeps running server-side.
     if (!document.getElementById('wrapup-view')?.classList.contains('active') || key !== _periodKey() || scope !== wu.scope) {
       clearInterval(wu.poll);
+      panel.stop();
       return;
     }
     try {
       const st = await api(`/api/wrapup/status/${encodeURIComponent(taskId)}`);
-      if (st.status === 'running' || st.status === 'pending') {
-        if (slot()) slot().innerHTML = _ticker(st.phase || 0);
+      if (st.status === 'running' || st.status === 'pending') { panel.pushRun(run(st)); return; }
+      clearInterval(wu.poll);
+      panel.pushRun(run(st));
+      if (st.status === 'error') {                // the panel says why, in red; the buttons come back under it
+        slot()?.insertAdjacentHTML('beforeend', `<div class="row mt-8">${_genButton(wu.data || {})}</div>`);
         return;
       }
-      clearInterval(wu.poll);
-      if (st.status === 'error') toast(st.error || t('wrapup.could_not_finish'), 'danger');
-      else if (st.status === 'skipped') toast(st.message || t('wrapup.not_enough'), 'info');
+      if (st.status === 'skipped') toast(st.message || t('wrapup.not_enough'), 'info');
       const seq = ++_loadSeq;
       const data = await api(`/api/wrapup?scope=${encodeURIComponent(scope)}&period=${encodeURIComponent(key)}`);
       if (seq !== _loadSeq || key !== _periodKey() || scope !== wu.scope) return;   // moved on meanwhile
@@ -787,6 +805,7 @@ function _follow(taskId) {
       if (st.status === 'done') haptic('medium');
     } catch (_) {
       clearInterval(wu.poll);
+      panel.stop();
       loadWrapup();
     }
   }, 1500);

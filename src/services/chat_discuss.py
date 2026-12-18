@@ -20,7 +20,7 @@ from src.services.watch_status import (
 
 logger = logging.getLogger(__name__)
 
-# Level-2 challenge framing, injected into the deletion-discuss context block
+# Reconsider challenge framing, injected into the deletion-discuss context block
 # when the frontend's 🔍 Reevaluate button fires the one-shot
 # ``discuss_context.reevaluate=true`` flag. Keeping the prompt on the backend
 # keeps the user's chat input clean (they send a short visible "Reconsider
@@ -154,9 +154,10 @@ Pillar-0 verdict, and you concede to them rather than audit them.
 
 
 def level2_framing(result: str) -> str:
-    """The Level-2 framing. With a SCAN RESULT (scan_verdict), Curatarr has
-    decided from quoted data lines and the curator explains instead of
-    weighing; without one (the signals call failed) it weighs as before."""
+    """The Reconsider framing. With a SCAN RESULT (scan_verdict), Curatarr
+    has decided from quoted data lines and the curator explains instead of
+    weighing. The chat turn only calls it with one; the weighing text without
+    a result stays for the framing's head and tail."""
     if not result:
         return _LEVEL_2_REEVAL_FRAMING
     head = _LEVEL_2_REEVAL_FRAMING.split("2. EVIDENCE BOTH WAYS")[0]
@@ -301,7 +302,7 @@ async def _build_discuss_context_block(
 
         # Attach the FULL verified dataset (creator/writer, extended plot,
         # themes, keywords, awards) — assembled cache-only with NO LLM and no
-        # live fetch — so a Level-2 self-check and any discussion reason from
+        # live fetch — so a Reconsider self-check and any discussion reason from
         # FACTS instead of a synopsis stub or the model's own training memory.
         # Falls back to the proposal-row snapshot when nothing is cached.
         from src.services.media_enricher import format_verified_block
@@ -311,7 +312,7 @@ async def _build_discuss_context_block(
         # gap that left the delete pitch cold-reading anime).
         _doc_key = (f"{proposal.service}:{proposal.media_id}"
                     if proposal.service and proposal.media_id else None)
-        # Level-2 = license to FETCH, not just re-read. Debates with
+        # Reconsider = license to FETCH, not just re-read. Debates with
         # zero layers cached or reception never checked had
         # the user supplying keep arguments the pipeline could have delivered —
         # reviews and Wikipedia substance ARE the steelman material. The user
@@ -328,7 +329,7 @@ async def _build_discuss_context_block(
                 await asyncio.wait_for(topup_reception(
                     proposal.title, proposal.category or "movie", **_ids), timeout=20.0)
             except Exception as _e:
-                log_topup_failure(logger, "[chat] level-2 topups", proposal.title, _e)
+                log_topup_failure(logger, "[chat] reconsider topups", proposal.title, _e)
             # THE WORK ITSELF, not metadata about it — read in a call of its
             # own (services/dialogue_findings): the raw subtitle sample pushed
             # the scan past its window and outweighed the plot. Only the
@@ -351,7 +352,7 @@ async def _build_discuss_context_block(
                             f"how it talks, not what happens):\n"
                             f"{fence_untrusted('dialogue findings', _df)}\n")
             except Exception as _e:
-                log_topup_failure(logger, "[chat] level-2 dialogue", proposal.title, _e)
+                log_topup_failure(logger, "[chat] reconsider dialogue", proposal.title, _e)
         _tmark("d:proposal+facts")
         verified_payload = await _verified_for_chat(
             proposal.title, proposal.category or "movie",
@@ -553,7 +554,7 @@ async def _build_discuss_context_block(
             proposal.category or domain or "movie",
         ))
 
-        # Append the Level-2 challenge framing when the frontend's
+        # Append the Reconsider challenge framing when the frontend's
         # 🔍 Reevaluate button fired the one-shot flag. The user's visible
         # message stays short ("Reconsider this deletion with all the data."); the long
         # framing lives only in the system prompt for this single turn,
@@ -562,11 +563,14 @@ async def _build_discuss_context_block(
         block += _OWNER_TESTIMONY_RULES
         _tmark("d:wikipedia+rest")
         if getattr(ctx, "reevaluate", False):
-            from src.services.scan_verdict import scan_result
+            from src.services.scan_verdict import failed_block, is_verdict, scan_result
             _result = await scan_result(proposal)
-            block += level2_framing(_result)
-            if _result:
+            if is_verdict(_result):
+                block += level2_framing(_result)
                 await run_write(_store_scan_result, proposal.id, proposal.user_id, _result)
+            else:
+                # The check did not run: the turn says so, never weighs alone.
+                block += _result or failed_block("failed")
             if getattr(proposal, "scanned_at", None):
                 # The owner asked for another one after being told: the
                 # last answer is in the thread history.

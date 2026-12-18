@@ -713,56 +713,73 @@ html.me-avatar #user-avatar { color: transparent; background-image: var(--me-ava
 }
 @keyframes brand-sparkle-glow {
   0%, 36%   { fill: var(--brand-diamond); animation-timing-function: cubic-bezier(.2, 0, .2, 1); }
-  60%, 84%  { fill: var(--brand-ruby); animation-timing-function: cubic-bezier(.45, 0, .55, 1); }
+  60%, 84%  { fill: var(--think-glow); animation-timing-function: cubic-bezier(.45, 0, .55, 1); }
   100%      { fill: var(--brand-diamond); }
 }
-.thinking-label, .thinking-status {
+.thinking-label {
   background: linear-gradient(90deg, var(--text3) 0%, var(--text) 45%, var(--text3) 90%);
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; }
 .thinking-label { font-size: var(--fs-base); font-style: italic; animation: thinking-shimmer var(--think-cycle) linear infinite; }
-.msg.assistant:has(.thinking-status) .thinking { display: block; min-height: 0; height: 0; }
-.msg.assistant:has(.thinking-status) .thinking-label { display: none; }
 @keyframes thinking-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 @keyframes brand-breathe {
   0%, 100% { fill: var(--brand-diamond); }
-  50%      { fill: var(--brand-ruby); }
+  50%      { fill: var(--think-glow); }
 }
+/* Ruby means one thing: the GPU works on this tab's prompt right now
+   (turn_progress.js: reading it, writing the reply). Everything else a
+   model does - building context, waiting for the GPU, loading, background
+   work - glows amber. */
+body { --think-glow: var(--brand-amber); }
+body.turn-gpu, .thinking-mark.is-gpu { --think-glow: var(--brand-ruby); }
 /* A model at work (brand.js: a streaming reply, or the server's report):
-   the logo's diamond breathes ruby, slowly. */
+   the logo's diamond breathes, slowly. */
 body.model-busy #logo .brand-diamond,
-body.model-busy #logo .brand-spark { animation: brand-breathe 3.2s ease-in-out infinite; }
+body.model-busy #logo .brand-spark,
+body.turn-gpu #logo .brand-diamond,
+body.turn-gpu #logo .brand-spark { animation: brand-breathe 3.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  body.model-busy #logo .brand-diamond, body.model-busy #logo .brand-spark { fill: var(--brand-ruby); }
+  body.model-busy #logo .brand-diamond, body.model-busy #logo .brand-spark,
+  body.turn-gpu #logo .brand-diamond, body.turn-gpu #logo .brand-spark { animation: none; fill: var(--think-glow); }
+  .thinking-mark .brand-arcs, .thinking-mark .brand-seg, .thinking-mark .brand-ring.brand-seg,
+  .thinking-mark .brand-sparkle, .thinking-mark .brand-sparkle > *, .turn-text { animation: none; }
+  .thinking-mark .brand-sparkle > * { fill: var(--think-glow); }
 }
-/* Pass 14.9: status subnote shown in the thinking bubble so the user
-   sees what the backend is doing during the pre-stream phase
-   ("Looking up X", "Found in tv", "Loading memories", "Thinking"). */
-.thinking-status {
-  font-size: var(--fs-xs);
-  margin-top: 0;
-  margin-left: 2px;
-  font-style: italic;
-  opacity: 0;
-  animation: status-fade-in var(--dur-2) ease-out forwards, thinking-shimmer var(--think-cycle) linear infinite;
-  line-height: 1.3;
-  /* first line sits level with the 24 px mark */
-  min-height: 24px; display: flex; align-items: center;
-}
-.thinking-status-log {
-  /* The trail is quieter by size and colour, not by opacity: --text3 at
-     full strength is the faintest step that still reads (it was --text3 at
-     0.55 x 0.85 opacity, about 2.3:1 on the bubble). */
-  font-size: var(--fs-2xs);
-  color: var(--text3);
-  margin-left: 2px;
-  margin-top: 3px;
-  line-height: 1.4;
-  font-style: italic;
-}
-@keyframes status-fade-in {
-  from { opacity: 0; transform: translateY(-2px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
+
+/* ── Turn progress (turn_progress.js) ──────────────────────────────────────
+   The live line: the step in plain words and how long it has run. Under it
+   the Cancel button and the step list, which opens by itself on a failure
+   or a step that runs longer than usual. */
+.msg.assistant:has(.turn-progress) .thinking { display: block; min-height: 0; height: 0; }
+.msg.assistant:has(.turn-progress) .thinking-label { display: none; }
+.turn-progress { display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
+.turn-line { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+.turn-text { font-size: var(--fs-sm); font-style: italic;
+  background: linear-gradient(90deg, var(--text3) 0%, var(--text) 45%, var(--text3) 90%);
+  background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: thinking-shimmer var(--think-cycle) linear infinite; }
+.turn-clock { font-size: var(--fs-xs); color: var(--text3); font-variant-numeric: tabular-nums; margin-left: auto; }
+.turn-line.is-fail .turn-text { animation: none; background: none; color: var(--danger-fg); font-style: normal; white-space: pre-line; }
+.turn-slow { font-size: var(--fs-xs); color: var(--amber); }
+.msg.turn-ended .thinking-mark *, .turn-ended .turn-text, .turn-panel.turn-ended .thinking-mark * { animation: none; }
+/* The same progress on a page (task_progress.js): the mark beside it. */
+.turn-panel { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg2); max-width: 640px; }
+.turn-panel .thinking { flex-shrink: 0; position: relative; width: var(--chat-badge); height: var(--chat-badge); }
+.turn-panel .thinking-mark { position: static; }
+.turn-panel .thinking-label { display: none; }
+.turn-panel .turn-progress { flex: 1; min-width: 0; }
+.turn-cancel { align-self: flex-start; }
+.turn-steps { font-size: var(--fs-xs); color: var(--text3); }
+.turn-steps > summary { cursor: pointer; width: fit-content; }
+.turn-steps > summary:hover { color: var(--text2); }
+.turn-steps ol { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.turn-step { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; line-height: 1.4; }
+.turn-step-time { font-variant-numeric: tabular-nums; }
+.turn-step-dev { grid-column: 1 / -1; font-size: var(--fs-2xs); color: var(--text3); }
+.turn-step[data-state="run"] .turn-step-text, .turn-step[data-state="wait"] .turn-step-text { color: var(--text2); }
+.turn-step[data-state="fail"] .turn-step-text { color: var(--danger-fg); }
+/* After the first word the list stays above the reply, closed. */
+.turn-steps.is-past { align-self: flex-start; margin-left: var(--chat-badge-gap); margin-bottom: -6px; max-width: min(88%, var(--measure)); }
+
 #chat-input-area { padding: 12px 24px 16px; border-top: 1px solid var(--border); display: flex; gap: 8px; flex-shrink: 0; }
 #chat-input { flex: 1; background: var(--bg3); border: 1px solid var(--border); color: var(--text); padding: 10px 14px; border-radius: var(--radius); font-size: var(--fs-base); resize: none; height: 44px; min-height: 44px; max-height: 160px; font-family: inherit; line-height: 1.45; }
 /* Chat buttons carry an icon and a label: desktop shows the label (as it
@@ -1164,11 +1181,7 @@ h1[tabindex="-1"]:focus, .setup-heading[tabindex="-1"]:focus { outline: none; }
 .wiz-programs { display: flex; flex-wrap: wrap; gap: 6px; }
 .ob-logo .setup-logo-svg { width: 150px; margin: 0 0 12px; }
 .ob-sync { text-align: center; padding: 8px 0 4px; }
-.ob-sync .ob-sync-mark { display: inline-block; width: 64px; height: 64px; padding: 12px; margin-bottom: 8px; border-radius: 50%; background: var(--amber-dim); border: 1px solid var(--amber-line); box-sizing: border-box; }
-.ob-sync-mark .brand-logo { width: 100%; height: 100%; display: block; overflow: visible; }
-/* The C turns while the sync runs; the diamond stays the brand's own colour
-   (a ruby diamond means the curator is thinking). */
-.ob-sync-mark .brand-arcs { transform-box: view-box; transform-origin: 1029.04px 1000px; animation: brand-turn 2.6s infinite; }
+.ob-sync .turn-panel { text-align: left; margin: 0 auto; }
 .wiz-logo { width: 20px; height: 20px; object-fit: contain; border-radius: 4px; flex-shrink: 0; margin-right: 8px; vertical-align: middle; }
 .wiz-choice .wiz-logo { width: 28px; height: 28px; margin: 0; }
 .wiz-icon { width: 16px; height: 16px; object-fit: contain; }
@@ -1292,8 +1305,7 @@ select option { background: var(--bg2); }
 .poster-img { object-fit: cover; flex-shrink: 0; background: var(--bg3); }
 
 /* ── REDUCED MOTION ── near-zero durations, not `animation: none`: several
-   elements reach their visible state only THROUGH an animation (the chat's
-   .thinking-status starts at opacity 0 and fades in `forwards`; cards enter
+   elements reach their visible state only THROUGH an animation (cards enter
    with fill-mode `both`). Removing the animation would leave them invisible;
    a 0.01ms run still lands on the final keyframe. Infinite pulses stop after
    one pass and rest on their 100% frame — a static amber dot still reads as
@@ -2051,10 +2063,6 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .wu-empty-title { margin: 0 0 8px; }
 .wu-ledger { margin-top: 28px; }
 
-.wu-ticker { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 0; margin: 0; font-size: var(--fs-sm); color: var(--text3); }
-.wu-ticker li.is-done { color: var(--text2); }
-.wu-ticker li.is-done::before { content: '✓ '; color: var(--amber); }
-.wu-ticker li.is-now { color: var(--amber); animation: wu-pulse 1.4s ease-in-out infinite; }
 @keyframes wu-pulse { 50% { opacity: .45; } }
 
 .wu-snap-layouts { justify-content: center; margin-bottom: 12px; }
@@ -2542,16 +2550,25 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
 .act-list { display: flex; flex-direction: column; }
 .act-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 16px; border-top: 1px solid var(--border); }
 .act-row:first-child { border-top: none; }
-/* The running row's tint follows its bar: filled to --act-p (set per row), a
-   sweep while the count is unknown. Registered so the fill glides between ticks. */
-@property --act-p { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
-.act-row.act-running { background: linear-gradient(90deg, var(--amber-dim) var(--act-p), transparent calc(var(--act-p) + 6%)); transition: --act-p .6s ease; }
-.act-row.act-running.act-indet { background: linear-gradient(90deg, transparent, var(--amber-dim), transparent) no-repeat; background-size: 35% 100%; animation: act-row-sweep 1.4s ease-in-out infinite; }
-@keyframes act-row-sweep { 0% { background-position: -50% 0; } 100% { background-position: 150% 0; } }
+/* Zones: Now / Waiting / Recent, each with a small head. */
+.act-zone + .act-zone { border-top: 1px solid var(--border); }
+.act-zone-head { font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text3); padding: 10px 16px 0; margin: 0; }
+/* The GPU line: what the card does right now, in words. */
+.act-gpu { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--border); font-size: var(--fs-sm); color: var(--text2); }
+.act-gpu::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--text3); flex-shrink: 0; }
+.act-gpu[data-state="busy"]::before { background: var(--amber); }
+.act-gpu[data-state="paused"]::before { background: transparent; border: 2px solid var(--amber-line); width: 6px; height: 6px; }
+/* A running run's mark: a steady amber dot that breathes, not a spinner. */
+.act-live { display: inline-block; width: 9px; height: 9px; margin-top: 3px; border-radius: 50%; background: var(--amber); animation: act-live 2.4s ease-in-out infinite; }
+@keyframes act-live { 0%, 100% { box-shadow: 0 0 0 0 var(--amber-line); } 50% { box-shadow: 0 0 0 5px transparent; } }
+.act-stall { color: var(--amber); font-size: var(--fs-sm); margin-top: 4px; }
+.act-why { color: var(--danger-fg); white-space: pre-line; }
+.act-recent .act-step { color: var(--text3); }
+.act-recent .act-step.act-why { color: var(--danger-fg); }
 .act-ico { padding-top: 2px; display: flex; justify-content: center; }
 .act-main { min-width: 0; }
 .act-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--fs-base); }
-.act-step { color: var(--text2); font-size: var(--fs-sm); margin-top: 4px; }
+.act-step { color: var(--text); font-size: var(--fs-sm); margin-top: 4px; }
 .act-meta { color: var(--text3); font-size: var(--fs-sm); margin-top: 6px; font-variant-numeric: tabular-nums; }
 .act-side { display: flex; align-items: center; gap: 10px; }
 .act-elapsed { color: var(--text3); font-size: var(--fs-sm); min-width: 52px; text-align: right; }
@@ -2588,7 +2605,6 @@ details.swipe-keys-box > summary:hover { color: var(--text2); }
   .act-sum, .act-hist .act-sum { max-width: 100%; white-space: normal; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .act-spin, .progress-bar.indeterminate .progress-fill, .act-row.act-running.act-indet, .ob-sync-mark .brand-arcs, .sk { animation: none; }
-  .act-row.act-running { transition: none; }
+  .act-spin, .act-live, .progress-bar.indeterminate .progress-fill, .sk { animation: none; }
   .act-fade { animation: none; opacity: .6; }
 }

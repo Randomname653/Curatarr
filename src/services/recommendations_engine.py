@@ -2542,9 +2542,9 @@ async def generate_deletion_proposals(
                 item = cand["item"]
                 judged += 1
                 _step(judged, min(judge_cap, _reach, len(scored_candidates)))
-                _msg(f"{category}: pillar-judging {judged} "
-                     f"({len(final_proposals)}/{target_cuts} flagged) — "
-                     f"{(item.get('title') or '?')[:50]}")
+                _msg(spec("task.del.judging", cat=cat_label(category), n=num(judged),
+                          flagged=num(len(final_proposals)), target=num(target_cuts),
+                          title=(item.get("title") or "?")[:50]))
                 try:
                     # No session passed: build_evidence reads the DB in a short
                     # session of its own and closes it before its network calls.

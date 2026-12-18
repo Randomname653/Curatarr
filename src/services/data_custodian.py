@@ -760,7 +760,7 @@ async def _run_collections(deep: bool = False, task=None) -> bool:
         raise TaskFailed(spec("task.cust.shelves_none"))
     _prog(task, message=spec("task.cust.shelves_push", n=len(designs)))
     res = await push_collections(designs)
-    _prog(task, message=f"Pushed: {res}")
+    _prog(task, message=spec("task.cust.shelves_pushed", res=str(res)))
     # push_collections deletes the old shelves before it creates new ones, so
     # a run whose creates failed (Plex down mid-push) left the household with
     # no shelves — and returning True stamped that as done until next week.

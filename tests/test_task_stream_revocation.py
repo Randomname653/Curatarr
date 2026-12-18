@@ -60,9 +60,13 @@ async def opens(ticket):
 
 
 async def next_frame(it):
-    """The next data frame, or None when the stream ended."""
+    """The next data frame, or None when the stream ended (the GPU status
+    line is a named event of its own and is skipped here)."""
     try:
-        return await asyncio.wait_for(it.__anext__(), 5)
+        while True:
+            frame = await asyncio.wait_for(it.__anext__(), 5)
+            if not frame.startswith("event: gpu"):
+                return frame
     except StopAsyncIteration:
         return None
 

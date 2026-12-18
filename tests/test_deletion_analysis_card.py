@@ -116,7 +116,7 @@ check("the judge gets the card, already running",
       [(u, c, t) for (u, c, t, s) in calls] == [(1, "movie", card)]
       and calls[0][3] == TaskStatus.RUNNING)
 check("the card closes with the number of proposals saved",
-      card.status == TaskStatus.DONE and card.logs[-1].message == "1 proposal(s) saved")
+      card.status == TaskStatus.DONE and card.logs[-1].message == "1 proposal saved")
 with conn.get_db_session() as db:
     saved = db.query(DeletionProposal).filter(DeletionProposal.user_id == 1,
                                               DeletionProposal.status == "pending").count()
@@ -132,7 +132,7 @@ check("...and every per-category pass gets the same card",
       len(created) == 1 and sorted(c for (_u, c, _t, _s) in calls) == ["movie", "show"]
       and all(t is card for (_u, _c, t, _s) in calls))
 check("...which closes with the total saved",
-      card.status == TaskStatus.DONE and card.logs[-1].message == "2 proposal(s) saved")
+      card.status == TaskStatus.DONE and card.logs[-1].message == "2 proposals saved")
 check("a rerun replaces the card under the same id",
       len([t for t in task_monitor.get_all() if t["id"] == "del-analysis-1"]) == 1)
 

@@ -321,8 +321,8 @@ async def _copy_collection(src, dst, target: dict, task, label: str, failed: lis
             done += len(ids)
             clock.page(len(ids), time.perf_counter() - t_page)
             task_monitor.update(task, processed=base + done,
-                                message=(f"{label}: re-embedded {done:,}/{total:,} ({failed[0]} failed)"
-                                         f" - {'GPU' if gpu else 'CPU'}"))
+                                message=spec("task.emb.page", label=label, done=num(done), total=num(total),
+                                             failed=num(failed[0]), on="GPU" if gpu else "CPU"))
             if eta is not None:
                 task_monitor.set_eta(task, eta(max(0, total - done), clock.rate()))
             if clock.pages % 25 == 0:
@@ -476,7 +476,7 @@ async def run_embedding_migration(task, model: str, gpu: bool = False) -> dict:
                                          gpu=await place.gpu())
             got.update({rid: v for (rid, _t, _e), v in zip(chunk, vecs) if v})
         new_db[label] = got
-        task_monitor.update(task, message=f"Embedded {len(got)} {label}")
+        task_monitor.update(task, message=spec("task.emb.embedded", n=num(len(got)), label=label))
 
     # ── THE FLIP: one writer call ────────────────────────────────────────
     from src.database.runner import run_write

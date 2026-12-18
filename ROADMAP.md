@@ -55,6 +55,10 @@ artists you play most and most recently.
 
 ## Ideas
 
+- **Model downloads you can watch.** When Curatarr pulls a model (setup,
+  Rebuild models, a model switch), the download runs out of sight and only
+  the server log shows it. It should get its own card in Activity, with
+  the size downloaded and Cancel, like every other wait.
 - **Release watchlist.** Follow directors, studios and creators, and tell
   the household when something new comes out that fits their taste.
 - **A bigger enrichment vocabulary.** The tag vocabulary is what search

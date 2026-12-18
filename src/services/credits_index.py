@@ -34,6 +34,7 @@ from datetime import datetime
 from typing import Optional
 
 from src.database.connection import get_db_session
+from src.services.i18n import num, spec
 
 logger = logging.getLogger(__name__)
 
@@ -263,7 +264,7 @@ async def run_credits_index(task=None) -> bool:
             total[k] += v
         if task is not None:
             task_monitor.update(task, processed=min(i + _CHUNK, len(works)), total=len(works),
-                                message=f"{total['new']} new, {total['updated']} updated")
+                                message=spec("task.credits.step", new=num(total["new"]), updated=num(total["updated"])))
     logger.info("[credits] %d titles: %d new, %d updated, %d unchanged, %d folded",
                 len(works), total["new"], total["updated"], total["unchanged"], total["folded"])
     return True

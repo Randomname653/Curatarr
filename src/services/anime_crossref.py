@@ -19,6 +19,7 @@ import sqlite3
 from typing import Optional
 
 from src.database.connection import get_db_session
+from src.services.i18n import spec
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +142,7 @@ async def run_anime_crossref(task=None) -> dict:
             try:
                 from src.services.task_monitor import task_monitor
                 task_monitor.update(task, processed=i, total=len(cands),
-                                    message=f"{len(pinned)} pinned")
+                                    message=spec("task.crossref.pinned", n=len(pinned)))
             except Exception:  # noqa: BLE001 - progress card only
                 pass
         anilist = await run_read(resolve, c)

@@ -1,4 +1,4 @@
-"""The Level-2 scan's verdict, decided in code from quoted signals.
+"""The Reconsider scan's verdict, decided in code from quoted signals.
 
 Asked to weigh evidence both ways, the curator read missing acclaim as a
 reason to delete: niche titles with no award or critic score lost for what
@@ -9,8 +9,9 @@ each quote against the facts, reads the score band from the IMDb or rating
 line, and decides. A field left "none" is no vote either way, so an absence
 cannot count against a title. The chat turn then explains the result.
 
-Fail-open: when the signals call fails, the scan runs as before (the model
-weighs on its own) rather than without a verdict.
+Fail-closed: when the signals call or the evidence fails, there is no
+verdict. The turn says the check did not run and why, and Reconsider runs it
+again; the model never weighs on its own.
 """
 from __future__ import annotations
 
@@ -50,7 +51,13 @@ Each field holds ONE exact excerpt copied from the FACTS, or the word none.
 Copy, never paraphrase. When the FACTS hold no such line, write none."""
 
 _NONE = {"", "none", "n/a", "null", "-"}
-_NEGATED = re.compile(r"\bnot watched\b|\bnone have\b|\bno other\b|\bnever\b", re.I)
+# A household line that says nobody engaged. Only that part of a quote is
+# dropped: the next line (another member who did) still counts, and a
+# "never" in the owner's own words ("never gets old") is no negation.
+_NEGATED = re.compile(r"\bnot (?:yet )?(?:watched|played|started|seen)\b|\bunwatched\b"
+                      r"|\bnever (?:watched|played|started|finished|seen|opened)\b"
+                      r"|\bnone have\b|\bno other\b|\bnobody\b", re.I)
+_PARTS = re.compile(r"\n|\s+\|\s+|;\s+|(?<=[.!?])\s+")
 # Only a line that starts with the label is a score line: the same words
 # inside a note or a bio are third-party text, not the rating on record.
 _SCORE = re.compile(r"^[ \t]*(?:IMDb|Rating):\s*([0-9]+(?:\.[0-9]+)?)/10\s*\(([0-9][0-9,]*)\s*votes\)",
@@ -71,12 +78,20 @@ _WS = re.compile(r"\s+")
 # against what is on record for deleting.
 STRONG_RT, STRONG_MC = 85, 75
 _WIN = re.compile(r"\b(?:\d+\s+wins?|won|winner)\b", re.I)
-_OSCAR_NOM = re.compile(r"nominated for \d+ oscars?", re.I)
+_OSCAR_NOM = re.compile(r"nominated for (?:\d+|an?|the|two|three|four|five|six|seven|eight|nine|ten)"
+                        r"(?: [\w-]+){0,2} (?:oscars?|academy awards?)\b"
+                        r"|\b(?:oscar|academy award)[- ]nominated\b"
+                        r"|\b(?:oscar|academy award) nominations?\b", re.I)
 _RT = re.compile(r"\b(?:RT|Rotten Tomatoes):?\s*(\d{1,3})\s*%", re.I)
 _MC = re.compile(r"\bMETACRITIC:?\s*(\d{1,3})\b", re.I)
 # The facts' own acclaim lines: read by code, so a score the signals call
 # skipped still counts.
 _ACCLAIM_LINE = re.compile(r"^\s*(?:Critics|Notable):.*$", re.I | re.M)
+# Where strong acclaim may stand: the critics' and award lines and the
+# documented significance. A plot, a bio or a director note that says
+# someone "won" something is no award for this title.
+_STRONG_SOURCE = re.compile(r"^\s*(?:Critics|Notable|Significance|On record):.*$", re.I | re.M)
+_TASTE_LINE = re.compile(r"^OWNER TASTE:.*$", re.M)
 _DONE = re.compile(r"(?<!not )\bcompleted\b|\bwatched\s+(?:[2-9]|\d{2,})x|\brewatch|\byou said so\b", re.I)
 
 
@@ -114,6 +129,29 @@ def facts_acclaim(facts: str) -> str:
     return ""
 
 
+def _strong_sources(facts: str) -> str:
+    """The facts' acclaim-labelled lines: where a quote may count as strong."""
+    return "\n".join(m.group(0) for m in _STRONG_SOURCE.finditer(_own_lines(facts)))
+
+
+def _taste_lines(facts: str) -> str:
+    """The OWNER TASTE line: where a taste_line quote must stand."""
+    return "\n".join(m.group(0) for m in _TASTE_LINE.finditer(_own_lines(facts)))
+
+
+def _about_title(facts: str) -> str:
+    """The facts without the owner's and household's own lines: where a
+    clashing trait of the title may stand (its overview counts)."""
+    return _RECORD.sub("", _TASTE_LINE.sub("", facts or ""))
+
+
+def _drop_negated(record: str) -> str:
+    """The quote without its parts that say nobody engaged."""
+    kept = [p.strip() for p in _PARTS.split(record) if p.strip() and not _NEGATED.search(p)]
+    out = " | ".join(kept)
+    return out if len(_norm(out)) >= 8 else ""
+
+
 def record_strong(line: str) -> bool:
     return bool(_DONE.search(line))
 
@@ -132,16 +170,22 @@ def quoted(line: str, facts: str) -> str:
 
 
 def score_band(facts: str) -> tuple[str, str]:
-    """("strong" | "weak" | "", the line) from the first IMDb / rating line
-    with a vote count. Too few votes, or none, is no band."""
+    """("strong" | "weak" | "", the line) from the IMDb / rating line with
+    the most votes: a thin second source does not hide a well-voted one.
+    Too few votes, or none, is no band."""
+    best = None
     for m in _SCORE.finditer(_own_lines(facts)):
         score, votes = float(m.group(1)), int(m.group(2).replace(",", ""))
-        if score >= STRONG_SCORE and votes >= STRONG_VOTES:
-            return "strong", m.group(0).strip()
-        if score <= WEAK_SCORE and votes >= WEAK_VOTES:
-            return "weak", m.group(0).strip()
-        return "", m.group(0).strip()
-    return "", ""
+        if best is None or votes > best[1]:
+            best = (score, votes, m.group(0).strip())
+    if best is None:
+        return "", ""
+    score, votes, line = best
+    if score >= STRONG_SCORE and votes >= STRONG_VOTES:
+        return "strong", line
+    if score <= WEAK_SCORE and votes >= WEAK_VOTES:
+        return "weak", line
+    return "", line
 
 
 def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
@@ -154,15 +198,22 @@ def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
     score, weak reception or a taste clash quoted on BOTH sides, and nothing
     for keeping. A field left none is no vote either way."""
     s = signals or {}
+    # Acclaim quoted from anywhere is a thin keep signal; it is strong only
+    # when it stands in a critic, award or significance line.
     acclaim = quoted(s.get("acclaim_line", ""), facts)
-    if not (acclaim and acclaim_strong(acclaim)):
-        acclaim = facts_acclaim(facts) or acclaim
+    acclaim_is_strong = bool(acclaim and acclaim_strong(acclaim)
+                             and quoted(acclaim, _strong_sources(facts)))
+    if not acclaim_is_strong:
+        found = facts_acclaim(facts)
+        acclaim, acclaim_is_strong = (found, True) if found else (acclaim, False)
     record = quoted(s.get("owner_record_line", ""), _record_lines(facts))
-    if record and _NEGATED.search(record):
-        record = ""
-    weak_text = quoted(s.get("weak_reception_line", ""), facts)
-    taste = quoted(s.get("taste_line", ""), facts)
-    trait = quoted(s.get("clashing_trait_line", ""), facts)
+    if record:
+        record = _drop_negated(record)
+    # The delete side reads only Curatarr's own lines: third-party prose
+    # (a plot, an article) cannot vote a title out.
+    weak_text = quoted(s.get("weak_reception_line", ""), _own_lines(facts))
+    taste = quoted(s.get("taste_line", ""), _taste_lines(facts))
+    trait = quoted(s.get("clashing_trait_line", ""), _about_title(facts))
     band, score_line = score_band(facts)
 
     keep = [x for x in (acclaim, record) if x]
@@ -174,7 +225,7 @@ def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
     if taste and trait:
         delete.append(f"{trait} (against the owner's taste: {taste})")
 
-    if (acclaim and acclaim_strong(acclaim)) or (record and record_strong(record)):
+    if acclaim_is_strong or (record and record_strong(record)):
         verdict = "KEEP"
     elif keep and not delete:
         verdict = "KEEP"
@@ -219,8 +270,42 @@ def carried_block(stored: str) -> str:
             + "\n".join(lines) + "\n")
 
 
-async def scan_signals(facts: str, *, host=None) -> dict | None:
-    """The quoted signals for one title, or None when the call failed."""
+# Why the check did not run: the English goes into the prompt, the code
+# names the user's line (i18n chat.scan_reason.<code>).
+REASONS = {
+    "timeout": "the model did not answer in time (the GPU was busy with other work)",
+    "offline": "the model server could not be reached",
+    "load": "the model could not be loaded (not enough memory)",
+    "unreadable": "the model's answer could not be read",
+    "failed": "the check hit an error",
+}
+
+
+class ScanFailed(Exception):
+    """The check did not run; ``code`` is a REASONS key."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code if code in REASONS else "failed"
+        self.reason = REASONS[self.code]
+
+
+def _reason(e: Exception) -> str:
+    """The REASONS code for a failed call."""
+    from src.services.llm_errors import LLMFailure
+    kind = getattr(e, "kind", None)
+    if kind == LLMFailure.INFRA_TIMEOUT or "Timeout" in type(e).__name__:
+        return "timeout"
+    if kind == LLMFailure.INFRA_OFFLINE:
+        return "offline"
+    if kind == LLMFailure.INFRA_LOAD:
+        return "load"
+    return "failed"
+
+
+async def scan_signals(facts: str, *, host=None) -> dict:
+    """The quoted signals for one title. Raises ScanFailed when the call
+    failed or did not answer with the fields."""
     import json
 
     from src.config import settings
@@ -234,36 +319,107 @@ async def scan_signals(facts: str, *, host=None) -> dict | None:
                               num_predict=600, fmt=SIGNALS_SCHEMA, seed=7,
                               repeat_penalty=1.0, host=host)
     from src.services import llm_priority as lp
+    from src.services.turn_progress import step
+    if lp.curator_busy():
+        step("scan", "wait", "chat.status.scan_wait")
     try:
         # The chat turn takes the gate only after its context is built, so
         # this call queues like the warm-up does: interactive, a user waits.
-        async with lp.curator_priority("level-2 signals", priority=lp.INTERACTIVE,
+        async with lp.curator_priority("reconsider signals", priority=lp.INTERACTIVE,
                                        role="chat"):
             data = await post_chat(host.url, payload, read_timeout=120)
         out = json.loads((data.get("message") or {}).get("content", "") or "{}")
-        return out if isinstance(out, dict) else None
-    except Exception as e:  # noqa: BLE001 - fail open: the scan weighs on its own
+    except Exception as e:  # noqa: BLE001 - every failure means: no verdict
         logger.warning("[scan] signals call failed: %s", e)
-        return None
+        raise ScanFailed(_reason(e)) from e
+    if not isinstance(out, dict):
+        raise ScanFailed("unreadable")
+    return out
+
+
+_ARR_SERVICES = {"radarr": "movie", "sonarr": None, "lidarr": "music"}
+
+
+async def judge_item(proposal) -> dict:
+    """The candidate item the judge saw for this proposal: the arr entry
+    (year, overview, ids, added date) when the arr still lists it, filled up
+    with what the proposal itself stores. Without it Reconsider would read
+    less than the first verdict did."""
+    category = proposal.category or "movie"
+    service = (proposal.service or "").lower()
+    key = str(proposal.media_id or "")
+    item = {"title": proposal.title, "tmdb_id": proposal.tmdb_id,
+            "tvdb_id": proposal.tvdb_id, "media_type": category, "category": category,
+            "genres": proposal.genres, "service": service, "arr_id": key or None,
+            "overview": proposal.synopsis or "",
+            "added": proposal.added_at.isoformat() if getattr(proposal, "added_at", None) else None,
+            # The judge's key shape: the server key for the media server's
+            # music index, "<arr>:<id>" for an arr entry.
+            "plex_rating_key": (f"{service}:{key}" if service in _ARR_SERVICES else key) or None}
+    if service in _ARR_SERVICES and key:
+        import asyncio
+
+        from src.services.deletion_candidates import _fetch_arr_candidates
+        fetch_cat = _ARR_SERVICES[service] or category
+        try:
+            # A listing is cached for minutes; a cold one is one GET. Lidarr's
+            # can take long on a big library, so the wait is capped either way.
+            listed = await asyncio.wait_for(_fetch_arr_candidates(fetch_cat), timeout=20)
+        except Exception as e:  # noqa: BLE001 - the proposal's own fields still go in
+            logger.info("[scan] %s listing unavailable for %r: %s", service, proposal.title, e)
+            listed = []
+        for it in listed:
+            if it.get("service") == service and str(it.get("arr_id")) == key:
+                item.update({k: v for k, v in it.items() if v not in (None, "", [], {})})
+                break
+    return item
+
+
+def failed_block(reason: str) -> str:
+    """What the turn says when the check did not run: no verdict. ``reason``
+    is a REASONS code or already the English line."""
+    reason = REASONS.get(reason, reason)
+    return ("\n[RECONSIDER CHECK DID NOT RUN — " + reason + "]\n"
+            "Curatarr could not re-check this title with the data just now. Tell the owner "
+            "so in one or two sentences, with this reason, and that pressing Reconsider "
+            "again later runs the check. Give no verdict and no VERDICT line; the deletion "
+            "proposal stays as it was.\n")
+
+
+def is_verdict(block: str) -> bool:
+    """True for a SCAN RESULT block (one worth keeping for later turns)."""
+    return "[SCAN RESULT" in (block or "")
 
 
 async def scan_result(proposal) -> str:
-    """The SCAN RESULT block for a deletion proposal, or "" (fail open)."""
+    """The SCAN RESULT block for a deletion proposal, or the failed_block
+    when the check could not run (never a silent fallback)."""
     from src.services.pillars import build_evidence
+    from src.services.turn_progress import step
     category = proposal.category or "movie"
+    step("scan", "run", "chat.status.scan")
     try:
         host = host_for("chat")
-        item = {"title": proposal.title, "tmdb_id": proposal.tmdb_id,
-                "tvdb_id": proposal.tvdb_id, "media_type": category,
-                "genres": proposal.genres}
+        item = await judge_item(proposal)
         facts = (await build_evidence(item, proposal.user_id, category, host=host))["facts"]
         signals = await scan_signals(facts, host=host)
-        if signals is None:
-            return ""
         verdict, keep, delete = decide(signals, facts)
         logger.info("[scan] %r: %s (keep %d, against %d)", proposal.title, verdict,
                     len(keep), len(delete))
+        step("scan", "done", "chat.status.scan_done")
         return result_block(verdict, keep, delete)
-    except Exception as e:  # noqa: BLE001 - fail open: the scan weighs on its own
+    except ScanFailed as e:
+        code = e.code
+    except Exception as e:  # noqa: BLE001 - no verdict without the check
         logger.warning("[scan] result for %r failed: %s", proposal.title, e)
-        return ""
+        code = _reason(e)
+    step("scan", "fail", "chat.status.scan_failed",
+         reason=_say_reason(code))
+    return failed_block(code)
+
+
+def _say_reason(code: str) -> str:
+    """The reason in the running turn's language ('' outside a turn)."""
+    from src.services.turn_progress import current
+    p = current.get()
+    return p.say(f"chat.scan_reason.{code}") if p is not None else ""

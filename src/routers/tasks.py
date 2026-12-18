@@ -27,7 +27,7 @@ router = APIRouter()
 # whom ("Deletion analysis: anime", "Plex sync", a memory extraction for a
 # thread). A member sees the tasks that are theirs — the ids carry the user
 # id for those — and nothing else; an admin sees everything.
-_OWNED_TASK_ID = re.compile(r"^(?:del-analysis|recs-cache)-(\d+)$|^memx-(\d+)-")
+_OWNED_TASK_ID = re.compile(r"^(?:del-analysis|recs-cache)-(\d+)$|^(?:memx|wrapup)-(\d+)-")
 
 
 def _owner_of(task_id: str):
@@ -61,6 +61,8 @@ def _stream_access(user_id: int, token_version: int):
 # read per progress tick per open tab; once a second still ends a revoked
 # or demoted session before its next frame in practice.
 _RECHECK_S = 1.0
+# How often an open stream looks at the GPU gate for the status line.
+_GPU_S = 2.0
 _clock = time.monotonic
 
 
@@ -127,13 +129,16 @@ def get_stream_ticket(user: User = Depends(get_current_user)):
 
 
 @router.post("/{task_id}/cancel")
-def cancel_task(task_id: str, _admin: User = Depends(require_admin)):
-    """Request cancellation of a running task. Admin only.
+def cancel_task(task_id: str, user: User = Depends(get_current_user)):
+    """Request cancellation of a running task.
 
-    Tasks are server-wide (sync, enrichment, music pipeline, etc.); cancelling
-    them affects every user, so this is gated behind admin auth.
+    Server-wide tasks (sync, enrichment, music pipeline, etc.) affect every
+    user: only an admin cancels those. A member cancels their own runs (the
+    ids that carry their user id: recommendations, a Wrap-Up, a deletion
+    analysis) — Cancel must always work for what the user started.
     """
-    ok = task_monitor.cancel(task_id)
+    # Someone else's run answers like a missing one (never confirm an id).
+    ok = (user.is_admin or _owner_of(task_id) == user.id) and task_monitor.cancel(task_id)
     if not ok:
         raise HTTPException(status_code=404, detail="task_not_found_or_already_finished")
     return {"ok": True, "task_id": task_id}
@@ -168,6 +173,9 @@ async def stream_tasks(ticket: str = Query(None)):
         from src.services.task_monitor import shutdown_event
         nonlocal is_admin
         checked = _clock()
+        from src.services import gpu_activity
+        gpu = None
+        said = _clock()
         try:
             snapshot = _visible(task_monitor.get_live(), user_id, is_admin)
             yield f"data: {json.dumps(snapshot)}\n\n"
@@ -179,9 +187,17 @@ async def stream_tasks(ticket: str = Query(None)):
                 # closed every browser tab by hand.
                 get_t = asyncio.create_task(queue.get())
                 shut_t = asyncio.create_task(shutdown_event.wait())
+                # The GPU line: a named event (the task list stays the plain
+                # data frame), sent when it changes. The gate has no event of
+                # its own, so the loop looks every _GPU_S.
+                now_gpu = await run_read(gpu_activity.snapshot)
+                if now_gpu != gpu:
+                    gpu = now_gpu
+                    said = _clock()
+                    yield f"event: gpu\ndata: {json.dumps(gpu)}\n\n"
                 try:
                     done, pending = await asyncio.wait(
-                        {get_t, shut_t}, timeout=15.0,
+                        {get_t, shut_t}, timeout=_GPU_S,
                         return_when=asyncio.FIRST_COMPLETED)
                 except asyncio.CancelledError:
                     get_t.cancel(); shut_t.cancel()
@@ -198,8 +214,10 @@ async def stream_tasks(ticket: str = Query(None)):
                     if is_admin is None:
                         break
                 if get_t in done:
+                    said = _clock()
                     yield f"data: {json.dumps(_visible(get_t.result(), user_id, is_admin))}\n\n"
-                else:
+                elif _clock() - said >= 15.0:
+                    said = _clock()
                     yield ": keepalive\n\n"
         finally:
             task_monitor.unsubscribe(queue)

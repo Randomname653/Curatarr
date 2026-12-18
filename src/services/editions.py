@@ -266,7 +266,7 @@ async def sync_editions(client, *, budget: Optional[int] = None, now: Optional[d
             _report(spec("task.ed.progress", done=checked, of=len(batch)))
     done = not rest
     await run_write(set_state, _CURSOR_KEY, "0" if done else str(last_id))
-    _report(f"{checked} checked, {failed} failed, {len(rest)} left")
+    _report(spec("task.ed.tally", checked=num(checked), failed=num(failed), left=num(len(rest))))
     return {"series": len(series), "todo": len(todo), "checked": checked, "failed": failed,
             "left": len(rest), "done": done}
 

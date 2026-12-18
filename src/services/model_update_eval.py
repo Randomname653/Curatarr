@@ -116,7 +116,7 @@ async def judge_pair(endpoint: str, model: str, key: str, system: str, context: 
         except Exception as e:   # one unreadable answer is a tie, not a crash
             logger.info("[model eval] %s: %s", key, e)
             unreadable += 1
-            r = {"better": "tie", "reason": f"unreadable ({type(e).__name__})"}
+            r = {"better": "tie", **said("reason", "task.mu.unreadable", kind=type(e).__name__)}
         better = r.get("better")
         picks.append("tie" if better not in ("A", "B") else
                      ("new" if (better == "A") == new_is_a else "old"))

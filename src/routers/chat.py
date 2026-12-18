@@ -918,6 +918,7 @@ def _get_user_stance_block(user_id: int, title: str, db: Session) -> str:
 
 
 from src.services.chat_discuss import _build_discuss_context_block  # noqa: E402
+from src.services.scan_verdict import is_verdict  # noqa: E402
 
 
 def _load_conversation(
@@ -1191,15 +1192,16 @@ async def send_message(
     if not _curator_ok:
         from src.services.user_language import ui_language as _uil
         _busy_text = busy_message(_curator_why, lang=await run_read(_uil, user.id))   # background work promised only if the lane is open
-        def _save_both(db):
-            _save_message(user.id, "user", message.message, db, thread_id=thread_id)
-            _save_message(user.id, "assistant", _busy_text, db, thread_id=thread_id)
-        await run_write(_in_session, _save_both)
+        # A notice, not a curator reply: nothing is saved (an assistant row
+        # in the curator's voice that the curator never wrote fed the next
+        # turn and memory extraction), and the client hands the message
+        # back to the input to send again.
         logger.info("[chat] curator unavailable (%s) — answered with the GPU-busy notice",
                     _curator_why or "GPU held")
 
         async def _gpu_busy_reply() -> AsyncGenerator[str, None]:
-            yield f"data: {json.dumps({'token': _busy_text})}\n\n"
+            yield f"data: {json.dumps({'thread': thread_id})}\n\n"
+            yield f"data: {json.dumps({'step': 'queue', 'state': 'fail', 'status': _busy_text, 't': 0.0, 'notice': True})}\n\n"
             yield f"data: {json.dumps({'done': True})}\n\n"
 
         return StreamingResponse(_gpu_busy_reply(), media_type="text/event-stream",
@@ -1214,12 +1216,25 @@ async def send_message(
     # release; every exit before it is handed over releases here.
     guard_token = _rl.CHAT_IN_FLIGHT.enter_or_409(
         user.id, "err.busy.chat_stream")
+    # The context is built in a task while the stream already runs: each
+    # step reaches the client the moment it starts (services/turn_progress),
+    # not as a burst once everything is done. The live stream owns the guard
+    # until it hands over to the reply's own generator.
+    from src.services import turn_progress as _tp_mod
+    from src.services.i18n import t as _t_en
+    _tp = _tp_mod.TurnProgress(say=lambda key, **v: _t_en(key, "en", **v), dev=_tp_mod.dev_details())
+    _ctx_token = _tp_mod.current.set(_tp)
     try:
-        return await _send_message_guarded(message, user, _rl, thread_id,
-                                           guard_token=guard_token)
+        prep = asyncio.ensure_future(_send_message_guarded(message, user, _rl, thread_id,
+                                                           guard_token=guard_token))
     except BaseException:
         _rl.CHAT_IN_FLIGHT.leave(user.id, guard_token)
         raise
+    finally:
+        _tp_mod.current.reset(_ctx_token)
+    return StreamingResponse(_live_turn(prep, _tp, _rl.CHAT_IN_FLIGHT, user.id, guard_token,
+                                        thread_id),
+                             media_type="text/event-stream", headers=_SSE_HEADERS)
 
 
 async def _send_message_guarded(message: ChatMessage, user: User,
@@ -1246,6 +1261,16 @@ async def _send_message_guarded(message: ChatMessage, user: User,
 
     def _say(key: str, **values) -> str:
         return _i18n_t(key, _ui, **values)
+    from src.services import turn_progress
+    _progress = turn_progress.current.get()
+    if _progress is not None:
+        _progress.say = _say
+
+    def _pf(step: str, state: str, text: str = "", **dev) -> str:
+        """One progress frame; a plain status line without a live turn."""
+        if _progress is None:
+            return f"data: {json.dumps({'status': text})}\n\n" if text else ""
+        return f"data: {json.dumps(_progress.frame(step, state, text, **dev))}\n\n"
     # Where the turn spends its time, logged once at the end (services/chat_timing).
     from src.services.chat_timing import TurnClock, current_clock, prefix_reuse, summary as _timing_summary
     _clock = TurnClock()
@@ -1272,7 +1297,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     # whole pre-stream block into the generator — events come in a burst
     # right when streaming begins, but the frontend animates each one
     # for ~300ms so it still reads progressively.)
-    pre_stream_status: list[str] = []
+    pre_stream_status: list[str] = _LiveStatus()
 
     if message.discuss_context:
         # --- DISCUSS BUTTON: server looks up the real record by ID and builds a
@@ -1772,6 +1797,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     _scan_pid = (_dctx.proposal_id if _dctx is not None and getattr(_dctx, "reevaluate", False)
                  and (_dctx.kind or getattr(_dctx, "type", None) or _dctx.action) in ("deletion_proposal", "deletion")
                  else None)
+    if _scan_pid and not is_verdict(discuss_block):
+        _scan_pid = None   # the check did not run: no stamp, the next press is no "again"
     _user_at = datetime.utcnow()
 
     # 5. Stream from Ollama
@@ -1795,24 +1822,24 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             # re-deriving it from the discuss context.
             yield f"data: {json.dumps({'thread': thread_id})}\n\n"
 
-            # Pass 14.9: emit collected pre-stream status events so the frontend
-            # can show the user what we did during the cascade / lookup phase
-            # ("Looking up X", "Found in tv", "Loaded 3 memories"). They arrive
-            # in a quick burst right before the curator stream — frontend animates
-            # each one for a beat so the sequence reads as progressive feedback.
-            for status_msg in pre_stream_status:
-                yield f"data: {json.dumps({'status': status_msg})}\n\n"
+            # The context steps already went out live (_LiveStatus); without
+            # a live stream (a direct call) they come now, as before.
+            if _progress is None:
+                for status_msg in pre_stream_status:
+                    yield f"data: {json.dumps({'status': status_msg})}\n\n"
 
             # If another big-model generation is already running (another
             # user chatting, or a recs / proactive / verification job), tell
             # the user they're queued: a single GPU serves ONE curator
             # generation at a time, so we wait for the slot instead of
             # thrashing it.
-            if curator_busy():
+            def _queue_line() -> str:
                 _holder = gate_owner() if _owner else None
-                _busy = (_say("chat.status.busy_holder", holder=_holder) if _holder else
-                         _say("chat.status.busy"))
-                yield f"data: {json.dumps({'status': _busy})}\n\n"
+                return (_say("chat.status.busy_holder", holder=_holder) if _holder else
+                        _say("chat.status.busy"))
+            _queued = curator_busy()
+            if _queued:
+                yield _pf("queue", "wait", _queue_line())
 
             # Queue for the slot WITHOUT going silent: a deletion run can hold
             # the GPU for minutes, and a proxy drops an idle SSE after 60–100 s
@@ -1828,8 +1855,12 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 while not acquire.done():
                     await asyncio.wait({acquire}, timeout=_HEARTBEAT_S)
                     if not acquire.done():
-                        yield ": keepalive\n\n"
+                        # Who holds the GPU can change while this turn waits.
+                        yield (_pf("queue", "wait", _queue_line()) if _queued and _progress
+                               else ": keepalive\n\n")
                 _chat_lane = acquire.result()   # the card this turn holds
+                if _queued:
+                    yield _pf("queue", "done")
                 _clock.mark("stream:queue")
             except BaseException:
                 if not acquire.done():
@@ -1866,7 +1897,34 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             health_warned = False
 
             try:
-                yield f"data: {json.dumps({'status': _say('chat.status.thinking')})}\n\n"
+                # Not resident: the model loads first, as its own step (the
+                # logo stays yellow - the GPU is not on this prompt yet).
+                # Ollama tells nothing while it loads, so the load runs as an
+                # empty request with the reply's own options, then the read.
+                _load_s = None
+                if _progress is not None:
+                    from src.services.llm_priority import loaded_models
+                    _resident = await loaded_models(_chat_lane.url)
+                    _base = curator_model.split(":")[0]
+                    if _resident is not None and not any(
+                            (m.get("name") or m.get("model") or "").split(":")[0] == _base
+                            for m in _resident):
+                        yield _pf("load", "run", _say("chat.status.loading_model"))
+                        _load_t0 = loop.time()
+                        preload = asyncio.ensure_future(_preload_curator(
+                            ollama_url, curator_model, chat_predict, chat_host))
+                        try:
+                            while not preload.done():
+                                await asyncio.wait({preload}, timeout=_HEARTBEAT_S)
+                                if not preload.done():
+                                    yield ": keepalive\n\n"
+                        except BaseException:
+                            preload.cancel()
+                            raise
+                        _load_s = round(loop.time() - _load_t0, 1)
+                        yield _pf("load", "done", load_s=_load_s)
+                if _progress is None:
+                    yield f"data: {json.dumps({'status': _say('chat.status.thinking')})}\n\n"
                 last_emit = loop.time()
                 # Context-budget watchdog: input + num_predict share the
                 # CURATOR_NUM_CTX window — past the budget the generation gets
@@ -1896,6 +1954,9 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                     logger.info("[chat] prompt size: %d chars (%d %s; system=%d, "
                                 "history+user=%d)", _prompt_chars, _prompt_tokens, _how,
                                 _sys_chars, _hist_chars)
+                yield _pf("read", "run", _say("chat.status.reading"),
+                          model=curator_model, prompt_tokens=_prompt_tokens,
+                          counted=_counted)
                 health_task = asyncio.create_task(_delayed_vram_probe())
                 # Timeout raised from 120 s → 600 s: with a partial-CPU fallback
                 # the response can take 5-10 minutes. We'd rather wait it out
@@ -1943,7 +2004,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                         _waited = loop.time() - _sent_at
                                         if int(_waited // _STILL_WAITING_S) > _told:
                                             _told = int(_waited // _STILL_WAITING_S)
-                                            yield f"data: {json.dumps({'status': _say('chat.status.still_waiting', minutes=max(1, round(_waited / 60)))})}\n\n"
+                                            yield _pf("read", "run", _say('chat.status.still_waiting', minutes=max(1, round(_waited / 60))))
                                         else:
                                             yield ": keepalive\n\n"
                                         last_emit = loop.time()
@@ -1993,6 +2054,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                             raw_token = chunk.get("message", {}).get("content", "")
                                             if raw_token and _first_at is None:
                                                 _first_at = loop.time()
+                                                if _progress is not None:
+                                                    yield _pf("write", "run", _say("chat.status.writing"))
                                             if raw_token:
                                                 # Emit any pending VRAM-fallback warning ONCE,
                                                 # right before the first user-visible token.
@@ -2037,6 +2100,13 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                     (chunk.get("load_duration") or 0) / 1e9,
                                                     (chunk.get("prompt_eval_duration") or 0) / 1e9,
                                                     _url)
+                                                if _progress is not None and _progress.dev:
+                                                    yield _pf("write", "done",
+                                                              ollama_read_tokens=chunk.get("prompt_eval_count"),
+                                                              load_s=round((chunk.get("load_duration") or 0) / 1e9, 1),
+                                                              read_s=round((chunk.get("prompt_eval_duration") or 0) / 1e9, 1),
+                                                              write_s=round((chunk.get("eval_duration") or 0) / 1e9, 1),
+                                                              tokens_out=chunk.get("eval_count"))
                                                 remainder = (marker_filter.feed(think_filter.flush())
                                                              + marker_filter.flush())
                                                 if remainder:
@@ -2166,6 +2236,78 @@ async def _send_message_guarded(message: ChatMessage, user: User,
 def _release_unstarted_chat(guard, user_id, stream_state: dict, guard_token=None) -> None:
     if not stream_state["started"]:
         guard.leave(user_id, guard_token)
+
+
+class _LiveStatus(list):
+    """The context-step lines: kept, and sent the moment they are added."""
+
+    def append(self, text: str) -> None:
+        super().append(text)
+        from src.services.turn_progress import step
+        step("context", "run", text=text)
+
+
+async def _preload_curator(url: str, model: str, predict: int, host) -> None:
+    """Load the curator with the reply's own options and no messages: Ollama
+    loads and returns. A failure is no error here, the reply loads it then."""
+    try:
+        async with ollama_client(timeout=_CHAT_READ_TIMEOUT_S) as client:
+            await client.post(f"{url}/api/chat", json={
+                "model": model, "messages": [], "stream": False,
+                "keep_alive": CURATOR_KEEP_ALIVE,
+                **curator_options(temperature=0.7, num_predict=predict, host=host)})
+    except Exception as e:  # noqa: BLE001 - the reply's own request loads it
+        logger.info("[chat] preload of %s failed (%s); the reply loads it", model, e)
+
+
+def _sse(obj: dict) -> str:
+    return f"data: {json.dumps(obj)}\n\n"
+
+
+async def _live_turn(prep: "asyncio.Future", progress, guard, user_id: int,
+                     guard_token, thread_id: str) -> AsyncGenerator[str, None]:
+    """The stream while the context is built: each progress frame as it
+    comes, a keepalive between them, then the reply's own stream. A failure
+    while building ends the turn with a line instead of a 500; a client gone
+    before the reply cancels the build and frees the guard."""
+    handed = False
+    getter = None
+    try:
+        yield _sse({"thread": thread_id})
+        while not prep.done():
+            getter = getter or asyncio.ensure_future(progress.queue.get())
+            done, _ = await asyncio.wait({prep, getter}, timeout=_HEARTBEAT_S,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if getter in done:
+                yield _sse(getter.result())
+                getter = None
+            elif not done:
+                yield ": keepalive\n\n"
+        if getter is not None:
+            getter.cancel()
+            getter = None
+        while not progress.queue.empty():
+            yield _sse(progress.queue.get_nowait())
+        try:
+            resp = prep.result()
+        except Exception:  # noqa: BLE001 - the user gets a line, the log the trace
+            logger.exception("[chat] building the turn's context failed")
+            yield _sse(progress.frame("context", "fail", progress.say("chat.error.start")))
+            yield _sse({"done": True})
+            return
+        handed = True
+        async with aclosing(resp.body_iterator) as body:
+            async for chunk in body:
+                yield chunk
+    finally:
+        if getter is not None:
+            getter.cancel()
+        if not prep.done():
+            prep.cancel()
+        if not handed:
+            # The reply's generator never ran: its own finally cannot free
+            # the guard. Token-gated, so a newer turn's entry stays.
+            guard.leave(user_id, guard_token)
 
 
 class CorrectAnchorRequest(BaseModel):

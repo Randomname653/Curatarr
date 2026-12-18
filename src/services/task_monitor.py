@@ -44,6 +44,10 @@ shutdown_event = asyncio.Event()
 # A finished task stays in the live snapshot this long, so the Activity row
 # can show its outcome and fade out instead of disappearing mid-read.
 LIVE_GRACE_S = 3.0
+# Below this many items a count is a run's named phases (a Wrap-Up's six
+# steps, a pipeline's five): shown as "step 3 of 6", without a percentage
+# or an ETA, since one phase can take most of the run.
+STEP_TOTAL = 10
 HISTORY_MAX = 300
 _HISTORY_KEY = "activity_history"
 _PERSIST_DELAY_S = 2.0
@@ -153,6 +157,15 @@ class Task:
     # linear guess from the average rate can be far off.
     eta_hint: Optional[float] = None
     eta_hint_at: float = 0.0
+    # When the current count began and where it stood: the rate (and the
+    # ETA) measure from here, not from the run's start, so a slow lead-in
+    # before the count is known, or a second count that starts again at 0,
+    # does not make the run look slower than it is.
+    count_t0: Optional[float] = None
+    count_p0: float = 0.0
+    # The last sign of work (a count, a step, a log line): the page shows how
+    # long the current step has run and when nothing has moved for a while.
+    touched: float = field(default_factory=time.time)
 
     @property
     def live(self) -> bool:
@@ -180,7 +193,7 @@ class Task:
             return None
         if self.eta_hint is not None:
             return max(1.0, self.eta_hint - (time.time() - self.eta_hint_at))
-        if self.rate <= 0 or self.total <= 0:
+        if self.rate <= 0 or self.total <= 0 or self.total < STEP_TOTAL:
             return None
         remaining = self.total - self.effective_processed
         if remaining <= 0:
@@ -241,6 +254,8 @@ class Task:
         # ("Done · 31 / 32"): the final item's update often never arrives.
         if self.status == TaskStatus.DONE and not self.partial and total > 0:
             processed = max(processed, total)
+        phased = 0 < total < STEP_TOTAL and self.step_size == 0
+        counting = self.effective_processed > 0 or self.sub_total > 0
         return {
             "id": self.id,
             "run_id": self.run_id,
@@ -255,8 +270,15 @@ class Task:
             "progress": self.progress,
             "total": total,
             "processed": processed,
-            # Running with no item count and no measurable step: the UI pulses.
-            "indeterminate": running and ((total <= 0 and self.sub_total <= 0) or self.pulse),
+            # A handful of named phases counted as items ("step 3 of 6"): a
+            # percentage of them is no progress, the page names the step.
+            "phased": phased,
+            # Running with no count, nothing counted yet, a step that cannot
+            # be counted, or phases: the UI pulses instead of a still bar.
+            "indeterminate": running and ((total <= 0 and self.sub_total <= 0) or self.pulse
+                                          or phased or not counting),
+            # Seconds since the last sign of work (server clock: no skew).
+            "idle_s": round(time.time() - self.touched, 1) if running else 0.0,
             "elapsed_s": round(self.elapsed_s, 1),
             "eta_s": round(eta) if eta else None,
             "rate": round(self.rate, 1) if running else 0.0,
@@ -402,7 +424,7 @@ class TaskMonitor:
 
     def start(self, task: Task) -> Task:
         task.status = TaskStatus.RUNNING
-        task.started_at = time.time()
+        task.started_at = task.touched = time.time()
         task.finished_at = None
         task._archived = False
         self._broadcast()
@@ -411,7 +433,13 @@ class TaskMonitor:
     def update(self, task: Task, processed: int = None, total: int = None,
                message=None, level: str = "info") -> Task:
         """``message``: a line for the run's log, English or a spec."""
+        now = time.time()
+        task.touched = now
+        if processed is not None and processed < task.processed:
+            task.count_t0, task.count_p0 = now, float(processed)   # a new count
         if total is not None:
+            if task.total <= 0 < total and task.count_t0 is None:
+                task.count_t0, task.count_p0 = now, float(task.processed)   # the count is known now
             task.total = total
         if processed is not None:
             task.processed = processed
@@ -446,6 +474,7 @@ class TaskMonitor:
         bar sat at 0% for minutes while one category ran)."""
         task.step_size = max(0, int(size or 0))
         task.sub_done = task.sub_total = 0
+        task.touched = time.time()
         # Until the step reports its first substep there is nothing to count.
         task.pulse = task.step_size > 0
         if message:
@@ -459,6 +488,7 @@ class TaskMonitor:
         task.sub_done = max(0, int(done or 0))
         task.sub_total = max(0, int(total or 0))
         task.pulse = False
+        task.touched = time.time()
         self._recalc(task)
         if message:
             task.logs.append(_log(message))
@@ -469,9 +499,11 @@ class TaskMonitor:
         if task.total > 0:
             eff = task.effective_processed
             task.progress = min(100, int(100 * eff / task.total))
-            elapsed = task.elapsed_s
-            if elapsed > 0 and eff > 0:
-                task.rate = eff / elapsed
+            t0 = task.count_t0 or task.started_at
+            elapsed = time.time() - t0 if t0 else 0.0
+            done = eff - task.count_p0
+            if elapsed > 0 and done > 0:
+                task.rate = done / elapsed
         elif task.sub_total > 0:
             task.progress = min(100, int(100 * task.sub_done / task.sub_total))
 
@@ -557,6 +589,7 @@ class TaskMonitor:
         return task
 
     def log(self, task: Task, message, level: str = "info"):
+        task.touched = time.time()
         task.logs.append(_log(message, level))
         self._broadcast()
 

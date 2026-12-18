@@ -99,9 +99,14 @@ def sync_state(user: User = Depends(get_current_user)):
         count = db.query(func.count(WatchHistoryEntry.id)).filter(
             WatchHistoryEntry.user_id == user.id).scalar() or 0
     locked = get_state("plex_sync_running") not in (None, "", "0")
-    from src.services.plex_sync import SYNC_PROGRESS
-    return {"running": bool(_sync_in_flight or locked), "entries": int(count),
-            "progress": dict(SYNC_PROGRESS)}
+    # The sync's own Activity card (Plex or Jellyfin): where it is, in the
+    # same words the Activity page shows. Server-wide, so an admin's only.
+    card = None
+    if user.is_admin:
+        from src.services.task_monitor import task_monitor
+        runs = [t for t in task_monitor.get_all() if t.get("category") == "sync"]
+        card = max(runs, key=lambda t: t.get("started_at") or "", default=None)
+    return {"running": bool(_sync_in_flight or locked), "entries": int(count), "card": card}
 
 
 @router.get("/status")

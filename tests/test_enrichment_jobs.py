@@ -212,7 +212,7 @@ try:
     run(en._run_backfill_bg(_SRC, old))
     t = last_card()
     check("a failed walk: '<source> failed: <why>' on its card, the token released",
-          t.summary == f"{label} failed: archive down" and _SRC not in jobs._backfill_running, t.summary)
+          t.summary.endswith(" failed: archive down") and _SRC not in jobs._backfill_running, t.summary)
 
     jobs._backfill_running[_SRC] = old
     check("stop asks the running walker to stop",

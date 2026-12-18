@@ -3,16 +3,44 @@
 // Moved state._recsPollTimer to state
 // Moved state._recsPollKillswitch to state
 import { serverLabel, state } from './state.js';
-import { skeletonHtml, EL, EVENT, _errHtml, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, loc, toast, loadingHtml } from './ui.js';
+import { skeletonHtml, EL, EVENT, _errHtml, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, loc, toast } from './ui.js';
 import { onDiscussRec } from './chat.js';
 import { api } from './api.js';
 import { _whyButton } from './deletions.js';
 import { tabToHash } from './nav.js';
 import { t, th, word } from './i18n.js';
+import { watchTasks } from './activity.js';
+import { progressPanel } from './task_progress.js';
 
 export function _stopRecsPoll() {
   if (state._recsPollTimer) { clearInterval(state._recsPollTimer); state._recsPollTimer = null; }
   if (state._recsPollKillswitch) { clearTimeout(state._recsPollKillswitch); state._recsPollKillswitch = null; }
+  if (state._recsWatch) { state._recsWatch(); state._recsWatch = null; }
+}
+
+// The build as live steps (task_progress.js), from the run's own card on
+// the task stream (recs-cache-<you>): which category and lane it writes,
+// for how long, Cancel. The 15 s poll stays the safety net; the card's end
+// reloads at once.
+function _showBuilding(el, cat, btn, textKey) {
+  const id = `recs-cache-${state.currentUser?.id}`;
+  const panel = progressPanel(el, {
+    stall: {task: 300},          // one lane is a curator generation on a shared GPU
+    onCancel: async () => {
+      _stopRecsPoll();
+      panel.stop();
+      try { await api(`/api/tasks/${encodeURIComponent(id)}/cancel`, 'POST'); } catch (_) { /* ended meanwhile */ }
+      el.insertAdjacentHTML('beforeend', emptyHtml(th('recs.build_cancelled'), t('recs.regenerate'), act('regenerateRecs')));
+    },
+  });
+  panel.push({step: 'task', state: 'run', status: t(textKey)});
+  state._recsWatch = watchTasks(tasks => {
+    const end = panel.pushRun(tasks.find(x => x.id === id));
+    if (!end) return;
+    _stopRecsPoll();
+    if (end === 'failed') el.insertAdjacentHTML('beforeend', emptyHtml('', t('recs.regenerate'), act('regenerateRecs')));
+    else if (end !== 'cancelled' && state.currentRecsCategory === cat) loadRecs(cat, btn, false);
+  });
 }
 
 // Lane presentation metadata for the two recommendation sections.
@@ -202,15 +230,26 @@ export async function onWishRec(btn) {
 
 // Semantic library search — the same ChromaDB retrieval as the chat's hidden
 // RAG, surfaced directly: ranked OWNED titles with watched/size badges.
+// The wait shows as one live step with its time and Cancel (the search
+// reads the question with a model on the shared GPU: seconds, longer when
+// the card is busy). Cancel drops the answer and goes back to the picks.
+let _searchSeq = 0;
 export async function searchLibrary() {
   const q = (document.getElementById('lib-search')?.value || '').trim();
   if (q.length < 2) return;
   _stopRecsPoll();
   const el = document.getElementById('recs-content');
-  el.innerHTML = loadingHtml(t('recs.searching_library'));
+  const seq = ++_searchSeq;
+  const panel = progressPanel(el, {
+    stall: {task: 30},
+    onCancel: () => { _searchSeq++; panel.stop(); reloadRecs(); },
+  });
+  panel.push({step: 'task', state: 'run', status: t('recs.searching_library')});
   try {
     const cat = state.currentRecsCategory ? `&category=${ state.currentRecsCategory }` : '';
     const r = await api(`/api/library/semantic-search?q=${encodeURIComponent(q)}${cat}&limit=12`);
+    if (seq !== _searchSeq) return;          // cancelled, or a newer search
+    panel.stop();
     const hits = r.results || [];
     const back = `<div class="mb-12"><button type="button" class="btn btn-secondary btn-sm" ${act('reloadRecs')}>${th('recs.back')}</button></div>`;
     if (!hits.length) {
@@ -240,6 +279,8 @@ export async function searchLibrary() {
         ${h.doc ? `<div class="clamp-2 fs-12 t2 mt-8">${esc(h.doc.slice(0, 220))}</div>` : ''}
       </div>`).join('');
   } catch (e) {
+    if (seq !== _searchSeq) return;
+    panel.stop();
     el.innerHTML = _errHtml(e);
   }
 }
@@ -272,9 +313,9 @@ export async function loadRecs(category=null, btn=null, refresh=false) {
     if (state.currentRecsCategory !== requestedCategory || (state.currentRecsLane || 'all') !== laneFilter) return;
     if (!r.recommendations?.length) {
       // No cache yet — kick off a background build of BOTH lanes and poll.
-      el.innerHTML = emptyHtml(th('recs.generating'));
-      _startRefresh(category);
       _pollRecsUntilFresh(category, btn, null);
+      _showBuilding(el, category, btn, 'recs.generating_step');
+      _startRefresh(category);
       return;
     }
     const cacheNote = r.cached_at
@@ -351,6 +392,7 @@ export function _pollRecsUntilFresh(cat, btn, prevStamp) {
     if (_recsFresh(baseline, r2)) { _stopRecsPoll(); loadRecs(cat, btn, false); }
   }, 15000);
   state._recsPollKillswitch = setTimeout(() => {
+    if (state._recsWatch) return;          // the live panel shows the run itself
     _stopRecsPoll();
     const el = stillHere();
     if (el) el.innerHTML = emptyHtml(th('recs.still_generating'), t('common.reload'), act('reloadRecs'));
@@ -388,9 +430,8 @@ export async function regenerateRecs() {
     const cur = await api('/api/recommendations/?source=cache' + (cat ? `&category=${cat}` : ''));
     prevStamp = cur.cached_at || null;
   } catch { /* unknown stays undefined, never a sentinel the old stamp would "beat" */ }
-  document.getElementById('recs-content').innerHTML =
-    emptyHtml(th('recs.regenerating'));
   _pollRecsUntilFresh(cat, null, prevStamp);
+  _showBuilding(document.getElementById('recs-content'), cat, null, 'recs.regenerating_step');
   _startRefresh(cat);
 }
 

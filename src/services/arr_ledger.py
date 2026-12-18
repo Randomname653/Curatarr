@@ -36,6 +36,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from src.database.connection import get_db_session
+from src.services.i18n import num, spec
 
 logger = logging.getLogger(__name__)
 
@@ -347,8 +348,8 @@ async def run_arr_ledger(task=None, since_only: bool = False) -> bool:
             done = False
             continue
         if task is not None:
-            task_monitor.update(task, message=f"{svc}: {res.get('added', 0)} arrivals, "
-                                              f"{res.get('upgrades', 0)} upgrades")
+            task_monitor.update(task, message=spec("task.ledger.step", svc=svc, added=num(res.get("added", 0)),
+                                                   upgrades=num(res.get("upgrades", 0))))
         if res.get("pages"):
             logger.info("[arr-ledger] %s: %s", svc, res)
         done = done and bool(res.get("done"))

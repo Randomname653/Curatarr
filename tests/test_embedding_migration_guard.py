@@ -145,10 +145,10 @@ em._gpu_free, em._BATCH, em._Placement.RECHECK_S = _real_gpu_free, _real_batch, 
 task_monitor.set_eta = _real_set_eta
 logs = " ".join(x.message for x in mtask.logs)
 check("on the GPU while the card is free, on the CPU while it is not - page by page",
-      True in gpu_calls and False in gpu_calls and "- GPU" in logs and "- CPU" in logs)
+      True in gpu_calls and False in gpu_calls and "– GPU" in logs and "– CPU" in logs)
 check("...the run states its own time left while copying, and drops it after",
       any(e and e > 0 for e in etas) and etas[-1] is None and mtask.eta_hint is None
-      and "re-embedded 24/24" in logs)
+      and "re-embedded 24 of 24" in logs)
 check("the run flips onto the target", res.get("ok") and res["model"] == "embeddinggemma"
       and res["docs"] == 24 and res["phrases"] == 4 and res["failed"] == 0)
 prof = es.get_profile()

@@ -202,26 +202,27 @@ try:
     sv.scan_result = _fake_scan_result
     block2, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
-    check("a reevaluate turn appends the Level-2 framing after the rules",
-          block2.endswith(cd._OWNER_TESTIMONY_RULES + cd._LEVEL_2_REEVAL_FRAMING))
-    check("the Level-2 testimony paragraph keeps the owner's own viewing as evidence",
-          "This applies ONLY to claims" in block2
-          and "This applies ONLY to claims" not in block)
-    check("Level 2 weighs evidence both ways, then one of three verdicts",
-          "2. EVIDENCE BOTH WAYS" in block2
-          and "Missing data is no reason to delete." in block2
-          and "VERDICT: KEEP, VERDICT: DELETE or VERDICT: OWNER CALL" in block2)
-    check("Level 2: STAGNANT is a hand-off, not a delete verdict to defend",
-          "A STAGNANT verdict\n   is a hand-off to the owner's judgment, "
-          "not a delete verdict to defend." in block2)
+    check("a check that did not run gives no verdict and no weighing",
+          block2.endswith(cd._OWNER_TESTIMONY_RULES + sv.failed_block("failed"))
+          and "EVIDENCE BOTH WAYS" not in block2 and "VERDICT: KEEP" not in block2)
     check("a reevaluate turn tops up significance and reception",
           topups == [("Film CD", "movie"), ("Film CD", "movie")], topups)
     _scan["result"] = sv.result_block("OWNER CALL", [], [])
     block2b, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                             reevaluate=True))
     check("with a scan result the turn explains it instead of weighing",
-          block2b.endswith(_scan["result"]) and "EVIDENCE BOTH WAYS" not in block2b)
-    _scan["result"] = ""   # back to the fail-open framing for the stamp checks
+          block2b.endswith(_scan["result"]) and "EVIDENCE BOTH WAYS" not in block2b
+          and "2. SCAN RESULT" in block2b)
+    check("the Reconsider testimony paragraph keeps the owner's own viewing as evidence",
+          "This applies ONLY to claims" in block2b
+          and "This applies ONLY to claims" not in block)
+    _scan["result"] = sv.failed_block("the model did not answer in time")
+    block2c, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
+                            reevaluate=True))
+    check("a failed check says why and adds no framing",
+          block2c.endswith(_scan["result"]) and "2. SCAN RESULT" not in block2c
+          and "LEVEL 2 RE-EVALUATION" not in block2c)
+    _scan["result"] = ""   # an empty answer counts as a failed check too
     check("...a first one says nothing about an earlier one", "AN EARLIER RE-EVALUATION" not in block2)
 
     # The owner chose "Reconsider again": the turn learns when the last ran.
@@ -241,7 +242,7 @@ try:
     block4, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
     check("a repeat scan opens on what changed since the last",
-          block4.endswith(cd._OWNER_TESTIMONY_RULES + cd._LEVEL_2_REEVAL_FRAMING
+          block4.endswith(cd._OWNER_TESTIMONY_RULES + sv.failed_block("failed")
                           + f"\nAN EARLIER RE-EVALUATION of this title ran on "
                             f"{stamp:%Y-%m-%d %H:%M} UTC; your answer then is in this thread. "
                             f"Open with one line on what changed since then, or that nothing did.\n"),

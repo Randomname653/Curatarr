@@ -132,10 +132,9 @@ check("...and every raw status maps to an outcome",
 # stream in test_discogs_stream_progress.py, the enrichment audit's stages in
 # test_audit_stage_cards.py.
 
-check("frontend hides the fake 0% chip when a running card has no total "
-      "(an indeterminate pulse instead)",
-      "o === 'running' && !run.indeterminate ?" in fe
-      and "indeterminate ? ' indeterminate' : ''" in fe)   # the backend flag: test_activity_view
+check("a running card shows no percentage text at all, and pulses while its count is no "
+      "real count (the backend flag: test_activity_view)",
+      "activity.pct" not in fe and "indeterminate ? ' indeterminate' : ''" in fe)
 
 check("queue rows are patched in place (keyed data-run-id) and renders coalesce per frame",
       'data-run-id="' in fe and "requestAnimationFrame" in fe.split("function renderTasks")[1][:400])

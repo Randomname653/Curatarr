@@ -11,6 +11,8 @@ import { EL, SETUP_STEPS, SVG_CHECK, SVG_WARN, _errHtml, _errMsg, act, actOn, bt
 import { api, authHeaders, setupCode } from './api.js';
 import { findJellyfinServers, jellyfinConnectHtml, stopJellyfinConnect } from './jellyfin_connect.js';
 import { t, th, word } from './i18n.js';
+import { CANCELLED, progressPanel, withProgress } from './task_progress.js';
+import { localiseRun } from './activity.js';
 import { loadToneExamples, tonePickerHtml, voiceLabel } from './tone.js';
 
 const DOT_KEYS = {plex: 'setup.v2.dot_server', ollama: 'setup.v2.dot_ai', tone: 'account.tone', metadata: 'setup.v2.dot_metadata',
@@ -805,7 +807,14 @@ export async function testConn(service) {
   else if (service === 'lastfm') { apiKey = v('s-lastfm'); }
 
   try {
-    const r = await api('/api/setup/test', 'POST', {service, url, token: token_, api_key: apiKey});
+    // A slow answer (a far server, a sleeping NAS) gets the live step with
+    // its time and Cancel, as every other wait does.
+    const r = await withProgress(resultEl, t('setup.testing'),
+      () => api('/api/setup/test', 'POST', {service, url, token: token_, api_key: apiKey}));
+    if (r === CANCELLED) {
+      if (resultEl) resultEl.innerHTML = `<div class="test-status">${th('task.cancelled')}</div>`;
+      return;
+    }
     // Pass 97: backend may attach ``privacy_warning`` when the endpoint
     // doesn't look private (RFC1918 / loopback / .local). Informational only.
     const warnBlock = r.privacy_warning
@@ -1085,28 +1094,18 @@ export async function renderOnboardingStep(step) {
   else if (step === 'sync') {
     title.textContent = t('setup.ob_sync_title');
     sub.textContent = t('setup.ob_sync_sub', {server: serverLabel()});
-    // A sync has no knowable end: the bar sweeps like a running task in
-    // Activity, the mark turns like the curator thinking, the count is live.
+    // The count of plays read is live; under it the sync's own steps, the
+    // same panel and the same Activity card every other wait uses.
     body.innerHTML = `
       <div class="ob-sync" id="ob-sync-status">
-        <span class="ob-sync-mark" id="ob-sync-mark"></span>
         <div class="ob-sync-count" id="ob-sync-count">0</div>
         <div class="fs-12 t3">${th('setup.v2.ob_plays')}</div>
-        <div class="progress-bar mt-16"><div class="progress-fill w-0" id="ob-sync-bar"></div></div>
-        <div class="fs-12 t2 mt-8" id="ob-sync-label" role="status" aria-live="polite">${th('setup.ob_waiting')}</div>
+        <div class="mt-16" id="ob-sync-steps"></div>
+        <div class="fs-12 t2 mt-8" id="ob-sync-label" role="status" aria-live="polite" hidden></div>
       </div>
       <button hidden class="w-full p-12 btn btn-primary" id="ob-sync-btn" ${act('startOnboardingSync')}>
         ${th('setup.ob_start_sync')}
       </button>`;
-    const mark = document.getElementById('brand-mark')?.content.firstElementChild;
-    if (mark) {
-      const m = mark.cloneNode(true);
-      m.setAttribute('class', 'brand-logo');
-      m.setAttribute('aria-hidden', 'true');
-      m.removeAttribute('role');
-      m.removeAttribute('aria-label');
-      document.getElementById('ob-sync-mark').appendChild(m);
-    }
     startOnboardingSync();   // the sync starts by itself: one click fewer
   }
 
@@ -1174,31 +1173,21 @@ export function _stopOnboardingPoll() {
   if (_onboardingPoll) { clearInterval(_onboardingPoll); _onboardingPoll = null; }
 }
 
-// Where the sync is, in words and a share of the bar: the libraries are
-// the first tenth, the play history (Plex names its total on the first
-// page) up to 90 %, writing the rest.
-function _syncStep(pr) {
-  const n = v => (v || 0).toLocaleString(loc());
-  if (pr.phase === 'library' && pr.total)
-    return {pct: 2 + Math.round(8 * pr.done / pr.total), label: t('setup.v2.sync_library', {name: pr.label, n: pr.done + 1, total: pr.total})};
-  if (pr.phase === 'history' && pr.total)
-    return {pct: 10 + Math.round(80 * Math.min(1, pr.done / pr.total)), label: t('setup.v2.sync_history', {done: n(pr.done), total: n(pr.total)})};
-  if (pr.phase === 'saving') return {pct: 93, label: t('setup.v2.sync_saving')};
-  return {pct: 2, label: t('setup.fetching')};
-}
-
 export async function startOnboardingSync() {
   const btn = document.getElementById('ob-sync-btn');
   const lbl = document.getElementById('ob-sync-label');
-  const bar = document.getElementById('ob-sync-bar');
   if (btn) { btn.hidden = true; btn.disabled = true; btn.textContent = t('setup.syncing'); }
+  if (lbl) lbl.hidden = true;
 
   // If a previous attempt was running, kill it before we start the new one.
   _stopOnboardingPoll();
+  // No Cancel: the first sync is what the app needs before anything else,
+  // and a half-read history would only be read again from the start.
+  const panel = progressPanel(document.getElementById('ob-sync-steps'), {stall: {task: 600}});
+  panel.push({step: 'task', state: 'run', status: t('setup.fetching')});
 
   try {
     await api('/api/history/sync?force=true','POST');
-    lbl.textContent = t('setup.fetching');
 
     // Sync should finish well within 30 minutes — past that, give up so we
     // don't keep hitting /api/history/status forever if onboarding is left
@@ -1209,41 +1198,46 @@ export async function startOnboardingSync() {
     // row, or the deadline, now say so and give the button back as Retry.
     let fails = 0;
     let polls = 0;
-    let readTotal = 0;
+    let seenLive = false;
     const giveUp = why => {
       _stopOnboardingPoll();
-      if (lbl) lbl.textContent = why;
+      panel.stop();
+      if (lbl) { lbl.hidden = false; lbl.textContent = why; }
       if (btn) { btn.hidden = false; btn.disabled = false; btn.textContent = t('common.retry'); }
     };
 
     _onboardingPoll = setInterval(async () => {
       // If onboarding moved on or the user navigated, stop hitting the API.
-      if (onboardingStep !== 'sync') { _stopOnboardingPoll(); return; }
+      if (onboardingStep !== 'sync') { _stopOnboardingPoll(); panel.stop(); return; }
       if (Date.now() > deadline) {
         giveUp(t('setup.sync_timeout'));
         return;
       }
       try {
-        // The bar ends with the sync itself. It used to wait for a taste
-        // profile, which needs hours of enrichment on a fresh install,
-        // which left the bar stuck at 60 %.
+        // The sync's Activity card says where it is (which library, the
+        // plays read of the server's total, the saving); the bar ends with
+        // the sync itself, not with a taste profile hours away.
         const s = await api('/api/history/sync-state');
         fails = 0;
         const entries = s.entries || 0;
         onboardingEntries = entries;
-        const pr = s.progress || {};
-        const step = _syncStep(pr);
-        lbl.textContent = step.label;
-        bar.style.width = `${step.pct}%`;
+        const card = s.card;
+        // The card of an earlier sync is no news: wait for this one's.
+        const live = card && (card.outcome === 'running' || card.outcome === 'queued');
+        if (live) seenLive = true;
+        if (card && seenLive) { localiseRun(card); panel.pushRun(card); }
         const count = document.getElementById('ob-sync-count');
-        // Saving: the plays read are all of Plex's total, not the rows written so far.
-        if (pr.phase === 'history') readTotal = pr.total || readTotal;
-        const shown = pr.phase === 'history' ? pr.done : pr.phase === 'saving' ? (readTotal || entries) : entries;
+        const shown = live && card.processed > 0 ? card.processed : entries;
         if (count) count.textContent = (shown || 0).toLocaleString(loc());
         polls += 1;
         if (!s.running && polls > 1) {
-          lbl.textContent = t('setup.entries_done', {x: entries.toLocaleString(loc())});
           _stopOnboardingPoll();
+          if (panel.failed != null) {            // the card says why, in red; Retry under it
+            if (btn) { btn.hidden = false; btn.disabled = false; btn.textContent = t('common.retry'); }
+            return;
+          }
+          panel.stop();
+          if (lbl) { lbl.hidden = false; lbl.textContent = t('setup.entries_done', {x: entries.toLocaleString(loc())}); }
           setTimeout(() => {
             renderOnboardingStep('done');
             onboardingStep = 'done';
@@ -1257,7 +1251,8 @@ export async function startOnboardingSync() {
     }, 3000);
   } catch(e) {
     _stopOnboardingPoll();
-    if (lbl) lbl.textContent = t('setup.error', {error: _errMsg(e)});
+    panel.stop();
+    if (lbl) { lbl.hidden = false; lbl.textContent = t('setup.error', {error: _errMsg(e)}); }
     if (btn) { btn.hidden = false; btn.disabled = false; btn.textContent = t('common.retry'); }
   }
 }

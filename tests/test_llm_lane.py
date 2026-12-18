@@ -240,8 +240,12 @@ def test_the_wiring():
     assert "# 1. CONTEXT PRE-LOADING" not in head, \
         "and before the context assembly — nothing is built for an answer that cannot come"
     branch = chat.split("_curator_ok, _curator_why = curator_available()")[1].split("# 1. CONTEXT")[0]
-    assert '_save_message(user.id, "user"' in branch and '_save_message(user.id, "assistant"' in branch, \
-        "the thread still reads as a normal exchange"
+    # The notice is no curator reply: nothing is saved in the curator's
+    # voice (it fed the next turn and memory extraction); the client puts
+    # the message back into the input instead.
+    assert "_save_message(" not in branch, "the notice saves nothing"
+    assert "'notice': True" in branch and "'state': 'fail'" in branch, \
+        "it goes out as a failed step the client shows as a notice"
 
     enr = "".join((_ROOT / f).read_text(encoding="utf-8") for f in (
         "src/routers/enrichment.py", "src/services/enrichment_pipeline.py"))

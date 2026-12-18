@@ -247,7 +247,7 @@ try:
     got = cards()
     check("the fetch was under way", bool(hanging), hanging)
     check("the run card ends as cancelled",
-          any(c[0] == "skipped" and c[1] == "Cancelled" for c in got), got)
+          any(c[0] == "skipped" and c[1] == "Cancelled by user" for c in got), got)
     check("the lock is released and the run is not interrupted",
           app_state.get_state("enrichment_running") == "0"
           and app_state.get_state("enrichment_interrupted") == "0")

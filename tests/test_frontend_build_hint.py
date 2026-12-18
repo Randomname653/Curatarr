@@ -165,7 +165,7 @@ function _ticketFailed() {}
 function sessionEnded() {}
 globalThis.fetch = async () => ({status: 200, ok: true, headers: {get: k => k === 'x-curatarr-build' ? 'after-restart' : null},
   json: async () => ({ticket: 'x'}), text: async () => ''});
-globalThis.EventSource = function () { return {close() {}}; };
+globalThis.EventSource = function () { return {close() {}, addEventListener() {}}; };
 const document = {getElementById: () => null};
 %s
 (async () => { await _openTaskStream(); console.log(JSON.stringify({noted})); })();

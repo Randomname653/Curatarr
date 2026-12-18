@@ -93,7 +93,7 @@ async def _run_backfill_bg(source: str, token: object) -> None:
                                      titles=num(res["visited"])))
     except Exception as e:
         logger.error("[backfill] %s failed: %s", source, e)
-        task_monitor.done(task, f"{label} failed: {e}")
+        task_monitor.done(task, spec("task.backfill.failed", source=label, error=str(e)))
     finally:
         # Only the owner clears the flag — a stopped worker finishing after a
         # restart must not unregister its successor.
