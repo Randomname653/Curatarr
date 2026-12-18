@@ -30,8 +30,7 @@ from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.services.episodic_memory import retrieve_memories, format_memories_for_context
 from src.database.models import (
-    TasteVectorEntry, User,
-    EncryptedTasteVector, ProtectedMedia
+    TasteVectorEntry, EncryptedTasteVector, ProtectedMedia
 )
 from src.services.http_client import tls_context
 from src.services.i18n import num, spec, joined, word, category as cat_label

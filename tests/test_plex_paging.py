@@ -6,7 +6,6 @@ Curatarr the same way (API audit, section D).
 from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
-import json
 
 import httpx
 

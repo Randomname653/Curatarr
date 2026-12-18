@@ -24,8 +24,6 @@ _TMP = Path(tempfile.mkdtemp())
 
 import httpx  # noqa: E402
 
-import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base  # noqa: E402
 app_db()
 
 from fastapi import BackgroundTasks, HTTPException  # noqa: E402

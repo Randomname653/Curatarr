@@ -25,7 +25,6 @@ older than the row it is about to replace.
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
-import json
 import shutil
 import tempfile
 from pathlib import Path

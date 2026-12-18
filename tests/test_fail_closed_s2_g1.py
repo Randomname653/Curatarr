@@ -217,7 +217,6 @@ check("the run banner shows a degraded run", "run.degraded" in run_fn
 
 # ── 5. deletion run: a corrupt taste profile degrades LOUDLY ────────────────
 print("taste profile")
-import numpy as np  # noqa: E402
 import src.services.episodic_memory as epm  # noqa: E402
 import src.services.llm_priority as llp  # noqa: E402
 import src.services.size_norms as sn  # noqa: E402

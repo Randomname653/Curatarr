@@ -161,7 +161,6 @@ check("every settle gate goes through _settle_waits",
 # ── 4. the lyrics index is vacuumed too ─────────────────────────────────────
 from src.config import settings  # noqa: E402
 from src.services.lyrics import LYRICS_DB_PATH  # noqa: E402
-import src.services.app_state as app_state  # noqa: E402
 
 tmp = tempfile.mkdtemp(prefix="curatarr_ret_")
 cache_file = os.path.join(tmp, "enrichment.db")

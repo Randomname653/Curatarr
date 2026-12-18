@@ -17,9 +17,7 @@ temp metadata cache; plex.tv and the arrs are stubbed.
 """
 from _harness import check  # noqa: I001 - first: temp stores
 
-import asyncio
 import json
-import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path

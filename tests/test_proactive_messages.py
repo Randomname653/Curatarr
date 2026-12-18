@@ -4,7 +4,7 @@ httpx, the config and the models for MagicMocks, under which an import-time
 or schema problem in proactive_messages could never surface."""
 import _harness  # noqa: F401  (first: temp stores, never the live data/)
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from src.services.proactive_messages import detect_night_owl, detect_series_completion
 
 def test_detect_night_owl_happy_path():

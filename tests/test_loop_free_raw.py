@@ -23,7 +23,6 @@ Each check fails on the code before this change.
 from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
-import json
 import sqlite3
 import sys
 import tempfile
@@ -38,7 +37,6 @@ settings.ENRICHMENT_CACHE = _TMP / "enrichment.db"
 
 import src.database.connection as conn_mod  # noqa: E402
 from src.database import loop_guard  # noqa: E402
-from src.database.models import Base  # noqa: E402
 
 app_db()
 

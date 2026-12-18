@@ -14,7 +14,6 @@ import src.routers.library as lib
 import src.routers.recommendations as recs
 import src.services.deletion_actions as da
 import src.services.deletion_stance as ds
-import src.services.app_state as app_state
 import src.services.music_catalog_sync as mcs
 import src.services.soulsync_client as sc
 
@@ -138,8 +137,6 @@ from sqlalchemy.orm import sessionmaker
 
 from src.database.models import Base, DeletionProposal
 
-from contextlib import contextmanager
-from sqlalchemy.pool import StaticPool
 
 # StaticPool + recs' sessions on it: the delete path opens its own sessions
 # on the DB worker threads

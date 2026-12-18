@@ -10,7 +10,6 @@ server refuses to start. docs/NAS_MOVE.md walks the move.
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]

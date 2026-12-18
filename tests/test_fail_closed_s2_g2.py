@@ -26,8 +26,6 @@ import logging
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base  # noqa: E402
 from src.services import app_state  # noqa: E402
 from src.config import settings  # noqa: E402
 
@@ -72,13 +70,14 @@ h = _grab("src.services.omdb_client")
 app_state.get_state = _broken
 # A host booted 30 s ago: monotonic() counts from boot, and a "last warned at
 # 0.0" swallowed the first warning there (a fresh CI runner).
-_real_mono = me.time.monotonic
-me.time.monotonic = lambda: 30.0
+import time  # noqa: E402 - the quota code reads time.monotonic
+_real_mono = time.monotonic
+time.monotonic = lambda: 30.0
 try:
     left = me.omdb_quota_left()
 finally:
     app_state.get_state = _real_get
-    me.time.monotonic = _real_mono
+    time.monotonic = _real_mono
 check("an unreadable call count leaves no budget (was: the full 1000)", left <= 0)
 check("...and says so at WARNING, also right after the host booted", h.warned("unreadable"))
 

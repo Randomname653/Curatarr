@@ -10,7 +10,6 @@ Runs against a throwaway metadata cache in a temp dir.
 
     python tests/test_display_tags.py
 """
-import os
 import sys
 import tempfile
 from collections import Counter

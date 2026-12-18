@@ -18,7 +18,6 @@
 from _harness import app_db, check  # noqa: I001 - first: temp stores
 from _i18n_js import dictionary, i18n_js
 
-import asyncio
 import html
 import json
 import re

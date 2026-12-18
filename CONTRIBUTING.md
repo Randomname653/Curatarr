@@ -163,6 +163,10 @@ is the line. The workflow reads it once, so fix it before merging.
 
 ## Style
 
+- `ruff check .` must pass (CI runs it before the battery). The rule set
+  in `ruff.toml` is small on purpose: undefined names, unused imports and
+  variables. An import that is there for a side effect or a test says so:
+  `# noqa: F401 - <why>`.
 - Comments explain **why** (limits, traps, history), not what the next line
   does. Match how much is commented around your change.
 - Knowledge about the UI and the app lives in blocks in

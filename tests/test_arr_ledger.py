@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
-import src.services.app_state as app_state  # noqa: E402
 import src.services.arr_ledger as al  # noqa: E402
 import src.services.library_ledger as ll  # noqa: E402
 from src.database.models import Base, LibraryEvent, LibraryItem  # noqa: E402

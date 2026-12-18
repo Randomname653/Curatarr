@@ -21,7 +21,6 @@ import sqlite3
 import tempfile
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 _TMP = Path(tempfile.mkdtemp())
@@ -31,7 +30,6 @@ settings.ENRICHMENT_CACHE = _TMP / "enrichment.db"
 settings.CHROMADB_PATH = _TMP / "chromadb"
 
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base  # noqa: E402
 
 app_db()
 

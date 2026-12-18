@@ -24,7 +24,10 @@ import math
 import re
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    import numpy as np
 
 
 from src.config import settings

@@ -40,7 +40,8 @@ from src.config import settings
 from src.services.plex_sync import get_user_taste_context
 from src.services.enrichment_state import log_topup_failure
 from src.services.chat_entity import (
-    _extract_entity_llm, _library_title_index, _match_library_title,
+    _extract_entity_llm,  # noqa: F401 - the hwbench freeze calls it through the router
+    _library_title_index, _match_library_title,
     _norm_for_match,  # noqa: F401 - episodic_memory imports it from here
 )
 from src.services.chat_title_detect import (

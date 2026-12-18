@@ -20,9 +20,7 @@ from src.services import enrichment_state as es
 
 
 def _mem_session():
-    from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from sqlalchemy.pool import StaticPool
     from src.database.models import Base
     engine = memory_engine()
     Base.metadata.create_all(engine)
@@ -194,9 +192,7 @@ def test_record_finding_twice_in_one_session_does_not_duplicate():
     the same (key, kind) in one session used to insert twice — the audit's
     IntegrityError. The second call must see
     the unflushed row and refresh it."""
-    from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from sqlalchemy.pool import StaticPool
     from src.database.models import Base, EnrichmentFinding
     engine = memory_engine()
     Base.metadata.create_all(engine)

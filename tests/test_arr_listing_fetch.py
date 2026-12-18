@@ -288,7 +288,7 @@ for status in (500, 404):
     finally:
         recs.logger.removeHandler(log)
     check(f"history HTTP {status} is unknown (None)", got is None)
-    check(f"... logged with the status", log.warned(f"sonarr history → HTTP {status}"))
+    check("... logged with the status", log.warned(f"sonarr history → HTTP {status}"))
 MODE["status"] = 200
 _point(f"http://127.0.0.1:{_closed_port()}")
 log = _Capture()

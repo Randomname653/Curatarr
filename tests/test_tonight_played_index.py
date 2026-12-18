@@ -6,7 +6,7 @@ from _harness import app_db, check
 conn = app_db()
 from datetime import datetime, timedelta  # noqa: E402
 
-from sqlalchemy import func, text  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 
 from src.database.models import CachedRecommendation as R, User, WatchHistoryEntry as W  # noqa: E402
 

@@ -233,7 +233,6 @@ check("no drift: half present (strict)", not vr.is_drift(1000, 500))
 check("no drift: tiny library", not vr.is_drift(10, 10))
 
 # ── 6. boot check clears the stamp only on drift ─────────────────────────────
-import src.services.app_state as app_state  # noqa: E402
 
 from _checks import real_state  # noqa: E402
 state = real_state()                    # the real app_state table, not a dict

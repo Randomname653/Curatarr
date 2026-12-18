@@ -8,11 +8,9 @@ from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
 import pathlib
-import types
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-import src.services.app_state as app_state  # noqa: E402
 import src.services.media_enricher as me  # noqa: E402
 from src.config import settings  # noqa: E402
 

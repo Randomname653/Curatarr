@@ -24,7 +24,6 @@ def test_the_row_converter_takes_both_shapes():
     """PR #102 rewrote _to_dicts to unpack column tuples but converted only
     one of its two callers — the series-progress path still queries whole
     ORM rows and would have raised on every run."""
-    import types
     from unittest.mock import MagicMock
     for name in ("httpx", "sqlalchemy", "sqlalchemy.orm", "src.database.connection",
                  "src.database.models", "src.config"):

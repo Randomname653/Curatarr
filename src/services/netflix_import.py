@@ -28,7 +28,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Optional
 
-from src.services.i18n import num, spec, error_of
+from src.services.i18n import spec, error_of
 from src.paths import ROOT
 
 logger = logging.getLogger(__name__)

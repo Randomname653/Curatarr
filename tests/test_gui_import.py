@@ -167,7 +167,7 @@ for f in SETUP_FIELDS:
           f["id"] in model_fields)
     if f["id"].endswith(("_url", "_api_key", "_model")) or f["id"] in (
             "tmdb_api_key", "plex_token"):
-        check(f"...and the frontend has an input for it",
+        check("...and the frontend has an input for it",
               f["id"] in _f or f["id"].replace("_api_key", "-key") in _f
               or f["id"].replace("_", "-") in _f
               or f"s-{f['id'].split('_')[0]}" in _f)

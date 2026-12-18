@@ -28,7 +28,6 @@ except Exception:
     pass
 
 from src.services.setup_wizard import build_ollama_models
-from src.config import settings
 
 
 async def main(host: str = "main"):
@@ -63,20 +62,20 @@ async def main(host: str = "main"):
     if results.get("curator"):
         print("✅  curatarr-curator    ready")
     else:
-        print(f"❌  curatarr-curator    failed")
+        print("❌  curatarr-curator    failed")
         print(f"    Is '{curator_base}' available on Ollama Hub?")
 
     if results.get("summarizer"):
         print("✅  curatarr-summarizer ready")
     else:
-        print(f"❌  curatarr-summarizer failed")
+        print("❌  curatarr-summarizer failed")
         print(f"    Is '{summarizer_base}' available on Ollama Hub?")
 
     if pitcher_base:
         if results.get("pitcher"):
             print("✅  curatarr-pitcher    ready")
         else:
-            print(f"❌  curatarr-pitcher    failed")
+            print("❌  curatarr-pitcher    failed")
             print(f"    Is '{pitcher_base}' available on Ollama Hub?")
 
     if plan["embedding"]:
@@ -85,7 +84,7 @@ async def main(host: str = "main"):
         else:
             print(f"❌  {plan['embedding']}  (embeddings) failed")
             print(f"    Could not pull '{plan['embedding']}' — without it, enrichment")
-            print(f"    produces text but no vectors (every item stays vector_ready=0).")
+            print("    produces text but no vectors (every item stays vector_ready=0).")
 
     if all(results.values()):
         print("\n🎬  All models ready — restart Curatarr.\n")

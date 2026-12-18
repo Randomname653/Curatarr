@@ -16,7 +16,6 @@ call sites.
 from _harness import check  # noqa: I001 - first: temp stores
 
 import os
-import signal
 import socket
 import sqlite3
 import subprocess

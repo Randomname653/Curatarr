@@ -9,7 +9,6 @@ from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
 import json
-from datetime import datetime
 
 import httpx
 

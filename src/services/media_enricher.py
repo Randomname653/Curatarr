@@ -17,14 +17,13 @@ import asyncio
 import json
 import logging
 import re
-import time
 from datetime import datetime
 from typing import Optional
 
 import httpx
 
 from src.services.i18n import category as cat_name, spec
-from src.services.i18n import num, spec
+from src.services.i18n import num
 from src.config import settings
 from src.services.pc_guard import ollama_client
 from src.cache.metadata_cache import MetadataCache, write_fields

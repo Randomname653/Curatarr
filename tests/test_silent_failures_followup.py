@@ -22,14 +22,12 @@ import asyncio
 import inspect
 import json
 import logging
-import os
 import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

@@ -21,7 +21,6 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
 
 from _harness import wait_until  # noqa: E402  (first: temp stores, not the live data/)
-import src.services.app_state as app_state  # noqa: E402
 import src.services.data_custodian as dc  # noqa: E402
 import src.services.plex_sync as ps  # noqa: E402
 import src.services.scheduler as sched  # noqa: E402

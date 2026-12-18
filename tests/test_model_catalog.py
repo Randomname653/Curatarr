@@ -38,7 +38,7 @@ for e in CURATOR_MODELS:
     row = rows.get(e["model"])
     check(f"verified curator {e['model']} has a bench row", row is not None)
     if row:
-        check(f"...and the bench did not disqualify it",
+        check("...and the bench did not disqualify it",
               "DISQUALIFIED" not in (row.get("verdict_role") or ""))
 
 for name in DISQUALIFIED:
@@ -47,7 +47,7 @@ for name in DISQUALIFIED:
           row is not None and "DISQUALIFIED" in (row.get("verdict_role") or "")
           or row is not None and "RED" in (row.get("stress_gate") or "")
           or row is None)
-    check(f"...and never appears as a catalog recommendation",
+    check("...and never appears as a catalog recommendation",
           name not in [e["model"] for e in
                        CURATOR_MODELS + SUMMARIZER_MODELS + EMBEDDING_MODELS])
 
@@ -55,7 +55,7 @@ for e in PITCHER_MODELS:
     if e.get("verified"):
         row = rows.get(e["model"])
         check(f"verified pitcher {e['model']} has a bench row", row is not None)
-        check(f"...and the bench called it a pipeline-split candidate",
+        check("...and the bench called it a pipeline-split candidate",
               row is not None and "pipeline" in (row.get("verdict_role") or "").lower())
 check("recommendation carries the pitcher role",
       "pitcher" in recommend_models(24.0) and recommend_models(24.0)["pitcher"][0]["fits"] is True)

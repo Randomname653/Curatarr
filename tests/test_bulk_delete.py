@@ -15,7 +15,6 @@ from contextlib import contextmanager
 from tests.frontend_files import everything as _frontend_everything  # index.html + js/app.js
 
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import src.routers.recommendations as recs
 import src.services.deletion_actions as da

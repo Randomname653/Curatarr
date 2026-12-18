@@ -40,7 +40,6 @@ from datetime import datetime  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base  # noqa: E402
 app_db()
 
 from media_server_fixtures import JellyfinWriteServer, plex_transport  # noqa: E402

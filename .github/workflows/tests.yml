@@ -43,6 +43,11 @@ jobs:
         run: pip install --require-hashes -r lock/requirements.txt
       - name: Compile check
         run: python -m compileall -q src tests
+      - name: Lint
+        # ruff.toml holds the rule set; the version is hash-pinned like the app's.
+        run: |
+          pip install --require-hashes -r lock/requirements-ruff.txt
+          ruff check --output-format=github .
       - name: Test battery
         run: python tests/run_all.py
       - name: Status on main's commit - result

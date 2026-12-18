@@ -17,7 +17,6 @@ from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
 import json
-from pathlib import Path
 
 
 import httpx

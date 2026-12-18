@@ -30,7 +30,7 @@ _DB = (TMP / "curatarr.db").resolve()     # the harness's database file
 from sqlalchemy.exc import IntegrityError  # noqa: E402
 
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base, LibraryConfig, User, WatchHistoryEntry  # noqa: E402
+from src.database.models import LibraryConfig, WatchHistoryEntry  # noqa: E402
 
 app_db()
 

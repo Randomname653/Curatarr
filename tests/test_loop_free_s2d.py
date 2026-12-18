@@ -38,7 +38,7 @@ if not settings.effective_jwt_secret:
     settings.JWT_SECRET = SecretStr("test-only-secret-never-shipped-32-bytes-min-per-rfc7518")
 
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base, DeletionProposal, User  # noqa: E402
+from src.database.models import DeletionProposal, User  # noqa: E402
 from src.services import app_state  # noqa: E402
 
 app_db()

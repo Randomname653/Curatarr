@@ -21,10 +21,7 @@ External services (arrs, Ollama, SoulSync, Chroma) are stubbed.
 """
 from _harness import check  # noqa: I001 - first: temp stores
 
-import asyncio
 import json
-import os
-import sys
 import tempfile
 import types
 from pathlib import Path

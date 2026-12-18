@@ -84,7 +84,7 @@ def test_the_music_page_rows_come_from_the_index_in_lidarrs_shape():
 
 def test_reenrich_on_a_plex_artist_drops_the_right_cache_keys_and_queues():
     from src.services import library_reenrich as lr
-    from src.cache.metadata_cache import MetadataCache, _CACHE_VERSION
+    from src.cache.metadata_cache import MetadataCache
 
     def run():
         _seed(_use_db("reenrich"))

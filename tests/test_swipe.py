@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parents[1]
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 import src.database.connection as conn  # noqa: E402
-import src.services.app_state as app_state  # noqa: E402
 import src.services.swipe as sw  # noqa: E402
 import src.vector_store.chromadb_wrapper as cw  # noqa: E402
 from src.database.models import (  # noqa: E402

@@ -115,7 +115,6 @@ def _ruby_diamond(img, target=_DIAMOND):
 
 def _grey(img):
     """The mark in grey, its alpha kept: the node is paused."""
-    from PIL import Image
     alpha = img.getchannel("A")
     grey = img.convert("L").convert("RGBA")
     grey.putalpha(alpha)

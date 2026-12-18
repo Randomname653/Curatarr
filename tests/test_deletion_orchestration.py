@@ -21,7 +21,6 @@ conn = app_db()
 from src.database.models import (  # noqa: E402
     CuratorResolutionLog, DeletionProposal, ProtectedMedia, User,
 )
-import src.routers.recommendations as recs  # noqa: E402
 import src.services.deletion_actions as mod  # noqa: E402
 import src.services.deletion_returns as dr  # noqa: E402
 import src.services.deletion_stance as ds  # noqa: E402

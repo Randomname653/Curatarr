@@ -24,7 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base, User, WatchHistoryEntry  # noqa: E402
+from src.database.models import User, WatchHistoryEntry  # noqa: E402
 
 app_db()
 

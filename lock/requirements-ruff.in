@@ -1,0 +1,4 @@
+# Input for lock/requirements-ruff.txt (python -m src.deps_lock --compile):
+# the lint step in the tests workflow installs the compiled, hash-pinned
+# file with --require-hashes. Bump the version here, then --compile.
+ruff==0.17.8

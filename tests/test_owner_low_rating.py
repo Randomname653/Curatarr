@@ -19,7 +19,6 @@ import json
 import sys
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
 from sqlalchemy.orm import sessionmaker
 

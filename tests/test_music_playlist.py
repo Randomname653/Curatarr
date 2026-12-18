@@ -13,10 +13,8 @@ from pathlib import Path
 
 
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import src.database.connection as dbc
-import src.services.app_state as app_state
 import src.services.plex_playlists as pp
 import src.services.recommendations_engine as eng
 import src.services.soulsync_client as ss

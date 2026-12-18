@@ -14,7 +14,6 @@ from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
 import httpx
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
