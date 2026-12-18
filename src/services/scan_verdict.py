@@ -87,7 +87,7 @@ _MC = re.compile(r"\bMETACRITIC:?\s*(\d{1,3})\b", re.I)
 # The facts' own acclaim lines: read by code, so a score the signals call
 # skipped still counts.
 _ACCLAIM_LINE = re.compile(r"^\s*(?:Critics|Notable):.*$", re.I | re.M)
-# Where strong acclaim may stand: the critic and award lines and the
+# Where strong acclaim may stand: the critics' and award lines and the
 # documented significance. A plot, a bio or a director note that says
 # someone "won" something is no award for this title.
 _STRONG_SOURCE = re.compile(r"^\s*(?:Critics|Notable|Significance|On record):.*$", re.I | re.M)
