@@ -74,6 +74,9 @@ How new tests look:
 - Call the code instead of grepping its source.
   `tests/test_source_grep_ratchet.py` only lets the number of source-text
   checks go down.
+- No function over 300 lines. `tests/test_function_length_ratchet.py`
+  lists the ones that still are; they may only shrink. Cut a long one into
+  named steps, with a characterisation test first.
 - In-memory databases come from `_checks.memory_engine()` (foreign keys on,
   loop guard installed), never a bare `create_engine("sqlite://")`.
 - Wait for a condition with `wait_until`, not a guessed sleep.
