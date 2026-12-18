@@ -3159,7 +3159,7 @@
  "task.taste.vector": "Geschmacksvektor: {cat}",
  "task.taste.vector_embedding": "Geschmacksvektor: {cat} — Embeddings",
  "task.taste.no_entries": "Keine Einträge in dieser Kategorie",
- "task.taste.stats_done": "Statistik fertig — bette {count} angereicherte Einträge ein ({fresh} brauchen frische Vektoren)",
+ "task.taste.stats_done": "Baue den Geschmack aus {count} angereicherten Titeln",
  "task.taste.embedded": "Embeddings fertig: {done}/{total} Vektoren",
  "task.taste.cancelled": "Abgebrochen",
  "task.taste.done": {
@@ -4957,6 +4957,7 @@
  "task.speed.verdict": "Test-Urteil {n} von {total}",
  "task.speed.waiting": "Warte, bis der Curator frei ist",
  "task.taste.chunk": "Paket {k}: +{n} Vektoren",
+ "task.taste.sources": "{index} aus dem Bibliotheksindex, {cache} aus dem Cache, {fresh} neu eingebettet",
  "task.taste.vector_done": "Fertig: {vectors} Titelvektoren aus {plays} Wiedergaben",
  "task.tech.section": {
   "one": "{section}: {n} Datei",

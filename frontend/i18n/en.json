@@ -3159,7 +3159,7 @@
  "task.taste.vector": "Taste vector: {cat}",
  "task.taste.vector_embedding": "Taste vector: {cat} — embedding",
  "task.taste.no_entries": "No entries for this category",
- "task.taste.stats_done": "Stats done — embedding {count} enriched items ({fresh} need fresh vectors)",
+ "task.taste.stats_done": "Building the taste from {count} enriched titles",
  "task.taste.embedded": "Embeddings complete: {done}/{total} vectors",
  "task.taste.cancelled": "Cancelled",
  "task.taste.done": {
@@ -4957,6 +4957,7 @@
  "task.speed.verdict": "Test verdict {n} of {total}",
  "task.speed.waiting": "Waiting until the curator is free",
  "task.taste.chunk": "Batch {k}: +{n} vectors",
+ "task.taste.sources": "{index} from the library index, {cache} from the cache, {fresh} embedded now",
  "task.taste.vector_done": "Done: {vectors} title vectors from {plays} plays",
  "task.tech.section": {
   "one": "{section}: {n} file",
