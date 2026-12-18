@@ -202,6 +202,9 @@ Condensed release history, newest first.
   and can be cancelled (#133).
 - Fixed: the taste rebuild no longer claims nearly every title needs a fresh embedding; it says
   where each vector came from (#134).
+- Fixed: a chat reply can be stopped while it is being written, and the Radarr/Sonarr connection
+  test shows the same wait panel as the other tests; the time left on Activity no longer flickers
+  (#135).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
