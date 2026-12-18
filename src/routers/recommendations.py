@@ -6,7 +6,6 @@ All endpoints are category-aware and use the LLM for pitches.
 
 import asyncio
 import logging
-import re
 from datetime import datetime
 from typing import Annotated, Optional
 
@@ -19,7 +18,6 @@ from src.database import get_db
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.database.models import (
-    ConversationMessage,
     CuratorResolutionLog,
     DeletionProposal,
     User,
@@ -28,12 +26,12 @@ from src.routers.auth import get_current_user, require_admin
 from src.config import settings
 from src.services.arr_client import ArrHTTPError, LidarrClient, RadarrClient, SonarrClient
 from src.services.debate_outcome import safe_fields_for
-from src.services import deletion_actions
+from src.services import deletion_actions, deletion_stance
 from src.services.deletion_actions import (  # noqa: F401 - the approve / bulk / reject routes; tests call them here
     _OPEN_STATUSES, _Proposal, _blocked, _commit_outcome, _delete_one_and_log,
     _execute_arr_delete, _lidarr_freshness_guard, _load_proposal, _on_row,
     _plex_delete_artist, _require_media_id, _run_bulk_delete_bg, _save_changes,
-    _transition_if_open,
+    _service_configured, _transition_if_open,
 )
 from src.services.deletion_candidates import (  # noqa: F401 - routes, scheduler and tests resolve them here
     _enrich_proposal, _fetch_arr_candidates, _fetch_arr_unwatched, _plex_music_candidates,
@@ -1170,99 +1168,6 @@ async def update_comment(
 
     return {"ok": True, "is_kept": is_kept}
 
-_VERDICT_LINE = re.compile(
-    r"VERDICT\W{0,6}(?:IS\s+)?[*_\s]*(OWNER\s+CALL|CONFIRM(?:ED)?\s+DELET\w*|"
-    r"REVERSE\w*|KEEP|DELETE)", re.I)
-
-
-def stance_polarity(content: str) -> Optional[str]:
-    """The curator's last verdict in a reply, as resolution polarity.
-
-    The LAST verdict line counts: a reply that walks through "the first
-    verdict was DELETE" and lands on KEEP flipped. OWNER CALL is no stance
-    either way. Without a verdict line, the old tokens decide, REVERSED
-    over CONFIRMED (a flip mentioned at all is the signal that matters)."""
-    hits = _VERDICT_LINE.findall(content or "")
-    if hits:
-        v = re.sub(r"\s+", " ", hits[-1].upper())
-        if v == "OWNER CALL":
-            return None
-        return "REVERSED" if v.startswith(("KEEP", "REVERSE")) else "CONFIRMED"
-    upper = (content or "").upper()
-    if "REVERSED" in upper:
-        return "REVERSED"
-    if "CONFIRMED" in upper or "CONFIRM DELETION" in upper:
-        return "CONFIRMED"
-    return None
-
-
-def _latest_curator_stance_for_proposal(
-    db: Session,
-    user_id: int,
-    proposal_id: int,
-    fallback_pitch: Optional[str],
-) -> tuple[Optional[str], Optional[str]]:
-    """Return ``(stance_text, polarity)`` for a deletion-proposal resolution.
-
-    Pass 81e: the proposal's static ``reason`` field is the pitch at
-    proposal-time. After a Level-2 reevaluation (or even a plain Discuss
-    thread where the curator updated its position), the LATEST assistant
-    message in the ``deletion_proposal:{id}`` thread is the curator's
-    actual final stance — not the stale pitch. We capture that here so
-    ``CuratorResolutionLog.curator_stance`` reflects what the curator
-    really said at decision time.
-
-    ``polarity`` comes from the closing ``VERDICT:`` line the Level-2 scan
-    asks for (KEEP -> "REVERSED", DELETE -> "CONFIRMED", OWNER CALL ->
-    None); threads from before that line read the old tokens:
-
-      "REVERSED"  — curator flipped to keep. If the user still DELETES,
-                    that's an override (user overrode the curator's
-                    reversal). If the user KEEPS, that's consensus.
-      "CONFIRMED" — curator held the original delete line. Delete →
-                    consensus. Keep → override.
-      None        — no Level-2 verdict markers found, or no chat history
-                    at all. Caller falls back to the existing default
-                    (deletion = consensus, keep = override).
-
-    Stance text is capped at 500 chars to match the CuratorResolutionLog
-    column convention.
-    """
-    msg = (
-        db.query(ConversationMessage)
-        .filter(
-            ConversationMessage.user_id == user_id,
-            ConversationMessage.thread_id == f"deletion_proposal:{proposal_id}",
-            ConversationMessage.role == "assistant",
-        )
-        .order_by(ConversationMessage.id.desc())
-        .first()
-    )
-
-    if msg and (msg.content or "").strip():
-        content = msg.content.strip()
-        return content[:500], stance_polarity(content)
-
-    # No chat history — fall back to the original pitch. Polarity stays None
-    # because no verdict-token reasoning happened.
-    return (fallback_pitch.strip()[:500] if fallback_pitch else None), None
-
-
-def _service_configured(service: str) -> bool:
-    """Whether the service a proposal was made for is set up at all. A
-    proposal from a service switched off since (e.g. Lidarr) can never
-    be carried out; _probe_arr called it "unreachable" and parked it in limbo
-    for good."""
-    if service == "plex":
-        return bool(settings.effective_plex_url and settings.effective_plex_token)
-    if service == "jellyfin":
-        return bool(settings.JELLYFIN_URL and settings.JELLYFIN_API_KEY)
-    url, key = {"radarr": (settings.RADARR_URL, settings.RADARR_API_KEY),
-                "sonarr": (settings.SONARR_URL, settings.SONARR_API_KEY),
-                "lidarr": (settings.LIDARR_URL, settings.LIDARR_API_KEY)}.get(service, (None, None))
-    return bool(url and key)
-
-
 def _switched_off_message(service: str) -> str:
     name = (service or "?").capitalize()
     if service == "lidarr":
@@ -1622,7 +1527,7 @@ def reject_deletion(
         _protect_from_proposal(db, user.id, p)
 
     try:
-        stance, polarity = _latest_curator_stance_for_proposal(
+        stance, polarity = deletion_stance._latest_curator_stance_for_proposal(
             db, user.id, p.id, fallback_pitch=p.reason,
         )
         if polarity == "REVERSED":

@@ -52,7 +52,8 @@ def _db():
 
 
 def _with_settings(fn, db=None):
-    """fn under the test settings; with db, recs' own sessions open on its engine."""
+    """fn under the test settings (the router's and deletion_actions'); with db,
+    their own sessions open on its engine."""
     from contextlib import contextmanager
     make = sessionmaker(bind=db.get_bind()) if db is not None else None
 
@@ -64,14 +65,14 @@ def _with_settings(fn, db=None):
             s.commit()
         finally:
             s.close()
-    real = (recs.settings, recs.get_db_session, da.get_db_session)
-    recs.settings = _LIVE
+    real = (recs.settings, da.settings, recs.get_db_session, da.get_db_session)
+    recs.settings = da.settings = _LIVE
     if make is not None:
         recs.get_db_session = da.get_db_session = session
     try:
         return fn()
     finally:
-        recs.settings, recs.get_db_session, da.get_db_session = real
+        recs.settings, da.settings, recs.get_db_session, da.get_db_session = real
 
 
 def test_which_services_are_set_up():

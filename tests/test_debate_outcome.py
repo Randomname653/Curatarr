@@ -24,6 +24,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 import src.routers.recommendations as recs  # noqa: E402
 import src.services.debate_outcome as do  # noqa: E402
 import src.services.deletion_actions as da  # noqa: E402
+import src.services.deletion_stance as ds  # noqa: E402
 import src.services.episodic_memory as em  # noqa: E402
 import src.services.protection_intent as pi  # noqa: E402
 from src.database.models import (Base, ConversationMessage, CuratorResolutionLog,  # noqa: E402
@@ -56,7 +57,7 @@ em.get_db_session = fake_db_session
 pi.get_db_session = fake_db_session
 do.get_db_session = fake_db_session
 stance = {"polarity": "CONFIRMED"}
-recs._latest_curator_stance_for_proposal = (
+ds._latest_curator_stance_for_proposal = (
     lambda db, uid, pid, fallback_pitch=None: (fallback_pitch or "s", stance["polarity"]))
 
 

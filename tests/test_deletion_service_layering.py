@@ -1,0 +1,95 @@
+"""The deletion services run without the recommendations router.
+
+The router imports the deletion services; a service that imports the
+router back only works once the router happens to be loaded. Here the
+router cannot be imported at all, and the stance read and the bulk-delete
+runner still do their work. No ``src/services/deletion_*.py`` module may
+add an import from ``src.routers``, also inside a function.
+
+    python tests/test_deletion_service_layering.py
+"""
+from _harness import app_db, check  # noqa: I001 - first: temp stores
+
+import ast
+import asyncio
+import sys
+from pathlib import Path
+
+sys.modules["src.routers.recommendations"] = None   # any import of it raises ImportError
+
+conn = app_db()
+
+import src.services.deletion_actions as da  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
+from _checks import with_users  # noqa: E402
+from src.config import settings  # noqa: E402
+from src.database.models import ConversationMessage, DeletionProposal  # noqa: E402
+from src.services.task_monitor import task_monitor  # noqa: E402
+
+with_users(conn.engine, 1)
+
+with conn.get_db_session() as db:
+    db.add(ConversationMessage(user_id=1, role="assistant", thread_id="deletion_proposal:7",
+                               content="Weighed it again.\n\nVERDICT: KEEP"))
+    db.add(DeletionProposal(id=8, user_id=1, title="Bulk Gone", service="radarr", media_id=8,
+                            reason="pitch", confidence=0.8, storage_mb=100,
+                            status="pending", category="movie"))
+    db.commit()
+
+# ── stance read ──────────────────────────────────────────────────────────────
+stance, polarity = da._curator_stance(1, 7, fallback_pitch="the pitch")
+check("stance: the latest curator reply and its verdict, router not importable",
+      stance.endswith("VERDICT: KEEP") and polarity == "REVERSED")
+check("stance: no thread -> the pitch, no polarity",
+      da._curator_stance(1, 99, fallback_pitch="  the pitch ") == ("the pitch", None))
+
+# ── bulk runner ──────────────────────────────────────────────────────────────
+probed, sent = [], []
+
+
+async def fake_probe(service):
+    probed.append(service)
+    return True
+
+
+async def fake_execute(p):
+    sent.append(p.title)
+    return True
+
+
+dc._probe_arr = fake_probe
+da._execute_arr_delete = fake_execute
+settings.RADARR_URL, settings.RADARR_API_KEY = "http://radarr.test", "test-key"
+task = task_monitor.create(name="Bulk delete (layering)", category="curation", total=1)
+asyncio.run(da._run_bulk_delete_bg(task, 1, [8], ""))
+with conn.get_db_session() as db:
+    status = db.get(DeletionProposal, 8).status
+check(f"bulk runner: one probe per arr through deletion_candidates ({probed})",
+      probed == ["radarr"])
+check(f"bulk runner: the item is deleted ({sent}, {status})",
+      sent == ["Bulk Gone"] and status == "deleted")
+check("bulk runner: the one-run guard is released", da._bulk_delete_running is False)
+
+# ── no router import in any deletion service ─────────────────────────────────
+# Two older back-imports are known and pinned by name, so no new one joins
+# them: the queued analysis replays the route itself, and the returns check
+# reads the library listing the library router caches.
+KNOWN = {"deletion_queue.py": {"src.routers.recommendations": ["get_deletion_proposals"]},
+         "deletion_returns.py": {"src.routers.library": ["_fetch_arr_library"]}}
+services = Path(__file__).resolve().parent.parent / "src" / "services"
+modules = sorted(services.glob("deletion_*.py"))
+check("the deletion services are found", len(modules) >= 4)
+for path in modules:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found: dict = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("src.routers"):
+            found.setdefault(n.module, []).extend(a.name for a in n.names)
+        elif isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name.startswith("src.routers"):
+                    found.setdefault(a.name, []).append("*")
+    check(f"{path.name} imports from src.routers only what is known ({found})",
+          found == KNOWN.get(path.name, {}))
+
+check.done()

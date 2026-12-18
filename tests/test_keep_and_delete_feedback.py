@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from sqlalchemy.orm import sessionmaker
 
 import src.routers.recommendations as recs
+import src.services.deletion_stance as ds
 import src.services.recommendations_engine as eng
 from src.config import settings
 from src.database.models import Base, DeletionProposal, ProtectedMedia
@@ -35,7 +36,7 @@ engine = memory_engine()
 Base.metadata.create_all(engine)
 with_users(engine, 1)
 db = sessionmaker(bind=engine)()
-recs._latest_curator_stance_for_proposal = lambda db, uid, pid, fallback_pitch=None: ("pitch", "CONFIRMED")
+ds._latest_curator_stance_for_proposal = lambda db, uid, pid, fallback_pitch=None: ("pitch", "CONFIRMED")
 USER = SimpleNamespace(id=1, is_admin=True)
 
 for i, title in enumerate(["Plain Keep", "Protected Keep", "Judge Kept", "Already Kept"], start=1):

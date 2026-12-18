@@ -24,6 +24,7 @@ from src.database.models import (  # noqa: E402
 import src.routers.recommendations as recs  # noqa: E402
 import src.services.deletion_actions as mod  # noqa: E402
 import src.services.deletion_returns as dr  # noqa: E402
+import src.services.deletion_stance as ds  # noqa: E402
 
 with conn.get_db_session() as db:
     db.add(User(id=1, plex_user_id="1", plex_username="Owner", is_admin=True))
@@ -182,9 +183,9 @@ async def fake_ban(p):
     bans.append(p.title)
 
 
-saved = (mod._execute_arr_delete, recs._latest_curator_stance_for_proposal, dr.ban_deleted_artist)
+saved = (mod._execute_arr_delete, ds._latest_curator_stance_for_proposal, dr.ban_deleted_artist)
 mod._execute_arr_delete = fake_exec
-recs._latest_curator_stance_for_proposal = (
+ds._latest_curator_stance_for_proposal = (
     lambda db, uid, pid, fallback_pitch=None: ANSWER["stance"])
 dr.ban_deleted_artist = fake_ban
 
@@ -231,7 +232,7 @@ try:
     check("a limbo Retry is carried as retry_delete and deletes",
           ok is True and p.retry_delete is True and r["status"] == "deleted")
 finally:
-    (mod._execute_arr_delete, recs._latest_curator_stance_for_proposal,
+    (mod._execute_arr_delete, ds._latest_curator_stance_for_proposal,
      dr.ban_deleted_artist) = saved
 
 check.done()
