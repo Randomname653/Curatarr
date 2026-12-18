@@ -205,6 +205,8 @@ Condensed release history, newest first.
 - Fixed: a chat reply can be stopped while it is being written, and the Radarr/Sonarr connection
   test shows the same wait panel as the other tests; the time left on Activity no longer flickers
   (#135).
+- New: the roadmap lists notifications outside the app as an idea, and an OpenAI-compatible endpoint
+  under Decided against for now (#136).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
