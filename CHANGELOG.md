@@ -212,6 +212,7 @@ Condensed release history, newest first.
 - Lint: ruff runs in CI; unused imports cleaned up across the code (#139).
 - Move the deletion run's input loads out of generate_deletion_proposals (#140).
 - Fixed: a proxy's HTML error page no longer shows up as text in an error box (#141).
+- Move the deletion run's learned keep-values out of generate_deletion_proposals (#142).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
