@@ -119,8 +119,8 @@ async def find_lidarr_artist(client, base: str, key: str, *, mbid: str = None,
     return pick(r.json())
 
 
-async def discography_summary(artist_mbid: str = None,
-                              artist_name: str = None) -> Optional[str]:
+async def discography_summary(artist_mbid: Optional[str] = None,
+                              artist_name: Optional[str] = None) -> Optional[str]:
     """One evidence line describing the artist's on-disk discography, or
     None when Lidarr is unreachable / the artist isn't in it. Resolves by
     MBID first (robust against typographic-dash names), name second."""

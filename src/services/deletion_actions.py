@@ -17,7 +17,7 @@ import logging
 import re
 import time
 from datetime import datetime
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 import httpx
 from sqlalchemy.orm import Session
@@ -32,6 +32,10 @@ from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
 from src.services.i18n import num, spec
 from src.services.media_server.plex_http import plex_headers
+
+if TYPE_CHECKING:
+    from src.services.media_server.base import ServerKind
+    from src.services.media_server.jellyfin_adapter import JellyfinAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +56,7 @@ def _require_media_id(value, service: Optional[str] = None) -> Optional[str]:
     server's key shape, every other id against the arr shape."""
     if service in _SERVER_SERVICES:
         from src.services.media_server.base import require_server_key
-        return require_server_key(service, value)
+        return require_server_key(cast("ServerKind", service), value)
     s = str(value if value is not None else "").strip()
     return s if _MEDIA_ID.fullmatch(s) else None
 
@@ -153,7 +157,7 @@ async def _verify_arr_item_gone(client, url: str, headers: dict) -> Optional[boo
     return None
 
 
-async def _execute_arr_delete(p: DeletionProposal) -> Optional[bool]:
+async def _execute_arr_delete(p: "_Proposal") -> Optional[bool]:
     """True = deleted, False = the arr refused / failed, None = outcome
     unknown (connection lost or timed out and the follow-up check could not
     confirm) — the caller parks None in limbo instead of a dead-end error.
@@ -233,7 +237,7 @@ async def _execute_arr_delete(p: DeletionProposal) -> Optional[bool]:
                 logger.error("[jellyfin] delete refused for %r: malformed item id %r", p.title, p.media_id)
                 return False
             from src.services.media_server import get_adapter
-            jf = get_adapter(kind="jellyfin")
+            jf = cast("JellyfinAdapter", get_adapter(kind="jellyfin"))
             if getattr(p, "category", None) == "music":
                 # A music-index artist (no Lidarr): album by album, then the index.
                 gone = await jf.delete_artist(media_id)
@@ -277,7 +281,7 @@ def _transition_if_open(db: Session, p, new_status: str, **extra) -> bool:
     n = (db.query(DeletionProposal)
          .filter(DeletionProposal.id == p.id,
                  DeletionProposal.status.in_(_OPEN_STATUSES))
-         .update({"status": new_status, **extra}, synchronize_session=False))
+         .update(cast(dict[Any, Any], {"status": new_status, **extra}), synchronize_session=False))
     db.commit()
     db.refresh(p)
     return n == 1
@@ -338,6 +342,30 @@ _PROPOSAL_COLS = ("id", "user_id", "title", "service", "media_id", "category", "
 
 
 class _Proposal:
+    # The columns _sync copies from the row (_PROPOSAL_COLS), declared so a
+    # reader and the type check know what a proposal carries.
+    id: int
+    user_id: int
+    title: str
+    service: str
+    media_id: str
+    category: Optional[str]
+    status: str
+    resolved_at: Optional[datetime]
+    reason: Optional[str]
+    storage_mb: float
+    tmdb_id: Optional[int]
+    tvdb_id: Optional[int]
+    soulsync_ban: Optional[str]
+    user_comment: Optional[str]
+    arr_url: Optional[str]
+    confidence: float
+    stagnant: bool
+    # Set by the delete path: a Retry from limbo, and "the earlier attempt
+    # already deleted it".
+    retry_delete: bool
+    already_gone: bool
+
     def __init__(self, row):
         self.pending_log = None    # the resolution-log row _commit_outcome writes
         self._sync(row)
@@ -544,6 +572,7 @@ async def _delete_one_and_log(user_id: int, p: _Proposal) -> bool:
                     p.title, p.status)
         return False
     _DELETE_CLAIMS[p.id] = time.monotonic()
+    result: Optional[bool]
     try:
         if p.already_gone:
             logger.info("[deletion] %r is already gone from Lidarr — the earlier "

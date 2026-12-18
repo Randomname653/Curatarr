@@ -32,7 +32,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import (BaseModel, BeforeValidator, ConfigDict, Field,
                       ValidationError, field_validator, model_validator)
@@ -111,7 +111,7 @@ VERDICT: a protected title is HARD_KEEP, or KEEP_WITH_FLAG when it is also a cle
 protecting_pillar: the step that protected it (HOUSEHOLD, CUSTODIAN, RESONANCE or EGO) for HARD_KEEP and KEEP_WITH_FLAG; NONE for CUT, STAGNANT and EVALUATE. Each pillar field: ONE short sentence about THIS title. Fill every field."""
 
 
-def judge_system_prompt(law_extra: str = "", profile: str = None) -> str:
+def judge_system_prompt(law_extra: str = "", profile: Optional[str] = None) -> str:
     """The judge's system message: the constitution for the profile of the
     host that judges (``profile``; default this process's LLM_PROFILE), the
     untrusted-data rule (which names the fence markers the evidence uses),
@@ -237,7 +237,7 @@ def _watch_filters(item: dict, category: str):
     from sqlalchemy import func, or_
     title = (item.get("title") or "").strip()
     tmdb_id = item.get("tmdb_id")
-    title_conds = []
+    title_conds: list[Any] = []
     if title:
         title_conds.append(WatchHistoryEntry.title == title)
         title_conds.append(WatchHistoryEntry.series_title == title)
@@ -259,7 +259,7 @@ def _watch_filters(item: dict, category: str):
         title_conds.append(WatchHistoryEntry.tmdb_id == tmdb_id)
     if not title_conds:
         return None
-    media = (WatchHistoryEntry.media_type == "music" if category == "music"
+    media: Any = (WatchHistoryEntry.media_type == "music" if category == "music"
              else WatchHistoryEntry.media_type != "music")
     return [or_(*title_conds), media]
 
@@ -275,7 +275,7 @@ def _owner_titles_since(db, owner_id: int, item: dict, category: str) -> int | N
     since = _parse_added(item.get("added"))
     if not since or category == "music":
         return None
-    col = WatchHistoryEntry.title if category == "movie" else WatchHistoryEntry.series_title
+    col: Any = WatchHistoryEntry.title if category == "movie" else WatchHistoryEntry.series_title
     return (db.query(func.count(func.distinct(col)))
               .filter((WatchHistoryEntry.user_id + 0) == owner_id,
                       WatchHistoryEntry.media_type == category,
@@ -471,7 +471,7 @@ def _read_db_facts(db, item: dict, user_id: int, category: str, title: str) -> d
     A failed watch lookup is reported as UNKNOWN (None), never as an empty
     result: "nobody watched it" built from an exception is a fabricated fact,
     and on Pillar III it is the one that deletes a household member's show."""
-    out = {"ow": None, "ow_unknown": False, "others": None, "keeps": None,
+    out: dict[str, Any] = {"ow": None, "ow_unknown": False, "others": None, "keeps": None,
            "taste_summary": "", "taste_unknown": False,
            "fb_blob": None, "fb_unknown": False}
     try:
@@ -1145,7 +1145,8 @@ def _no_acclaim_line(verified_text: str, vd, flags: dict) -> str:
     if any(m in verified_text for m in ("Critics:", "RT:", "Awards:", " wins", "nominat",
                                         "Significance:")):
         return ""
-    im = vd.get("imdb_score") if isinstance(vd.get("imdb_score"), dict) else {}
+    im = vd.get("imdb_score")
+    im = im if isinstance(im, dict) else {}
     votes = im.get("votes") or vd.get("vote_count")
     who = (f"a work rated by {votes:,} people on IMDb" if im.get("votes")
            else f"a work with {votes:,} ratings" if votes else "niche works")
@@ -1238,7 +1239,7 @@ def _repair_message(err) -> str:
             "protects this title, the verdict is a keep.")
 
 
-async def adjudicate(evidence_facts: str, *, model: str = None,
+async def adjudicate(evidence_facts: str, *, model: Optional[str] = None,
                      skip_priority: bool = False, law_extra: str = "",
                      host=None) -> dict:
     """STAGE 1 — the structured verdict. Constitution + evidence + forced schema.
@@ -1517,7 +1518,7 @@ _SIZE_TALK = __import__("re").compile(
     r"|free up space|make room|waste of space)\b", __import__("re").I)
 
 
-def _monologue_violations(text: str, verdict_kind: str) -> list:
+def _monologue_violations(text: str, verdict_kind: Optional[str]) -> list:
     hits = []
     if _RECITATION.search(text or ""):
         hits.append("recites the user's tastes back at them")
@@ -1527,7 +1528,7 @@ def _monologue_violations(text: str, verdict_kind: str) -> list:
 
 
 async def write_monologue(evidence_facts: str, verdict: dict, *,
-                          lang_directive: str = "", model: str = None,
+                          lang_directive: str = "", model: Optional[str] = None,
                           skip_priority: bool = False, host=None) -> str:
     """STAGE 2 (LAZY) — the bissige user-facing prose. Persona model, higher
     temperature, NO schema. Call this ONLY for titles actually shown in the UI,
@@ -1560,7 +1561,7 @@ async def write_monologue(evidence_facts: str, verdict: dict, *,
         lang_prefix
         + "You are the curator. In your uncompromising, opinionated voice, write the "
         "2-3 sentence note the user reads on this title's card. "
-        f"{_GUARD_STANCE.get(verdict.get('_guard')) or _MONOLOGUE_STANCE.get(v, 'Assess this title')}. "
+        f"{_GUARD_STANCE.get(verdict.get('_guard') or '') or _MONOLOGUE_STANCE.get(v or '', 'Assess this title')}. "
         "Characterize what this title "
         "concretely IS — its premise, style, what it actually does — and let the "
         "verdict land on ITS own specifics, sharp and fresh, naming at least one concrete "

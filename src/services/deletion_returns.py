@@ -285,7 +285,7 @@ async def check_returns() -> dict:
     titles that came back since the last check."""
     from src.database.runner import run_read, run_write
     rows = await run_read(_deleted_proposals)
-    wanted = {_LIBRARY_OF.get(_category(p) or "") for p in rows} - {None}
+    wanted = {svc for p in rows if (svc := _LIBRARY_OF.get(_category(p) or ""))}
     indexes = {svc: await _library_index(svc) for svc in sorted(wanted)}
     new = apply_matches(rows, indexes)
     await run_write(_save, rows, ("returned_at", "returned_info"))

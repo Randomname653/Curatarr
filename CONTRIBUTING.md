@@ -169,6 +169,9 @@ is the line. The workflow reads it once, so fix it before merging.
   `# noqa: F401 - <why>`.
 - `npm run lint` (ESLint over `frontend/`) must pass too. Node is only a
   dev tool: `npm ci` once, the app itself needs no Node.
+- `mypy` (no arguments, it reads `mypy.ini`) must pass for the modules
+  listed there, the deletion path first. Annotations there are checked, so
+  they have to be true: `Optional[...]` where `None` can come.
 - Comments explain **why** (limits, traps, history), not what the next line
   does. Match how much is commented around your change.
 - Knowledge about the UI and the app lives in blocks in

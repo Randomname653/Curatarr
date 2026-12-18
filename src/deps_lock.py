@@ -71,6 +71,7 @@ COMPILE_TARGETS: List[Tuple[str, str]] = [
     ("lock/requirements-bandit.in", "lock/requirements-bandit.txt"),
     ("lock/requirements-uv.in", "lock/requirements-uv.txt"),
     ("lock/requirements-ruff.in", "lock/requirements-ruff.txt"),
+    ("lock/requirements-mypy.in", "lock/requirements-mypy.txt"),
 ]
 
 _HEADER = """# The tested install, hash-pinned: every package the pins in ../requirements.txt
