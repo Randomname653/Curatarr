@@ -240,8 +240,40 @@ try:
     sv.scan_signals = _sig_ok
     out = asyncio.run(sv.scan_result(_proposal()))
     check("a check that ran gives its verdict", sv.is_verdict(out) and "VERDICT: KEEP" in out, out)
+
+    # The live turn sees the check as a step: run, then done or why it failed.
+    from src.services import turn_progress
+
+    def _steps(sig):
+        sv.scan_signals = sig
+
+        async def run():
+            tp = turn_progress.TurnProgress(say=lambda k, **v: f"{k}|{v.get('reason', '')}")
+            tok = turn_progress.current.set(tp)
+            try:
+                await sv.scan_result(_proposal())
+            finally:
+                turn_progress.current.reset(tok)
+            return [tp.queue.get_nowait() for _ in range(tp.queue.qsize())]
+        return asyncio.run(run())
+    ok = _steps(_sig_ok)
+    check("the check reports itself as a running step, then done",
+          [(f["step"], f["state"]) for f in ok] == [("scan", "run"), ("scan", "done")], ok)
+    bad = _steps(_sig_timeout)
+    check("...and a failed one names its reason in the user's words",
+          bad[-1]["state"] == "fail"
+          and bad[-1]["status"] == "chat.status.scan_failed|chat.scan_reason.timeout|", bad)
 finally:
     dc._fetch_arr_candidates, pillars.build_evidence, sv.scan_signals = _saved
 
+
+from src.services import turn_progress as _tpm  # noqa: E402
+check("outside a turn a step report does nothing", _tpm.step("scan", "run", "x") is None)
+_tp = _tpm.TurnProgress(say=lambda k, **v: k)
+check("a frame carries step, state, words and time; machine numbers only with the dev switch",
+      set(_tp.frame("read", "run", "r", prompt_tokens=5)) == {"step", "state", "status", "t"}
+      and _tpm.TurnProgress(say=str, dev=True).frame("read", "run", "r", prompt_tokens=5)["dev"]
+      == {"prompt_tokens": 5})
+check("red is the GPU on this prompt: reading and writing only", _tpm.GPU_STEPS == ("read", "write"))
 
 check.done()

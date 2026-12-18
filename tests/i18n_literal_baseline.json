@@ -35,6 +35,7 @@
  "state.js": 0,
  "swipe.js": 1,
  "tone.js": 0,
+ "turn_progress.js": 0,
  "ui.js": 1,
  "version.js": 0,
  "wrapup.js": 0,

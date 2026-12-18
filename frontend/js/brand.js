@@ -65,7 +65,8 @@ export function brandMarkHtml(cls) {
 }
 
 // The chat's placeholder: the curator's badge itself thinks (a gradient
-// orbits the mark, its diamond breathes ruby) beside a shimmering "Thinking…"
+// orbits the mark, its diamond breathes amber, ruby once the GPU reads this
+// prompt) beside a shimmering "Thinking…"
 // that the server's status lines take over. The mark is the one this device
 // chose, so the page shows one logo.
 export function thinkingIndicator() {
@@ -93,7 +94,7 @@ export function thinkingIndicator() {
 
 // A model at work: a reply streaming in this tab, or the server's own report
 // (enrichment, a curator call) from the 30 s status poll. While either holds,
-// the logo's diamond pulses ruby.
+// the logo's diamond pulses amber; ruby only with setTurnGpu.
 let _local = 0;
 let _server = false;
 function _syncBusy() {
@@ -102,3 +103,6 @@ function _syncBusy() {
 export function modelWorkStarted() { _local += 1; _syncBusy(); }
 export function modelWorkEnded() { _local = Math.max(0, _local - 1); _syncBusy(); }
 export function setServerModelBusy(on) { _server = !!on; _syncBusy(); }
+// Red belongs to one thing: the GPU working on this tab's prompt right now
+// (reading it, writing the reply). Everything else breathes amber.
+export function setTurnGpu(on) { document.body.classList.toggle('turn-gpu', !!on); }

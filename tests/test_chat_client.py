@@ -181,7 +181,8 @@ const haptic = () => {}, addMsg = () => {}, _follow = () => {}, _atBottom = () =
       showEarlierChat = () => {};
 let WORK = 0;
 const modelWorkStarted = () => WORK++, modelWorkEnded = () => WORK--;
-const _statusTicker = () => ({push() {}, stop() {}});
+const turnProgress = () => ({push() {}, stop() {}, handoff() { return null; }, failed: null});
+const _endProgress = (b, note) => { b.textContent = note; };
 
 // The fake server: SCRIPT = {headersAt, frames: [[t, text], ...], endAt}
 let SCRIPT = null, FETCHED = null;

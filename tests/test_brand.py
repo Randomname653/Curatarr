@@ -107,7 +107,28 @@ def _css_rules(text: str) -> dict:
     return rules
 
 
-rules = _css_rules(css)
+def _split_reduced(text: str) -> tuple[str, str]:
+    """(the stylesheet without its reduced-motion blocks, those blocks): a
+    rule there only applies to readers who asked for less motion, so it
+    must not stand in for the plain rule."""
+    out, reduced, i = [], [], 0
+    for m in re.finditer(r"@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{", text):
+        if m.start() < i:
+            continue
+        depth, j = 1, m.end()
+        while depth and j < len(text):
+            depth += {"{": 1, "}": -1}.get(text[j], 0)
+            j += 1
+        out.append(text[i:m.start()])
+        reduced.append(text[m.end():j - 1])
+        i = j
+    out.append(text[i:])
+    return "".join(out), "\n".join(reduced)
+
+
+_plain_css, _reduced_css = _split_reduced(css)
+rules = _css_rules(_plain_css)
+reduced_rules = _css_rules(_reduced_css)
 keyframes = set(re.findall(r"@keyframes\s+([\w-]+)", css))
 
 
@@ -158,14 +179,20 @@ check("the user's badge mirrors it on the right: initial, or their picture once 
       and _decl(".msg.user::after", "width") == _slot["width"]
       and _decl(".msg.user::after", "content") == "var(--me-initial, '')"
       and _decl("html.me-avatar .msg.user::after", "background-image") == "var(--me-avatar)")
-check("the waiting text shimmers until the server's status lines take over, on the C's clock",
-      _decl(".msg.assistant:has(.thinking-status) .thinking-label", "display") == "none"
+check("the waiting text shimmers until the turn's live steps take over, on the C's clock",
+      _decl(".msg.assistant:has(.turn-progress) .thinking-label", "display") == "none"
       and _decl(".thinking-label", "animation") == "thinking-shimmer var(--think-cycle) linear infinite"
       and _turn.startswith("brand-turn var(--think-cycle) "))
 check("the busy pulse breathes slowly and holds still under reduced motion",
       _decl("body.model-busy #logo .brand-spark", "animation") == "brand-breathe 3.2s ease-in-out infinite"
-      and _decl("body.model-busy #logo .brand-diamond", "fill") == "var(--brand-ruby)"
-      and _decl("body.model-busy #logo .brand-spark", "fill") == "var(--brand-ruby)")
+      and reduced_rules.get("body.model-busy #logo .brand-diamond", {}).get("fill") == "var(--think-glow)"
+      and reduced_rules.get("body.model-busy #logo .brand-spark", {}).get("animation") == "none")
+# Red is one thing only (the owner, 2026-12): the GPU at work on this tab's
+# prompt. Building context, waiting, loading and background work glow amber.
+check("ruby only while the GPU reads or writes this turn; amber for everything else",
+      _decl("body", "--think-glow") == "var(--brand-amber)"
+      and _decl("body.turn-gpu", "--think-glow") == "var(--brand-ruby)"
+      and _decl(".thinking-mark.is-gpu", "--think-glow") == "var(--brand-ruby)")
 check("the wrap-up carries the mark: the summary card and every story slide",
       "brandMarkHtml('wu-mark')" in (ROOT / "frontend/js/wrapup.js").read_text(encoding="utf-8")
       and "brandMark('wus-mark')" in (ROOT / "frontend/js/wrapup_story.js").read_text(encoding="utf-8"))

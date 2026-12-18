@@ -270,24 +270,37 @@ def carried_block(stored: str) -> str:
             + "\n".join(lines) + "\n")
 
 
-class ScanFailed(Exception):
-    """The check did not run; ``reason`` says why in plain words."""
+# Why the check did not run: the English goes into the prompt, the code
+# names the user's line (i18n chat.scan_reason.<code>).
+REASONS = {
+    "timeout": "the model did not answer in time (the GPU was busy with other work)",
+    "offline": "the model server could not be reached",
+    "load": "the model could not be loaded (not enough memory)",
+    "unreadable": "the model's answer could not be read",
+    "failed": "the check hit an error",
+}
 
-    def __init__(self, reason: str):
-        super().__init__(reason)
-        self.reason = reason
+
+class ScanFailed(Exception):
+    """The check did not run; ``code`` is a REASONS key."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code if code in REASONS else "failed"
+        self.reason = REASONS[self.code]
 
 
 def _reason(e: Exception) -> str:
+    """The REASONS code for a failed call."""
     from src.services.llm_errors import LLMFailure
     kind = getattr(e, "kind", None)
     if kind == LLMFailure.INFRA_TIMEOUT or "Timeout" in type(e).__name__:
-        return "the model did not answer in time (the GPU was busy with other work)"
+        return "timeout"
     if kind == LLMFailure.INFRA_OFFLINE:
-        return "the model server could not be reached"
+        return "offline"
     if kind == LLMFailure.INFRA_LOAD:
-        return "the model could not be loaded (not enough memory)"
-    return "the check hit an error"
+        return "load"
+    return "failed"
 
 
 async def scan_signals(facts: str, *, host=None) -> dict:
@@ -306,6 +319,9 @@ async def scan_signals(facts: str, *, host=None) -> dict:
                               num_predict=600, fmt=SIGNALS_SCHEMA, seed=7,
                               repeat_penalty=1.0, host=host)
     from src.services import llm_priority as lp
+    from src.services.turn_progress import step
+    if lp.curator_busy():
+        step("scan", "wait", "chat.status.scan_wait")
     try:
         # The chat turn takes the gate only after its context is built, so
         # this call queues like the warm-up does: interactive, a user waits.
@@ -317,7 +333,7 @@ async def scan_signals(facts: str, *, host=None) -> dict:
         logger.warning("[scan] signals call failed: %s", e)
         raise ScanFailed(_reason(e)) from e
     if not isinstance(out, dict):
-        raise ScanFailed("the model's answer could not be read")
+        raise ScanFailed("unreadable")
     return out
 
 
@@ -360,7 +376,9 @@ async def judge_item(proposal) -> dict:
 
 
 def failed_block(reason: str) -> str:
-    """What the turn says when the check did not run: no verdict."""
+    """What the turn says when the check did not run: no verdict. ``reason``
+    is a REASONS code or already the English line."""
+    reason = REASONS.get(reason, reason)
     return ("\n[RECONSIDER CHECK DID NOT RUN — " + reason + "]\n"
             "Curatarr could not re-check this title with the data just now. Tell the owner "
             "so in one or two sentences, with this reason, and that pressing Reconsider "
@@ -377,7 +395,9 @@ async def scan_result(proposal) -> str:
     """The SCAN RESULT block for a deletion proposal, or the failed_block
     when the check could not run (never a silent fallback)."""
     from src.services.pillars import build_evidence
+    from src.services.turn_progress import step
     category = proposal.category or "movie"
+    step("scan", "run", "chat.status.scan")
     try:
         host = host_for("chat")
         item = await judge_item(proposal)
@@ -386,9 +406,20 @@ async def scan_result(proposal) -> str:
         verdict, keep, delete = decide(signals, facts)
         logger.info("[scan] %r: %s (keep %d, against %d)", proposal.title, verdict,
                     len(keep), len(delete))
+        step("scan", "done", "chat.status.scan_done")
         return result_block(verdict, keep, delete)
     except ScanFailed as e:
-        return failed_block(e.reason)
+        code = e.code
     except Exception as e:  # noqa: BLE001 - no verdict without the check
         logger.warning("[scan] result for %r failed: %s", proposal.title, e)
-        return failed_block(_reason(e))
+        code = _reason(e)
+    step("scan", "fail", "chat.status.scan_failed",
+         reason=_say_reason(code))
+    return failed_block(code)
+
+
+def _say_reason(code: str) -> str:
+    """The reason in the running turn's language ('' outside a turn)."""
+    from src.services.turn_progress import current
+    p = current.get()
+    return p.say(f"chat.scan_reason.{code}") if p is not None else ""

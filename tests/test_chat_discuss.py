@@ -203,7 +203,7 @@ try:
     block2, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
     check("a check that did not run gives no verdict and no weighing",
-          block2.endswith(cd._OWNER_TESTIMONY_RULES + sv.failed_block("the check hit an error"))
+          block2.endswith(cd._OWNER_TESTIMONY_RULES + sv.failed_block("failed"))
           and "EVIDENCE BOTH WAYS" not in block2 and "VERDICT: KEEP" not in block2)
     check("a reevaluate turn tops up significance and reception",
           topups == [("Film CD", "movie"), ("Film CD", "movie")], topups)
@@ -242,7 +242,7 @@ try:
     block4, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
     check("a repeat scan opens on what changed since the last",
-          block4.endswith(cd._OWNER_TESTIMONY_RULES + sv.failed_block("the check hit an error")
+          block4.endswith(cd._OWNER_TESTIMONY_RULES + sv.failed_block("failed")
                           + f"\nAN EARLIER RE-EVALUATION of this title ran on "
                             f"{stamp:%Y-%m-%d %H:%M} UTC; your answer then is in this thread. "
                             f"Open with one line on what changed since then, or that nothing did.\n"),

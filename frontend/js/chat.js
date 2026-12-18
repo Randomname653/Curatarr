@@ -11,6 +11,7 @@ import { applyOrphanRepair } from './libraries.js';
 import { loadUnreadMessages } from './notifications.js';
 import { modelWorkEnded, modelWorkStarted, thinkingIndicator } from './brand.js';
 import { t, th, word } from './i18n.js';
+import { turnProgress } from './turn_progress.js';
 export function handleKey(e) { if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendMessage();} }
 
 export async function newChat() {
@@ -129,9 +130,9 @@ export async function correctChatAnchor() {
 // watchdog. The server sends ': keepalive' at least every 15 s for the whole
 // turn — queued for the GPU, cold-loading the model, evaluating the prompt,
 // inside a <think> block — so 45 s of silence after the headers means the
-// connection is dead, not slow. Before the headers the server is still
-// building context (discuss lookups, metadata cascade, RAG) and sends
-// nothing, so that phase gets a wider limit of its own.
+// connection is dead, not slow. The headers come at once now (the context
+// is built while the stream runs, its steps arrive live); the wider limit
+// before them stays for a proxy that holds the response back.
 const STREAM_IDLE_MS = 45_000;
 const STREAM_HEADERS_MS = 300_000;
 let _stream = null;                       // { ctrl, threadId }
@@ -155,33 +156,6 @@ export function _busyStreaming() {
   if (!_stream) return false;
   toast(t('chat.still_answering'), 'amber');
   return true;
-}
-
-// Pre-stream status events arrive in a quick burst (the backend runs them
-// sequentially before streaming). Each stays visible for 700 ms, and the
-// previous ones fade into a small trail underneath, so the sequence reads
-// even when the first token lands before the queue has drained.
-function _statusTicker(bubble) {
-  const q = [];
-  let timer = null, node = null, log = null, stopped = false;
-  const next = () => {
-    if (stopped || !q.length) { timer = null; return; }
-    if (!node) {
-      node = bubble.appendChild(Object.assign(document.createElement('div'), {className: 'thinking-status'}));
-      log = bubble.appendChild(Object.assign(document.createElement('div'), {className: 'thinking-status-log'}));
-    }
-    if (node.textContent) log.appendChild(Object.assign(document.createElement('div'), {textContent: node.textContent}));
-    // Re-trigger the fade animation by removing + re-adding it
-    node.style.animation = 'none';
-    void node.offsetHeight;
-    node.style.animation = '';
-    node.textContent = q.shift();
-    timer = setTimeout(next, 700);
-  };
-  return {
-    push(s) { if (stopped) return; q.push(s); if (!timer) next(); },
-    stop() { stopped = true; q.length = 0; clearTimeout(timer); timer = null; },
-  };
 }
 
 // The log follows a growing reply only while the reader is at the bottom;
@@ -215,6 +189,14 @@ function _bindJumpPill(msgs) {
   }, {passive: true});
 }
 
+// A turn that ends before its first word keeps its step list (what ran,
+// for how long, where it stopped) under the note that says why it ended.
+function _endProgress(bubble, note) {
+  const steps = bubble.querySelector('.turn-steps');
+  bubble.textContent = note;
+  if (steps) { steps.open = true; bubble.appendChild(steps); }
+}
+
 export async function sendMessage() {
   if (_busyStreaming()) return;
   const inp = document.getElementById('chat-input');
@@ -239,7 +221,9 @@ export async function sendMessage() {
   const ctrl = new AbortController();
   const me = _stream = { ctrl, threadId: _threadIdForContext(ctx) };
   modelWorkStarted();
-  const status = _statusTicker(bubble);
+  // Cancel always works: the server sees the stream close and frees the GPU
+  // slot; the message goes back into the input.
+  const status = turnProgress(bubble, { onCancel: () => ctrl.abort('cancelled') });
 
   let idle = null, rafId = 0, full = '', painted = '', gotDone = false, httpError = false;
   const arm = ms => { clearTimeout(idle); idle = setTimeout(() => ctrl.abort('idle'), ms); };
@@ -269,6 +253,7 @@ export async function sendMessage() {
 
     if (!resp.ok) {
       httpError = true;
+      status.stop();
       const err = await resp.json().catch(() => ({ detail: resp.statusText }));
       // Pydantic 422 detail is an array of validation error objects — flatten to readable string
       bubble.textContent = Array.isArray(err.detail)
@@ -303,7 +288,7 @@ export async function sendMessage() {
         let data;
         try { data = JSON.parse(line.slice(6)); } catch { continue; }
         if (data.thread) me.threadId = data.thread;
-        if (data.status) status.push(data.status);
+        if (data.step || data.status) status.push(data);
         if (data.warning && !bubble.previousElementSibling?.classList.contains('banner')) {
           // VRAM fallback / health warning from the backend — shown as a
           // small banner above the streaming bubble so the user knows the
@@ -315,7 +300,11 @@ export async function sendMessage() {
           bubble.before(banner);
         }
         if (data.token) {
-          if (!full) { status.stop(); bubble.textContent = ''; }
+          if (!full) {
+            const past = status.handoff();
+            bubble.textContent = '';
+            if (past) bubble.before(past);
+          }
           full += data.token;
           if (!rafId) rafId = requestAnimationFrame(paint);
         }
@@ -331,16 +320,22 @@ export async function sendMessage() {
     status.stop();
     if (rafId) cancelAnimationFrame(rafId);
     paint();                                      // the last frame is never lost
+    const why = ctrl.signal.reason;
     if (!gotDone && !httpError) {
       // The partial reply stays on screen; the note says it was not kept
       // (the server persists a turn only once its stream completes).
-      const why = ctrl.signal.reason;
       const note = t(why === 'superseded' ? 'chat.stream.stopped'
+        : why === 'cancelled' ? 'chat.stream.cancelled'
         : why === 'idle' ? 'chat.stream.quiet' : 'chat.stream.lost');
-      if (!full) bubble.textContent = note;
+      if (!full) _endProgress(bubble, note);
       else bubble.after(Object.assign(document.createElement('div'), {className: 'msg system', textContent: note}));
-    } else if (gotDone && !full) {
+    } else if (gotDone && !full && status.failed == null) {
       bubble.textContent = t('chat.stream.no_response');
+    }
+    // Nothing was kept of a turn without an answer (cancelled, refused, the
+    // check failed before a word): the message goes back to be sent again.
+    if (!full && !httpError && (why === 'cancelled' || status.failed != null) && !inp.value) {
+      inp.value = text;
     }
     bubble.setAttribute('aria-busy', 'false');
     if (_stream === me) _stream = null;

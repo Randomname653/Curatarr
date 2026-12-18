@@ -4541,6 +4541,34 @@
  },
  "bell.protect.watchlisted": "On the watchlist: {titles}.",
  "bell.protect.watchlist_failed": "Not on the watchlist: {items}.",
+ "chat.progress.cancel": "Cancel",
+ "chat.progress.seconds": {
+  "one": "{n} s",
+  "other": "{n} s"
+ },
+ "chat.progress.slow": "taking longer than usual",
+ "chat.progress.steps": "Steps",
+ "chat.progress.steps_n": {
+  "one": "{n} step",
+  "other": "{n} steps"
+ },
+ "chat.progress.took": {
+  "one": "Took {time} · {n} step",
+  "other": "Took {time} · {n} steps"
+ },
+ "chat.scan_reason.failed": "the check hit an error",
+ "chat.scan_reason.load": "the model could not be loaded (not enough memory)",
+ "chat.scan_reason.offline": "the model server could not be reached",
+ "chat.scan_reason.timeout": "the model did not answer in time (the GPU was busy with other work)",
+ "chat.scan_reason.unreadable": "the model's answer could not be read",
+ "chat.status.loading_model": "Loading the curator model…",
+ "chat.status.reading": "Curatarr is reading the conversation…",
+ "chat.status.scan": "Re-checking this title with all the data…",
+ "chat.status.scan_done": "Re-check done",
+ "chat.status.scan_failed": "The re-check did not run: {reason}",
+ "chat.status.scan_wait": "The re-check is waiting for the GPU…",
+ "chat.status.writing": "Writing…",
+ "chat.stream.cancelled": "Cancelled — nothing was saved. Your message is back in the input.",
  "stored.back_on": "Back in the library after it was deleted on {date}.",
  "stored.back_earlier": "Back in the library after it was deleted earlier.",
  "stored.kept_after_return": "Kept after it came back to the library.",

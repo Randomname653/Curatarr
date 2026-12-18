@@ -4541,6 +4541,34 @@
  },
  "bell.protect.watchlisted": "Auf der Watchlist: {titles}.",
  "bell.protect.watchlist_failed": "Nicht auf der Watchlist: {items}.",
+ "chat.progress.cancel": "Abbrechen",
+ "chat.progress.seconds": {
+  "one": "{n} s",
+  "other": "{n} s"
+ },
+ "chat.progress.slow": "dauert länger als sonst",
+ "chat.progress.steps": "Schritte",
+ "chat.progress.steps_n": {
+  "one": "{n} Schritt",
+  "other": "{n} Schritte"
+ },
+ "chat.progress.took": {
+  "one": "Dauer {time} · {n} Schritt",
+  "other": "Dauer {time} · {n} Schritte"
+ },
+ "chat.scan_reason.failed": "bei der Prüfung ist ein Fehler aufgetreten",
+ "chat.scan_reason.load": "das Modell ließ sich nicht laden (zu wenig Speicher)",
+ "chat.scan_reason.offline": "der Modell-Server war nicht erreichbar",
+ "chat.scan_reason.timeout": "das Modell hat nicht rechtzeitig geantwortet (die Grafikkarte war mit anderer Arbeit beschäftigt)",
+ "chat.scan_reason.unreadable": "die Antwort des Modells war nicht lesbar",
+ "chat.status.loading_model": "Lade das Curator-Modell…",
+ "chat.status.reading": "Curatarr liest das Gespräch…",
+ "chat.status.scan": "Prüfe den Titel noch einmal mit allen Daten…",
+ "chat.status.scan_done": "Prüfung fertig",
+ "chat.status.scan_failed": "Die Prüfung ist nicht gelaufen: {reason}",
+ "chat.status.scan_wait": "Die Prüfung wartet auf die Grafikkarte…",
+ "chat.status.writing": "Schreibt…",
+ "chat.stream.cancelled": "Abgebrochen – nichts wurde gespeichert. Deine Nachricht steht wieder im Eingabefeld.",
  "stored.back_on": "Wieder in der Bibliothek, nachdem es am {date} gelöscht wurde.",
  "stored.back_earlier": "Wieder in der Bibliothek, nachdem es früher gelöscht wurde.",
  "stored.kept_after_return": "Behalten, nachdem es wieder in die Bibliothek kam.",

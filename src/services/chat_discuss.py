@@ -570,7 +570,7 @@ async def _build_discuss_context_block(
                 await run_write(_store_scan_result, proposal.id, proposal.user_id, _result)
             else:
                 # The check did not run: the turn says so, never weighs alone.
-                block += _result or failed_block("the check hit an error")
+                block += _result or failed_block("failed")
             if getattr(proposal, "scanned_at", None):
                 # The owner asked for another one after being told: the
                 # last answer is in the thread history.

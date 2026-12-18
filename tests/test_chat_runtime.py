@@ -177,7 +177,11 @@ def _chat_call(guarded):
     rl.reset("chat")
     try:
         user = types.SimpleNamespace(id=424242)
-        return asyncio.run(chat.send_message(ChatMessage(message="hello"), user))
+
+        async def run():
+            resp = await chat.send_message(ChatMessage(message="hello"), user)
+            return [f async for f in resp.body_iterator]
+        return asyncio.run(run())
     finally:
         chat._send_message_guarded, lane.curator_available = orig
 
@@ -188,7 +192,10 @@ def test_a_second_submit_gets_409_before_any_work():
 
     async def guarded(message, user, _rl, thread_id, **kw):
         calls.append(message.message)          # would save + build the context
-        return "response"
+
+        async def body():
+            yield "data: reply\n\n"
+        return types.SimpleNamespace(body_iterator=body())
 
     rl.CHAT_IN_FLIGHT.leave(424242)
     rl.CHAT_IN_FLIGHT.enter_or_409(424242)     # the first reply is still streaming
@@ -201,7 +208,8 @@ def test_a_second_submit_gets_409_before_any_work():
         rl.CHAT_IN_FLIGHT.leave(424242)
     assert calls == [], "the double-submit must not persist or build anything"
 
-    assert _chat_call(guarded) == "response" and calls == ["hello"]
+    frames = _chat_call(guarded)
+    assert frames[-1] == "data: reply\n\n" and calls == ["hello"], frames
     assert rl.CHAT_IN_FLIGHT.busy(424242), "the stream owns the guard now"
     rl.CHAT_IN_FLIGHT.leave(424242)
 
@@ -213,12 +221,52 @@ def test_a_failure_before_the_stream_releases_the_guard():
         raise RuntimeError("RAG exploded")
 
     rl.CHAT_IN_FLIGHT.leave(424242)
-    try:
-        _chat_call(guarded)
-        raise AssertionError("expected the error")
-    except RuntimeError:
-        pass
+    frames = [json.loads(f[6:]) for f in _chat_call(guarded) if f.startswith("data: ")]
+    assert frames[-2]["step"] == "context" and frames[-2]["state"] == "fail" \
+        and frames[-2]["status"] and frames[-1] == {"done": True}, frames
     assert not rl.CHAT_IN_FLIGHT.busy(424242), "one pre-stream error locked the user out"
+
+
+def test_context_steps_reach_the_client_while_the_context_is_built():
+    from src.services import turn_progress
+    seen_before_done = []
+    gate = {}
+
+    async def guarded(message, user, _rl, thread_id, **kw):
+        turn_progress.step("context", "run", text="Looking up Film A")
+        gate["ev"] = asyncio.Event()
+        await gate["ev"].wait()                 # the build is still running
+
+        async def body():
+            yield "data: reply\n\n"
+        return types.SimpleNamespace(body_iterator=body())
+
+    import src.routers.chat as chat
+    import src.services.llm_lane as lane
+    from src.schemas.chat import ChatMessage
+    from src.services import rate_limit as rl
+    orig = chat._send_message_guarded, lane.curator_available
+    chat._send_message_guarded = guarded
+    lane.curator_available = lambda: (True, "")
+    rl.reset("chat")
+    rl.CHAT_IN_FLIGHT.leave(424242)
+    try:
+        async def run():
+            resp = await chat.send_message(ChatMessage(message="hello"),
+                                           types.SimpleNamespace(id=424242))
+            out = []
+            async for f in resp.body_iterator:
+                out.append(f)
+                if "Looking up Film A" in f:
+                    seen_before_done.append(not gate["ev"].is_set())
+                    gate["ev"].set()
+            return out
+        frames = asyncio.run(run())
+    finally:
+        chat._send_message_guarded, lane.curator_available = orig
+        rl.CHAT_IN_FLIGHT.leave(424242)
+    assert seen_before_done == [True], "the step came while the build was still running"
+    assert frames[-1] == "data: reply\n\n", frames
 
 
 def test_an_unstarted_stream_releases_the_guard_on_collection():
@@ -629,6 +677,66 @@ def _tokens(frames):
 
 
 _OK = [{"message": {"content": "Hello"}}, {"message": {"content": " there"}}, {"done": True}]
+
+
+def _live_frames(rig, resident, busy=False, dev=False):
+    """A turn run with a live progress channel, as send_message runs it:
+    the frames that went out, decoded."""
+    import src.routers.chat as chat
+    from src.services import llm_priority as lp
+    from src.services import turn_progress
+    preloads = []
+
+    async def loaded(url=None):
+        return resident
+
+    async def preload(*a):
+        preloads.append(a[1])
+    saved = lp.loaded_models, chat._preload_curator, lp.curator_busy, lp.gate_owner
+    lp.loaded_models, chat._preload_curator = loaded, preload
+    lp.curator_busy = lambda *a: busy
+    lp.gate_owner = lambda *a: "enrichment: summaries"
+    try:
+        async def run():
+            tp = turn_progress.TurnProgress(say=lambda k, **v: k, dev=dev)
+            tok = turn_progress.current.set(tp)
+            try:
+                resp = await rig.start("look again", admin=True)
+            finally:
+                turn_progress.current.reset(tok)
+            return [f async for f in resp.body_iterator]
+        raw = asyncio.run(run())
+    finally:
+        lp.loaded_models, chat._preload_curator, lp.curator_busy, lp.gate_owner = saved
+    return [json.loads(f[6:]) for f in raw if f.startswith("data: ")], preloads
+
+
+def test_a_cold_model_loads_as_its_own_step_then_read_and_write():
+    with _stream_rig(_OK) as rig:
+        frames, preloads = _live_frames(rig, resident=[])
+    steps = [(f["step"], f["state"]) for f in frames if "step" in f]
+    assert steps == [("load", "run"), ("load", "done"), ("read", "run"), ("write", "run")], steps
+    assert preloads, "the model was loaded before the read"
+    assert not any("dev" in f for f in frames), "no machine-room numbers without the dev switch"
+    assert not any(f.get("status") == "chat.status.thinking" for f in frames)
+
+
+def test_a_resident_model_goes_straight_to_reading():
+    from src.config import settings
+    name = settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL
+    with _stream_rig(_OK) as rig:
+        frames, preloads = _live_frames(rig, resident=[{"name": name}])
+    steps = [(f["step"], f["state"]) for f in frames if "step" in f]
+    assert steps[0] == ("read", "run") and not preloads, steps
+
+
+def test_a_queued_turn_names_the_holder_and_the_dev_switch_adds_numbers():
+    with _stream_rig(_OK) as rig:
+        frames, _ = _live_frames(rig, resident=None, busy=True, dev=True)
+    q = [f for f in frames if f.get("step") == "queue"]
+    assert q and q[0]["state"] == "wait" and q[-1]["state"] == "done", q
+    read = next(f for f in frames if f.get("step") == "read")
+    assert read["dev"]["prompt_tokens"] > 0, read
 
 
 def test_a_finished_turn_is_one_commit_and_the_guard_is_held_through_it():

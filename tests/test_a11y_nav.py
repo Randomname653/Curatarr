@@ -336,10 +336,11 @@ def test_danger_fill_is_used():
 
 
 def test_thinking_status_log_contrast():
+    # The turn's step list (turn_progress.js) is the status trail now.
     css = styles()
     tok = _tokens(css)
-    log = _rule(css, ".thinking-status-log")
-    child = _rule(css, ".thinking-status-log div")
+    log = _rule(css, ".turn-steps")
+    child = _rule(css, ".turn-step-dev")
     colour = re.search(r"color:\s*var\((--text\d?)\)", log)
     if not colour:
         check("the status trail uses a text-ladder token, not a literal colour", False)
