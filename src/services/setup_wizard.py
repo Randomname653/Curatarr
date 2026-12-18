@@ -847,14 +847,36 @@ async def model_exists(ollama_endpoint: str, model_name: str) -> bool:
         return False
 
 
-async def pull_ollama_model(ollama_endpoint: str, model_name: str) -> bool:
-    """
-    Pull *model_name* from the Ollama registry, streaming progress to stdout.
-    Returns True on success.
-    """
-    import json as _json
+# Ollama's pull statuses, as the card's steps. "pulling <digest>" is one
+# layer of the download; the bytes of all layers are the card's count.
+_PULL_STEPS = {"pulling manifest": "task.pull.manifest", "verifying sha256 digest": "task.pull.verifying",
+               "writing manifest": "task.pull.writing"}
+_PULL_TICK_S = 1.0
 
-    _safe_print(f"  ⬇️  Pulling {model_name} …", flush=True)
+
+async def pull_ollama_model(ollama_endpoint: str, model_name: str, *, parent=None) -> bool:
+    """Pull *model_name* from the Ollama registry. Returns True on success.
+
+    The download is a card in Activity of its own (GB read of the total,
+    time left, Cancel): many gigabytes used to go by with only the server
+    log knowing. ``parent``: the card of the build that asked for it; its
+    Cancel stops the download too. A stopped download returns False; Ollama
+    keeps the layers it has and the next pull resumes from there."""
+    import json as _json
+    import time as _time
+    from src.services.task_monitor import task_monitor
+
+    card = task_monitor.create(name=spec("task.pull.name", model=model_name), category="models",
+                               unit="bytes")
+    task_monitor.start(card)
+    stopped = lambda: card.cancelled or bool(parent is not None and parent.cancelled)
+
+    def fail(reason) -> bool:
+        if card.live:
+            task_monitor.error(card, reason)
+        return False
+
+    _safe_print(f"  Pulling {model_name} ...", flush=True)
     try:
         # No read-timeout — large models can take many minutes to download.
         async with httpx.AsyncClient(verify=tls_context(), timeout=httpx.Timeout(connect=30, read=None, write=30, pool=30)) as client:
@@ -867,10 +889,16 @@ async def pull_ollama_model(ollama_endpoint: str, model_name: str) -> bool:
                     # Pass 97: log status code only, never the response body.
                     # Ollama errors should be benign here but defense in depth.
                     logger.error("pull %s: HTTP %s", model_name, resp.status_code)
-                    return False
+                    return fail(spec("task.pull.http", status=resp.status_code))
 
-                last_status = ""
+                layers: dict = {}          # digest -> (completed, total)
+                last_step, last_tick = "", 0.0
                 async for line in resp.aiter_lines():
+                    if stopped():
+                        if card.live:
+                            task_monitor.cancel(card.id)
+                        logger.info("pull %s: cancelled", model_name)
+                        return False
                     if not line:
                         continue
                     try:
@@ -880,38 +908,37 @@ async def pull_ollama_model(ollama_endpoint: str, model_name: str) -> bool:
 
                     if data.get("error"):
                         logger.error("pull %s: %s", model_name, data["error"])
-                        return False
+                        return fail(spec("task.pull.failed", error=str(data["error"])))
 
                     status = data.get("status", "")
-                    total = data.get("total", 0)
-                    completed = data.get("completed", 0)
-
-                    if total and completed:
-                        pct = int(100 * completed / total)
-                        gb_done = completed / 1_073_741_824
-                        gb_total = total / 1_073_741_824
-                        line_str = f"\r  {status}: {pct}%  ({gb_done:.1f} GB / {gb_total:.1f} GB)    "
-                        _safe_print(line_str, end="", flush=True)
-                    elif status and status != last_status:
-                        if last_status and total:
-                            _safe_print()  # newline after progress bar
-                        _safe_print(f"  {status}", flush=True)
-                        last_status = status
-
                     if status == "success":
-                        _safe_print()
+                        done = sum(c for c, _ in layers.values())
+                        task_monitor.update(card, processed=done, total=max(done, 1))
+                        task_monitor.done(card, spec("task.pull.done", model=model_name))
                         return True
+                    step = _PULL_STEPS.get(status) or ("task.pull.layers" if status.startswith("pulling ") else "")
+                    if step and step != last_step:
+                        task_monitor.log(card, spec(step))
+                        last_step = step
+                    digest, total = data.get("digest"), data.get("total") or 0
+                    if digest and total:
+                        layers[digest] = (int(data.get("completed") or 0), int(total))
+                        now = _time.monotonic()
+                        if now - last_tick >= _PULL_TICK_S:
+                            last_tick = now
+                            task_monitor.update(card, processed=sum(c for c, _ in layers.values()),
+                                                total=sum(t for _, t in layers.values()))
 
         # The stream ended without Ollama ever saying "success" — a dropped
         # connection, not a finished download (the same fix as create_model).
         logger.error("pull %s: stream ended without success", model_name)
-        return False
+        return fail(spec("task.pull.dropped"))
     except (httpx.ConnectError, httpx.ConnectTimeout):
-        _safe_print(f"\n  ⚠️  Could not connect to Ollama at {ollama_endpoint}. Is it running?", flush=True)
-        return False
+        logger.error("pull %s: Ollama unreachable at %s", model_name, ollama_endpoint)
+        return fail(spec("task.pull.unreachable"))
     except Exception as e:
         logger.error("Failed to pull %s: %s", model_name, e)
-        return False
+        return fail(spec("task.pull.failed", error=f"{type(e).__name__}: {e}"))
 
 
 async def create_bake(ollama_endpoint: str, name: str, base_model: str, system_prompt: str,
@@ -972,6 +999,36 @@ async def build_ollama_models(ollama_endpoint: str,
                                num_ctx: int = None,
                                with_embedding: bool = True,
                                embed_model: str = None) -> dict:
+    """The build as a card in Activity: one named step after the other
+    (search model, base models, the bakes), each download a card of its own
+    under it, Cancel between the steps and inside a download. The bakes
+    themselves take under a minute and run to their end."""
+    from src.services.task_monitor import task_monitor
+    # Its own id prefix: the panel of "Rebuild models" finds it among the
+    # other model cards (tests, reviews, downloads).
+    card = task_monitor.create(name=spec("task.build.name"), category="models",
+                               total=4 + bool(base_pitcher),
+                               task_id=task_monitor._next_id("build-models"))
+    task_monitor.start(card)
+    try:
+        results = await _build_ollama_models(card, ollama_endpoint, base_curator, base_summarizer,
+                                             base_pitcher, num_ctx, with_embedding, embed_model)
+    except Exception as e:
+        if card.live:
+            task_monitor.error(card, spec("task.build.failed", error=f"{type(e).__name__}: {e}"))
+        raise
+    if card.live:
+        ok = results.get("curator") and results.get("summarizer")
+        if ok:
+            task_monitor.done(card, spec("task.build.done"))
+        else:
+            task_monitor.error(card, spec("task.build.incomplete"))
+    return results
+
+
+async def _build_ollama_models(card, ollama_endpoint: str, base_curator: str, base_summarizer: str,
+                               base_pitcher: str, num_ctx, with_embedding: bool,
+                               embed_model) -> dict:
     """
     Create curatarr-curator and curatarr-summarizer via Ollama /api/create —
     plus curatarr-pitcher when *base_pitcher* is given (two-bake split: the
@@ -986,7 +1043,15 @@ async def build_ollama_models(ollama_endpoint: str,
     database read, so callers on the event loop pass it).
     Returns {curator: ok/error, summarizer: ok/error[, pitcher: ok/error]}
     """
+    from src.services.task_monitor import task_monitor
     results = {}
+
+    def step(i: int, key: str, **v) -> bool:
+        """The next step on the card; False once the card was cancelled."""
+        if card.cancelled:
+            return False
+        task_monitor.update(card, processed=i, message=spec(key, **v))
+        return True
 
     # ── Step 0: ensure the embedding model is present ─────────────────────────
     # nomic-embed-text (settings.EMBEDDING_MODEL) powers the enrichment vector
@@ -1007,22 +1072,26 @@ async def build_ollama_models(ollama_endpoint: str,
             embed_model = (effective_embedding_model() or "").strip()
         except Exception:
             embed_model = (_settings.EMBEDDING_MODEL or "").strip()
+    if not step(0, "task.build.search_model"):
+        return results
     if embed_model and with_embedding:
         if await model_exists(ollama_endpoint, embed_model):
             _safe_print(f"  ✓  {embed_model} already present — skipping pull", flush=True)
             results["embedding"] = True
         else:
-            results["embedding"] = await pull_ollama_model(ollama_endpoint, embed_model)
+            results["embedding"] = await pull_ollama_model(ollama_endpoint, embed_model, parent=card)
             if not results["embedding"]:
                 _safe_print(f"  ⚠️  Pull failed for embedding model {embed_model} — "
                       "enrichment vectors will NOT be generated", flush=True)
 
     # ── Step 1: ensure base models are present ────────────────────────────────
+    if not step(1, "task.build.bases"):
+        return results
     for model in dict.fromkeys([base_curator, base_summarizer]):  # deduplicate
         if await model_exists(ollama_endpoint, model):
             _safe_print(f"  ✓  {model} already present — skipping pull", flush=True)
         else:
-            ok = await pull_ollama_model(ollama_endpoint, model)
+            ok = await pull_ollama_model(ollama_endpoint, model, parent=card)
             if not ok:
                 _safe_print(f"  ❌  Pull failed for {model} — cannot continue", flush=True)
                 results["curator"] = False
@@ -1042,11 +1111,15 @@ async def build_ollama_models(ollama_endpoint: str,
                            num_ctx: int = 8192) -> bool:
         return await create_bake(ollama_endpoint, name, base_model, system_prompt, num_ctx)
 
+    if not step(2, "task.build.bake", name="curatarr-curator"):
+        return results
     logger.info("Building curatarr-curator from %s...", base_curator)
     results["curator"] = await create_model(
         "curatarr-curator", base_curator, CURATOR_SYSTEM_PROMPT, curator_ctx
     )
 
+    if not step(3, "task.build.bake", name="curatarr-summarizer"):
+        return results
     logger.info("Building curatarr-summarizer from %s...", base_summarizer)
     results["summarizer"] = await create_model(
         "curatarr-summarizer", base_summarizer, SUMMARIZER_SYSTEM_PROMPT
@@ -1056,12 +1129,12 @@ async def build_ollama_models(ollama_endpoint: str,
     # Same persona prompt as the curator ON PURPOSE (one voice, v1 — observe
     # live before adding pitcher-specific rules). Pull + create are isolated:
     # a missing/failed pitcher leaves curator/summarizer results untouched.
-    if base_pitcher:
+    if base_pitcher and step(4, "task.build.bake", name="curatarr-pitcher"):
         if await model_exists(ollama_endpoint, base_pitcher):
             _safe_print(f"  ✓  {base_pitcher} already present — skipping pull", flush=True)
             pulled = True
         else:
-            pulled = await pull_ollama_model(ollama_endpoint, base_pitcher)
+            pulled = await pull_ollama_model(ollama_endpoint, base_pitcher, parent=card)
             if not pulled:
                 _safe_print(f"  ⚠️  Pull failed for pitcher base {base_pitcher} — "
                       "deletion runs will fall back to the curator bake", flush=True)

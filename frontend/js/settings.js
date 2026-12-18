@@ -1,7 +1,7 @@
 // ── ADMIN MAINTENANCE ACTIONS ─────────────────────────────────────────────────
 import { EL, _errHtml, _errMsg, _showTestResult, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, haptic, loc, openModal, setLocale, setStatus, toast, trackDirty, loadingHtml } from './ui.js';
 import { setLanguage, t, th } from './i18n.js';
-import { CANCELLED, withProgress } from './task_progress.js';
+import { CANCELLED, followModelBuild, withProgress } from './task_progress.js';
 // _muEval and _muHistory name a vote tally `t` (tests read it): they say their words through these.
 const _t = t, _th = th;
 import { api } from './api.js';
@@ -580,13 +580,23 @@ export async function rebuildModels(cardKey, host, btn) {
     body: `<p>${th('set.int.rebuild_body', {where})}</p>`});
   if (!res.ok) return;
   btnBusy(btn, t('set.int.building_btn'));
-  setStatus(msg, t('set.int.building'), 'busy');
+  setStatus(msg, '', '');
+  const wait = document.getElementById(`int-wait-${cardKey}`);
   try {
-    const r = await api(`/api/setup/build-models?host=${host === 'pc' ? 'pc' : 'main'}`, 'POST');
-    const ok = r.curator && r.summarizer;
-    setStatus(msg, t(ok ? 'set.int.rebuilt_status' : 'set.int.build_failed_status'), ok ? 'ok' : 'err');
-    toast(t(ok ? 'set.int.rebuilt_toast' : 'set.int.build_failed_toast'), ok ? 'success' : 'danger', {ms: 8000});
-  } catch (e) { setStatus(msg, _errMsg(e), 'err'); }
+    // The build's steps and any download, live, with Cancel.
+    const r = await followModelBuild(wait,
+      () => api(`/api/setup/build-models?host=${host === 'pc' ? 'pc' : 'main'}`, 'POST'));
+    wait?.replaceChildren();
+    if (r === CANCELLED) setStatus(msg, t('task.cancelled'), '');
+    else {
+      const ok = r.curator && r.summarizer;
+      setStatus(msg, t(ok ? 'set.int.rebuilt_status' : 'set.int.build_failed_status'), ok ? 'ok' : 'err');
+      toast(t(ok ? 'set.int.rebuilt_toast' : 'set.int.build_failed_toast'), ok ? 'success' : 'danger', {ms: 8000});
+    }
+  } catch (e) {
+    wait?.replaceChildren();
+    setStatus(msg, _errMsg(e), 'err');
+  }
   btnDone(btn);
 }
 

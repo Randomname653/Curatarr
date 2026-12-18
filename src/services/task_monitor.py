@@ -133,6 +133,8 @@ class Task:
     # Category pills (music / movie / show / anime): shown as badges, never
     # glued into the name as "Enrichment: ['music', …]".
     tags: list = field(default_factory=list)
+    # What the count counts: "" items, "bytes" a download (the page shows GB).
+    unit: str = ""
     parent_id: Optional[str] = None
     # A step of unknown inner length inside the item count: while it runs,
     # sub_done / sub_total of it count towards ``processed`` (step_size items).
@@ -264,6 +266,7 @@ class Task:
             "category": self.category,
             "area": area_of(self.category, self.id),
             "tags": list(self.tags),
+            "unit": self.unit,
             "parent_id": self.parent_id,
             "status": self.status,
             "outcome": self.outcome,
@@ -363,7 +366,7 @@ class TaskMonitor:
     # ── lifecycle ────────────────────────────────────────────────────────────
 
     def create(self, name, category: str, total: int = 0, task_id: str = None,
-               tags: list = None) -> Task:
+               tags: list = None, unit: str = "") -> Task:
         """``name``: the run's name, English or a spec (services/i18n.spec)."""
         name, name_i18n = _split(name)
         tid = task_id or self._next_id(category)
@@ -392,7 +395,7 @@ class TaskMonitor:
         if parent_id == tid or parent_id not in self._tasks:
             parent_id = None
         task = Task(id=tid, name=name, category=category, total=total, tags=tags,
-                    parent_id=parent_id, name_i18n=name_i18n)
+                    parent_id=parent_id, name_i18n=name_i18n, unit=unit)
         self._tasks[tid] = task
         # Keep only last 100 tasks to prevent unbounded growth
         if len(self._tasks) > 100:

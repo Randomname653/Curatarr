@@ -90,6 +90,13 @@ let _locale;
 export function setLocale(tag) { _locale = tag || undefined; setNumberLocale(_locale); }
 export const loc = () => _locale;
 
+// A download's count (a run with unit "bytes"): "4.2 of 19.0 GB".
+export function sizeText(run) {
+  if (run?.unit !== 'bytes' || !(run.total > 0)) return '';
+  const gb = b => (b / 1e9).toLocaleString(loc(), {minimumFractionDigits: 1, maximumFractionDigits: 1});
+  return t('activity.size_of', {done: gb(run.processed || 0), total: gb(run.total)});
+}
+
 // A number that counts up to n instead of jumping (stat boxes). Ease-out
 // over ms; reduced motion and an unchanged value write it straight away.
 export function countTo(el, n, ms = 600) {

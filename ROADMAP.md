@@ -55,10 +55,6 @@ artists you play most and most recently.
 
 ## Ideas
 
-- **Model downloads you can watch.** When Curatarr pulls a model (setup,
-  Rebuild models, a model switch), the download runs out of sight and only
-  the server log shows it. It should get its own card in Activity, with
-  the size downloaded and Cancel, like every other wait.
 - **Release watchlist.** Follow directors, studios and creators, and tell
   the household when something new comes out that fits their taste.
 - **A bigger enrichment vocabulary.** The tag vocabulary is what search
@@ -107,6 +103,9 @@ artists you play most and most recently.
   folder, the date the arr added a title and whether it came via torrent,
   and music recommendations that rank by your listening taste first again,
   matched against the artists you actually play most rather than an average.
+  Every wait now shows live progress with a named step and Cancel (chat,
+  Activity, Recommendations, search, Wrap-Up, setup), and model downloads
+  and builds are cards in Activity with the gigabytes downloaded.
 
 > *TL;DR: the details are in the changelog.*
 
