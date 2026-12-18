@@ -214,8 +214,10 @@ async def sync_soulsync_to_lidarr(task=None) -> dict:
         refreshed = 0
         _refresh_n = len(refresh_ids[:_REFRESH_CAP_PER_RUN])
         for aid in refresh_ids[:_REFRESH_CAP_PER_RUN]:
+            # One count for the card: the artists compared, then the
+            # refreshes on top (a second count from 0 sent the bar back).
             _prog(message=spec("task.mcs.refreshing", done=refreshed, of=_refresh_n),
-                  processed=refreshed, total=max(_refresh_n, 1))
+                  processed=len(ss_artists) + refreshed, total=len(ss_artists) + _refresh_n)
             try:
                 await client.refresh_artist(aid)
                 refreshed += 1

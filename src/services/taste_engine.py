@@ -950,7 +950,10 @@ async def compute_taste_vector_for_user(
         name=spec("task.taste.vector", cat=cat_name(category) if category else spec("task.all_categories")),
         category="taste",
         tags=[category] if category else None,
-        total=len(entries),
+        # No count yet: the stats pass below is quick and the card pulses
+        # through it; the count is the embedding pass, set when it starts
+        # (counting the plays first and then the titles again from 0 sent
+        # the bar backwards).
         task_id=f"taste-{category or 'all'}-{int(__import__('time').time())}",
     )
     task_monitor.start(_tv_task)
@@ -988,8 +991,6 @@ async def compute_taste_vector_for_user(
         # Yield to event loop every 500 items so SSE updates can go out
         if idx % 500 == 0:
             await asyncio.sleep(0)
-            if idx > 0:
-                task_monitor.update(_tv_task, processed=idx, total=len(entries))
         c = completion_weight(e)
         completions.append(c)
 
@@ -1283,7 +1284,7 @@ async def compute_taste_vector_for_user(
                 len(top_entries), len(seen_pids),
                 needs_embed, len(seen_pids) - needs_embed)
 
-    # Transition to embedding phase — reset task counters so UI shows embedding progress
+    # The embedding pass: the card's one count starts here.
     embed_total = len(enriched_entries)
     task_monitor.update(
         _tv_task,

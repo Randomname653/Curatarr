@@ -106,9 +106,10 @@ check("a small catalogue gets one compare step: 0 of all artists",
       _keyed(ups, "task.mcs.comparing")
       == [(spec("task.mcs.comparing", done=num(0), of=num(4), added=0, failed=0),
            {"processed": 0, "total": 4})])
-check("one refresh step per queued refresh, counted before it runs",
+check("one refresh step per queued refresh, counted before it runs, ON TOP of the compared "
+      "artists (one count: a second one from 0 sent the bar back)",
       _keyed(ups, "task.mcs.refreshing")
-      == [(spec("task.mcs.refreshing", done=i, of=3), {"processed": i, "total": 3})
+      == [(spec("task.mcs.refreshing", done=i, of=3), {"processed": 4 + i, "total": 4 + 3})
           for i in range(3)]
       and res["refreshes_queued"] == 3)
 check("the run closes with its tallies",
@@ -144,8 +145,8 @@ res, ups = _run([_artists(20)], empty)
 steps = _keyed(ups, "task.mcs.refreshing")
 check("a capped refresh queue counts against the cap, not the backlog",
       len(steps) == mcs._REFRESH_CAP_PER_RUN
-      and all(kw["total"] == mcs._REFRESH_CAP_PER_RUN for _, kw in steps)
-      and [kw["processed"] for _, kw in steps] == list(range(mcs._REFRESH_CAP_PER_RUN))
+      and all(kw["total"] == 20 + mcs._REFRESH_CAP_PER_RUN for _, kw in steps)
+      and [kw["processed"] for _, kw in steps] == [20 + i for i in range(mcs._REFRESH_CAP_PER_RUN)]
       and res["refresh_backlog"] == 20 - mcs._REFRESH_CAP_PER_RUN)
 
 # ── no card, or a card that fails ────────────────────────────────────────────
