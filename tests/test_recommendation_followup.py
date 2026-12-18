@@ -12,7 +12,6 @@ import json
 from datetime import datetime
 
 
-import src.services.app_state as app_state  # noqa: E402
 import src.services.proactive_messages as pm  # noqa: E402
 
 # The SAME normalizer the detector and _load_asked_subjects use

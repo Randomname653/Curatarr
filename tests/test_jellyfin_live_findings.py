@@ -20,8 +20,6 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 # Its own database: the watchlist reads the library mapping, and CI has no
 # data/curatarr.db to fall back on.
-import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base  # noqa: E402
 app_db()
 
 from src.services.media_server import jellyfin_writes as jw  # noqa: E402

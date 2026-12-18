@@ -12,7 +12,6 @@ Fakes only: a scripted facet index, an in-memory database, no model.
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
-import json
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path

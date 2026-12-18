@@ -20,7 +20,6 @@ from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
 from datetime import datetime, timedelta
-from types import SimpleNamespace
 
 from sqlalchemy.orm import sessionmaker
 

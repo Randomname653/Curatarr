@@ -23,7 +23,6 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 from contextlib import contextmanager  # noqa: E402
 
 from sqlalchemy.orm import sessionmaker  # noqa: E402
-from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from _checks import memory_engine, with_users  # noqa: E402
 import src.routers.recommendations as recs  # noqa: E402

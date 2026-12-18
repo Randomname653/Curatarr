@@ -446,7 +446,7 @@ def test_failed_classified_read_skips_the_prompts():
 
     def broken(attrs=None):
         raise RuntimeError("access denied")
-        yield  # noqa: unreachable — a generator
+        yield  # unreachable on purpose: makes this a generator
 
     pm.psutil.process_iter = broken
     try:

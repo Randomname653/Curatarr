@@ -493,9 +493,11 @@ async def resolve_artist_mbids(user_id: int, batch: int = 200) -> dict:
             log_topup_failure(logger, "[music_matcher] MB lookup", name, exc)
             failed += 1
             # Counted, and parked after a few in a row: a name whose lookup
-            # always raises held a batch slot every night.
-            await run_write(lambda: music_misses.record_error(
-                name, error=type(exc).__name__))
+            # always raises held a batch slot every night. The error name is
+            # taken here: the lambda runs in a worker thread, and `exc` is
+            # unbound once the except block ends.
+            err_name = type(exc).__name__
+            await run_write(lambda: music_misses.record_error(name, error=err_name))
             continue
 
         if profile is TRANSIENT:

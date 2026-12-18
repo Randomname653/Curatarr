@@ -44,7 +44,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import (Base, LibraryConfig, MediaIdentity, ServerPlayState, User,  # noqa: E402
+from src.database.models import (LibraryConfig, MediaIdentity, ServerPlayState, User,  # noqa: E402
                                  WatchHistoryEntry as W)
 app_db()
 

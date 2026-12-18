@@ -70,6 +70,7 @@ COMPILE_TARGETS: List[Tuple[str, str]] = [
     ("requirements.txt", "lock/requirements.txt"),
     ("lock/requirements-bandit.in", "lock/requirements-bandit.txt"),
     ("lock/requirements-uv.in", "lock/requirements-uv.txt"),
+    ("lock/requirements-ruff.in", "lock/requirements-ruff.txt"),
 ]
 
 _HEADER = """# The tested install, hash-pinned: every package the pins in ../requirements.txt

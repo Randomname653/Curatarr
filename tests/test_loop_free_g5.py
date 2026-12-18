@@ -23,7 +23,6 @@ from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
 import json
-import os
 import tempfile
 import threading
 from datetime import datetime, timedelta

@@ -1,0 +1,13 @@
+# Lint for src/, tests/ and the root scripts. CI runs `ruff check .` in the
+# tests workflow (version pinned in lock/requirements-ruff.in).
+#
+# The rule set starts small on purpose: only checks that point at a real
+# mistake (syntax errors, undefined names, unused imports and variables,
+# f-strings without a placeholder). Widen it one rule group per change, with
+# the code made clean in the same change.
+target-version = "py312"
+line-length = 120
+extend-exclude = ["data", "research_notes", "reports", "frontend", "lock", "assets", "deploy", "venv"]
+
+[lint]
+select = ["E9", "F"]

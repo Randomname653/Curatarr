@@ -146,9 +146,7 @@ sync_src = (ROOT / "src/services/plex_sync.py").read_text(encoding="utf-8")
 check("the orphan sweep asks key_namespace, not isdigit",
       'if key_namespace(rk) != "server":' in sync_src and "if not rk.isdigit():" not in sync_src)
 from src.services import netflix_match as nm  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
-from sqlalchemy.pool import StaticPool  # noqa: E402
 from datetime import datetime  # noqa: E402
 from src.database.models import (ArrEnrichmentStatus as AES, Base, User,  # noqa: E402
                                  WatchHistoryEntry as W)

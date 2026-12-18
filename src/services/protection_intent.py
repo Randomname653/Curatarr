@@ -909,7 +909,7 @@ async def detect_and_handle_protection(
     if _check_protection_pre_gate(user_message):
         return None
 
-    logger.info(f"🛡️ [PROTECTION CHECK] Scanning for protection intents (anchor=%r)...", anchor_title)
+    logger.info("🛡️ [PROTECTION CHECK] Scanning for protection intents (anchor=%r)...", anchor_title)
 
     recent_block = (await run_read(_fetch_recent_thread_turns, user_id, thread_id)
                     if thread_id else "")

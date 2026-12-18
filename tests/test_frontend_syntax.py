@@ -16,7 +16,6 @@ import re
 import shutil
 import subprocess
 import sys
-from tests.frontend_files import script
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 

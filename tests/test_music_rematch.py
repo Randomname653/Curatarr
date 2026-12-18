@@ -16,7 +16,6 @@ from datetime import datetime
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-from sqlalchemy import create_engine                       # noqa: E402
 from sqlalchemy.orm import sessionmaker                    # noqa: E402
 
 from src.database.models import Base, WatchHistoryEntry    # noqa: E402

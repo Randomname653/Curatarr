@@ -6,7 +6,7 @@ now reading attempts instead of successes.
 
     python tests/test_music_misses.py
 """
-from _harness import check  # noqa: I001 - first: temp stores
+from _harness import check  # noqa: F401,I001 - first: temp stores
 
 import pathlib
 import sys
@@ -15,7 +15,6 @@ from datetime import datetime, timedelta
 
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-from sqlalchemy import create_engine                  # noqa: E402
 from sqlalchemy.orm import sessionmaker               # noqa: E402
 
 from src.database.models import Base, MusicLookupMiss  # noqa: E402

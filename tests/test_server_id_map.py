@@ -17,14 +17,11 @@ from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
 from contextlib import contextmanager
-from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
-from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from src.database.models import Base, ServerIdMap as M, User  # noqa: E402
 from src.services.media_server import base as b, id_map  # noqa: E402

@@ -28,8 +28,6 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 os.environ["ALLOWED_HOSTS"] = ""          # a developer's .env must not decide the default
 
-import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base  # noqa: E402
 
 app_db()
 

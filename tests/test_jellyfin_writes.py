@@ -30,7 +30,7 @@ from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import (Base, CachedRecommendation as CR, LibraryConfig, LibraryItem,  # noqa: E402
+from src.database.models import (CachedRecommendation as CR, LibraryConfig, LibraryItem,  # noqa: E402
                                  MediaTechProfile, ServerIdMap, User)
 app_db()
 

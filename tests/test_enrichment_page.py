@@ -208,9 +208,7 @@ def test_musicbrainz_skips_rejected_and_replaces_a_wrong_cached_hit():
 # ── category derivation + purge coverage (in-memory DB) ──────────────────────
 
 def _mem_session():
-    from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from sqlalchemy.pool import StaticPool
     from src.database.models import Base
     engine = memory_engine()
     Base.metadata.create_all(engine)

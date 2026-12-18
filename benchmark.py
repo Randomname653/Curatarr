@@ -118,7 +118,7 @@ if __name__ == "__main__":
 
     with open(filename, "w", encoding="utf-8") as f:
         f.write(f"Benchmark Run: {timestamp}\n")
-        f.write(f"Context Window (num_ctx): 8192\n")
+        f.write("Context Window (num_ctx): 8192\n")
 
         for model in MODELS_TO_TEST:
             # Pass 1: with reasoning (thinking)

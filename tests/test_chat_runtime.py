@@ -19,7 +19,6 @@ from datetime import datetime
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 from fastapi import HTTPException                        # noqa: E402
-from sqlalchemy import create_engine                     # noqa: E402
 from sqlalchemy.orm import sessionmaker                  # noqa: E402
 
 from _checks import memory_engine, real_state, with_users  # noqa: E402
@@ -46,7 +45,6 @@ def _fresh_gate():
 def _db():
     # StaticPool: one in-memory DB for every thread, since services now run
     # their session work on run_read / run_write workers.
-    from sqlalchemy.pool import StaticPool
     engine = memory_engine()
     Base.metadata.create_all(engine)
     with_users(engine, 1, 2, _UID)
@@ -537,7 +535,6 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
                 heartbeat=None, think_tags=None, queue_forever=False, header_delay=0.0,
                 fail_first=None, fail_mid=None):
     import httpx
-    from sqlalchemy.pool import StaticPool
     import src.database.connection as conn
     import src.routers.chat as chat
     import src.services.chat_title_detect as ctd

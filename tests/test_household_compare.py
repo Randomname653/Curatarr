@@ -24,7 +24,6 @@ from pathlib import Path
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 import src.services.household_compare as hc  # noqa: E402
-import src.services.app_state as app_state  # noqa: E402
 import src.services.wrapup_store as store  # noqa: E402
 from src.database.models import Base, User, WatchHistoryEntry as W  # noqa: E402
 from src.services.wrapup_facts import FACTS_VERSION  # noqa: E402

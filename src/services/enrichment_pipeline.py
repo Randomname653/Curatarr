@@ -706,8 +706,8 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                 await asyncio.sleep(te.retry_after_s)
                 if _transient_streak[pcat] >= 5 and pcat not in _producer_abort_reason:
                     reason = (
-                        f"5 titles in a row without an answer — backing "
-                        f"off this category for the rest of the run"
+                        "5 titles in a row without an answer — backing "
+                        "off this category for the rest of the run"
                     )
                     _producer_abort_reason[pcat] = reason
                     logger.warning("[enrichment][%s] PRODUCER ABORT: %s", pcat, reason)

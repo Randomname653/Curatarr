@@ -31,9 +31,8 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 _TMP = Path(tempfile.mkdtemp())
 
-import src.database.connection as conn_mod  # noqa: E402
 from src.database.connection import get_db_session  # noqa: E402
-from src.database.models import (Base, CachedRecommendation,  # noqa: E402
+from src.database.models import (CachedRecommendation,  # noqa: E402
                                  EncryptedTasteVector, TasteVectorEntry, User)
 import src.services.episodic_memory as epm  # noqa: E402
 import src.services.library_memory as lm  # noqa: E402

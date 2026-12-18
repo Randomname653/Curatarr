@@ -28,7 +28,7 @@ from typing import Optional
 
 from sqlalchemy import func
 
-from src.services.i18n import num, spec
+from src.services.i18n import spec
 from src.database.connection import get_db_session
 
 logger = logging.getLogger(__name__)

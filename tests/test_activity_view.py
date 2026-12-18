@@ -33,7 +33,7 @@ from _i18n_js import with_words  # noqa: E402
 from _checks import check, real_state  # noqa: E402
 
 from src.services import activity  # noqa: E402
-from src.services.task_monitor import LIVE_GRACE_S, TaskMonitor, TaskStatus  # noqa: E402
+from src.services.task_monitor import LIVE_GRACE_S, TaskMonitor  # noqa: E402
 
 
 # ── 1. formatting ────────────────────────────────────────────────────────────

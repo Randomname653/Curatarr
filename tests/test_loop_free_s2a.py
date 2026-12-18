@@ -39,9 +39,8 @@ if not settings.effective_jwt_secret:
 
 import httpx  # noqa: E402
 
-import src.database.connection as conn_mod  # noqa: E402
 from src.database.connection import get_db_session  # noqa: E402
-from src.database.models import ArrEnrichmentStatus, Base, EnrichmentStatus, User  # noqa: E402
+from src.database.models import ArrEnrichmentStatus, EnrichmentStatus, User  # noqa: E402
 from src.services import app_state  # noqa: E402
 
 app_db()

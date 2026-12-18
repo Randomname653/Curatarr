@@ -26,8 +26,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 _TMP = Path(tempfile.mkdtemp())
 
-import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base  # noqa: E402
 app_db()
 
 from src.services.app_state import get_state, set_state  # noqa: E402

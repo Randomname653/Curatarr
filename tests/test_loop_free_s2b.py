@@ -38,7 +38,7 @@ settings.ENRICHMENT_CACHE = _TMP / "enrichment.db"
 import httpx  # noqa: E402
 
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base, LibraryConfig, SeriesEdition, User, WatchHistoryEntry  # noqa: E402
+from src.database.models import LibraryConfig, SeriesEdition, User, WatchHistoryEntry  # noqa: E402
 
 app_db()
 

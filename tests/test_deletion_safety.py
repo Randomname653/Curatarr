@@ -26,7 +26,6 @@ from pathlib import Path
 import httpx
 from fastapi import HTTPException
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 import src.routers.recommendations as recs
 import src.services.deletion_actions as da

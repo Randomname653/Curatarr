@@ -316,7 +316,7 @@ check("a malformed key yields nothing rather than a wrong address",
 # the title stayed pending for ever and was re-queried on every walk.
 
 from src.services.reception import (
-    RECEPTION_LOGIC_V, TransientSourceError, _reception_settled)
+    RECEPTION_LOGIC_V, _reception_settled)
 
 check("a checked entry with content is settled",
       _reception_settled({"reception_checked": True, "reception": "x"}))

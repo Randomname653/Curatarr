@@ -247,7 +247,6 @@ def test_anime_offline_rebuild_is_atomic():
 
 def test_media_enricher_merge_pin_jikan_topups():
     import src.services.media_enricher as me
-    from src.services.enrichment_state import TRANSIENT
 
     def boom(*a, **k):
         raise ValueError("shape drift")

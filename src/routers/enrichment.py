@@ -286,7 +286,7 @@ def _run_dedupe_key(item: dict) -> Optional[str]:
 # ("A & B", "A feat. B", "A x B", "A vs. B", "A, B", "A presents B") or a
 # stray tag with no letters ("00", ".dev"). Only consulted AFTER the full
 # name missed: "Artist ED" is found as itself first.
-from src.services.music_credits import looks_like_credit as _looks_like_credit  # noqa: E402
+from src.services.music_credits import looks_like_credit as _looks_like_credit  # noqa: E402,F401 - tests import it from here
 
 
 def _source_answered(raw: Optional[dict]) -> bool:

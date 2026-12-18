@@ -13,7 +13,6 @@ Real HTTP: a local server that hangs mid-answer plays the PC.
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
-import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

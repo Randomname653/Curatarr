@@ -145,7 +145,8 @@ def test_thread_anchor_reads_inside_session():
                                 thread_id=f"deletion_proposal:{dp_id}"),
         ])
 
-    prompts, feedback, state = [], [], real_state()   # the real app_state table
+    prompts, feedback = [], []
+    real_state()   # the real app_state table
 
     async def _fake_run(user_id, prompt, media_category=None, quiet_s=0.0):
         prompts.append(prompt)

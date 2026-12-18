@@ -69,9 +69,7 @@ def test_not_found_reason_vocabulary():
 # ── the writer, against an in-memory DB and a no-op cache ────────────────────
 
 def _mem_session():
-    from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from sqlalchemy.pool import StaticPool
     from src.database.models import Base
     engine = memory_engine()
     Base.metadata.create_all(engine)

@@ -33,7 +33,6 @@ def check(name, cond, info=None):
 
 import _harness  # noqa: E402,F401  (first: temp stores and .env, never the live data/)
 import src.cache.metadata_cache as mcache  # noqa: E402
-import src.services.app_state as app_state  # noqa: E402
 import src.services.episodic_memory as em  # noqa: E402
 import src.services.media_enricher as me  # noqa: E402
 import src.services.recommendations_engine as reng  # noqa: E402

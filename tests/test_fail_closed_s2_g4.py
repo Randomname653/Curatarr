@@ -37,7 +37,7 @@ import httpx  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import (Base, CachedRecommendation, ChatStarter,  # noqa: E402
+from src.database.models import (CachedRecommendation, ChatStarter,  # noqa: E402
                                  EncryptedTasteVector, ProactiveMessage, User)
 from src.services import app_state  # noqa: E402
 

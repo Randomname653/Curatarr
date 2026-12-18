@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _TMP = Path(tempfile.mkdtemp())
 
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base, LibraryConfig, MusicTag, PlexRating, User, WatchHistoryEntry as WH  # noqa: E402
+from src.database.models import LibraryConfig, MusicTag, PlexRating, User, WatchHistoryEntry as WH  # noqa: E402
 app_db()
 
 from media_server_fixtures import JellyfinWriteServer  # noqa: E402

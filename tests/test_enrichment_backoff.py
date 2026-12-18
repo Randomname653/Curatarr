@@ -34,9 +34,7 @@ def test_backoff_table():
 
 
 def test_due_clause_matches_python():
-    from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
-    from sqlalchemy.pool import StaticPool
     from src.database.models import Base, EnrichmentStatus
 
     engine = memory_engine()

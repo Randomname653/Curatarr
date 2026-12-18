@@ -8,7 +8,6 @@ state are replaced by fakes, so this suite is the same on every machine.
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
-import sys
 from pathlib import Path
 
 

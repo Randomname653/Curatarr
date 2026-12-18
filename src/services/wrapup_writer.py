@@ -799,9 +799,9 @@ async def write(facts: dict, sheet: str, idx: dict, cards: list, *, quotes: list
                               language=LANG_NAMES.get(lang, "English"), language_note=_LANGUAGE_NOTES.get(lang, ""))},
                           {"role": "user", "content": "CARDS:\n" + "\n".join(_card_line(c) for c in cards)
                            + (f"\nTRAITS: {', '.join(traits)}" if traits else "")
-                           + (f"\nPICKS: " + "; ".join(f"{k} {v['title']}" for k, v in picks.items())
+                           + ("\nPICKS: " + "; ".join(f"{k} {v['title']}" for k, v in picks.items())
                               if picks else "")
-                           + (f"\nCLUSTERS: " + "; ".join(f"{k} around {', '.join(v.get('top_titles') or [])}"
+                           + ("\nCLUSTERS: " + "; ".join(f"{k} around {', '.join(v.get('top_titles') or [])}"
                                                           for k, v in clusters.items()) if clusters else "")}],
                          fmt=editor_schema(len(cards)), temperature=_TEMP_EDITOR, predict=_PREDICT_EDITOR)
         cand = parse_llm_json(raw)

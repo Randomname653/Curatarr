@@ -37,7 +37,7 @@ settings.ENRICHMENT_CACHE = _TMP / "enrichment.db"
 import httpx  # noqa: E402
 
 import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import (Base, EncryptedTasteVector, EnrichmentStatus,  # noqa: E402
+from src.database.models import (EncryptedTasteVector, EnrichmentStatus,  # noqa: E402
                                  EpisodicMemory, ProactiveMessage, TasteVectorEntry,
                                  User, WatchHistoryEntry)
 

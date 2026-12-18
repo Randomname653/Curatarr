@@ -8,7 +8,6 @@ taking the space the live database needs for its WAL and the vacuum.
     python tests/test_backup_retention.py
 """
 import asyncio
-import os
 import sqlite3
 import sys
 import tempfile
@@ -17,7 +16,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import _harness  # noqa: E402,F401  (first: temp stores and .env, never the live data/)
-import src.services.app_state as app_state
 import src.services.scheduler as sched
 import update_db
 from src.config import settings

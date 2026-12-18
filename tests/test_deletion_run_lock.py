@@ -36,8 +36,6 @@ check("manual path releases in a finally (covers every exit)",
 # ── functional: an exception AFTER generation still frees the lock ──────────
 import asyncio
 
-import src.database.connection as conn_mod  # noqa: E402
-from src.database.models import Base  # noqa: E402
 import src.routers.recommendations as recs
 import src.services.app_state as app_state
 

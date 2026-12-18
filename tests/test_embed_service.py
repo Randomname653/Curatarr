@@ -8,7 +8,6 @@ import asyncio
 from pathlib import Path
 
 
-import src.services.app_state as app_state
 import src.services.embed_service as es
 
 

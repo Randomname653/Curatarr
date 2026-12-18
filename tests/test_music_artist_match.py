@@ -24,7 +24,6 @@ from src.database.models import MusicLookupMiss, User, WatchHistoryEntry  # noqa
 from src.services import app_state  # noqa: E402
 from src.services import music_matcher as mm  # noqa: E402
 from src.services import music_metadata as meta  # noqa: E402
-from src.services import music_misses  # noqa: E402
 
 # ── the query and the name check ────────────────────────────────────────────
 check.table("name variants", [

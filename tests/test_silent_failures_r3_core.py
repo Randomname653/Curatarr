@@ -17,7 +17,6 @@ walker queue, setup addresses, and route handlers off the event loop.
 import ast
 import asyncio
 import inspect
-import json
 import sys
 import threading
 from pathlib import Path

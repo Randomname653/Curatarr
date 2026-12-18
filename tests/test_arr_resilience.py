@@ -18,7 +18,6 @@ from _harness import check  # noqa: I001 - first: temp stores
 import asyncio
 import email.utils
 import time
-import types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
