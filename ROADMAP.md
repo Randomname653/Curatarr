@@ -24,13 +24,6 @@ Every item has a status:
 
 ## In development
 
-**The curator's voice**
-
-The curator's persona is being reworked. I'm benching prompt variants on
-real cases right now, and the winners go in once they hold up on the local
-models. Until then the examples in
-[docs/CURATOR_EXAMPLES.md](docs/CURATOR_EXAMPLES.md) show the old voice.
-
 **Playlists and collections, in daily use**
 
 The "Curatarr Recommended" playlists and the collections arrive on the
@@ -39,8 +32,7 @@ the sync finds a member's picks all sampled). What I'm still finding out is
 how they feel to use: where they should show up in Plex and Jellyfin, and
 whether collections belong on the home screen.
 
-> *TL;DR: a new voice for the curator, and playlists and collections
-> tried out in daily use.*
+> *TL;DR: playlists and collections tried out in daily use.*
 
 ## Researching
 
@@ -103,7 +95,9 @@ artists you play most and most recently.
   the Wrap-Up as a story, every outside service can be switched off,
   Settings → Health, a separate deletion model, Deletions that use your
   reasons, plays while Curatarr is off on both servers, Shoko episode data,
-  a new home page and a bench set frozen from your own library.
+  a new home page, a bench set frozen from your own library, and the
+  curator's new voice (the prompts that won the bench, with a sample
+  answer per voice in the setup and in [docs/CURATOR_EXAMPLES.md](docs/CURATOR_EXAMPLES.md)).
 - **Since 2.0.0** (in the `:main` image, not released yet): the image for
   ARM boxes (linux/arm64), Reconsider (the verdict on a second look comes
   from the data, the curator explains it), chats started from a home-page
