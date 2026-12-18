@@ -1260,6 +1260,296 @@ async def fill_deferred(category: str, items: list) -> int:
     return filled
 
 
+# Plex user rating (0-10 scale) from which a music artist is hard-protected:
+# 8.0 is four stars.
+HARD_PROTECT_THRESHOLD = 8.0
+
+
+def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
+    """Every DB read a deletion run scores with: the taste blob,
+    protections, keep-cooldown, curator stances, the 90-day watch veto
+    (tens of thousands of rows for music) and the music ratings. Runs on a
+    worker thread so the reads never block the event loop, hence no awaits
+    and no task_monitor calls in here."""
+    # The pitch is written in the language the owner chats in.
+    from src.services.llm_utils import detect_user_language, language_directive
+    with get_db_session() as _ld_db:
+        _lang_code = detect_user_language(user_id, _ld_db)
+    lang_directive_str = language_directive(_lang_code)
+    # Every veto below SHIELDS titles. One that cannot be read must stop
+    # the category, not score it as if nobody had kept, discussed, played
+    # or rated anything: an empty set reads as "no protection".
+    guard_failures: list = []
+    # Taste signals that exist but could not be read: the run goes on
+    # without them, but says so (log + run banner) instead of scoring as
+    # if the owner had no taste — or, with nothing left, as a cold start.
+    taste_unreadable: list = []
+
+    with get_db_session() as db:
+        # Taste vector
+        tv = db.query(TasteVectorEntry).filter(TasteVectorEntry.user_id == user_id).first()
+        user_vector = None
+        taste_blurb = ""
+        disliked_lc: set = set()
+        feedback_sentiment_lc: dict = {}
+        cal_anchors = None
+        corpus_mean = None
+        drop_vector = None
+        drop_anchors = None
+        taste_clusters = None
+        ts_genres: dict = {}
+        if tv:
+            # The taste section of THIS category, never another one's.
+            taste_blurb = _taste_section(tv.summary_text, category)
+            try:
+                # genre affinity of THIS category: the taste fallback for
+                # candidates without an embedding
+                _td = json.loads(tv.genre_affinity or "{}")
+                ts_genres = {g.lower(): s for g, s in
+                             ((_td.get(category) or {}).get("genre_affinity")
+                              or {}).items()}
+            except (TypeError, ValueError, AttributeError) as e:
+                logger.warning("[deletions] %s genre affinity unreadable — "
+                               "scoring without genre stats: %r", category, e)
+                taste_unreadable.append(spec("task.del.taste.genre"))
+                ts_genres = {}
+            encrypted = db.query(EncryptedTasteVector).filter(
+                EncryptedTasteVector.user_id == user_id,
+                EncryptedTasteVector.media_category == category
+            ).first()
+            if encrypted and encrypted.encrypted_blob:
+                # A v1-encrypted blob degrades loudly, never silently zeroes
+                # every taste signal.
+                try:
+                    _blob = json.loads(encrypted.encrypted_blob)
+                    if not isinstance(_blob, dict):
+                        raise ValueError(f"blob is a {type(_blob).__name__}")
+                except (TypeError, ValueError) as e:
+                    # same loud degrade as the v1 gate below: no taste
+                    # vector, anchors or owner feedback this run
+                    logger.warning("[deletions] %s taste blob is corrupt — "
+                                   "scoring WITHOUT taste signals until the "
+                                   "next taste rebuild rewrites it: %r", category, e)
+                    taste_unreadable.append(spec("task.del.taste.vector"))
+                    _blob = {}
+                if _blob.get("version") == 1:
+                    logger.warning("[deletions] %s taste blob is encrypted "
+                                   "(v1) — scoring WITHOUT taste signals "
+                                   "until the next taste rebuild rewrites it", category)
+                    taste_unreadable.append(spec("task.del.taste.vector"))
+                    _blob = {}
+                user_vector = _blob.get("embedding")
+                # Global calibration anchors from the last taste rebuild keep
+                # stored scores comparable across runs.
+                _p10, _p90 = _blob.get("cal_p10"), _blob.get("cal_p90")
+                if _p10 is not None and _p90 is not None and (_p90 - _p10) > 1e-3:
+                    cal_anchors = (float(_p10), float(_p90))
+                # Corpus mean (anchors in a blob that carries it are centered
+                # ones), plus the drop centroid and its anchors for the penalty.
+                corpus_mean = _blob.get("corpus_mean")
+                drop_vector = _blob.get("drop_embedding")
+                taste_clusters, cal_anchors = _deletion_taste_basis(_blob, cal_anchors)
+                _d10, _d90 = _blob.get("drop_cal_p10"), _blob.get("drop_cal_p90")
+                drop_anchors = ((float(_d10), float(_d90))
+                                if _d10 is not None and _d90 is not None
+                                and (_d90 - _d10) > 1e-3 else None)
+                # A recorded dislike nudges a candidate up the deletion list,
+                # recorded praise nudges it down (soft: taste mismatch rules).
+                disliked_lc = {(t or "").lower()
+                               for t in _blob.get("disliked_titles") or []}
+                feedback_sentiment_lc = {}
+                for _fb in _blob.get("explicit_feedback") or []:
+                    _ft = (_fb.get("title") or "").lower()
+                    if _ft:   # chronological list — the latest statement wins
+                        # (sentiment, weight): weight > 1 = a verdict on a
+                        # Curatarr-recommended title; entries without it read 1.0.
+                        feedback_sentiment_lc[_ft] = (
+                            _fb.get("sentiment"),
+                            float(_fb.get("weight") or 1.0),
+                        )
+
+        # Protections, category-scoped: they match by identifier (often a
+        # bare title), so a protected band must not shield a same-named film.
+        # NULL category rows protect everywhere.
+        from sqlalchemy import or_ as _or
+        _prot_rows = db.query(ProtectedMedia.identifier, ProtectedMedia.source).filter(
+            ProtectedMedia.user_id == user_id,
+            _or(ProtectedMedia.category == category,
+                ProtectedMedia.category.is_(None)),
+        ).all()
+        protected = {p.identifier for p in _prot_rows}
+        # The judge's own protections apart: an owner rating of one star
+        # or less outranks them (OWNER_LOW_RATING); a manual one never.
+        judge_protected = {p.identifier for p in _prot_rows if p.source == "judge"}
+
+        # Keep-cooldown: a title the owner kept (proposal 'rejected') stays
+        # out of the pool for a while. A cooldown, not a protection: after it
+        # lapses the judge looks again. Category-scoped like the protections.
+        _REJECT_COOLDOWN_DAYS = KEEP_COOLDOWN_DAYS
+        rejected_recent: set[str] = set()
+        try:
+            from src.database.models import DeletionProposal as _DP
+            from datetime import datetime as _rcdt, timedelta as _rctd
+            _rc_cutoff = _rcdt.utcnow() - _rctd(days=_REJECT_COOLDOWN_DAYS)
+            _rc_rows = (
+                db.query(_DP.title, _DP.tmdb_id)
+                .filter(_DP.user_id == user_id,
+                        _DP.status == "rejected",
+                        _DP.resolved_at >= _rc_cutoff,
+                        (_DP.category == category) | (_DP.category.is_(None)))
+                .all()
+            )
+            for _r in _rc_rows:
+                if _r.title:
+                    rejected_recent.add(_r.title)
+                if _r.tmdb_id is not None:
+                    rejected_recent.add(str(_r.tmdb_id))
+            if rejected_recent:
+                logger.info("[deletions] %s: keep-cooldown active for %d recently "
+                            "rejected title(s) (%dd)", category,
+                            len(_rc_rows), _REJECT_COOLDOWN_DAYS)
+        except Exception as e:
+            guard_failures.append(spec("task.del.guard.cooldown"))
+            logger.warning("[deletions] keep-cooldown load failed: %s", e, exc_info=True)
+
+        # Titles the curator took a position on in recent chat are not
+        # proposed: the pitch does not know the discussion and would contradict
+        # it. Manual deletion still works.
+        from src.database.models import ConversationMessage
+        from datetime import datetime as _dt, timedelta as _td
+        cutoff = _dt.utcnow() - _td(days=60)
+        candidate_titles = {item.get("title") for item in arr_items if item.get("title")}
+        curator_positioned: set[str] = set()
+        # One read of the recent assistant text, matched in Python: a query
+        # per candidate would be thousands per run.
+        try:
+            _rows = (db.query(ConversationMessage.content)
+                     .filter(ConversationMessage.user_id == user_id,
+                             ConversationMessage.role == "assistant",
+                             ConversationMessage.created_at >= cutoff)
+                     .all())
+            _blob = " | ".join((r.content or "") for r in _rows)
+            if _blob:
+                curator_positioned = positioned_titles(_blob, candidate_titles)
+        except Exception as e:
+            guard_failures.append(spec("task.del.guard.stances"))
+            logger.warning("[deletions] curator-stance scan failed: %s", e, exc_info=True)
+        if curator_positioned:
+            logger.info(
+                "[deletions] %d/%d candidates skipped — curator already positioned on them in chat: %s",
+                len(curator_positioned), len(candidate_titles),
+                ", ".join(sorted(curator_positioned)[:5])
+                + (", ..." if len(curator_positioned) > 5 else ""),
+            )
+
+        # Any watch activity in the last 90 days vetoes a proposal: the title
+        # is in use (mid-binge or just finished).
+        from src.database.models import WatchHistoryEntry
+        watched_cutoff = _dt.utcnow() - _td(days=90)
+        recent_watched: set[str] = set()
+        try:
+            rows = (
+                db.query(WatchHistoryEntry.title, WatchHistoryEntry.series_title)
+                .filter(
+                    WatchHistoryEntry.user_id == user_id,
+                    WatchHistoryEntry.viewed_at >= watched_cutoff,
+                    # Same media family only: a played track must not veto a
+                    # same-named video candidate.
+                    (WatchHistoryEntry.media_type == "music"
+                     if category == "music"
+                     else WatchHistoryEntry.media_type != "music"),
+                )
+                .all()
+            )
+            for r in rows:
+                if r.title:
+                    recent_watched.add(r.title)
+                if r.series_title:
+                    recent_watched.add(r.series_title)
+        except Exception as e:
+            guard_failures.append(spec("task.del.guard.recent_watch"))
+            logger.warning("[deletions] watch-history veto check failed: %s", e,
+                           exc_info=True)
+        # Log the overlap with the candidates, not the whole set.
+        recent_watched_in_pool = candidate_titles & recent_watched
+        if recent_watched_in_pool:
+            logger.info(
+                "[deletions] %d/%d candidates skipped — recently watched (last 90d): %s",
+                len(recent_watched_in_pool), len(candidate_titles),
+                ", ".join(sorted(recent_watched_in_pool)[:5])
+                + (", ..." if len(recent_watched_in_pool) > 5 else ""),
+            )
+
+
+    # Plex user ratings, music only: Kometa overwrites ``userRating`` on
+    # movies and shows with platform ratings. Per artist (lowercase), since
+    # Lidarr proposals are artist-scoped: one 4-star track protects the artist.
+    user_rating_by_artist: dict[str, float] = {}
+    if category == "music":
+        try:
+            from src.database.models import PlexRating
+            from sqlalchemy import func as _sqlfunc
+            with get_db_session() as _rdb:
+                rating_rows = (
+                    _rdb.query(
+                        _sqlfunc.lower(PlexRating.artist_name).label("artist_lc"),
+                        _sqlfunc.max(PlexRating.rating).label("max_rating"),
+                    )
+                    .filter(
+                        PlexRating.user_id == user_id,
+                        PlexRating.artist_name.isnot(None),
+                    )
+                    .group_by(_sqlfunc.lower(PlexRating.artist_name))
+                    .all()
+                )
+            user_rating_by_artist = {
+                (r.artist_lc or ""): float(r.max_rating)
+                for r in rating_rows if r.artist_lc
+            }
+            if user_rating_by_artist:
+                hard_protected_count = sum(
+                    1 for v in user_rating_by_artist.values()
+                    if v >= HARD_PROTECT_THRESHOLD
+                )
+                logger.info(
+                    "[deletions] loaded %d artist ratings (%d at ≥4 stars → hard-protected)",
+                    len(user_rating_by_artist), hard_protected_count,
+                )
+        except Exception as e:
+            guard_failures.append(spec("task.del.guard.artist_ratings"))
+            logger.warning("[deletions] artist-rating preload failed: %s", e,
+                           exc_info=True)
+    try:
+        household_tastes = _load_household_tastes(user_id, category)
+    except Exception as e:
+        logger.warning("[deletions] %s: household taste profiles unreadable - "
+                       "scored on the owner's taste alone: %r", category, e)
+        household_tastes = []
+    return {
+        "household_tastes": household_tastes,
+        "guard_failures": guard_failures,
+        "taste_unreadable": taste_unreadable,
+        "lang_directive_str": lang_directive_str,
+        "user_vector": user_vector,
+        "taste_blurb": taste_blurb,
+        "disliked_lc": disliked_lc,
+        "feedback_sentiment_lc": feedback_sentiment_lc,
+        "cal_anchors": cal_anchors,
+        "corpus_mean": corpus_mean,
+        "drop_vector": drop_vector,
+        "drop_anchors": drop_anchors,
+        "taste_clusters": taste_clusters,
+        "ts_genres": ts_genres,
+        "protected": protected,
+        "judge_protected": judge_protected,
+        "rejected_recent": rejected_recent,
+        "candidate_titles": candidate_titles,
+        "curator_positioned": curator_positioned,
+        "recent_watched": recent_watched,
+        "user_rating_by_artist": user_rating_by_artist,
+    }
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -1308,331 +1598,7 @@ async def generate_deletion_proposals(
     pooled = await run_read(_pooled, user_id, category)
     target_cuts, judge_cap = _run_caps(pool_size())
 
-    # Plex user-rating hard-protect line (Pass 82c, see the music preload below).
-    HARD_PROTECT_THRESHOLD = 8.0      # Plex 0-10 scale; 8.0 = 4 stars
-
-    def _load_phase_a() -> dict:
-        """Every DB read the scoring needs, on a worker thread: the taste
-        blob, protections, keep-cooldown, curator stances, the 90-day
-        watch veto (tens of thousands of rows for music) and the music
-        ratings. These ran on the event loop and froze every request and
-        SSE stream for seconds per category. No awaits and no task_monitor
-        calls in here — both belong to the loop."""
-        # Pass 40: detect user's chat language once so each pitch can be
-        # written in the same language the user chats in.
-        from src.services.llm_utils import detect_user_language, language_directive
-        with get_db_session() as _ld_db:
-            _lang_code = detect_user_language(user_id, _ld_db)
-        lang_directive_str = language_directive(_lang_code)
-        # Every veto below SHIELDS titles. One that cannot be read must stop
-        # the category, not score it as if nobody had kept, discussed, played
-        # or rated anything: an empty set reads as "no protection".
-        guard_failures: list = []
-        # Taste signals that exist but could not be read: the run goes on
-        # without them, but says so (log + run banner) instead of scoring as
-        # if the owner had no taste — or, with nothing left, as a cold start.
-        taste_unreadable: list = []
-
-        with get_db_session() as db:
-            # 1. Load Taste Vector
-            tv = db.query(TasteVectorEntry).filter(TasteVectorEntry.user_id == user_id).first()
-            user_vector = None
-            taste_blurb = ""
-            disliked_lc: set = set()
-            feedback_sentiment_lc: dict = {}
-            cal_anchors = None
-            corpus_mean = None
-            drop_vector = None
-            drop_anchors = None
-            taste_clusters = None
-            ts_genres: dict = {}
-            if tv:
-                # Use the taste section that matches THIS category — not a blind
-                # [:400] that always returned the [MOVIE] block (which judged anime/
-                # show/music pitches by the user's film taste).
-                taste_blurb = _taste_section(tv.summary_text, category)
-                try:
-                    # genre affinity of THIS category — the taste fallback for
-                    # candidates without an embedding (eval 1.7)
-                    _td = json.loads(tv.genre_affinity or "{}")
-                    ts_genres = {g.lower(): s for g, s in
-                                 ((_td.get(category) or {}).get("genre_affinity")
-                                  or {}).items()}
-                except (TypeError, ValueError, AttributeError) as e:
-                    logger.warning("[deletions] %s genre affinity unreadable — "
-                                   "scoring without genre stats: %r", category, e)
-                    taste_unreadable.append(spec("task.del.taste.genre"))
-                    ts_genres = {}
-                encrypted = db.query(EncryptedTasteVector).filter(
-                    EncryptedTasteVector.user_id == user_id,
-                    EncryptedTasteVector.media_category == category
-                ).first()
-                if encrypted and encrypted.encrypted_blob:
-                    # Version gate (eval 1.10): a v1-encrypted blob must degrade
-                    # LOUDLY, not silently zero out every taste signal.
-                    try:
-                        _blob = json.loads(encrypted.encrypted_blob)
-                        if not isinstance(_blob, dict):
-                            raise ValueError(f"blob is a {type(_blob).__name__}")
-                    except (TypeError, ValueError) as e:
-                        # same loud degrade as the v1 gate below: no taste
-                        # vector, anchors or owner feedback this run
-                        logger.warning("[deletions] %s taste blob is corrupt — "
-                                       "scoring WITHOUT taste signals until the "
-                                       "next taste rebuild rewrites it: %r", category, e)
-                        taste_unreadable.append(spec("task.del.taste.vector"))
-                        _blob = {}
-                    if _blob.get("version") == 1:
-                        logger.warning("[deletions] %s taste blob is encrypted "
-                                       "(v1) — scoring WITHOUT taste signals "
-                                       "until the next taste rebuild rewrites it", category)
-                        taste_unreadable.append(spec("task.del.taste.vector"))
-                        _blob = {}
-                    user_vector = _blob.get("embedding")
-                    # Global calibration anchors from the last taste rebuild
-                    # (eval 1.6) — per-batch anchors made stored scores
-                    # non-stationary across runs.
-                    _p10, _p90 = _blob.get("cal_p10"), _blob.get("cal_p90")
-                    if _p10 is not None and _p90 is not None and (_p90 - _p10) > 1e-3:
-                        cal_anchors = (float(_p10), float(_p90))
-                    # Eval 2.3/2.4: corpus mean (anisotropy centering — anchors
-                    # in a blob that carries it are CENTERED ones), plus the
-                    # drop centroid + its anchors for the scoring-side penalty.
-                    corpus_mean = _blob.get("corpus_mean")
-                    drop_vector = _blob.get("drop_embedding")
-                    taste_clusters, cal_anchors = _deletion_taste_basis(_blob, cal_anchors)
-                    _d10, _d90 = _blob.get("drop_cal_p10"), _blob.get("drop_cal_p90")
-                    drop_anchors = ((float(_d10), float(_d90))
-                                    if _d10 is not None and _d90 is not None
-                                    and (_d90 - _d10) > 1e-3 else None)
-                    # explicit owner feedback finally gets a reader: a recorded
-                    # dislike nudges a candidate UP the deletion list, recorded
-                    # praise nudges it down (soft — taste mismatch still rules)
-                    disliked_lc = {(t or "").lower()
-                                   for t in _blob.get("disliked_titles") or []}
-                    feedback_sentiment_lc = {}
-                    for _fb in _blob.get("explicit_feedback") or []:
-                        _ft = (_fb.get("title") or "").lower()
-                        if _ft:   # chronological list — the latest statement wins
-                            # (sentiment, weight): weight > 1 = elevated signal
-                            # (verdict on a Curatarr-recommended title); entries
-                            # from before the field existed read as 1.0.
-                            feedback_sentiment_lc[_ft] = (
-                                _fb.get("sentiment"),
-                                float(_fb.get("weight") or 1.0),
-                            )
-
-            # 2. Load Whitelist (ProtectedMedia) — category-scoped: protections
-            # match by identifier (often a bare TITLE), and a title-only match
-            # crosses domains. The user protecting a BAND
-            # must not shield a same-named FILM from ever being
-            # pitched. NULL category = legacy rows → still protect everywhere.
-            from sqlalchemy import or_ as _or
-            _prot_rows = db.query(ProtectedMedia.identifier, ProtectedMedia.source).filter(
-                ProtectedMedia.user_id == user_id,
-                _or(ProtectedMedia.category == category,
-                    ProtectedMedia.category.is_(None)),
-            ).all()
-            protected = {p.identifier for p in _prot_rows}
-            # The judge's own protections apart: an owner rating of one star
-            # or less outranks them (OWNER_LOW_RATING); a manual one never.
-            judge_protected = {p.identifier for p in _prot_rows if p.source == "judge"}
-
-            # 2b. KEEP-COOLDOWN: titles the user explicitly kept (clicked "Keep" →
-            # proposal status 'rejected') stay out of the pool for a while. A bare
-            # Keep previously left NO trace — the very next scan could re-pitch the
-            # same title (and a STAGNANT card the user dismissed came right back).
-            # This is deliberately a COOLDOWN, not a protection: after it lapses the
-            # judge looks again — taste and principles evolve. Category-scoped so a
-            # kept movie can't shield a same-named show/album (NULL = legacy rows).
-            _REJECT_COOLDOWN_DAYS = KEEP_COOLDOWN_DAYS
-            rejected_recent: set[str] = set()
-            try:
-                from src.database.models import DeletionProposal as _DP
-                from datetime import datetime as _rcdt, timedelta as _rctd
-                _rc_cutoff = _rcdt.utcnow() - _rctd(days=_REJECT_COOLDOWN_DAYS)
-                _rc_rows = (
-                    db.query(_DP.title, _DP.tmdb_id)
-                    .filter(_DP.user_id == user_id,
-                            _DP.status == "rejected",
-                            _DP.resolved_at >= _rc_cutoff,
-                            (_DP.category == category) | (_DP.category.is_(None)))
-                    .all()
-                )
-                for _r in _rc_rows:
-                    if _r.title:
-                        rejected_recent.add(_r.title)
-                    if _r.tmdb_id is not None:
-                        rejected_recent.add(str(_r.tmdb_id))
-                if rejected_recent:
-                    logger.info("[deletions] %s: keep-cooldown active for %d recently "
-                                "rejected title(s) (%dd)", category,
-                                len(_rc_rows), _REJECT_COOLDOWN_DAYS)
-            except Exception as e:
-                guard_failures.append(spec("task.del.guard.cooldown"))
-                logger.warning("[deletions] keep-cooldown load failed: %s", e, exc_info=True)
-
-            # 3. Pass 37: pre-compute the set of candidate titles the curator
-            # has positioned on in recent chat. The cold-metadata pitch path
-            # doesn't know about prior discussions, so it would happily
-            # propose deleting something the curator endorsed two days ago
-            # (an earlier endorsement of the title followed by a
-            # deletion pitch calling it superficial) — the user can weaponize that
-            # contradiction in the discuss thread, with no defensible
-            # comeback from the curator. Skipping these items means we only
-            # auto-propose deletion for titles the curator has NOT staked a
-            # position on in chat. Manual deletion via the UI still works.
-            from src.database.models import ConversationMessage
-            from datetime import datetime as _dt, timedelta as _td
-            cutoff = _dt.utcnow() - _td(days=60)
-            candidate_titles = {item.get("title") for item in arr_items if item.get("title")}
-            curator_positioned: set[str] = set()
-            # audit 11f: this used to fire one LIKE '%title%' query PER candidate
-            # (thousands per category per run). Load the recent assistant text
-            # ONCE and substring-match in Python instead.
-            try:
-                _rows = (db.query(ConversationMessage.content)
-                         .filter(ConversationMessage.user_id == user_id,
-                                 ConversationMessage.role == "assistant",
-                                 ConversationMessage.created_at >= cutoff)
-                         .all())
-                _blob = " | ".join((r.content or "") for r in _rows)
-                if _blob:
-                    curator_positioned = positioned_titles(_blob, candidate_titles)
-            except Exception as e:
-                guard_failures.append(spec("task.del.guard.stances"))
-                logger.warning("[deletions] curator-stance scan failed: %s", e, exc_info=True)
-            if curator_positioned:
-                logger.info(
-                    "[deletions] %d/%d candidates skipped — curator already positioned on them in chat: %s",
-                    len(curator_positioned), len(candidate_titles),
-                    ", ".join(sorted(curator_positioned)[:5])
-                    + (", ..." if len(curator_positioned) > 5 else ""),
-                )
-
-            # 4. Pass 38: titles the user has actively engaged with in the
-            # last 90 days. Like Pass 37 (which catches titles the curator
-            # discussed) but watch-history-driven — scales to libraries where
-            # the user hasn't chatted about every item but still has clear
-            # consumption signals. WatchHistory is the strongest "this is
-            # being used" indicator we have; pitching deletion of something
-            # the user actively watched would be either contradictory
-            # (mid-binge) or premature (just finished). We err conservative:
-            # ANY watch activity in 90 days → skip auto-pitch.
-            from src.database.models import WatchHistoryEntry
-            watched_cutoff = _dt.utcnow() - _td(days=90)
-            recent_watched: set[str] = set()
-            try:
-                rows = (
-                    db.query(WatchHistoryEntry.title, WatchHistoryEntry.series_title)
-                    .filter(
-                        WatchHistoryEntry.user_id == user_id,
-                        WatchHistoryEntry.viewed_at >= watched_cutoff,
-                        # Media-family guard: without it a large music history's
-                        # rows flooded this veto set with song/artist names, and any
-                        # VIDEO candidate sharing a name with a recently played
-                        # track was silently vetoed as
-                        # "recently watched" — an invisible false protection.
-                        (WatchHistoryEntry.media_type == "music"
-                         if category == "music"
-                         else WatchHistoryEntry.media_type != "music"),
-                    )
-                    .all()
-                )
-                for r in rows:
-                    if r.title:
-                        recent_watched.add(r.title)
-                    if r.series_title:
-                        recent_watched.add(r.series_title)
-            except Exception as e:
-                guard_failures.append(spec("task.del.guard.recent_watch"))
-                logger.warning("[deletions] watch-history veto check failed: %s", e,
-                               exc_info=True)
-            # Count overlap with candidate pool — gives a useful "how many of
-            # YOUR plex items are recently watched" stat in the log without
-            # dumping the whole set (which can be hundreds of titles).
-            recent_watched_in_pool = candidate_titles & recent_watched
-            if recent_watched_in_pool:
-                logger.info(
-                    "[deletions] %d/%d candidates skipped — recently watched (last 90d): %s",
-                    len(recent_watched_in_pool), len(candidate_titles),
-                    ", ".join(sorted(recent_watched_in_pool)[:5])
-                    + (", ..." if len(recent_watched_in_pool) > 5 else ""),
-                )
-
-
-        # ── Pass 82c: Plex user-rating lookup for music ──────────────────────────
-        # Music-only because Kometa overwrites ``userRating`` on movies/shows
-        # with aggregated platform ratings, so it isn't a personal-opinion
-        # signal there. Aggregated per artist_name (lowercase) since Lidarr
-        # proposals are artist-scoped — a single ≥4-star track is enough to
-        # protect the whole artist.
-        user_rating_by_artist: dict[str, float] = {}
-        if category == "music":
-            try:
-                from src.database.models import PlexRating
-                from sqlalchemy import func as _sqlfunc
-                with get_db_session() as _rdb:
-                    rating_rows = (
-                        _rdb.query(
-                            _sqlfunc.lower(PlexRating.artist_name).label("artist_lc"),
-                            _sqlfunc.max(PlexRating.rating).label("max_rating"),
-                        )
-                        .filter(
-                            PlexRating.user_id == user_id,
-                            PlexRating.artist_name.isnot(None),
-                        )
-                        .group_by(_sqlfunc.lower(PlexRating.artist_name))
-                        .all()
-                    )
-                user_rating_by_artist = {
-                    (r.artist_lc or ""): float(r.max_rating)
-                    for r in rating_rows if r.artist_lc
-                }
-                if user_rating_by_artist:
-                    hard_protected_count = sum(
-                        1 for v in user_rating_by_artist.values()
-                        if v >= HARD_PROTECT_THRESHOLD
-                    )
-                    logger.info(
-                        "[deletions] loaded %d artist ratings (%d at ≥4 stars → hard-protected)",
-                        len(user_rating_by_artist), hard_protected_count,
-                    )
-            except Exception as e:
-                guard_failures.append(spec("task.del.guard.artist_ratings"))
-                logger.warning("[deletions] artist-rating preload failed: %s", e,
-                               exc_info=True)
-        try:
-            household_tastes = _load_household_tastes(user_id, category)
-        except Exception as e:
-            logger.warning("[deletions] %s: household taste profiles unreadable - "
-                           "scored on the owner's taste alone: %r", category, e)
-            household_tastes = []
-        return {
-            "household_tastes": household_tastes,
-            "guard_failures": guard_failures,
-            "taste_unreadable": taste_unreadable,
-            "lang_directive_str": lang_directive_str,
-            "user_vector": user_vector,
-            "taste_blurb": taste_blurb,
-            "disliked_lc": disliked_lc,
-            "feedback_sentiment_lc": feedback_sentiment_lc,
-            "cal_anchors": cal_anchors,
-            "corpus_mean": corpus_mean,
-            "drop_vector": drop_vector,
-            "drop_anchors": drop_anchors,
-            "taste_clusters": taste_clusters,
-            "ts_genres": ts_genres,
-            "protected": protected,
-            "judge_protected": judge_protected,
-            "rejected_recent": rejected_recent,
-            "candidate_titles": candidate_titles,
-            "curator_positioned": curator_positioned,
-            "recent_watched": recent_watched,
-            "user_rating_by_artist": user_rating_by_artist,
-        }
-
-    _ctx = await asyncio.to_thread(_load_phase_a)
+    _ctx = await asyncio.to_thread(_load_deletion_inputs, user_id, category, arr_items)
     if _ctx["guard_failures"]:
         _why = spec("task.del.why.guard", what=joined(_ctx["guard_failures"]))
         _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
