@@ -1246,8 +1246,8 @@ async def compute_taste_vector_for_user(
         top_entries = list(top_entries) + _added
         logger.info("%s: %d swipe answer(s) join the taste average", category, len(_added))
 
-    # Count how many need fresh embeddings
-    # Only items WITH enrichment data get embedded — unenriched items use genre counters
+    # The enrichment time an embedding-cache entry was made from. Only items
+    # WITH enrichment data get embedded — unenriched items use genre counters.
     def get_emb_ts(entry):
         pid = entry.get("plex_item_id")
         if pid in enrichment_ts:
@@ -1260,29 +1260,10 @@ async def compute_taste_vector_for_user(
     enriched_entries = [(w, e) for w, e in top_entries
                         if _top_profiles.get(_enriched_key(e))]
 
-    # We only count needs_embed uniquely per plex_item_id. Model-scoped key —
-    # the legacy un-scoped `emb:{pid}` rows were purged in a
-    # ballast cleanup (this counter was their last reader, and only for the
-    # progress estimate; the real embed path at embed_entry() below prefers
-    # the stored chroma vector anyway).
-    needs_embed = 0
-    seen_pids = set()
-    from src.services.embed_service import get_profile as _cnt_profile
-    _cnt_model = (await run_read(_cnt_profile)).get("model") or "?"
-    _pids = list(dict.fromkeys(e.get("plex_item_id") for _, e in enriched_entries))
-    _embs = await asyncio.to_thread(
-        _cache_many, [f"{p}:{_cnt_model}:{pid}" for pid in _pids for p in ("emb", "emb_ts")])
-    for _, e in enriched_entries:
-        pid = e.get("plex_item_id")
-        if pid not in seen_pids:
-            seen_pids.add(pid)
-            if (_embs.get(f"emb:{_cnt_model}:{pid}") is None
-                    or get_emb_ts(e) != (_embs.get(f"emb_ts:{_cnt_model}:{pid}") or {}).get("response")):
-                needs_embed += 1
-
-    logger.info("Items: %d total, %d enriched, %d need fresh embedding, %d use cache",
-                len(top_entries), len(seen_pids),
-                needs_embed, len(seen_pids) - needs_embed)
+    # Where each vector comes from is counted during the pass (index /
+    # cache / embedded now): a count up front from the embedding cache alone
+    # called every title served by the index "fresh", run after run.
+    logger.info("Items: %d total, %d enriched", len(top_entries), len(enriched_entries))
 
     # The embedding pass: the card's one count starts here.
     embed_total = len(enriched_entries)
@@ -1290,7 +1271,7 @@ async def compute_taste_vector_for_user(
         _tv_task,
         processed=0,
         total=max(embed_total, 1),
-        message=spec("task.taste.stats_done", count=num(embed_total), fresh=num(needs_embed)),
+        message=spec("task.taste.stats_done", count=num(embed_total)),
     )
     task_monitor.rename(_tv_task, spec("task.taste.vector_embedding",
                                        cat=cat_name(category) if category else spec("task.all_categories")))
@@ -1300,12 +1281,12 @@ async def compute_taste_vector_for_user(
     sem = asyncio.Semaphore(10)
     _embed_done = 0
     from src.services.embed_service import get_profile as _emb_profile
-    _emb_model = _emb_profile().get("model") or "?"
+    _emb_model = (await run_read(_emb_profile)).get("model") or "?"
 
     async def embed_entry(weight: float, entry: dict):
         _t = entry.get("series_title") or entry.get("title") or ""
         if _tv_task.status.value == "skipped":
-            return None, weight, _t
+            return None, weight, _t, None
 
         pid = entry.get("plex_item_id", "")
         enriched_data = await asyncio.to_thread(
@@ -1314,7 +1295,7 @@ async def compute_taste_vector_for_user(
 
         # Skip embedding entirely if no enrichment data — genre counters handle these
         if not profile:
-            return None, weight, _t
+            return None, weight, _t, None
 
         # Preferred source: the item's STORED index vector (eval 1.3 —
         # one representation for index and taste; also makes the
@@ -1323,7 +1304,7 @@ async def compute_taste_vector_for_user(
         from src.vector_store.chromadb_wrapper import run_chroma
         doc_vec = await run_chroma(_chroma_item_vector, entry, profile)
         if doc_vec is not None:
-            return doc_vec, weight, _t
+            return doc_vec, weight, _t, "index"
 
         emb_ts = get_emb_ts(entry)
         # Model-scoped cache key: a model flip must never serve vectors
@@ -1335,15 +1316,15 @@ async def compute_taste_vector_for_user(
 
         # Use cached embedding if enrichment hasn't changed since last embed
         if cached_emb and cached_ts == emb_ts:
-            return _unit(cached_emb["response"]), weight, _t
+            return _unit(cached_emb["response"]), weight, _t, "cache"
 
         text = build_item_text_dict(entry, profile)
         if not text:
-            return None, weight, _t
+            return None, weight, _t, None
 
         async with sem:
             if _tv_task.status.value == "skipped":
-                return None, weight, _t
+                return None, weight, _t, None
             emb = await embed_text(text)
 
         if emb:
@@ -1351,13 +1332,14 @@ async def compute_taste_vector_for_user(
                 (f"emb:{_emb_model}:{pid}", emb),
                 (f"emb_ts:{_emb_model}:{pid}", emb_ts if emb_ts else "none")], 90)
 
-        return _unit(emb) if emb else None, weight, _t
+        return (_unit(emb), weight, _t, "embedded") if emb else (None, weight, _t, None)
 
     tasks = [embed_entry(w, e) for w, e in enriched_entries]
 
     # Process in chunks so we can check for cancellation and send progress updates
     CHUNK = 10
     embed_failed = 0
+    sources = {"index": 0, "cache": 0, "embedded": 0}
     for i in range(0, len(tasks), CHUNK):
         if _tv_task.status.value == "skipped":
             logger.info("Taste vector computation cancelled at %d/%d", i, len(tasks))
@@ -1376,10 +1358,11 @@ async def compute_taste_vector_for_user(
                                    user_id, category or "all",
                                    exc_info=(type(result), result, result.__traceback__))
                 continue
-            emb, w, t = result
+            emb, w, t, src = result
             if emb:
                 embeddings_weights.append((emb, w, t))
                 chunk_hits += 1
+                sources[src] += 1
 
         _embed_done = min(i + CHUNK, embed_total)
         task_monitor.update(
@@ -1403,7 +1386,11 @@ async def compute_taste_vector_for_user(
             if t:
                 enriched_titles_for_vr.add(t)
 
-    logger.info("Got %d/%d embeddings successfully", len(embeddings_weights), len(top_entries))
+    logger.info("Got %d/%d embeddings: %d from the index, %d from the cache, %d embedded now",
+                len(embeddings_weights), len(top_entries),
+                sources["index"], sources["cache"], sources["embedded"])
+    task_monitor.log(_tv_task, spec("task.taste.sources", index=num(sources["index"]),
+                                    cache=num(sources["cache"]), fresh=num(sources["embedded"])))
     if tasks and embed_failed * 5 > len(tasks):
         # More than a fifth broke: a vector from the rest is a skewed sample,
         # and writing it would replace a good one. Keep the stored vector.

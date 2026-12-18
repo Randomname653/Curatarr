@@ -579,5 +579,10 @@ check("every stored-vector lookup ran on the Chroma thread",
 check("the stored vector was used for the sitcom, the miniseries re-embedded",
       res and res["embedding_items"] == 2
       and not any("SITCOM" in t for t in _embedded) and any("MINI" in t for t in _embedded))
+from src.services.task_monitor import task_monitor as _tm  # noqa: E402
+_said = [l.message for t in _tm._tasks.values() for l in t.logs]
+check("the run says where each vector came from, counted during the pass (not 'fresh' "
+      "for every title the index served)",
+      "1 from the library index, 0 from the cache, 1 embedded now" in _said, _said[-6:])
 
 check.done()

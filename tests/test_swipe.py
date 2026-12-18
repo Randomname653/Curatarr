@@ -253,7 +253,7 @@ except Exception as e:
 # ── the taste builder reads the answers ─────────────────────────────────────
 tsrc = (ROOT / "src/services/taste_engine.py").read_text(encoding="utf-8")
 check("the taste rebuild adds swipe answers before embedding",
-      tsrc.index("load_swipe_entries, user_id, category") < tsrc.index("# Count how many need fresh embeddings"))
+      tsrc.index("load_swipe_entries, user_id, category") < tsrc.index("    def get_emb_ts(entry):"))
 
 # ── the card drags from anywhere on it ──────────────────────────────────────
 import re  # noqa: E402
