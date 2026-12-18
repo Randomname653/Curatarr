@@ -169,8 +169,8 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                         if not m.get("hasFile"): continue
                         items.append({
                             "title": m.get("title", ""), "year": m.get("year"),
-                            "genres": ", ".join(m.get("genres", [])[:4]),
-                            "size_mb": m.get("sizeOnDisk", 0) / (1024 * 1024),
+                            "genres": ", ".join((m.get("genres") or [])[:4]),
+                            "size_mb": (m.get("sizeOnDisk") or 0) / (1024 * 1024),
                             "service": "radarr", "arr_id": m.get("id"),
                             "plex_rating_key": f"radarr:{m.get('id')}",
                             "arr_url": f"{settings.effective_radarr_url}/movie/{m.get('titleSlug', '')}",
@@ -224,7 +224,7 @@ async def _fetch_arr_candidates(category: str = None) -> list:
                         size = stats.get("sizeOnDisk", 0) or 0
                         if size <= 0:
                             size_zero += 1
-                        genres = s.get("genres", [])
+                        genres = s.get("genres") or []
                         # The classifier enrichment uses too, so a series is
                         # cached and looked up under the same category.
                         cat = classify_sonarr_category(s)

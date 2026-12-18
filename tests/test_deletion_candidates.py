@@ -123,6 +123,47 @@ check("anime filter on the shared Sonarr cache", anime == [ANIME])
 check("show filter on the shared Sonarr cache", shows == [SHOW])
 check("music from the Lidarr cache when Lidarr is configured", music == [BAND])
 
+print("-- null fields from the arr --")
+# An explicit JSON null (sparse metadata, no files) is not a missing key:
+# .get(k, default) hands the None through and the whole service's fetch is lost.
+NULLS = {
+    "/api/v3/movie": [
+        {"id": 1, "title": "Sparse Film", "hasFile": True, "genres": None,
+         "sizeOnDisk": None, "titleSlug": "sparse-film"},
+        {"id": 2, "title": "Full Film", "hasFile": True, "genres": ["Drama"],
+         "sizeOnDisk": 2 * 1024 * 1024, "titleSlug": "full-film"},
+    ],
+    "/api/v3/series": [
+        {"id": 3, "title": "Sparse Show", "genres": None, "statistics": None,
+         "titleSlug": "sparse-show"},
+        {"id": 4, "title": "Full Show", "genres": ["Drama"],
+         "statistics": {"sizeOnDisk": 1024 * 1024}, "titleSlug": "full-show"},
+    ],
+}
+
+
+async def null_get(client, endpoint, timeout):
+    return 200, NULLS.get(endpoint, [])
+
+
+dc._ARR_CACHE.clear()
+dc._arr_get = null_get
+try:
+    got = asyncio.run(dc._fetch_arr_candidates())
+finally:
+    dc._arr_get = _real_get
+    dc._ARR_CACHE.clear()
+by_title = {i["title"]: i for i in got}
+check("radarr: a null genres/sizeOnDisk keeps the whole movie fetch",
+      {"Sparse Film", "Full Film"} <= set(by_title))
+check("radarr: null size scores as 0, null genres as empty",
+      by_title.get("Sparse Film", {}).get("size_mb") == 0
+      and by_title.get("Sparse Film", {}).get("genres") == ""
+      and by_title.get("Full Film", {}).get("genres") == "Drama")
+check("sonarr: a null genres keeps the whole series fetch",
+      {"Sparse Show", "Full Show"} <= set(by_title)
+      and by_title.get("Sparse Show", {}).get("genres") == "")
+
 print("-- library lane --")
 with get_db_session() as db:
     db.add(User(id=1, plex_user_id="1", plex_username="viewer", is_admin=True))
