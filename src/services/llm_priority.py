@@ -864,7 +864,7 @@ async def curator_priority(owner: str = "curator request", *,
         curator_done(priority=priority, lane=ln)
 
 
-async def background_curator_call(owner: str, call, *, exclusive_model: str = None,
+async def background_curator_call(owner: str, call, *, exclusive_model: Optional[str] = None,
                                   quiet_s: float = 0.0, max_preempts: int = 3,
                                   role: str = "curator"):
     """Run ``call()`` — a coroutine FACTORY doing curator-model requests — on

@@ -1,0 +1,4 @@
+# Input for lock/requirements-mypy.txt (python -m src.deps_lock --compile):
+# the type-check step in the tests workflow installs the compiled,
+# hash-pinned file with --require-hashes. Bump the version here, then --compile.
+mypy==2.5.0

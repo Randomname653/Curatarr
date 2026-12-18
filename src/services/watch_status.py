@@ -26,7 +26,7 @@ def _artist_variants(name: str) -> list[str]:
 
 
 def music_listening_stats(user_id: int, artist: str,
-                          artist_mbid: str = None) -> dict | None:
+                          artist_mbid: str | None = None) -> dict | None:
     """The owner's REAL listening record for one artist, from watch_history:
     {plays, tracks, last, top:[(track, plays)…]} or None when never played.
     Matches by dash-folded artist name OR artist_mbid (the robust key).

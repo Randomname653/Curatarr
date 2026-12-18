@@ -10,6 +10,7 @@ proposal, and the reachability probe a delete waits for.
 import asyncio
 import logging
 import time
+from typing import Optional
 
 import httpx
 
@@ -44,7 +45,7 @@ def build_proposal_item_map(arr_items: list) -> dict:
     return item_map
 
 
-async def _enrich_proposal(p: dict, item_map: dict, fallback_category: str = None) -> dict:
+async def _enrich_proposal(p: dict, item_map: dict, fallback_category: Optional[str] = None) -> dict:
     """Attach poster / synopsis / genres to one proposal dict from TMDB + the
     arr item. Shared by the Analyse endpoint and the scheduler's nightly scan.
 
@@ -133,7 +134,7 @@ async def _arr_get(client: MediaService, endpoint: str, timeout: float) -> tuple
         return e.status, None
 
 
-async def _fetch_arr_candidates(category: str = None) -> list:
+async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
     """
     Fetch all items from the arr services.
 
@@ -344,7 +345,7 @@ async def _fetch_arr_candidates(category: str = None) -> list:
     return candidates
 
 
-async def _fetch_arr_unwatched(user_id: int, category: str = None) -> list:
+async def _fetch_arr_unwatched(user_id: int, category: Optional[str] = None) -> list:
     """
     Arr items downloaded but not yet watched: the candidate pool for the
     library recommendation lane.

@@ -15,7 +15,7 @@ import json
 import logging
 import math
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Counter as CounterT, Optional
 
 import httpx
 import numpy as np
@@ -424,7 +424,9 @@ def run_judged_everything(category: str) -> bool:
     mid-run can defer categories - and "Run analysis" for all of
     them must not replace every stored proposal with the one category that ran)."""
     run = DELETION_RUN_SUMMARY.get(category)
-    return bool(run) and not run.get("stopped")
+    if not run:
+        return False
+    return not run.get("stopped")
 
 
 def deletion_run_summary(category: str | None = None) -> dict | None:
@@ -564,7 +566,7 @@ async def _call_llm(prompt: str, max_tokens: int = 800, skip_priority: bool = Fa
 _TRENDING_TTL_H = 24
 
 
-def _trending_fresh(cached: dict, now: datetime = None,
+def _trending_fresh(cached: dict, now: Optional[datetime] = None,
                     ttl_h: float = _TRENDING_TTL_H) -> bool:
     """True when a cached {fetched_at, …} app_state blob is younger than ttl_h."""
     try:
@@ -582,7 +584,8 @@ async def _get_music_neighbors(user_id: int, top_titles: list) -> list:
     from src.services.app_state import get_state, set_state
     key = f"soulsync_neighbors:{user_id}"
     try:
-        cached = json.loads(await run_read(get_state, key) or "{}")
+        raw = await run_read(get_state, key)
+        cached = json.loads(raw or "{}")
         if _trending_fresh(cached, ttl_h=168):
             return cached.get("names") or []
     except Exception as e:
@@ -650,7 +653,8 @@ async def _get_trending(cat: str) -> list:
     from src.services.app_state import get_state, set_state
     key = f"tmdb_trending:{cat}"
     try:
-        cached = json.loads(await run_read(get_state, key) or "{}")
+        raw = await run_read(get_state, key)
+        cached = json.loads(raw or "{}")
         if _trending_fresh(cached):
             return cached.get("titles") or []
     except Exception as e:
@@ -659,7 +663,7 @@ async def _get_trending(cat: str) -> list:
     if not api_key:
         return []
     if cat == "movie":
-        paths = [("/trending/movie/week", {}), ("/movie/upcoming", {})]
+        paths: list[tuple[str, dict]] = [("/trending/movie/week", {}), ("/movie/upcoming", {})]
     elif cat == "anime":
         # generic tv-trending is US-network noise for this category — ask
         # TMDB for currently-popular Japanese animation instead
@@ -727,7 +731,7 @@ def recommendation_score_factors(*, lane: str, confidence=None, fit: dict | None
     if fit.get("rank"):
         rank, pool = fit["rank"], fit.get("pool") or fit["rank"]
         basis = {"embedding": "recs.why.basis_history", "themes": "recs.why.basis_themes"}.get(
-            fit.get("basis"), "recs.why.basis_genres")
+            fit.get("basis") or "", "recs.why.basis_genres")
         f = {"key": "taste", "rank": rank, "of": pool,
              "label": spec("recs.why.taste", rank=rank, pool=num(pool), basis=spec(basis))}
         if fit.get("cosine") is not None:
@@ -761,9 +765,9 @@ def recommendation_score_factors(*, lane: str, confidence=None, fit: dict | None
 
 async def generate_recommendations(
     user_id: int,
-    category: str = None,
+    category: Optional[str] = None,
     limit: int = 10,
-    arr_library: list = None,  # list of {title, genres, year, ...} from ARR
+    arr_library: Optional[list] = None,  # list of {title, genres, year, ...} from ARR
 ) -> list:
     """
     Generate recommendations with an LLM pitch. Pure generator — caching is the
@@ -1150,7 +1154,7 @@ def _cosine_to_mismatch(cosine, lo: float, hi: float) -> float:
     return max(0.0, min(1.0, (hi - cosine) / (hi - lo)))
 
 
-def _watch_pitch_line(status: dict) -> str:
+def _watch_pitch_line(status: Optional[dict]) -> str:
     """One framed line on the candidate's own Plex watch status for the pitch.
 
     Deliberately NEUTRAL — watch status cuts BOTH ways and must not become an
@@ -1659,7 +1663,7 @@ async def generate_deletion_proposals(
     the top 10 candidates), invisible to the user. Now the message updates
     at phase boundaries and per-pitch so it's obvious what's happening.
     """
-    def _msg(text: str) -> None:
+    def _msg(text: "str | dict") -> None:
         """Best-effort task_monitor message update; no-op when called outside the scheduler/API task path."""
         if monitor_task is None:
             return
@@ -1836,10 +1840,10 @@ async def generate_deletion_proposals(
         tmdb_id = str(item.get("tmdb_id")) if item.get("tmdb_id") is not None else ""
         owner_low = owner_low_rated(category, title, user_rating_by_artist)
 
-        _hit = {x for x in (title, tmdb_id) if x and x in protected}
+        _hits = {x for x in (title, tmdb_id) if x and x in protected}
         # A judge protection gives way to the owner's own one-star rating; a
         # manual one never does.
-        if _hit and not (owner_low and _hit <= judge_protected):
+        if _hits and not (owner_low and _hits <= judge_protected):
             continue
 
         if followed and _ss_norm(title) in followed:
@@ -2026,7 +2030,7 @@ async def generate_deletion_proposals(
     # per-item music_listening_stats call would be hundreds of round trips.
     _plays_by_name: dict = {}
     _plays_by_mbid: dict = {}
-    _variants_fn = None
+    _variants_fn: Optional[Callable[[str], list[str]]] = None
     if category == "music":
         try:
             from sqlalchemy import func as _f, or_ as _or
@@ -2048,7 +2052,7 @@ async def generate_deletion_proposals(
                             .filter(_W.user_id == user_id,
                                     _W.media_type == "music",
                                     _or(_W.completed == True,  # noqa: E712
-                                        _W.view_offset_ms >= REAL_LISTEN_MS))
+                                        _W.view_offset_ms >= REAL_LISTEN_MS))  # type: ignore[arg-type]  # a Column comparison is SQL, not a bool
                             .group_by(_f.lower(_W.series_title),
                                       _W.artist_mbid)
                             .all())
@@ -2257,7 +2261,7 @@ async def generate_deletion_proposals(
         logger.info("[deletions] %s: pool keeps %d, retires %d, judges for %d open slot(s)",
                     category, len(kept), len(pooled.keys() - kept), target_cuts)
 
-    final_proposals = []
+    final_proposals: list[dict] = []
 
     # ── 4-PILLAR JUDGE PATH (PILLARS_ENABLED) ─────────────────────────────────
     # The LLM is the judge; the del_score above only PRE-RANKS who gets looked
@@ -2345,7 +2349,7 @@ async def generate_deletion_proposals(
         fail_kinds: Counter = Counter()
         consecutive_outages = 0
         household_floored = stature_floored = owner_floored = 0
-        stopped = ""
+        stopped: "str | dict" = ""
         _msg(spec("task.del.scored_pillars", cat=cat_label(category), n=num(len(scored_candidates))))
         # PRE-JUDGE SIGNIFICANCE WARM-UP: the judge's own JIT is summarizer-
         # gated (it holds the curator gate, and a summarizer call there
@@ -2369,7 +2373,7 @@ async def generate_deletion_proposals(
             from src.services.wikidata import topup_wikidata
             from src.services.subtitle_signals import topup_subtitle_metrics
             _warm_slice = scored_candidates[:judge_cap]
-            _wc = Counter()
+            _wc: CounterT[str] = Counter()
 
             def _ids_of(_it):
                 return dict(tmdb_id=_it.get("tmdb_id"), tvdb_id=_it.get("tvdb_id"),

@@ -56,6 +56,13 @@ jobs:
           npm run lint
       - name: Test battery
         run: python tests/run_all.py
+      - name: Type check
+        # mypy.ini lists the checked modules (the deletion path first). After
+        # the battery: its lock shares packages with the app's, and a
+        # version it moved must not be what the tests ran on.
+        run: |
+          pip install --require-hashes -r lock/requirements-mypy.txt
+          mypy
       - name: Status on main's commit - result
         if: ${{ always() && env.DISPATCHED == 'true' }}
         env:
