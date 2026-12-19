@@ -24,7 +24,7 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from src.services.i18n import UserError, error_of
+from src.services.i18n import UserError, error_of, spec, word
 from pydantic import BaseModel, Field, field_validator
 
 from src.config import settings
@@ -64,27 +64,39 @@ class ArrConfigureRequest(BaseModel):
     _url = field_validator("url")(validate_service_url)
 
 
-def _public_test_error(exc: Exception) -> str:
-    """What a failed arr test may tell the browser. arr_client raises
-    "API error <status>: <body>" and connection errors say refused vs timed
-    out; returned verbatim, that made Test connection read any internal page's
-    error body and scan LAN ports. The detail goes to the log instead.
+def _test_error_key(exc: Exception) -> tuple[str, dict]:
+    """The dictionary key (and its variables) of what a failed arr test may
+    tell the browser. arr_client raises "API error <status>: <body>" and
+    connection errors say refused vs timed out; returned verbatim, that made
+    Test connection read any internal page's error body and scan LAN ports.
+    The detail goes to the log instead.
 
     Every answer is a fixed sentence. The status is looked up in a constant
     range rather than sliced out of the text, so nothing of the exception
     reaches the browser (CodeQL py/stack-trace-exposure)."""
     text = str(exc)
     if text.startswith(("API error 401", "API error 403")):
-        return "The service rejected the API key (HTTP 401/403)"
+        return "err.lib.test_key_rejected", {}
     if text.startswith("API error "):
         for status in range(400, 600):
             if text.startswith(f"API error {status}:"):
-                return (f"Unexpected answer (HTTP {status}) - is this the right "
-                        "service and address?")
-        return "Unexpected answer - is this the right service and address?"
+                return "err.lib.test_status", {"status": status}
+        return "err.lib.test_unexpected", {}
     if "ContentType" in type(exc).__name__ or isinstance(exc, ValueError):
-        return "Something answered, but not this service's API - check the address"
-    return "Could not connect - check the address and that the service is running"
+        return "err.lib.test_not_api", {}
+    return "err.lib.test_unreachable", {}
+
+
+def _public_test_error(exc: Exception) -> str:
+    """The English sentence of _test_error_key (the log, the saved last test)."""
+    key, values = _test_error_key(exc)
+    return word(spec(key, **values), "en")
+
+
+def _test_failure(exc: Exception) -> dict:
+    """`error` + `error_i18n` for a failed test, drawn in the UI's language."""
+    key, values = _test_error_key(exc)
+    return error_of(key, **values)
 
 
 _ALREADY = ("already been added", "already exists", "already configured", "existsvalidator",
@@ -278,7 +290,7 @@ async def library_test(
                 return {
                     "ok": False,
                     "service": req.service,
-                    "error": error,
+                    **_test_failure(exc),
                     "privacy_warning": privacy_warning,
                 }
     except Exception as exc:
@@ -286,7 +298,7 @@ async def library_test(
         return {
             "ok": False,
             "service": req.service,
-            "error": _public_test_error(exc),
+            **_test_failure(exc),
             "privacy_warning": privacy_warning,
         }
 
