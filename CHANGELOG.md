@@ -259,6 +259,8 @@ Condensed release history, newest first.
   (#173).
 - Fixed: the "Your week" card on the chat landing no longer takes up to a minute on Sunday evenings
   and Mondays (#174).
+- Fixed: the history page's status no longer reads every play on each poll, so it answers at once on
+  large libraries (#175).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
