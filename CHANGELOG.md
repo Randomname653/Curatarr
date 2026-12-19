@@ -245,6 +245,7 @@ Condensed release history, newest first.
   (#163).
 - Fixed: the Tonight card on the home page loads faster: the arr picture index is built once per
   library refresh, not on every load (#164).
+- Fixed: the chat's starter chips load much faster on libraries with Shoko (#165).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
