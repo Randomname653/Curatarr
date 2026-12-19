@@ -251,6 +251,7 @@ Condensed release history, newest first.
 - **Fixed:** a failed Wish to SoulSync explains itself in the UI's language (#168).
 - Fixed: the Knowledge page and the chat's admin tile no longer wait for the enrichment counts on
   every refresh, and the principles list loads less (#169).
+- Move the deletion run's legacy pitch path out of generate_deletion_proposals (#171).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
