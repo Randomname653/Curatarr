@@ -213,6 +213,17 @@ for f in (tmp / "imported").rglob("*.csv"):
 stats2 = asyncio.run(ni.run_import({"Guest": 2, h_name: 2}, import_dir=tmp, find=fake_find, episodes=fake_episodes, seasons=fake_seasons))
 check("importing the same files again adds nothing", stats2["imported"] == 0 and stats2["duplicates"] == 6)
 
+# a dates-only file whose dates no format reads: said so, and kept for another try
+bad = tmp / "bad.csv"
+bad.write_text('"Title","Date"\n"Film Z","soon"\n"Film Y","later"\n', encoding="utf-8")
+before = bad.read_text(encoding="utf-8")
+stats3 = asyncio.run(ni.run_import({"bad.csv": 2}, import_dir=tmp, find=fake_find, episodes=fake_episodes, seasons=fake_seasons))
+check("a file whose dates cannot be read is refused by name, not imported as zero plays",
+      "bad.csv" in str(stats3.get("error")) and stats3.get("error_i18n", {}).get("i18n") == "err.import.netflix_dates")
+check("...and stays pending, untouched, instead of being deleted",
+      bad.exists() and bad.read_text(encoding="utf-8") == before)
+bad.unlink(missing_ok=True)
+
 # ── the readers count Netflix like Plex ─────────────────────────────────────
 db = S()
 for i, t in enumerate(["Ep A", "Ep B", "Ep C", "Ep D"]):     # no numbers at all

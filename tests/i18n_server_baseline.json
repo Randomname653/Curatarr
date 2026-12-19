@@ -1,6 +1,5 @@
 {
  "src/pc_agent.py": 7,
- "src/services/netflix_import.py": 1,
  "src/services/pc_host.py": 1,
  "src/services/soulsync_client.py": 4,
  "src/services/update_check.py": 2

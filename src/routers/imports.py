@@ -215,7 +215,7 @@ async def netflix_run(payload: dict, _admin=Depends(require_admin)):
             _nf_last.clear()
             _nf_last.update(stats)
             if stats.get("error"):
-                task_monitor.error(card, stats["error"])
+                task_monitor.error(card, stats.get("error_i18n") or stats["error"])
             else:
                 task_monitor.done(card, spec("task.import.netflix_done", imported=num(stats["imported"]),
                                              in_library=num(stats["plays_in_library"]),

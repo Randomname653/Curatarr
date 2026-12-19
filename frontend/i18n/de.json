@@ -4651,6 +4651,7 @@
  "msg.music.no_library": "Keine Musikbibliothek eingerichtet.",
  "msg.music.no_tracks": "Keine Titel in {server} gefunden.",
  "err.import.no_files": "keine ausstehenden Dateien",
+ "err.import.netflix_dates": "Netflix-Datei {file}: die Datumsangaben ließen sich nicht lesen",
  "err.import.no_user": "Konto {user} gibt es nicht",
  "err.plex.no_token": "Plex-URL und -Token sind nicht eingerichtet",
  "err.plex.no_libraries": "Keine Bibliotheken eingerichtet. Richte sie zuerst im Einrichtungsassistenten ein.",

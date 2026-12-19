@@ -175,7 +175,7 @@ def read_rows(text: str, name: str = "") -> dict:
         items = [(r.get("Title") or "", r.get("Date") or "") for r in reader]
         fmt = date_format([d for _, d in items])
         if fmt is None:
-            out["error"] = "the dates could not be read"
+            out.update(error_of("err.import.netflix_dates", file=name))
             return out
         for raw, d in items:
             if not raw.strip():
@@ -448,9 +448,12 @@ async def run_import(assign: dict, import_dir: Path = None, task=None, find=None
     users = await run_read(_users)
 
     def _parse():
-        rows, dropped, skipped = [], {}, 0
+        rows, dropped, skipped, unreadable = [], {}, 0, []
         for f in files:
             r = read_rows(f.read_text(encoding="utf-8-sig", errors="replace"), f.name)
+            if r.get("error"):
+                unreadable.append(f)
+                continue
             for k, v in r["dropped"].items():
                 dropped[k] = dropped.get(k, 0) + v
             for row in r["rows"]:
@@ -459,9 +462,12 @@ async def run_import(assign: dict, import_dir: Path = None, task=None, find=None
                     skipped += 1
                     continue
                 rows.append({**row, "user_id": int(uid)})
-        return rows, dropped, skipped
+        return rows, dropped, skipped, unreadable
 
-    rows, dropped, skipped = await asyncio.to_thread(_parse)
+    rows, dropped, skipped, unreadable = await asyncio.to_thread(_parse)
+    if unreadable and not rows and len(unreadable) == len(files):
+        return error_of("err.import.netflix_dates", file=", ".join(f.name for f in unreadable))
+    files = [f for f in files if f not in unreadable]
 
     def _report(i, n):
         if task is None:
@@ -509,6 +515,7 @@ async def run_import(assign: dict, import_dir: Path = None, task=None, find=None
     titles = {nm.name_of(r) for r in rows}
     stats.update({"files": len(files), "plays": len(rows), "not_assigned": skipped, "dropped": dropped,
                   "titles": len(titles), "titles_in_library": sum(1 for t in titles if matches[t][0]),
-                  "plays_in_library": in_library})
+                  "plays_in_library": in_library,
+                  "unreadable": [f.name for f in unreadable]})
     logger.info("[netflix-import] %s", stats)
     return stats
