@@ -597,10 +597,11 @@ edit `.env` by hand, restart Curatarr. The ones people change most:
   names go in the request). The "add to Plex watchlist" button sends the
   title to plex.tv under that member's own account. Wrap-Up trailers on
   Plex stream from Plex's trailer CDN, asked by the server alone.
-- **Your own keys, their terms.** TMDB, OMDb, Last.fm, OpenSubtitles and
-  MyAnimeList each need a key you register yourself, and each service's
-  terms apply to that key. TMDB, OMDb, AniList, Deezer and MusicBrainz allow
-  private, non-commercial use. What Curatarr does about the stricter ones:
+- **Your own keys, their terms.** TMDB, OMDb, Last.fm and MyAnimeList
+  each need a key you register yourself, and each service's terms apply to
+  that key. OpenSubtitles allows one key per app, so Curatarr brings its
+  own and you sign in with your own account. TMDB, OMDb, AniList, Deezer
+  and MusicBrainz allow private, non-commercial use. What Curatarr does about the stricter ones:
   - **TMDB** caps caching at six months and bars derivatives and AI use of
     its content. Curatarr keeps nothing from TMDB older than six months
     (profiles on TMDB data are rebuilt after 150 days, unconfirmed credit
@@ -650,7 +651,8 @@ edit `.env` by hand, restart Curatarr. The ones people change most:
   every other service.
 - **Subtitle sources are opt-in.** Dialogue numbers come from the file
   Plex already has whenever there is one. OpenSubtitles is only asked if
-  you set a key, matched by IMDb id, under a daily budget you set.
+  you sign in with your account, matched by IMDb id, under a daily budget
+  you set.
 - **Data at rest is not encrypted by the app.** Watch history, taste and
   chat live in plain SQLite under `data/`. If disk theft is in your threat
   model, use disk encryption (BitLocker / LUKS).
