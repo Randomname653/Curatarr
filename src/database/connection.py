@@ -229,6 +229,64 @@ def checkpoint_and_dispose() -> None:
 SCHEMA_VERSION = 6
 
 
+# Indexes that need to exist on top of the new columns. ALTER TABLE
+# ADD COLUMN doesn't pick up the ``index=True`` flag from the model
+# definition on existing DBs, so we create them explicitly. SQLite's
+# CREATE INDEX IF NOT EXISTS is idempotent — safe to re-run (_migrate_columns).
+_NEW_INDEXES = [
+    ("ix_library_events_entity", "library_events", "entity"),
+    # Pass 16h: artist_mbid index needed for the Spotify-Backlog
+    # ``only_resolved=True`` filter and Phase 1.4's ``is_(None)`` scan
+    # over hundreds of thousands of plays.
+    ("ix_watch_history_artist_mbid", "watch_history", "artist_mbid"),
+    # Pass 17: index for the "🆕 recent activity" filter on deletion
+    # proposals. Range query on a few hundred rows, but the index keeps
+    # it cheap even when proposals are regenerated frequently.
+    ("idx_dp_latest_activity",       "deletion_proposals", "latest_activity_at"),
+    # Pass 99-fu13 / Phase 2 #37: keeps the source-upgrade scheduler
+    # query (#41) cheap as the table grows past 50 k rows. Typical
+    # query: ``WHERE fetch_tier = 'fast' AND provisional = 1``.
+    ("idx_es_fetch_tier",            "enrichment_status", "fetch_tier"),
+    # Healing: the Step-5 pre-filter and the KB "open" breakdown filter
+    # on due-ness every run — same scale argument as fetch_tier.
+    ("idx_es_next_retry_at",         "enrichment_status", "next_retry_at"),
+    # Per-candidate watch lookups (pillars._watch_filters, watch_status):
+    # OR(title=, series_title=, lower(series_title) IN, tmdb_id=). With an
+    # index on every OR term SQLite runs it as a MULTI-INDEX OR; without
+    # one it walked all of a heavy user's rows (the other-users query
+    # the whole table) — 30-180 ms per judged title, measured on a large
+    # synthetic table, vs <1 ms indexed.
+    ("ix_wh_title",                  "watch_history", "title"),
+    ("ix_wh_series_title",           "watch_history", "series_title"),
+    ("ix_wh_series_title_lc",        "watch_history", "lower(series_title)"),
+    # lower(title) lookups for films (tonight's "played since" check,
+    # post_watch): without it a miss walked every row,
+    # tens of ms per title on a large history, 0.1 ms indexed.
+    ("ix_wh_title_lc",               "watch_history", "lower(title)"),
+    ("ix_wh_tmdb_id",                "watch_history", "tmdb_id"),
+    # Range scans by user + family + recency (the 90-day windows, the
+    # taste rebuild's per-category history read).
+    ("ix_wh_user_type_viewed",       "watch_history", "user_id, media_type, viewed_at"),
+    # The enrichment page's "watched titles enriched" counts (distinct
+    # series of one user and family, not orphaned). Covering, so no row
+    # is read: without it SQLite walked ix_wh_series_title over every
+    # titled play - slow on a large history, one such count per poll
+    # per domain; with it the counts are near-instant.
+    ("ix_wh_user_type_series",       "watch_history", "user_id, media_type, series_title, orphaned_at"),
+    # The history page's completion stats (GET /api/history/status, polled):
+    # per family, completed / in progress / dropped / nearly done. Covering
+    # with orphaned_at, so no row is read - otherwise SQLite fetched every
+    # play of the member from the table, seconds on a large history.
+    ("ix_wh_user_type_progress",     "watch_history",
+     "user_id, media_type, orphaned_at, completed, view_offset_ms, duration_ms"),
+    # Per-title enrichment lookups (plex_sync, the KB breakdown).
+    ("ix_es_title_cat",              "enrichment_status", "title, media_category"),
+    ("ix_curator_resolution_log_proposal_id", "curator_resolution_log", "proposal_id"),
+    # Spotify re-imports dedup on the URI: the matcher rewrites plex_item_id.
+    ("ix_wh_spotify_uri_viewed",     "watch_history", "spotify_uri, viewed_at"),
+]
+
+
 def _migrate_columns() -> None:
     """Add columns introduced after initial schema creation (SQLite-safe)."""
     from sqlalchemy import text
@@ -397,56 +455,6 @@ def _migrate_columns() -> None:
         ("watch_history",          "source_ref",      "VARCHAR(64)"),
         ("watch_history",          "date_only",       "BOOLEAN"),
     ]
-    # Indexes that need to exist on top of the new columns. ALTER TABLE
-    # ADD COLUMN doesn't pick up the ``index=True`` flag from the model
-    # definition on existing DBs, so we create them explicitly. SQLite's
-    # CREATE INDEX IF NOT EXISTS is idempotent — safe to re-run.
-    new_indexes = [
-        ("ix_library_events_entity", "library_events", "entity"),
-        # Pass 16h: artist_mbid index needed for the Spotify-Backlog
-        # ``only_resolved=True`` filter and Phase 1.4's ``is_(None)`` scan
-        # over hundreds of thousands of plays.
-        ("ix_watch_history_artist_mbid", "watch_history", "artist_mbid"),
-        # Pass 17: index for the "🆕 recent activity" filter on deletion
-        # proposals. Range query on a few hundred rows, but the index keeps
-        # it cheap even when proposals are regenerated frequently.
-        ("idx_dp_latest_activity",       "deletion_proposals", "latest_activity_at"),
-        # Pass 99-fu13 / Phase 2 #37: keeps the source-upgrade scheduler
-        # query (#41) cheap as the table grows past 50 k rows. Typical
-        # query: ``WHERE fetch_tier = 'fast' AND provisional = 1``.
-        ("idx_es_fetch_tier",            "enrichment_status", "fetch_tier"),
-        # Healing: the Step-5 pre-filter and the KB "open" breakdown filter
-        # on due-ness every run — same scale argument as fetch_tier.
-        ("idx_es_next_retry_at",         "enrichment_status", "next_retry_at"),
-        # Per-candidate watch lookups (pillars._watch_filters, watch_status):
-        # OR(title=, series_title=, lower(series_title) IN, tmdb_id=). With an
-        # index on every OR term SQLite runs it as a MULTI-INDEX OR; without
-        # one it walked all of a heavy user's rows (the other-users query
-        # the whole table) — 30-180 ms per judged title, measured on a large
-        # synthetic table, vs <1 ms indexed.
-        ("ix_wh_title",                  "watch_history", "title"),
-        ("ix_wh_series_title",           "watch_history", "series_title"),
-        ("ix_wh_series_title_lc",        "watch_history", "lower(series_title)"),
-        # lower(title) lookups for films (tonight's "played since" check,
-        # post_watch): without it a miss walked every row,
-        # tens of ms per title on a large history, 0.1 ms indexed.
-        ("ix_wh_title_lc",               "watch_history", "lower(title)"),
-        ("ix_wh_tmdb_id",                "watch_history", "tmdb_id"),
-        # Range scans by user + family + recency (the 90-day windows, the
-        # taste rebuild's per-category history read).
-        ("ix_wh_user_type_viewed",       "watch_history", "user_id, media_type, viewed_at"),
-        # The enrichment page's "watched titles enriched" counts (distinct
-        # series of one user and family, not orphaned). Covering, so no row
-        # is read: without it SQLite walked ix_wh_series_title over every
-        # titled play - slow on a large history, one such count per poll
-        # per domain; with it the counts are near-instant.
-        ("ix_wh_user_type_series",       "watch_history", "user_id, media_type, series_title, orphaned_at"),
-        # Per-title enrichment lookups (plex_sync, the KB breakdown).
-        ("ix_es_title_cat",              "enrichment_status", "title, media_category"),
-        ("ix_curator_resolution_log_proposal_id", "curator_resolution_log", "proposal_id"),
-        # Spotify re-imports dedup on the URI: the matcher rewrites plex_item_id.
-        ("ix_wh_spotify_uri_viewed",     "watch_history", "spotify_uri, viewed_at"),
-    ]
 
     import logging as _logging
     _mig_log = _logging.getLogger(__name__)
@@ -475,7 +483,7 @@ def _migrate_columns() -> None:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typ}"))
                     added.add((table, col))
             _cols_of: dict = {}
-            for idx_name, table, col in new_indexes:
+            for idx_name, table, col in _NEW_INDEXES:
                 if table in tables:
                     # Every column the index names must exist: a table from
                     # an older (or a test's trimmed) schema skips the index
