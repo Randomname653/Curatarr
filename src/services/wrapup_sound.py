@@ -358,17 +358,33 @@ def _art_url(url) -> Optional[str]:
     return url.replace("image.tmdb.org/t/p/original/", "image.tmdb.org/t/p/w1280/")
 
 
+# The index covers the whole arr library and the Tonight card asks for it on
+# every home page load; it changes only when a library cache entry is
+# replaced (a refresh), so it is rebuilt then. Callers only read it.
+_INDEX_MEMO: dict = {"sig": None, "index": {}}
+
+
 def _arr_index() -> dict:
     """{(service, lower title) | ("tmdb", id): {"bg"?, "logo"?, "tvdb"?}}
     from the Sonarr/Radarr library Curatarr already holds (routers/library's
-    cache). Blocking, cheap."""
+    cache). Blocking. Shared: callers must not change it."""
     try:
         from src.routers.library import _LIB_CACHE
     except Exception:   # noqa: BLE001 - no library cache: no fanart
         return {}
+    sig = tuple((svc, id(e), (e or {}).get("at"), id((e or {}).get("items_raw")))
+                for svc in ("sonarr", "radarr") for e in (_LIB_CACHE.get(svc),))
+    if _INDEX_MEMO["sig"] == sig:
+        return _INDEX_MEMO["index"]
+    index = _build_arr_index(_LIB_CACHE)
+    _INDEX_MEMO.update(sig=sig, index=index)
+    return index
+
+
+def _build_arr_index(lib_cache: dict) -> dict:
     index: dict = {}
     for svc in ("sonarr", "radarr"):
-        for it in (_LIB_CACHE.get(svc) or {}).get("items_raw") or []:
+        for it in (lib_cache.get(svc) or {}).get("items_raw") or []:
             if not isinstance(it, dict):
                 continue
             pics: dict = {}
