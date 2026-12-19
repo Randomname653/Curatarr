@@ -239,6 +239,7 @@ Condensed release history, newest first.
 - ARCHITECTURE: the status-poll memos' stale window and the stall watch (#158).
 - Move the deletion run's music play-map read out of generate_deletion_proposals (#157).
 - **Fixed:** Cancel keeps keyboard focus when the chat reply starts writing (#161).
+- Deletion-run test fixtures use invented artist names (#160).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
