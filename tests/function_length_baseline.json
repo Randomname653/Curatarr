@@ -1,6 +1,5 @@
 {
   "src/database/connection.py::_migrate_columns": 384,
-  "src/main.py::lifespan": 313,
   "src/routers/chat.py::_send_message_guarded": 994,
   "src/routers/chat.py::_send_message_guarded.generate": 417,
   "src/routers/enrichment.py::_audit_enrichments": 458,

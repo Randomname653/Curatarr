@@ -25,6 +25,33 @@ logger = logging.getLogger("curatarr")
 
 # ── STARTUP / SHUTDOWN ────────────────────────────────────────────────────────
 
+async def _load_anime_mapping():
+    """Pre-load the anime mapping in the background at startup."""
+    try:
+        from src.services.anime_mapping import get_anime_mapping
+        m = await get_anime_mapping()
+        logger.info("Anime mapping ready: %d entries", m.total_entries)
+    except Exception as e:
+        from src.services.enrichment_state import log_topup_failure
+        log_topup_failure(logger, "[boot] anime mapping", "anime-lists", e)
+
+
+async def _prewarm_library():
+    """Pass 16k: pre-warm Library Manager arr caches.
+      1. Load any persisted L2 (DB) caches into L1 (in-process) so the
+         first user click after a restart serves instantly from cache.
+      2. Fire a background refresh for each configured arr so the L1
+         cache is fresh by the time someone opens the page.
+    Best-effort — failures are logged, on-demand fetch always works as
+    a fallback."""
+    try:
+        from src.routers.library import prewarm_arr_caches
+        await prewarm_arr_caches()
+    except Exception as e:
+        from src.services.enrichment_state import log_topup_failure
+        log_topup_failure(logger, "[boot] library prewarm", "arr caches", e)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # A default thread pool the slow-request log can measure (runner.py).
@@ -171,32 +198,11 @@ async def lifespan(app: FastAPI):
     # work (anime-mapping load, library prewarm, startup sync).
     from src.services.bg_tasks import track_task
 
-    # Pre-load anime mapping in background
-    async def _load_anime_mapping():
-        try:
-            from src.services.anime_mapping import get_anime_mapping
-            m = await get_anime_mapping()
-            logger.info("Anime mapping ready: %d entries", m.total_entries)
-        except Exception as e:
-            from src.services.enrichment_state import log_topup_failure
-            log_topup_failure(logger, "[boot] anime mapping", "anime-lists", e)
     track_task(_load_anime_mapping(), name="anime_mapping_load")
-
-    # Pass 16k: pre-warm Library Manager arr caches.
-    #   1. Load any persisted L2 (DB) caches into L1 (in-process) so the
-    #      first user click after a restart serves instantly from cache.
-    #   2. Fire a background refresh for each configured arr so the L1
-    #      cache is fresh by the time someone opens the page.
-    # Best-effort — failures are logged, on-demand fetch always works as
-    # a fallback.
-    async def _prewarm_library():
-        try:
-            from src.routers.library import prewarm_arr_caches
-            await prewarm_arr_caches()
-        except Exception as e:
-            from src.services.enrichment_state import log_topup_failure
-            log_topup_failure(logger, "[boot] library prewarm", "arr caches", e)
     track_task(_prewarm_library(), name="library_prewarm")
+    # A worker pool that stops answering logs its threads' stacks once.
+    from src.services.stall_watch import watch_forever
+    track_task(watch_forever(), name="stall_watch")
 
     # A restored curatarr.db carries its own (possibly recent) reconcile
     # stamp: two counts decide whether the first tick reconciles anyway.
