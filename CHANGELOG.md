@@ -216,6 +216,7 @@ Condensed release history, newest first.
 - Types: the deletion path is type-checked in CI (#143).
 - Fixed: deletion refusals and notes read in the UI's language; a returned title deleted again keeps
   its link; a negated "reversed" is no longer read as the curator changing its mind (#144).
+- Move the deletion run's SoulSync follow veto out of generate_deletion_proposals (#145).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
