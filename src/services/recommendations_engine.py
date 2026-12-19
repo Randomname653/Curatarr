@@ -2342,6 +2342,50 @@ CRITICAL RULES AND GUARDRAILS:
     return final_proposals
 
 
+async def _judge_setup(category: str, _msg: Callable[["str | dict"], None]
+                       ) -> Optional[tuple[OllamaHost, str, str, str]]:
+    """(host, fallback node, bake, bake digest) the whole run judges and
+    pitches with, or None when the node is away (the run is recorded as
+    waiting). The pitcher bake when configured and installed, else the
+    curator bake: resolved once per run, install probe included, so a bad
+    name falls back visibly instead of turning every verdict into EVALUATE,
+    and named on the card."""
+    from src.services.llm_priority import resolve_pitcher_model
+    from src.services.ollama_hosts import PcUnavailable
+    # The host, like the bake, is resolved ONCE per run: the evidence is
+    # budgeted for its window and constitution, and verdict and pitch must
+    # come from the same machine - the one the bake is looked up on.
+    try:
+        judge_host = host_for("judge")
+    except PcUnavailable as e:
+        # Split install: deletion verdicts wait for the node, never
+        # the NAS's small model. The callers check judge_ready() first;
+        # this catches a PC that left in between. Nothing is written.
+        logger.info("[deletions] %s: %s - run deferred", category, e)
+        from src.services.pc_host import node_name
+        _msg(spec("task.del.waiting", cat=cat_label(category), node=node_name()))
+        # Recorded as a stopped run: its stored proposals must stay (the
+        # callers supersede only what a run actually judged).
+        _record_deletion_run(category, stopped=spec("task.del.waiting_node", node=node_name()))
+        return None
+    # The node away for JUDGE_FALLBACK_HOURS: the server judges with its own
+    # model, and the banner says so.
+    from src.services.ollama_hosts import judge_fallback
+    _fallback = ""
+    if judge_fallback():
+        from src.services.pc_host import node_name
+        _fallback = node_name()
+        _msg(spec("task.del.fallback", cat=cat_label(category), node=_fallback))
+    pitch_model = await resolve_pitcher_model(judge_host.url)
+    from src.services import verdict_cache
+    # Stored verdicts are valid only for these exact weights.
+    pitch_digest = await verdict_cache.bake_digest(judge_host.url, pitch_model)
+    _msg(spec("task.del.model", cat=cat_label(category), model=pitch_model))
+    logger.info("[deletions] %s: run model = %s on %s (%s profile)", category,
+                pitch_model, judge_host.url, judge_host.profile)
+    return judge_host, _fallback, pitch_model, pitch_digest
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -2588,44 +2632,11 @@ async def generate_deletion_proposals(
     #   EVALUATE       → left alone, re-judged next scan
     # Keep judging DOWN the ranking until TARGET_CUTS proposals exist OR
     # JUDGE_CAP candidates are judged (a latency bound for a clean library).
-    # Two-bake split: the WHOLE deletion block (judge + monologue) runs on the
-    # pitcher bake when configured+installed, else the curator bake. Resolved
-    # ONCE per run (install probe included — a bad name must fall back
-    # visibly, not silently EVALUATE every candidate) and logged so the task
-    # monitor shows which bake produced the pitches.
-    from src.services.llm_priority import resolve_pitcher_model
-    from src.services.ollama_hosts import PcUnavailable
-    # The host, like the bake, is resolved ONCE per run: the evidence is
-    # budgeted for its window and constitution, and verdict and pitch must
-    # come from the same machine - the one the bake is looked up on.
-    try:
-        judge_host = host_for("judge")
-    except PcUnavailable as e:
-        # Split install: deletion verdicts wait for the node, never
-        # the NAS's small model. The callers check judge_ready() first;
-        # this catches a PC that left in between. Nothing is written.
-        logger.info("[deletions] %s: %s - run deferred", category, e)
-        from src.services.pc_host import node_name
-        _msg(spec("task.del.waiting", cat=cat_label(category), node=node_name()))
-        # Recorded as a stopped run: its stored proposals must stay (the
-        # callers supersede only what a run actually judged).
-        _record_deletion_run(category, stopped=spec("task.del.waiting_node", node=node_name()))
+    _setup = await _judge_setup(category, _msg)
+    if _setup is None:
         return []
-    # The node away for JUDGE_FALLBACK_HOURS: the server judges with its own
-    # model, and the banner says so.
-    from src.services.ollama_hosts import judge_fallback
-    _fallback = ""
-    if judge_fallback():
-        from src.services.pc_host import node_name
-        _fallback = node_name()
-        _msg(spec("task.del.fallback", cat=cat_label(category), node=_fallback))
-    pitch_model = await resolve_pitcher_model(judge_host.url)
+    judge_host, _fallback, pitch_model, pitch_digest = _setup
     from src.services import verdict_cache
-    # Stored verdicts are valid only for these exact weights.
-    pitch_digest = await verdict_cache.bake_digest(judge_host.url, pitch_model)
-    _msg(spec("task.del.model", cat=cat_label(category), model=pitch_model))
-    logger.info("[deletions] %s: run model = %s on %s (%s profile)", category,
-                pitch_model, judge_host.url, judge_host.profile)
 
     if getattr(settings, "PILLARS_ENABLED", False):
         from collections import Counter
