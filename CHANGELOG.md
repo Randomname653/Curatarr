@@ -283,6 +283,8 @@ Condensed release history, newest first.
 - Fixed: when the curator fails on the gaming PC, the fallback uses the PC's own base model, and it
   no longer loads a second model after a timeout (#183).
 - Fixed: bell notes and expired messages no longer stop new curator messages from coming (#184).
+- Fixed: quitting the PC's tray takes Curatarr's models off its card instead of leaving the
+  curator loaded for an hour (#185).
 - Version 2.1.0 (#185).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
