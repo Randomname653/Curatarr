@@ -276,4 +276,40 @@ check("a frame carries step, state, words and time; machine numbers only with th
       == {"prompt_tokens": 5})
 check("red is the GPU on this prompt: reading and writing only", _tpm.GPU_STEPS == ("read", "write"))
 
+# ── answers and wording that must not pass as signals ───────────────────────
+check("'never completed' and 'not yet completed' are no finished record",
+      not sv.record_strong("Owner: never completed") and not sv.record_strong("not yet completed")
+      and sv.record_strong("Owner: completed in 2024"))
+check("'no Oscar nominations' is no nomination",
+      not sv._OSCAR_NOM.search("Notable: no Oscar nominations")
+      and sv._OSCAR_NOM.search("Notable: two Oscar nominations"))
+
+
+def _answer(content):
+    async def fake_post(url, payload, read_timeout=None):
+        return {"message": {"content": content}}
+    return fake_post
+
+
+import asyncio  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+import src.services.llm_errors as _le  # noqa: E402
+import src.services.llm_utils as _lu  # noqa: E402
+
+_real_post, _real_payload = _le.post_chat, _lu.curator_payload
+_lu.curator_payload = lambda *a, **k: {}
+try:
+    for label, content in (("an empty answer", ""), ("broken JSON", "{\"acclaim_line\": "),
+                           ("an empty object", "{}")):
+        _le.post_chat = _answer(content)
+        try:
+            asyncio.run(sv.scan_signals("Critics: fine", host=SimpleNamespace(url="http://x.test")))
+            got = None
+        except sv.ScanFailed as e:
+            got = str(e)
+        check(f"{label} from the model fails the scan as unreadable", got == "unreadable", got)
+finally:
+    _le.post_chat, _lu.curator_payload = _real_post, _real_payload
+
 check.done()
