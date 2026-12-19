@@ -263,6 +263,8 @@ Condensed release history, newest first.
   large libraries (#175).
 - ARCHITECTURE.md: the status-poll memos name the enrichment /status counts and their stale window
   (#176).
+- Fixed: a chat message no longer embeds the same text up to three times before the curator answers
+  (#177).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
