@@ -330,10 +330,13 @@ All keys auto-prefixed with `_CACHE_VERSION` (`"v2"`).
 | Key | Written by | TTL | Purpose |
 |---|---|---|---|
 | `raw:{cat}:{id_key}` | `_write_raw_cache` after fresh fetch | 90 d | tier-2 raw API data (prompt-bump-safe) |
-| `enriched:{cat}:{id_key}` | `process_and_save` / `enrich_media_item` | no time expiry for LLM profiles (3650 d, invalidated by `_source_hash` / prompt version) / as long as the retry wait, at least 3 d (not_found) / 1 d (rule-based) | tier-1 LLM-polished profile, tagged `prompt_version` |
-| `enriched:{cat}:{plex_rating_key}` | `_write_enrichment_db` | same | **dead**: nobody reads this key form |
+| `enriched:{cat}:{id_key}` | `process_and_save` / `enrich_media_item` | 30 d | tier-1 LLM-polished profile, tagged `prompt_version` |
+| `enriched:{cat}:{plex_rating_key}` | `_write_enrichment_db`, also under the series' other play keys; a category move (`library_sorting.py`) copies it | no time expiry for LLM profiles (3650 d, invalidated by `_source_hash` / prompt version) / as long as the retry wait, at least 3 d (not_found) / 1 d (rule-based) | the same profile under the media-server key: the enrichment pre-filter, the taste engine and the Wrap-Up sound read it |
 | `raw_prefetch:{plex_rating_key}` | game-mode consumer | 7 d | API data persisted during game-mode for next-run reuse |
 | `arr_library:{svc}` | `src/routers/library.py` L2 persist | 30 d | full ARR library blob (L1 in-memory + L2 disk) |
+
+The daily raw refresh (`src/services/raw_refresh.py`) rewrites the `raw:`
+and `raw_prefetch:` rows it renews with 30 d.
 
 **ARR library cache** (`library.py`): two-tier. L1 = in-process dict (15 min
 freshness). L2 = `arr_library:{svc}` MetadataCache rows (30 d). Live fetch
