@@ -484,8 +484,9 @@ async def generate_starters(user_id: int, n: int = 5) -> int:
     from src.services.llm_priority import background_curator_call
 
     async def _generate() -> str | None:
+        from src.services.ollama_hosts import base_curator_model
         host = host_for("curator")
-        for model in [settings.CURATOR_MODEL, settings.BASE_CURATOR_MODEL]:
+        for model in [settings.CURATOR_MODEL, base_curator_model(host.url)]:
             if not model:
                 continue
             try:
@@ -506,8 +507,12 @@ async def generate_starters(user_id: int, n: int = 5) -> int:
                         resp.json().get("message", {}).get("content", "").strip())
                     if out:
                         return out
+                elif resp.status_code != 404:
+                    return None
             except Exception as e:
-                logger.warning("[starters] %s failed: %s", model, e)
+                logger.warning("[starters] %s failed (%s): %s", model, type(e).__name__, e)
+                return None
+            # only a missing model moves on: a busy or lost host fails the next one too
         return None
 
     content = await background_curator_call("chat starters", _generate,

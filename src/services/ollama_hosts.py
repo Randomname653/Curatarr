@@ -321,6 +321,15 @@ def host_name(url: Optional[str]) -> str:
     return "main"
 
 
+def base_curator_model(url: Optional[str]) -> str:
+    """The base model the curator is baked from on the host at ``url``: the
+    fallback when the bake is missing there."""
+    from src.config import settings
+    if host_name(url) == "pc":
+        return settings.PC_BASE_CURATOR_MODEL or settings.BASE_CURATOR_MODEL
+    return settings.BASE_CURATOR_MODEL
+
+
 def judge_model(host: str) -> tuple:
     """(base model, profile) that judges on ``host``: its deletion model
     where one is set up there, else its curator."""
