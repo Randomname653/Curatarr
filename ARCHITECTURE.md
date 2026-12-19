@@ -51,7 +51,7 @@ Curatarr is a single-tenant FastAPI app that sits between a Plex or Jellyfin
 server, the *arr stack (Radarr/Sonarr, Lidarr optional), external metadata
 APIs (TMDB, OMDb, AniList, MusicBrainz, Last.fm, MyAnimeList (official API v2,
 only with a client id), plus OpenSubtitles, by id
-only and only when a key is configured), and a locally-hosted Ollama
+only and only with an OpenSubtitles login), and a locally-hosted Ollama
 LLM. It pulls each member's watch history, enriches every title with
 metadata + an LLM-written profile, embeds those profiles into a vector store,
 and uses the resulting per-user "taste vector" to (a) recommend new media,
@@ -136,8 +136,10 @@ repair tools written along the way, not part of the supported surface.
    and fires background refreshes (see [cache namespaces](#cache-namespaces-and-ttls-metadatacache)).
 
 Around these it also checks the installed packages against the lock,
-builds the Chroma store, sets up TLS when configured and starts the
-`boot_drift_check` background task. The routers (each under `/api/<name>`)
+builds the Chroma store and the shared TLS context for outbound clients
+(`http_client.tls_context()`), parks a deletion that was cut off mid-delete
+in `limbo`, and, once setup is done, starts the `boot_drift_check`
+background task. The routers (each under `/api/<name>`)
 are mounted at module level in `main.py`, not inside `lifespan`.
 
 `apscheduler.executors.default` is bumped to WARNING level so the per-job
