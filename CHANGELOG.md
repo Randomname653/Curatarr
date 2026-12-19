@@ -237,6 +237,7 @@ Condensed release history, newest first.
   (#156).
 - A stall in the first minutes after boot still logs what the threads were doing (#159).
 - ARCHITECTURE: the status-poll memos' stale window and the stall watch (#158).
+- Move the deletion run's music play-map read out of generate_deletion_proposals (#157).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
