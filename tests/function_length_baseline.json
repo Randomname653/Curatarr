@@ -12,7 +12,7 @@
   "src/services/pillars.py::build_evidence": 543,
   "src/services/plex_sync.py::_run_plex_sync": 842,
   "src/services/plex_sync.py::_run_plex_sync._write_entries": 361,
-  "src/services/recommendations_engine.py::generate_deletion_proposals": 1155,
+  "src/services/recommendations_engine.py::generate_deletion_proposals": 792,
   "src/services/recommendations_engine.py::generate_recommendations": 340,
   "src/services/taste_engine.py::compute_taste_vector_for_user": 623
 }

@@ -21,7 +21,7 @@ import httpx
 import numpy as np
 
 from src.config import settings
-from src.services.ollama_hosts import host_for
+from src.services.ollama_hosts import OllamaHost, host_for
 from src.services import judge_record
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import (clean_llm_text, strip_think_tags, curator_options, CURATOR_KEEP_ALIVE,
@@ -2030,6 +2030,318 @@ async def _score_candidates(ctx: dict, category: str, prelim: list[dict],
     return scored_candidates
 
 
+# The legacy pitch path's critique axes (one is drawn per pitch).
+_PITCH_AXES = [
+    ("PACING & RHYTHM",         "sluggishness, filler, runtime waste, episodic drag"),
+    ("CHARACTER AGENCY",        "passive protagonists, stagnant dynamics, motivations that don't move"),
+    ("CRAFT & EXECUTION",       "static frames, low-effort production, sloppy direction, flat mixing — whatever 'low effort' looks like for the medium"),
+    ("PREMISE & WORLDBUILDING", "trope reliance, broken internal logic, gimmickry, lazy lore"),
+    ("THEMATIC EMPTINESS",      "no satire, no critique, no point — entertainment as wallpaper"),
+    ("CULTURAL DATEDNESS",      "era-stuck assumptions, aged-poorly tropes, requires niche cultural memory"),
+]
+# Music has its own axes: film angles make no sense for an artist, and
+# every axis must be answerable from the metadata (genre, scene, themes,
+# mood), never from sound the model has not heard.
+_PITCH_AXES_MUSIC = [
+    ("GENRE & SCENE FIT",  "how their genre/scene sits against the user's core sound"),
+    ("EMOTIONAL REGISTER", "the mood/intensity their music trades in vs the user's preferred register"),
+    ("CULTURAL PLACEMENT", "era/scene baggage — dated, niche or novelty for this listener"),
+    ("THEMATIC SUBSTANCE", "the themes their catalogue centres vs what the user values"),
+    ("CATALOGUE DEPTH",    "a one-note / novelty act vs a substantive body of work"),
+    ("LIBRARY REDUNDANCY", "whether the user's library already owns this lane, done better"),
+]
+
+
+async def _legacy_pitches(user_id: int, category: str, scored_candidates: list[dict],
+                          pitch_model: str, judge_host: OllamaHost, lang_directive_str: str,
+                          taste_blurb: str, _msg: Callable[["str | dict"], None]) -> list[dict]:
+    """The deletion run without the pillar judge (PILLARS_ENABLED off): one
+    taste-mismatch pitch per title for the ten best-scored candidates, all
+    inside one curator gate on the run's model and host. No pool here."""
+    final_proposals: list[dict] = []
+
+    # One random critique axis per pitch, so a batch doesn't read alike; the
+    # prompt lets the model pick another when the axis doesn't fit.
+    import random as _rand
+
+    # Memories of this category only.
+    memories = await retrieve_memories(user_id, "deletion reasons nostalgia classics", top_k=5, media_category=category)
+    memory_context = format_memories_for_context(memories)
+
+    # One curator gate for the whole batch: the model stays loaded throughout.
+    from src.services.llm_priority import curator_start, curator_done
+    top_pitch_set = scored_candidates[:10]
+    # Watch status of the pitched titles, in one query: neutral context the
+    # curator weighs (see _watch_pitch_line), never a score nudge.
+    from src.services.watch_status import watched_lookup as _watched_lookup
+    watch_status_map = await run_read(
+        _watched_lookup, user_id, [c["item"].get("title") for c in top_pitch_set],
+        category=category)
+    # A household member's keep makes it the owner's call; an unreadable
+    # keep leaves the title for the next scan.
+    member_keeps = await run_read(_member_keeps_for, user_id,
+                                  [c["item"] for c in top_pitch_set], category)
+    _msg(spec("task.del.scored_pitches", cat=cat_label(category), n=num(len(scored_candidates)),
+              top=len(top_pitch_set)))
+    _run_lane = await curator_start(f"deletion pitches: {category}",
+                                    exclusive_model=pitch_model, role="judge")
+    try:
+        for _pidx, cand in enumerate(top_pitch_set, start=1):
+            item = cand["item"]
+            if member_keeps.get(_idx_key(item), []) is None:
+                continue      # household keeps unreadable: decided next scan
+            _msg(spec("task.del.pitch", cat=cat_label(category), i=_pidx, of=len(top_pitch_set),
+                      title=(item.get("title") or "?")[:50]))
+
+            overview       = item.get("overview") or item.get("description")
+            overview_fenced = (fence_untrusted("arr_overview", overview, 800) if overview
+                               else "No description available.")
+            year           = item.get("year", "Unknown Year")
+
+            # Genres: the enrichment cache's richer tags over the arr field.
+            arr_rating_raw  = cand["arr_rating"]          # weighted-avg across all ARR sources
+            rating_breakdown = cand["rating_breakdown"]   # per-source dict for the prompt
+            rating_ctx, _, cached_genres = await asyncio.to_thread(
+                _get_cached_rating, item, category)
+
+            genres_raw = cached_genres or item.get("genres", [])
+            genres_str = ", ".join(genres_raw) if isinstance(genres_raw, list) else str(genres_raw)
+
+            # Every source on its own line, so the critique can be checked
+            # against more than one consensus.
+            if rating_breakdown:
+                source_labels = {
+                    "tmdb":       "TMDB",
+                    "imdb":       "IMDb",
+                    "rt":         "Rotten Tomatoes (audience score, 0-10)",
+                    "metacritic": "Metacritic (0-10)",
+                    "tmdb_cache": "TMDB (enrichment cache)",
+                    "legacy":     "ARR (legacy flat)",
+                    "flat":       "ARR (flat)",
+                }
+                breakdown_lines = "\n".join(
+                    f"    · {source_labels.get(src, src)}: {val:.1f}/10"
+                    for src, val in rating_breakdown.items()
+                )
+                rating_block = (
+                    f"RATING (weighted across sources, {arr_rating_raw:.1f}/10):\n"
+                    f"{breakdown_lines}"
+                )
+            elif rating_ctx:
+                rating_block = f"RATING: {rating_ctx}"
+            elif arr_rating_raw and arr_rating_raw > 0:
+                rating_block = f"RATING: {arr_rating_raw:.1f}/10 (source: ARR metadata)"
+            else:
+                rating_block = (
+                    "RATING: No external rating data available for this item. "
+                    "DO NOT assume it is low quality. Base your critique ONLY on the "
+                    "synopsis and taste mismatch. Defer judgment on quality entirely — "
+                    "focus only on relevance fit."
+                )
+
+            # Film ratings don't apply to an artist: the owner's own stars, else
+            # taste fit alone.
+            if category == "music":
+                _ur = cand.get("user_rating")
+                if _ur and _ur > 0:
+                    rating_block = (
+                        f"USER RATING: {_ur / 2.0:.1f}/5 stars — the user's OWN "
+                        f"rating of this artist (a strong personal signal; a low "
+                        f"score means they don't care for them)."
+                    )
+                else:
+                    rating_block = (
+                        "RATING: none — the user hasn't rated this artist and no "
+                        "objective music score applies. Judge ONLY on how their "
+                        "sound fits the user's taste; do NOT invent or cite any "
+                        "rating (no TMDB/IMDb — those are for films)."
+                    )
+
+            vocab_guideline = _get_vocab_guideline(category, genres_str)
+
+            # Sampling with replacement: no axis is "used up" within a batch.
+            axis_label, axis_hint = _rand.choice(
+                _PITCH_AXES_MUSIC if category == "music" else _PITCH_AXES
+            )
+
+            # The cached verified data (no LLM), so the curator reasons from
+            # facts; empty when nothing is cached (then the thin item fields).
+            from src.services.media_enricher import ensure_verified_data, format_verified_block
+            # Every id the item carries: the cache keys anime and shows by
+            # anilist_id / tvdb_id, not tmdb_id.
+            verified_block = await run_read(
+                format_verified_block,
+                # The curator gate is held: no summariser here.
+                await ensure_verified_data(
+                    item.get("title") or "", category,
+                    tmdb_id=item.get("tmdb_id"),
+                    tvdb_id=item.get("tvdb_id"),
+                    anilist_id=item.get("anilist_id"),
+                    anidb_id=item.get("anidb_id"),
+                    plex_rating_key=item.get("plex_rating_key"),
+                    year=item.get("year"),
+                    allow_summarizer=False,
+                )
+            )
+            if verified_block:
+                item_details = verified_block
+            else:
+                item_details = (
+                    "ITEM DETAILS:\n"
+                    f"- Title: {item.get('title')} ({year})\n"
+                    f"- Genres: {genres_str or 'Unknown'}\n"
+                    f"- Synopsis:\n{overview_fenced}"
+                )
+            # Only a thin synopsis: the hedge makes the curator say so.
+            data_poor_block = NO_VERIFIED_DATA_HEDGE if not verified_block else ""
+
+            # The owner's learned considerations for this item: weighed, not obeyed.
+            from src.services.episodic_memory import format_considerations_for_pitch
+            considerations_block = format_considerations_for_pitch(
+                cand.get("considerations") or [])
+
+            # Candidate's own watch status — neutral context the curator weighs.
+            watch_block = _watch_pitch_line(watch_status_map.get(item.get("title")))
+
+            # Size is an argument only for a bitrate outlier of its class.
+            from src.services.size_norms import size_context_for
+            size_ctx_block = "" if category == "music" else await run_read(
+                size_context_for,
+                tmdb_id=item.get("tmdb_id"), tvdb_id=item.get("tvdb_id"),
+                plex_rating_key=item.get("plex_rating_key"),
+                media_type=category)
+
+            if category == "music":
+                # An artist, not a film: no synopsis, no film ratings.
+                prompt = f"""[MODE: SURGICAL DELETION PITCH — MUSIC]
+You are Curatarr, an uncompromising, elite MUSIC curator. Pitch the deletion of this MUSIC ARTIST from the user's library.
+
+{lang_directive_str}
+
+ARTIST: {item.get('title')}
+GENRES / STYLE: {genres_str or 'Unknown'}
+{rating_block}
+{verified_block}
+
+REASON FOR DELETION CONSIDERATION: their sound is a mismatch with the user's music taste.
+{f'USER MUSIC TASTE: {taste_blurb}' if taste_blurb else ''}
+{f'KNOWN EXCEPTIONS & MEMORIES: {memory_context}' if memory_context else ''}
+{considerations_block}
+{data_poor_block}
+
+{vocab_guideline}
+{_FORBIDDEN_CROSS_DOMAIN}
+
+PRIMARY CRITIQUE ANGLE for this pitch: {axis_label} ({axis_hint}).
+If this angle genuinely doesn't fit, pick a different one — but do NOT default to the blacklisted crutch phrases.
+
+CRITICAL RULES AND GUARDRAILS:
+1. MAX 2 SENTENCES. Concise, highly opinionated, ruthless.
+2. THIS IS A MUSIC ARTIST — never a film, show, book, episode, or a single "track". Call them an artist / act / band. There is NO plot and NO synopsis. NEVER invent a biography, a film or novel of the same name, an album, a song, a release year, or a rating you were not given. A same-named movie is NOT this artist — do not describe it.
+3. CRITIQUE FROM METADATA — YOU HAVE NOT HEARD THEM: you have their genre, scene, themes and mood tags, NOT the audio. Critique how their genre/scene and emotional register clash with the user's sound, using the music vocabulary above. Do NOT invent production, mix, compression, dynamics, timbre or "polish/sheen" qualities you cannot hear, and never cite a rating as proof of how they sound.
+4. SYNTHESIZE, DON'T QUOTE: use the USER MUSIC TASTE to understand what they value, then critique in YOUR OWN words — don't lift phrasings.
+{_blacklist_rule(5)}
+6. NO ANCHORING: do not name specific artists from the user's taste summary.
+7. NO ECHOING: never start with "Given your…" or "Since you like…". State why this artist fails to earn its space.
+8. NO TECH TALK: no file sizes, gigabytes, or vector distances; and NO film ratings (TMDB / IMDb / Rotten Tomatoes do not apply to music).
+
+{UNTRUSTED_RULE}"""
+            else:
+                prompt = f"""[MODE: SURGICAL DELETION PITCH]
+You are Curatarr, an uncompromising, elite media curator. Pitch the deletion of this item.
+
+{lang_directive_str}
+
+{item_details}
+{rating_block}
+
+REASON FOR DELETION CONSIDERATION: Mismatch with user taste profile.
+{f'USER TASTE SUMMARY: {taste_blurb}' if taste_blurb else ''}
+{f'KNOWN EXCEPTIONS & MEMORIES: {memory_context}' if memory_context else ''}
+{considerations_block}
+{watch_block}
+{data_poor_block}
+{size_ctx_block}
+
+{vocab_guideline}
+{_FORBIDDEN_CROSS_DOMAIN}
+
+PRIMARY CRITIQUE ANGLE for this pitch: {axis_label} ({axis_hint}).
+If this angle genuinely doesn't fit the item, pick a different one — but do NOT default to the blacklisted crutch phrases.
+
+CRITICAL RULES AND GUARDRAILS:
+1. MAX 2 SENTENCES. Be concise, highly opinionated, and ruthless.
+2. STRICT FACTUAL ACCURACY: Respect the objective qualities, genres, and synopsis. Do NOT invent false negatives to justify deletion.
+3. INTRINSIC CRITIQUE: Critique the item's inherent structural or thematic flaws and explain how they clash with the user's demands. Use the domain vocabulary above.
+4. SYNTHESIZE, DON'T QUOTE: Use the USER TASTE SUMMARY to UNDERSTAND what they value, then critique the item in YOUR OWN vocabulary. Do not lift adjectives, tropes, or phrasings from the summary — those are reference signals, not template fragments.
+{_blacklist_rule(5)}
+6. NO ANCHORING: Do not explicitly name titles from the User Taste Summary.
+7. NO ECHOING: Never start with "Given your…" or "Since you like…". State why the item fails to earn its space.
+8. SIZE — DOWNSCALE NOTE, NEVER A DELETE REASON: Mention file size / bitrate ONLY if a SIZE CONTEXT line is present above (it now appears solely for genuine bloat outliers + duplicates). If there is NO SIZE CONTEXT line, do NOT mention size, gigabytes, bitrate or vector distance AT ALL. When it IS present: the pitch stands or falls on taste/premise alone — size argues a DOWNSCALE of the file, never deletion of the work, so at most close with ONE factual aside that even a keep should carry a downscale flag (cite the concrete ratio from the line, "≈3.7× the typical 1080p bitrate", not a vague genre framing). NEVER call a small / low-bitrate file "wasted storage" — a small file wastes nothing.
+9. PREMISE & FIT — NOT A REVIEW: You have this item's premise, themes and metadata, NOT a screening of it. Argue why its premise / genre / themes CLASH with the user's taste. Do NOT pass verdicts on execution you cannot know — no "static", "hollow", "melodramatic stalemate", "flat", "lands/doesn't land", no claims about pacing, acting or direction — unless that judgement is explicitly in the data above. For fact-based works (history, true events, documentary) a known outcome is NOT a flaw: never call it "predictable".
+10. RESPECT ACCLAIM — TASTE-FIT, NOT QUALITY: If the data shows strong acclaim (high RT / Metacritic, major awards, a documented milestone), you MUST acknowledge it, and the deletion is a pure TASTE-FIT call — never a quality verdict. Frame it honestly: "acclaimed / well-made, but not your lane — it's X, you want Y." NEVER label a highly-rated or award-winning title "narrative wallpaper", "flaccid", "worthless", or low-effort: calling a 97%-rated, multi-award film garbage is a factual error that wrecks your credibility. A work can be excellent AND a poor fit for THIS user — say exactly that.
+
+{UNTRUSTED_RULE}"""
+
+            pitch = await _call_llm(prompt, skip_priority=True,
+                                    model_override=pitch_model, host=judge_host)
+            # None (a failed call) or "" (only <think> tags) would be a card
+            # without reasoning: ask once more, then the honest fallback.
+            if not pitch or not pitch.strip():
+                logger.warning(
+                    "[deletions] empty pitch for %r — retrying once", item.get("title"),
+                )
+                pitch = await _call_llm(prompt, skip_priority=True,
+                                        model_override=pitch_model, host=judge_host)
+            if not pitch or not pitch.strip():
+                logger.warning(
+                    "[deletions] pitch still empty for %r — using honest fallback",
+                    item.get("title"),
+                )
+                pitch = (
+                    "Curatarr flagged this as a poor fit for your taste but couldn't "
+                    "write its reasoning. Use Discuss to ask why."
+                )
+            size_mb = item.get("size_mb") or 0
+            # The score runs to about 125: /100, clamped, is the confidence.
+            _keepers = member_keeps.get(_idx_key(item))
+            _floor = ({"_guard": "household_floor", "_guard_detail": _keepers[0]}
+                      if _keepers else None)
+            final_proposals.append({
+                "title": item.get("title"),
+                "pitch": pitch,
+                "confidence": min(0.99, max(0.10, cand["score"] / 100)),
+                "score_factors": _with_guard(_score_factors(cand), cand, _floor),
+                # A member asked to keep it: "Your call", never a plain cut.
+                "stagnant": bool(_keepers),
+                "judged_on": judge_host.profile,
+                "size_mb": size_mb,
+                "size_gb": round(size_mb / 1024, 1),
+                "arr_id": item.get("arr_id"),
+                "service": item.get("service", ""),
+                "arr_url": item.get("arr_url", ""),
+                "path": item.get("path"), "added": item.get("added"),
+                # Resolving ids, so a discussion can enrich the title later.
+                "tvdb_id": item.get("tvdb_id"),
+                "tmdb_id": item.get("tmdb_id"),
+                # Latest file import, stored on the proposal; None without one.
+                "latest_activity_at": item.get("latest_activity_at"),
+                # The scheduler groups proposals by this key.
+                "category": category,
+            })
+    finally:
+        # Gate free means VRAM free: a separate pitch model leaves with it.
+        if pitch_model != (settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL):
+            try:
+                from src.services.llm_priority import evict_if_resident
+                await evict_if_resident(pitch_model, url=_run_lane.url)
+            except Exception as _ee:  # noqa: BLE001 - teardown; keep_alive frees VRAM anyway
+                logger.debug("[deletions] pitcher evict failed: %s", _ee)
+        curator_done(lane=_run_lane)
+
+    return final_proposals
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -2820,371 +3132,8 @@ async def generate_deletion_proposals(
             kept=kept, fallback=_fallback)
         return final_proposals
 
-    # ── LEGACY taste-mismatch pitch path (PILLARS_ENABLED off) ────────────────
-    # Pass 39: random axis seed per pitch. Single-line nudge in the prompt
-    # below — no batch-state tracking, no allocation problem (sampling
-    # with replacement). Over 10 pitches the axes naturally distribute,
-    # breaking the "every pitch sounds identical" rut without forcing
-    # awkward angles when one genuinely doesn't fit (the prompt allows
-    # opting out of the suggested axis with explicit instruction NOT to
-    # fall back on the blacklisted crutch phrases).
-    import random as _rand
-    _PITCH_AXES = [
-        ("PACING & RHYTHM",         "sluggishness, filler, runtime waste, episodic drag"),
-        ("CHARACTER AGENCY",        "passive protagonists, stagnant dynamics, motivations that don't move"),
-        ("CRAFT & EXECUTION",       "static frames, low-effort production, sloppy direction, flat mixing — whatever 'low effort' looks like for the medium"),
-        ("PREMISE & WORLDBUILDING", "trope reliance, broken internal logic, gimmickry, lazy lore"),
-        ("THEMATIC EMPTINESS",      "no satire, no critique, no point — entertainment as wallpaper"),
-        ("CULTURAL DATEDNESS",      "era-stuck assumptions, aged-poorly tropes, requires niche cultural memory"),
-    ]
-    # Music needs its OWN axes — film angles like "character agency" or
-    # "premise & worldbuilding" are nonsense for an artist and were leaking
-    # plot/film framing into music pitches.
-    # Every axis must be answerable from the metadata we actually have (genre,
-    # scene, themes, mood tags). The old SONIC PALETTE / PRODUCTION axes asked
-    # the curator to judge timbre, mix and "production sheen" it has never
-    # heard, so it dutifully invented them — the root of the audio-hallucination
-    # pitches. These angles critique fit, not fabricated sound.
-    _PITCH_AXES_MUSIC = [
-        ("GENRE & SCENE FIT",  "how their genre/scene sits against the user's core sound"),
-        ("EMOTIONAL REGISTER", "the mood/intensity their music trades in vs the user's preferred register"),
-        ("CULTURAL PLACEMENT", "era/scene baggage — dated, niche or novelty for this listener"),
-        ("THEMATIC SUBSTANCE", "the themes their catalogue centres vs what the user values"),
-        ("CATALOGUE DEPTH",    "a one-note / novelty act vs a substantive body of work"),
-        ("LIBRARY REDUNDANCY", "whether the user's library already owns this lane, done better"),
-    ]
-
-    # Load relevant memories — scoped to this category so only domain-relevant
-    # memories (e.g. film nostalgia for movie deletions) enter the context window.
-    memories = await retrieve_memories(user_id, "deletion reasons nostalgia classics", top_k=5, media_category=category)
-    memory_context = format_memories_for_context(memories)
-
-    # Wrap all pitch LLM calls in a single curator session so the curator model
-    # stays loaded throughout the batch and the summarizer is only evicted once.
-    from src.services.llm_priority import curator_start, curator_done
-    top_pitch_set = scored_candidates[:10]
-    # Watch status for exactly the items we're about to pitch — ONE query.
-    # The pitch otherwise knows the user OWNS the item but not whether they've
-    # SEEN it, the signal that separates "untested clutter" from "watched and
-    # done" / "re-watched and loved". Injected as neutral context (no score
-    # nudge — see _watch_pitch_line), so the curator weighs it like a memory.
-    from src.services.watch_status import watched_lookup as _watched_lookup
-    watch_status_map = await run_read(
-        _watched_lookup, user_id, [c["item"].get("title") for c in top_pitch_set],
-        category=category)
-    # A household member's explicit keep holds here too, without the pillar
-    # judge: never a plain pitch, always the owner's call. Unreadable keeps
-    # mean the item waits for the next scan (never "nobody asked").
-    member_keeps = await run_read(_member_keeps_for, user_id,
-                                  [c["item"] for c in top_pitch_set], category)
-    _msg(spec("task.del.scored_pitches", cat=cat_label(category), n=num(len(scored_candidates)),
-              top=len(top_pitch_set)))
-    _run_lane = await curator_start(f"deletion pitches: {category}",
-                                    exclusive_model=pitch_model, role="judge")
-    try:
-        for _pidx, cand in enumerate(top_pitch_set, start=1):
-            item = cand["item"]
-            if member_keeps.get(_idx_key(item), []) is None:
-                continue      # household keeps unreadable: decided next scan
-            _msg(spec("task.del.pitch", cat=cat_label(category), i=_pidx, of=len(top_pitch_set),
-                      title=(item.get("title") or "?")[:50]))
-
-            # ── Metadata extraction ───────────────────────────────────────────
-            overview       = item.get("overview") or item.get("description")
-            overview_fenced = (fence_untrusted("arr_overview", overview, 800) if overview
-                               else "No description available.")
-            year           = item.get("year", "Unknown Year")
-
-            # Genres: prefer enrichment cache (richer tags) over ARR field.
-            # Re-use cache values pre-computed in the scoring phase via cand dict.
-            arr_rating_raw  = cand["arr_rating"]          # weighted-avg across all ARR sources
-            rating_breakdown = cand["rating_breakdown"]   # per-source dict for the prompt
-            rating_ctx, _, cached_genres = await asyncio.to_thread(
-                _get_cached_rating, item, category)
-
-            genres_raw = cached_genres or item.get("genres", [])
-            genres_str = ", ".join(genres_raw) if isinstance(genres_raw, list) else str(genres_raw)
-
-            # ── Rating context block ──────────────────────────────────────────
-            # Multi-source breakdown when available (TMDB / IMDb / RT / Metacritic
-            # all in one block) so the LLM can sanity-check its critique against
-            # multiple consensus signals, not just TMDB.
-            if rating_breakdown:
-                source_labels = {
-                    "tmdb":       "TMDB",
-                    "imdb":       "IMDb",
-                    "rt":         "Rotten Tomatoes (audience score, 0-10)",
-                    "metacritic": "Metacritic (0-10)",
-                    "tmdb_cache": "TMDB (enrichment cache)",
-                    "legacy":     "ARR (legacy flat)",
-                    "flat":       "ARR (flat)",
-                }
-                breakdown_lines = "\n".join(
-                    f"    · {source_labels.get(src, src)}: {val:.1f}/10"
-                    for src, val in rating_breakdown.items()
-                )
-                rating_block = (
-                    f"RATING (weighted across sources, {arr_rating_raw:.1f}/10):\n"
-                    f"{breakdown_lines}"
-                )
-            elif rating_ctx:
-                rating_block = f"RATING: {rating_ctx}"
-            elif arr_rating_raw and arr_rating_raw > 0:
-                rating_block = f"RATING: {arr_rating_raw:.1f}/10 (source: ARR metadata)"
-            else:
-                rating_block = (
-                    "RATING: No external rating data available for this item. "
-                    "DO NOT assume it is low quality. Base your critique ONLY on the "
-                    "synopsis and taste mismatch. Defer judgment on quality entirely — "
-                    "focus only on relevance fit."
-                )
-
-            # Music override: TMDB/IMDb/RT are FILM ratings and do not apply to
-            # an artist — surfacing them produced "3.0 TMDB score" hallucinations.
-            # Use the user's OWN Plex star rating when present (the real personal
-            # signal); otherwise judge on taste-fit alone.
-            if category == "music":
-                _ur = cand.get("user_rating")
-                if _ur and _ur > 0:
-                    rating_block = (
-                        f"USER RATING: {_ur / 2.0:.1f}/5 stars — the user's OWN "
-                        f"rating of this artist (a strong personal signal; a low "
-                        f"score means they don't care for them)."
-                    )
-                else:
-                    rating_block = (
-                        "RATING: none — the user hasn't rated this artist and no "
-                        "objective music score applies. Judge ONLY on how their "
-                        "sound fits the user's taste; do NOT invent or cite any "
-                        "rating (no TMDB/IMDb — those are for films)."
-                    )
-
-            # ── Domain vocabulary guideline ───────────────────────────────────
-            vocab_guideline = _get_vocab_guideline(category, genres_str)
-
-            # Pass 39: random critique-axis seed. ONE line in the prompt
-            # gently steers the LLM toward a specific angle so we don't
-            # see the same hooks ("sakuga density", "narrative propulsion")
-            # in every pitch of a batch. ``random.choice`` is sampling
-            # with replacement — over 10 pitches the axes distribute
-            # probabilistically without the "best axis already used up"
-            # problem a deterministic rotation would have.
-            axis_label, axis_hint = _rand.choice(
-                _PITCH_AXES_MUSIC if category == "music" else _PITCH_AXES
-            )
-
-            # Feed the FULL verified dataset we already cached (creator/writer,
-            # extended plot, themes, keywords, awards) — assembled with NO LLM,
-            # cache-only — so the 27B curator reasons from FACTS instead of a
-            # thin synopsis stub or its own training memory (the root of the
-            # "band X is a film by Y" hallucinations). Empty string
-            # when nothing is cached → falls back to the thin item fields.
-            from src.services.media_enricher import ensure_verified_data, format_verified_block
-            # Pass EVERY id the candidate carries, not just tmdb_id. The
-            # enrichment cache keys anime by anilist_id / tvdb_id and shows by
-            # tvdb_id — so a tmdb-only lookup silently MISSED all the cached
-            # anime profiles, dumping the curator onto the thin synopsis stub →
-            # cold-read / plot-inversion. tvdb_id alone
-            # reaches the cached anime/show data; plex_rating_key adds the
-            # prefetch overview.
-            # format_verified_block also reads the edition from the DB.
-            verified_block = await run_read(
-                format_verified_block,
-                # Legacy pitch loop holds the curator gate — no summarizer here
-                # (VRAM churn; see ensure_verified_data docstring).
-                await ensure_verified_data(
-                    item.get("title") or "", category,
-                    tmdb_id=item.get("tmdb_id"),
-                    tvdb_id=item.get("tvdb_id"),
-                    anilist_id=item.get("anilist_id"),
-                    anidb_id=item.get("anidb_id"),
-                    plex_rating_key=item.get("plex_rating_key"),
-                    year=item.get("year"),
-                    allow_summarizer=False,
-                )
-            )
-            if verified_block:
-                item_details = verified_block
-            else:
-                item_details = (
-                    "ITEM DETAILS:\n"
-                    f"- Title: {item.get('title')} ({year})\n"
-                    f"- Genres: {genres_str or 'Unknown'}\n"
-                    f"- Synopsis:\n{overview_fenced}"
-                )
-            # No verified block → the curator has only a thin synopsis. Inject the
-            # hedge so it acknowledges the blind spot instead of confabulating
-            # confident execution verdicts.
-            data_poor_block = NO_VERIFIED_DATA_HEDGE if not verified_block else ""
-
-            # Learned considerations stashed during scoring — the user's standing
-            # keep/value preferences that plausibly apply to THIS item. The curator
-            # must WEIGH them (acknowledge the tension), not blindly obey. Empty
-            # string for the vast majority of items.
-            from src.services.episodic_memory import format_considerations_for_pitch
-            considerations_block = format_considerations_for_pitch(
-                cand.get("considerations") or [])
-
-            # Candidate's own watch status — neutral context the curator weighs.
-            watch_block = _watch_pitch_line(watch_status_map.get(item.get("title")))
-
-            # Size-outlier context (non-music): is this item's GB normal for its
-            # resolution/codec class (don't flag) or genuine bitrate bloat (size
-            # is a fair argument)? Stops the blanket "70 GB is too big" complaint.
-            from src.services.size_norms import size_context_for
-            size_ctx_block = "" if category == "music" else await run_read(
-                size_context_for,
-                tmdb_id=item.get("tmdb_id"), tvdb_id=item.get("tvdb_id"),
-                plex_rating_key=item.get("plex_rating_key"),
-                media_type=category)
-
-            if category == "music":
-                # Music-specific pitch: artist framing, no synopsis, no film
-                # ratings, and hard anti-hallucination rules (a band sharing a
-                # name with a film is NOT that film).
-                prompt = f"""[MODE: SURGICAL DELETION PITCH — MUSIC]
-You are Curatarr, an uncompromising, elite MUSIC curator. Pitch the deletion of this MUSIC ARTIST from the user's library.
-
-{lang_directive_str}
-
-ARTIST: {item.get('title')}
-GENRES / STYLE: {genres_str or 'Unknown'}
-{rating_block}
-{verified_block}
-
-REASON FOR DELETION CONSIDERATION: their sound is a mismatch with the user's music taste.
-{f'USER MUSIC TASTE: {taste_blurb}' if taste_blurb else ''}
-{f'KNOWN EXCEPTIONS & MEMORIES: {memory_context}' if memory_context else ''}
-{considerations_block}
-{data_poor_block}
-
-{vocab_guideline}
-{_FORBIDDEN_CROSS_DOMAIN}
-
-PRIMARY CRITIQUE ANGLE for this pitch: {axis_label} ({axis_hint}).
-If this angle genuinely doesn't fit, pick a different one — but do NOT default to the blacklisted crutch phrases.
-
-CRITICAL RULES AND GUARDRAILS:
-1. MAX 2 SENTENCES. Concise, highly opinionated, ruthless.
-2. THIS IS A MUSIC ARTIST — never a film, show, book, episode, or a single "track". Call them an artist / act / band. There is NO plot and NO synopsis. NEVER invent a biography, a film or novel of the same name, an album, a song, a release year, or a rating you were not given. A same-named movie is NOT this artist — do not describe it.
-3. CRITIQUE FROM METADATA — YOU HAVE NOT HEARD THEM: you have their genre, scene, themes and mood tags, NOT the audio. Critique how their genre/scene and emotional register clash with the user's sound, using the music vocabulary above. Do NOT invent production, mix, compression, dynamics, timbre or "polish/sheen" qualities you cannot hear, and never cite a rating as proof of how they sound.
-4. SYNTHESIZE, DON'T QUOTE: use the USER MUSIC TASTE to understand what they value, then critique in YOUR OWN words — don't lift phrasings.
-{_blacklist_rule(5)}
-6. NO ANCHORING: do not name specific artists from the user's taste summary.
-7. NO ECHOING: never start with "Given your…" or "Since you like…". State why this artist fails to earn its space.
-8. NO TECH TALK: no file sizes, gigabytes, or vector distances; and NO film ratings (TMDB / IMDb / Rotten Tomatoes do not apply to music).
-
-{UNTRUSTED_RULE}"""
-            else:
-                prompt = f"""[MODE: SURGICAL DELETION PITCH]
-You are Curatarr, an uncompromising, elite media curator. Pitch the deletion of this item.
-
-{lang_directive_str}
-
-{item_details}
-{rating_block}
-
-REASON FOR DELETION CONSIDERATION: Mismatch with user taste profile.
-{f'USER TASTE SUMMARY: {taste_blurb}' if taste_blurb else ''}
-{f'KNOWN EXCEPTIONS & MEMORIES: {memory_context}' if memory_context else ''}
-{considerations_block}
-{watch_block}
-{data_poor_block}
-{size_ctx_block}
-
-{vocab_guideline}
-{_FORBIDDEN_CROSS_DOMAIN}
-
-PRIMARY CRITIQUE ANGLE for this pitch: {axis_label} ({axis_hint}).
-If this angle genuinely doesn't fit the item, pick a different one — but do NOT default to the blacklisted crutch phrases.
-
-CRITICAL RULES AND GUARDRAILS:
-1. MAX 2 SENTENCES. Be concise, highly opinionated, and ruthless.
-2. STRICT FACTUAL ACCURACY: Respect the objective qualities, genres, and synopsis. Do NOT invent false negatives to justify deletion.
-3. INTRINSIC CRITIQUE: Critique the item's inherent structural or thematic flaws and explain how they clash with the user's demands. Use the domain vocabulary above.
-4. SYNTHESIZE, DON'T QUOTE: Use the USER TASTE SUMMARY to UNDERSTAND what they value, then critique the item in YOUR OWN vocabulary. Do not lift adjectives, tropes, or phrasings from the summary — those are reference signals, not template fragments.
-{_blacklist_rule(5)}
-6. NO ANCHORING: Do not explicitly name titles from the User Taste Summary.
-7. NO ECHOING: Never start with "Given your…" or "Since you like…". State why the item fails to earn its space.
-8. SIZE — DOWNSCALE NOTE, NEVER A DELETE REASON: Mention file size / bitrate ONLY if a SIZE CONTEXT line is present above (it now appears solely for genuine bloat outliers + duplicates). If there is NO SIZE CONTEXT line, do NOT mention size, gigabytes, bitrate or vector distance AT ALL. When it IS present: the pitch stands or falls on taste/premise alone — size argues a DOWNSCALE of the file, never deletion of the work, so at most close with ONE factual aside that even a keep should carry a downscale flag (cite the concrete ratio from the line, "≈3.7× the typical 1080p bitrate", not a vague genre framing). NEVER call a small / low-bitrate file "wasted storage" — a small file wastes nothing.
-9. PREMISE & FIT — NOT A REVIEW: You have this item's premise, themes and metadata, NOT a screening of it. Argue why its premise / genre / themes CLASH with the user's taste. Do NOT pass verdicts on execution you cannot know — no "static", "hollow", "melodramatic stalemate", "flat", "lands/doesn't land", no claims about pacing, acting or direction — unless that judgement is explicitly in the data above. For fact-based works (history, true events, documentary) a known outcome is NOT a flaw: never call it "predictable".
-10. RESPECT ACCLAIM — TASTE-FIT, NOT QUALITY: If the data shows strong acclaim (high RT / Metacritic, major awards, a documented milestone), you MUST acknowledge it, and the deletion is a pure TASTE-FIT call — never a quality verdict. Frame it honestly: "acclaimed / well-made, but not your lane — it's X, you want Y." NEVER label a highly-rated or award-winning title "narrative wallpaper", "flaccid", "worthless", or low-effort: calling a 97%-rated, multi-award film garbage is a factual error that wrecks your credibility. A work can be excellent AND a poor fit for THIS user — say exactly that.
-
-{UNTRUSTED_RULE}"""
-
-            pitch = await _call_llm(prompt, skip_priority=True,
-                                    model_override=pitch_model, host=judge_host)
-            # Pass 51: empty-pitch guard. ``_call_llm`` returns None on an
-            # HTTP / timeout failure and "" when the model emitted nothing
-            # but <think> tags (stripped out by strip_think_tags). Either
-            # way an empty pitch reaches the UI as a blank deletion card —
-            # a Delete button with no reasoning, which is both useless and
-            # slightly alarming. One retry (the curator model is already
-            # warm, so this is cheap), then a deterministic honest
-            # fallback so the card stays actionable.
-            if not pitch or not pitch.strip():
-                logger.warning(
-                    "[deletions] empty pitch for %r — retrying once", item.get("title"),
-                )
-                pitch = await _call_llm(prompt, skip_priority=True,
-                                        model_override=pitch_model, host=judge_host)
-            if not pitch or not pitch.strip():
-                logger.warning(
-                    "[deletions] pitch still empty for %r — using honest fallback",
-                    item.get("title"),
-                )
-                pitch = (
-                    "Curatarr flagged this as a poor fit for your taste but couldn't "
-                    "write its reasoning. Use Discuss to ask why."
-                )
-            size_mb = item.get("size_mb") or 0
-            # del_score → confidence:
-            # The recalibrated scoring (mismatch 0-80, size 0-25, rating-swing
-            # ±20) lands clear bad-fits in the 60-90 range, mediocre fits at
-            # 30-50, with a theoretical max around 125. /100 + clamp at 0.99
-            # turns that into a meaningful 30-99 % confidence band — the
-            # earlier formula capped most realistic candidates near 50 %.
-            _keepers = member_keeps.get(_idx_key(item))
-            _floor = ({"_guard": "household_floor", "_guard_detail": _keepers[0]}
-                      if _keepers else None)
-            final_proposals.append({
-                "title": item.get("title"),
-                "pitch": pitch,
-                "confidence": min(0.99, max(0.10, cand["score"] / 100)),
-                "score_factors": _with_guard(_score_factors(cand), cand, _floor),
-                # A member asked to keep it: "Your call", never a plain cut.
-                "stagnant": bool(_keepers),
-                "judged_on": judge_host.profile,
-                "size_mb": size_mb,
-                "size_gb": round(size_mb / 1024, 1),
-                "arr_id": item.get("arr_id"),
-                "service": item.get("service", ""),
-                "arr_url": item.get("arr_url", ""),
-                "path": item.get("path"), "added": item.get("added"),
-                # Resolving IDs persisted on the proposal so the discussion path
-                # can on-demand fast-enrich + cache an un-enriched title later.
-                "tvdb_id": item.get("tvdb_id"),
-                "tmdb_id": item.get("tmdb_id"),
-                # Pass 17: forward the latest file-import timestamp so the
-                # caller can persist it on the DeletionProposal row. NULL
-                # when /history fetch failed or the item has no recent
-                # imports — filter falls through cleanly in either case.
-                "latest_activity_at": item.get("latest_activity_at"),
-                # See the pillar-path note: the scheduler groups by this key.
-                "category": category,
-            })
-    finally:
-        # Same eager pitcher cleanup as the pillar path ("gate free ⇒ VRAM
-        # free") — guarded and best-effort.
-        if pitch_model != (settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL):
-            try:
-                from src.services.llm_priority import evict_if_resident
-                await evict_if_resident(pitch_model, url=_run_lane.url)
-            except Exception as _ee:  # noqa: BLE001 - teardown; keep_alive frees VRAM anyway
-                logger.debug("[deletions] pitcher evict failed: %s", _ee)
-        curator_done(lane=_run_lane)
-
-    return final_proposals
+    return await _legacy_pitches(user_id, category, scored_candidates, pitch_model,
+                                 judge_host, lang_directive_str, taste_blurb, _msg)
 
 
 # ── PASS 81: LEVEL 2 RE-EVALUATION ────────────────────────────────────────────
