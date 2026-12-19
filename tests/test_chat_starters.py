@@ -244,7 +244,8 @@ def test_proactive_messages_gained_the_same_mortality():
     assert "expires_at=_expiry_for(trigger, now, zone)" in pm and "return now + timedelta(days=7)" in pm
     # surfacing counts, and ignored-past-cap or expired messages retire
     assert "m.impressions = (m.impressions or 0) + 1" in pm
-    assert "ProactiveMessage.impressions >= 40" in pm
+    from src.services import proactive_messages
+    assert proactive_messages._RETIRE_IMPRESSIONS == 40
 
 
 def test_the_custodian_owns_generation_and_the_gpu_gate():

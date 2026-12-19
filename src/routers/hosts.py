@@ -15,6 +15,7 @@ PUT  /api/hosts/pc/schedule  admins: the node's working hours - always, or
 POST /api/hosts/pc/help-now  admins: work outside the window for two hours
                              ({"on": false} ends it early).
 """
+import asyncio
 import hmac
 import logging
 
@@ -52,15 +53,38 @@ class NodeName(BaseModel):
     name: str = Field(default="", max_length=200)
 
 
+# a cut call leaves its model loaded for keep_alive; the agent going away
+# (Quit, logoff) must not leave the card full
+UNLOAD_DELAY_S = 2.0
+
+
+async def _unload_pc_models() -> None:
+    from src.services.ollama_hosts import pc_host as pc_ollama
+    from src.services.process_monitor import unload_llm_models
+    pc = pc_ollama()
+    if pc is None:
+        return
+    await asyncio.sleep(UNLOAD_DELAY_S)   # the cut calls close first
+    try:
+        # plain client on purpose: the guarded one refuses a PC that said goodbye
+        gone = await unload_llm_models(url=pc.url)
+        if gone:
+            logger.info("[node] the PC said goodbye - unloaded %s from its card", ", ".join(gone))
+    except Exception as e:  # noqa: BLE001 - a PC that is powering off cannot answer
+        logger.info("[node] the PC said goodbye - its models could not be unloaded: %s", e)
+
+
 @router.post("/pc/goodbye")
-def pc_goodbye(body: Goodbye, x_agent_token: str = Header(default="")):
+async def pc_goodbye(body: Goodbye, x_agent_token: str = Header(default="")):
     """The PC is going away: stop sending it work now, not after two
-    missed polls."""
+    missed polls, and take Curatarr's models off its card."""
     tok = pc_host.token()
     if not tok or not x_agent_token or not hmac.compare_digest(
             x_agent_token.encode(), tok.encode()):
         raise UserError(401, "err.hosts.token")
     pc_host.goodbye(body.reason)
+    from src.services.bg_tasks import track_task
+    track_task(_unload_pc_models(), name="pc goodbye unload")
     return {"ok": True}
 
 
