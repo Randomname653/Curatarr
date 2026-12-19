@@ -95,8 +95,12 @@ def test_complete_setup_builds_the_pitcher_when_enabled():
         def add_task(self, fn, *args, **kwargs):
             calls["fn"], calls["args"], calls["kwargs"] = fn, args, kwargs
 
-    real_write = st.write_env
+    async def _no_refusal(url):
+        return None                       # "p" is a made-up host: no DNS in a unit test
+
+    real_write, real_refusal = st.write_env, st.resolved_refusal
     st.write_env = lambda cfg: calls.setdefault("cfg", cfg)
+    st.resolved_refusal = _no_refusal
     try:
         req = st.SetupCompleteRequest(plex_url="http://p", plex_token="t",
                                       enable_pitcher=True, base_pitcher_model="qwen3.8:27b")
@@ -120,7 +124,7 @@ def test_complete_setup_builds_the_pitcher_when_enabled():
             assert calls["kwargs"]["num_ctx"] == want, (profile, ctx, calls["kwargs"])
             assert calls["cfg"]["llm_profile"] == profile
     finally:
-        st.write_env = real_write
+        st.write_env, st.resolved_refusal = real_write, real_refusal
 
 
 def test_the_curator_profile_is_written_and_kept():
