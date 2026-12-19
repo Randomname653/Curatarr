@@ -98,6 +98,16 @@ check("no tracks: nothing is sent",
       asyncio.run(ss.wishlist_tracks([None]))["error"] == "no Spotify tracks to send")
 check("a test process never writes to the real SoulSync",
       asyncio.run(ss.wishlist_tracks(T)).get("skipped") is True)
+from src.services.i18n import word
+_off = asyncio.run(ss.wishlist_tracks(T))
+seen.clear()
+_key = asyncio.run(ss.wishlist_tracks(T, client=soulsync({"t0": 403})))
+_busy = asyncio.run(ss.wishlist_tracks(T, client=soulsync({"t0": 503})))
+_none = asyncio.run(ss.wishlist_tracks([None]))
+check("every batch error carries its spec, so the browser reads it in the UI's language",
+      all(x.get("error_i18n") for x in (_off, _key, _busy, _none))
+      and "Admin" in word(_key["error_i18n"], "de") and "503" in word(_busy["error_i18n"], "de")
+      and "Spotify" in word(_none["error_i18n"], "de") and "HTTP 403" in _key["error"])
 
 # ── the route ───────────────────────────────────────────────────────────────
 NOW = datetime.utcnow()
