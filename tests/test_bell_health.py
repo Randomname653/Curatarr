@@ -153,4 +153,30 @@ finally:
 check("old orphan lines do not fill the unread cache (generation still runs)",
       seen.get("load") is not None and seen["load"][0] == 0, seen)
 
+
+def unread_seen_by_generator(uid):
+    seen.clear()
+    pm.run_read = stop_after_load
+    try:
+        asyncio.run(pm._generate_messages(uid))
+    finally:
+        pm.run_read = real_rr
+    return seen["load"][0] if seen.get("load") else None
+
+
+with connection.get_db_session() as db:
+    db.add_all([ProactiveMessage(user_id=2, trigger_type="protection_intent", message="note",
+                                 read=False, created_at=datetime(2026, 1, 2)) for _ in range(12)])
+    db.add_all([ProactiveMessage(user_id=2, trigger_type="last_night", message="gone",
+                                 read=False, created_at=datetime(2026, 1, 2),
+                                 expires_at=datetime(2026, 1, 3)) for _ in range(12)])
+    db.add_all([ProactiveMessage(user_id=2, trigger_type="rewatch", message="worn",
+                                 read=False, created_at=datetime(2026, 1, 2),
+                                 impressions=40) for _ in range(12)])
+    db.add(ProactiveMessage(user_id=2, trigger_type="rewatch", message="live",
+                            read=False, created_at=datetime(2026, 1, 2)))
+    db.commit()
+check("bell notes, expired and worn-out bubbles leave the cache open; a live message counts",
+      unread_seen_by_generator(2) == 1, seen)
+
 check.done()

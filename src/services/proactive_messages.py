@@ -2009,11 +2009,14 @@ async def _generate_messages(user_id: int) -> int:
             if not user_obj:
                 return None
 
-            # Count unread cached messages — don't generate more if cache is full
+            # Unread curator messages the bell will still show: its notes and
+            # expired or worn-out bubbles do not fill the cache
             unread_count = db.query(_func.count(ProactiveMessage.id)).filter(
                 ProactiveMessage.user_id == user_id,
                 ProactiveMessage.read == False,
-                ProactiveMessage.trigger_type.notin_(NOT_A_MESSAGE),
+                ProactiveMessage.trigger_type.notin_(NOT_A_MESSAGE + NOT_CURATOR_CHATTER),
+                (ProactiveMessage.expires_at == None) | (ProactiveMessage.expires_at >= now),
+                _func.coalesce(ProactiveMessage.impressions, 0) < _RETIRE_IMPRESSIONS,
             ).scalar()
 
             if unread_count >= _CACHE_TARGET:
@@ -2218,6 +2221,10 @@ async def _generate_messages(user_id: int) -> int:
 # never counted against the unread cache (36 of them would have held it full
 # and stopped every new message for the admin).
 NOT_A_MESSAGE = ("orphan_sections",)
+# Bell notes about an action's outcome: shown like messages, not curator chatter.
+NOT_CURATOR_CHATTER = ("protection_intent",)
+# A bubble surfaced this often without a click is retired.
+_RETIRE_IMPRESSIONS = 40
 
 
 async def get_unread_messages(user_id: int, seen: bool = False,
@@ -2256,7 +2263,7 @@ async def get_unread_messages(user_id: int, seen: bool = False,
                         ProactiveMessage.read == False)
                 .filter((ProactiveMessage.expires_at != None)
                         & (ProactiveMessage.expires_at < now)
-                        | (ProactiveMessage.impressions >= 40)
+                        | (ProactiveMessage.impressions >= _RETIRE_IMPRESSIONS)
                         | ProactiveMessage.trigger_type.in_(NOT_A_MESSAGE))
                 .all()
             )
