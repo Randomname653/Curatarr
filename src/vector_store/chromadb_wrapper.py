@@ -20,7 +20,7 @@ import logging
 import threading
 import time as _time
 from concurrent.futures import ThreadPoolExecutor
-from functools import lru_cache, partial
+from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, TypeVar
 
 import chromadb
@@ -1399,11 +1399,35 @@ def _get_chroma_pool() -> ThreadPoolExecutor:
         return _chroma_pool
 
 
+_SLOW_CHROMA_WAIT_S = 3.0
+_chroma_running: Dict[str, Any] = {"name": None}
+
+
+def _fn_name(fn: Callable) -> str:
+    fn = getattr(fn, "func", fn)            # a functools.partial: what it wraps
+    return getattr(fn, "__qualname__", None) or getattr(fn, "__name__", None) or repr(fn)
+
+
 async def run_chroma(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
     """Run a blocking Chroma call (or a function built around one, NumPy
-    included) on the Chroma thread and await its result."""
+    included) on the Chroma thread and await its result. A call that waited
+    long for the thread says so, with what ran when it was queued: a chat's
+    small query queues behind bulk reads (a taste rebuild, a deletion scan)."""
     loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(_get_chroma_pool(), partial(fn, *args, **kwargs))
+    queued, ahead = _time.monotonic(), _chroma_running["name"]
+
+    def _run() -> _T:
+        waited = _time.monotonic() - queued
+        if waited >= _SLOW_CHROMA_WAIT_S:
+            logger.info("[chroma] %s waited %.1f s for the Chroma thread (busy with %s when queued)",
+                        _fn_name(fn), waited, ahead or "nothing")
+        _chroma_running["name"] = _fn_name(fn)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _chroma_running["name"] = None
+
+    return await loop.run_in_executor(_get_chroma_pool(), _run)
 
 
 def shutdown_chroma_pool() -> None:

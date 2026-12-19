@@ -30,10 +30,12 @@ and only while no other model holds the card.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
 import threading
+import time
 from typing import Optional
 
 import httpx
@@ -209,14 +211,52 @@ async def embed_documents(texts: list, profile: dict = None, gpu: bool = False) 
     return out
 
 
+# One chat message embedded the same text up to three times (the page
+# help, the library retrieval and the memory recall), each a round trip to
+# Ollama that queued behind whatever else that host was doing. A query's
+# vector is kept for two minutes, and a second ask while the first is still
+# on its way waits for that one. A failure is never kept.
+_QUERY_MEMO_S = 120.0
+_QUERY_MEMO_MAX = 64
+_SLOW_EMBED_S = 3.0
+_query_memo: dict = {}      # (model, num_ctx, input) -> (monotonic, loop, task)
+
+
+async def _embed_one_query(model: str, inp: str, num_ctx: int) -> Optional[list]:
+    t0 = time.monotonic()
+    vecs = await _post_embed(model, [inp], num_ctx)
+    took = time.monotonic() - t0
+    if took >= _SLOW_EMBED_S:
+        # The chat's "rag" and "memories" steps took tens of seconds at times
+        # with no line saying why: this says whether the embedder was it.
+        logger.info("[embed] a query embedding took %.1f s on %s", took, ollama_for("embed"))
+    return _l2(vecs[0]) if vecs else None
+
+
 async def embed_query(text: str, profile: dict = None) -> Optional[list]:
     """Embed a retrieval QUERY (chat questions, semantic library search,
     memory lookups) — the asymmetric side of the model's input formats."""
     prof = profile or get_profile()
     fmt = embed_models.formats(prof)["query"]
-    vecs = await _post_embed(prof["model"], [embed_models.apply(fmt, text)],
-                             int(prof.get("num_ctx") or 8192))
-    return _l2(vecs[0]) if vecs else None
+    inp = embed_models.apply(fmt, text)
+    num_ctx = int(prof.get("num_ctx") or 8192)
+    key = (prof["model"], num_ctx, inp)
+    loop = asyncio.get_running_loop()
+    now = time.monotonic()
+    hit = _query_memo.get(key)
+    if hit is None or now - hit[0] >= _QUERY_MEMO_S or hit[1] is not loop:
+        if len(_query_memo) >= _QUERY_MEMO_MAX:
+            for k in [k for k, v in _query_memo.items() if now - v[0] >= _QUERY_MEMO_S or v[2].done()]:
+                _query_memo.pop(k, None)
+            while len(_query_memo) >= _QUERY_MEMO_MAX:
+                _query_memo.pop(next(iter(_query_memo)))
+        hit = (now, loop, loop.create_task(_embed_one_query(prof["model"], inp, num_ctx)))
+        _query_memo[key] = hit
+    # shield: one caller giving up (a closed chat) does not cancel the others'
+    vec = await asyncio.shield(hit[2])
+    if vec is None and _query_memo.get(key) is hit:
+        _query_memo.pop(key, None)
+    return list(vec) if vec else None
 
 
 async def embed_queries(texts: list, profile: dict = None) -> list:
