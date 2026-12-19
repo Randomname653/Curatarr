@@ -276,6 +276,8 @@ try:
     check("C: library/test answers a failed test with a fixed sentence",
           out["ok"] is False and "HTTP 500" in out["error"]
           and "internal-page-body" not in out["error"])
+    check("C: the failed test names its sentence for the UI's language",
+          out.get("error_i18n") == {"i18n": "err.lib.test_status", "vars": {"status": 500}})
 finally:
     lib._make_client, lib.set_state, lib.resolved_refusal = _real_lib
     settings.RADARR_URL, settings.RADARR_API_KEY, settings.PLEX_URL, settings.PLEX_TOKEN = _saved
