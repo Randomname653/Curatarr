@@ -248,6 +248,7 @@ Condensed release history, newest first.
 - Fixed: the chat's starter chips load much faster on libraries with Shoko (#165).
 - Test-only: the setup suite no longer depends on real DNS (#166).
 - Move the deletion run's scoring pass out of generate_deletion_proposals (#167).
+- **Fixed:** a failed Wish to SoulSync explains itself in the UI's language (#168).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
