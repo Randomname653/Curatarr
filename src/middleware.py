@@ -12,6 +12,7 @@ X-XSS-Protection (deprecated; modern browsers dropped the auditor).
 """
 
 
+import asyncio
 import logging
 import time
 
@@ -27,6 +28,8 @@ logger = logging.getLogger(__name__)
 # stale-while-revalidate cache addresses that). 300ms is the threshold of
 # "a human notices".
 SLOW_REQUEST_MS = 300
+# a request still unanswered after this logs every thread's stack (stall_watch)
+REQUEST_STALL_S = 20.0
 
 
 class SlowRequestLogMiddleware:
@@ -51,9 +54,12 @@ class SlowRequestLogMiddleware:
         # (runner.run_read); background tasks the handler starts fall back
         # to the default pool once the answer is sent.
         req = open_request_scope()
+        watch = asyncio.get_running_loop().call_later(
+            REQUEST_STALL_S, _dump_waiting, scope.get("method", "?"), scope.get("path", "?"))
 
         async def send_timed(message):
             if message["type"] == "http.response.start":
+                watch.cancel()
                 ms = (time.perf_counter() - t0) * 1000
                 if ms >= SLOW_REQUEST_MS:
                     logger.warning("[slow] %s %s — %.0f ms to response start (%s)",
@@ -66,7 +72,16 @@ class SlowRequestLogMiddleware:
         try:
             await self.app(scope, receive, send_timed)
         finally:
+            watch.cancel()
             req.open = False
+
+
+def _dump_waiting(method: str, path: str) -> None:
+    from src.services.stall_watch import dump_waiting_request
+    try:
+        dump_waiting_request(method, path, REQUEST_STALL_S)
+    except Exception as e:  # noqa: BLE001 - a diagnosis must never break a request
+        logger.debug("[stall] request dump failed: %r", e)
 
 
 def _load_refresh_subject(user_id: int):
