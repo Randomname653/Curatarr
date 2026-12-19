@@ -224,6 +224,7 @@ Condensed release history, newest first.
 - ARCHITECTURE.md: boot steps and OpenSubtitles gating match the code (#148).
 - Fixed: the PC poll and the game-mode watcher no longer pile up when the gaming PC or Ollama is
   slow to answer (#149).
+- Move the deletion run's per-candidate pass out of generate_deletion_proposals (#150).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
