@@ -86,3 +86,36 @@ def test_the_first_dump_is_not_held_back_by_a_fresh_boot():
         sw.logger.removeHandler(h)
         sw.time.monotonic = real
     assert any("has not come back" in m for m in h.lines), h.lines
+
+
+def _held_request(middleware, release_after_s):
+    """One request through the middleware whose handler waits on a lock."""
+    async def app(scope, receive, send):
+        await asyncio.sleep(release_after_s)
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    async def send(message):
+        pass
+
+    scope = {"type": "http", "method": "GET", "path": "/api/home/tonight"}
+    asyncio.run(middleware.SlowRequestLogMiddleware(app)(scope, None, send))
+
+
+def test_a_request_still_waiting_dumps_the_stacks_while_it_waits():
+    from src import middleware
+    real = middleware.REQUEST_STALL_S
+    middleware.REQUEST_STALL_S = 0.05
+    sw._state["last_dump"] = float("-inf")
+    h = _capture()
+    try:
+        _held_request(middleware, 0.3)
+        first = list(h.lines)
+        _held_request(middleware, 0.3)      # inside the dump gap: no second dump
+        _held_request(middleware, 0.0)      # answered at once: never dumps
+    finally:
+        sw.logger.removeHandler(h)
+        middleware.REQUEST_STALL_S = real
+    assert len(first) == 1 and "GET /api/home/tonight has waited" in first[0], first
+    assert "Threads running Curatarr code" in first[0]
+    assert len(h.lines) == 1, h.lines

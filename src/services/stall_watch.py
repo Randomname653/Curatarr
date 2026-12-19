@@ -13,6 +13,9 @@ once, the stack of every thread that is running Curatarr code right now,
 and later how long the stall lasted. At most one dump per ``DUMP_GAP_S``:
 a long stall must not flood the log.
 
+A request that waits 20 s for its answer (middleware) dumps the same way
+(``dump_waiting_request``): a held write lock leaves the read probe fast.
+
 Diagnosis only: it never cancels or changes anything.
 """
 import asyncio
@@ -63,6 +66,21 @@ def thread_stacks(frames=None, names=None) -> str:
         out.append(f"--- thread {names.get(ident, ident)}\n{lines}")
     out.append(f"--- {idle} other thread(s) idle or outside Curatarr code")
     return "\n".join(out)
+
+
+def dump_waiting_request(method: str, path: str, waited_s: float) -> bool:
+    """A request still waiting for its answer after ``waited_s``: log what
+    the threads are doing while the cause is still there. Shares the dump
+    gap with the pool probe, so a burst of slow requests logs one dump."""
+    from src.database.runner import pool_stats
+    now = time.monotonic()
+    if now - _state["last_dump"] < DUMP_GAP_S:
+        return False
+    _state["last_dump"] = now
+    logger.warning("[stall] %s %s has waited %.0f s for its answer (%s). "
+                   "Threads running Curatarr code:\n%s",
+                   method, path, waited_s, pool_stats(), thread_stacks())
+    return True
 
 
 async def watch_once(probe=None, stall_s: float = STALL_S) -> "float | None":
