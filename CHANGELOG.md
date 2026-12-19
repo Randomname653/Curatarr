@@ -269,6 +269,9 @@ Condensed release history, newest first.
 - **Fixed:** a bulk delete that skips an item says why in the UI's language (#179).
 - Fixed: a Plex sync with new plays rebuilds only the taste profiles whose plays changed, instead of
   every member's whole profile with a new summary each hour (#180).
+- Fixed: a chat reply no longer waits up to 30 s when the curator's quick "which page is this about"
+  question hangs. - Fixed: discovery recommendations fill their list instead of mostly suggesting
+  titles already in the library (#181).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
