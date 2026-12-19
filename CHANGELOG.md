@@ -272,6 +272,8 @@ Condensed release history, newest first.
 - Fixed: a chat reply no longer waits up to 30 s when the curator's quick "which page is this about"
   question hangs. - Fixed: discovery recommendations fill their list instead of mostly suggesting
   titles already in the library (#181).
+- Fixed: plays stored twice at the same second no longer count twice; the orphan repair no longer
+  adds such copies (#182).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
