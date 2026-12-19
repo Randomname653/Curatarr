@@ -230,6 +230,8 @@ Condensed release history, newest first.
 - **Fixed:** the README and .env.example say OpenSubtitles needs your own login, not a key (#152).
 - Fixed: the Knowledge page no longer waits for its counts on every refresh while enrichment runs
   (#153).
+- ARCHITECTURE.md: the enrichment cache table says which profile copy has the long TTL and who reads
+  it (#154).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
