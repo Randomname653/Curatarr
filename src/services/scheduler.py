@@ -1718,6 +1718,12 @@ async def job_db_backup():
         # Rotate: keep the newest KEEP snapshots, drop older ones.
         snaps = sorted(glob.glob(os.path.join(bdir, "curatarr_*.db")))
         dropped = _prune_snapshots(bdir, KEEP)
+        try:
+            from pathlib import Path
+            from src.services.media_server.rebind import prune_restore_points
+            await asyncio.to_thread(prune_restore_points, Path(bdir))
+        except Exception as e:  # noqa: BLE001 - the night's backup stands; retried tomorrow
+            logger.warning("[backup] switch restore points not pruned: %s", e)
 
         size_mb = os.path.getsize(dest) / (1024 * 1024)
         said = [spec("task.backup.done", file=os.path.basename(dest), size=f"{size_mb:.1f}",
