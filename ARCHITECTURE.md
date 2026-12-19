@@ -348,10 +348,13 @@ Prewarmed at startup.
 **Code:** `src/services/ttl_memo.py`
 
 `@ttl_response(seconds, key=…)`: in-process TTL cache + single-flight lock
-on the polled status endpoints (sync status, enrichment status / overview /
-custodian / backfill, discover, and the process monitor's `/unknown` and
+on the polled status endpoints (the sync status `/api/history/status`, the
+enrichment `/status`, `/overview`, `/custodian` and the coverage counts
+behind `/backfill-status`, and the process monitor's `/unknown` and
 `/status`). They recomputed full-table aggregates every 10 s poll; now one
-compute per window serves all pollers. Exceptions are never cached. Each
+compute per window serves all pollers. The Plex server's sections
+(`/api/libraries/discover`) are memoized too, for 30 s. Exceptions are
+never cached. Each
 call site says whose answer it is: `key=` when it depends on the user or an
 argument, `shared=True` for one answer for everybody; with neither the
 decorator refuses.
