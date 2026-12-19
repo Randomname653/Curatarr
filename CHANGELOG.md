@@ -255,6 +255,8 @@ Condensed release history, newest first.
 - Fixed: card posters are kept across restarts (links only, 14 days), so the first pages after an
   update no longer wait for them (#170).
 - **Fixed:** a failed Test connection on an arr app explains itself in the UI's language (#172).
+- ARCHITECTURE.md: the taste engine's memory carry-over and recompute triggers match the code
+  (#173).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
