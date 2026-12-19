@@ -349,8 +349,10 @@ Prewarmed at startup.
 
 `@ttl_response(seconds, key=…)`: in-process TTL cache + single-flight lock
 on the polled status endpoints (the sync status `/api/history/status`, the
-enrichment `/status`, `/overview`, `/custodian` and the coverage counts
-behind `/backfill-status`, and the process monitor's `/unknown` and
+counts behind the enrichment `/status` (per member; its running flag and
+last run are read fresh on every call), `/overview`, `/custodian` and
+the coverage counts behind `/backfill-status`, and the process monitor's
+`/unknown` and
 `/status`). They recomputed full-table aggregates every 10 s poll; now one
 compute per window serves all pollers. The Plex server's sections
 (`/api/libraries/discover`) are memoized too, for 30 s. Exceptions are
@@ -363,7 +365,8 @@ decorator refuses.
 `stale` comes back at once while one background recompute replaces it, so a
 page whose numbers take longer to build than the TTL stops waiting on every
 poll; its numbers trail by one recompute. The enrichment overview
-(`stale=600`) and the backfill coverage (`stale=1800`) use it. Never on an
+(`stale=600`), the enrichment `/status` counts (`stale=600`, per member)
+and the backfill coverage (`stale=1800`) use it. Never on an
 endpoint with `Depends(get_db)`: the recompute runs after that request's
 session is closed.
 
