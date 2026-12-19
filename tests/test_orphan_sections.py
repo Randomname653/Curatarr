@@ -191,6 +191,23 @@ check("a repeat adds nothing", out2.get("synced") == 0, out2)
 check("...and reads the history once, the check after it included", _reads == [1], _reads)
 orph._plex_history_and_sections = _fetch
 
+# a held play whose media is gone for now is hidden from reads; the repair
+# must still see it, or the play doubles once the media is back
+with connection.get_db_session() as db:
+    db.add(WatchHistoryEntry(user_id=1, plex_user_id="1", plex_item_id="900014",
+                             title="Artist BG - Track EN", media_type="music",
+                             viewed_at=utc(T0 + 1000), orphaned_at=datetime(2026, 3, 2)))
+    db.commit()
+HIST.append({"librarySectionID": 5, "type": "track", "title": "Track EN", "grandparentTitle": "Artist BG",
+             "ratingKey": "900014", "viewedAt": T0 + 1000, "accountID": 1})
+out3 = run(orph.apply_orphan_mapping(MAP[:1]))
+with connection.get_db_session() as db:
+    from src.database import orphaned  # noqa: E402
+    orphaned.include(db)
+    n14 = db.query(WatchHistoryEntry).filter(WatchHistoryEntry.plex_item_id == "900014").count()
+check("a play hidden while its media is gone is not imported a second time",
+      out3.get("synced") == 0 and n14 == 1, (out3, n14))
+
 # ── 4. a broken stored choice ───────────────────────────────────────────────
 set_state(orph.SETTLED_KEY, "{broken")
 check("a broken stored choice reads as none", orph.settled() == {})

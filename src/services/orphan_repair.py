@@ -344,7 +344,11 @@ async def apply_orphan_mapping(mappings: list) -> dict:
         # on the writer thread.
         def _import_entries() -> tuple:
             with get_db_session() as db:
+                from src.database import orphaned
                 from src.database.models import User
+                # a hidden play (its media gone for now) is still a play: a copy
+                # beside it doubles once the media is back
+                orphaned.include(db)
                 admin = db.query(User).filter_by(is_admin=True).first()
                 admin_user_id = admin.id if admin else None
                 admin_plex_id = admin.plex_user_id if admin else "1"
