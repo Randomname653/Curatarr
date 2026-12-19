@@ -225,6 +225,8 @@ Condensed release history, newest first.
 - Fixed: the PC poll and the game-mode watcher no longer pile up when the gaming PC or Ollama is
   slow to answer (#149).
 - Move the deletion run's per-candidate pass out of generate_deletion_proposals (#150).
+- Fixed: before a curator call, a slow Ollama no longer leaves other big models loaded next to it
+  (#151).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
