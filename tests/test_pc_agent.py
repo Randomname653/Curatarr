@@ -155,11 +155,17 @@ try:
     from src.routers import hosts
     poll(report)
     try:
-        hosts.pc_goodbye(hosts.Goodbye(), x_agent_token="wrong" * 5)
+        asyncio.run(hosts.pc_goodbye(hosts.Goodbye(), x_agent_token="wrong" * 5))
         check("the goodbye needs the agent token", False)
     except HTTPException as e:
         check("the goodbye needs the agent token", e.status_code == 401 and pc_host.available())
-    hosts.pc_goodbye(hosts.Goodbye(reason="logoff"), x_agent_token=TOKEN)
+    hosts.UNLOAD_DELAY_S, _unload = 0.0, pm.unload_llm_models
+
+    async def _no_unload(url=None):
+        return []
+    pm.unload_llm_models = _no_unload
+    asyncio.run(hosts.pc_goodbye(hosts.Goodbye(reason="logoff"), x_agent_token=TOKEN))
+    pm.unload_llm_models = _unload
     check("with it, the PC is taken away at once", not pc_host.available())
 finally:
     settings.PC_AGENT_URL, settings.PC_AGENT_TOKEN = saved

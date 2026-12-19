@@ -19,7 +19,7 @@
   "test_chat_client.py": 30,
   "test_chat_household.py": 2,
   "test_chat_runtime.py": 11,
-  "test_chat_starters.py": 15,
+  "test_chat_starters.py": 14,
   "test_chroma_hardening.py": 6,
   "test_cluster_gate.py": 2,
   "test_collections_planner.py": 4,
