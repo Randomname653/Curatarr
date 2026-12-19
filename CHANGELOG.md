@@ -236,6 +236,7 @@ Condensed release history, newest first.
 - ARCHITECTURE: the enrichment chapter matches where the run, the caps and the profile keys live
   (#156).
 - A stall in the first minutes after boot still logs what the threads were doing (#159).
+- ARCHITECTURE: the status-poll memos' stale window and the stall watch (#158).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
