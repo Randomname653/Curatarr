@@ -103,12 +103,12 @@ def test_the_polled_endpoints_are_actually_memoized():
     for anchor in ('@ttl_response(10, shared=True)', '@ttl_response(15, shared=True, stale=1800)',
                    '@ttl_response(10, shared=True, stale=600)',
                    # per user: the status counts the caller's own watch history
-                   '@ttl_response(10, key=lambda **kw: (kw["user"].id, bool(kw.get("quick"))))'):
+                   '@ttl_response(10, key=lambda **kw: kw["user_id"], stale=600)'):
         assert anchor in en, anchor
     # async when the body awaits, a plain def (memo runs it on a worker
     # thread) when it only reads the database.
     for fn_name in ('enrichment_overview', 'custodian_status_endpoint',
-                    'enrichment_status', 'backfill_status', '_archive_coverage'):
+                    'enrichment_status', '_status_counts', 'backfill_status', '_archive_coverage'):
         assert f'async def {fn_name}' in en or f'\ndef {fn_name}' in en, fn_name
     # A plain def is memoized the same way; its body runs on a worker thread.
     assert ('@ttl_response(10, key=lambda **kw: kw["user"].id)\ndef sync_status'
