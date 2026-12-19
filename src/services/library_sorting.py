@@ -26,7 +26,9 @@ Read-only scan. The actual Sonarr write (PUT root/seriesType/qualityProfile +
 ``moveFiles``) lives in the router so the write path stays explicit + gated.
 """
 
+import json
 import logging
+import time
 from typing import Optional
 
 import httpx
@@ -165,6 +167,27 @@ async def _fetch_sonarr(client: httpx.AsyncClient, sonarr: str, key: str) -> tup
     return series, rootfolders, qps
 
 
+# The sidebar asks on every admin page load; the answer needs Sonarr's whole
+# series list and changes only when Sonarr's roots or profiles do. Keyed by
+# Sonarr and the saved anime choice, so saving either asks Sonarr again.
+# A failed read is never kept; a scan refreshes it, an apply drops it.
+LAYOUT_TTL_S = 600.0
+_layout_memo: dict = {}   # key -> (monotonic time, layout)
+
+
+def _layout_key(sonarr: str, key: str, saved: Optional[dict]) -> tuple:
+    return (sonarr, key, json.dumps(saved, sort_keys=True, default=str))
+
+
+def _remember_layout(k: tuple, shape: dict) -> None:
+    _layout_memo.clear()
+    _layout_memo[k] = (time.monotonic(), dict(shape))
+
+
+def forget_layout() -> None:
+    _layout_memo.clear()
+
+
 async def reclassify_layout() -> dict:
     """``layout`` for the configured Sonarr, for the sidebar. No Sonarr: not
     applicable. Sonarr not answering: ``applicable`` None (unknown), and the
@@ -173,13 +196,21 @@ async def reclassify_layout() -> dict:
     key = settings.SONARR_API_KEY
     if not sonarr or not key:
         return {"split": False, "has_anime_profile": False, "applicable": False, "sonarr": False}
-    try:
-        async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
-            series, rootfolders, qps = await _fetch_sonarr(client, sonarr, key)
-    except Exception as e:  # noqa: BLE001 - unknown, said in the log and the answer
-        logger.warning("[lib-sort] Sonarr fetch for the layout failed: %s", e)
-        return {"applicable": None, **error_of("err.svc.unreachable", service="Sonarr")}
-    out = {**layout(series, rootfolders, qps, await run_read(saved_anime_defaults)), "sonarr": True}
+    saved = await run_read(saved_anime_defaults)
+    k = _layout_key(sonarr, key, saved)
+    hit = _layout_memo.get(k)
+    if hit and time.monotonic() - hit[0] < LAYOUT_TTL_S:
+        shape = dict(hit[1])
+    else:
+        try:
+            async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
+                series, rootfolders, qps = await _fetch_sonarr(client, sonarr, key)
+        except Exception as e:  # noqa: BLE001 - unknown, said in the log and the answer
+            logger.warning("[lib-sort] Sonarr fetch for the layout failed: %s", e)
+            return {"applicable": None, **error_of("err.svc.unreachable", service="Sonarr")}
+        shape = layout(series, rootfolders, qps, saved)
+        _remember_layout(k, shape)
+    out = {**shape, "sonarr": True}
     if not out["has_anime"]:
         try:
             out["has_anime"] = await run_read(_anime_library_mapped)
@@ -257,6 +288,7 @@ async def scan_misclassified() -> dict:
 
         saved = await run_read(saved_anime_defaults)
         shape = layout(series, rootfolders, qps, saved)
+        _remember_layout(_layout_key(sonarr, key, saved), shape)
         if not shape["applicable"]:
             # No anime root of its own and no anime profile: nothing to sort,
             # and no TMDB lookup for a single series.
@@ -506,6 +538,7 @@ async def apply_reclassify(items: list) -> dict:
     key = settings.SONARR_API_KEY
     if not sonarr or not key:
         return error_of("err.svc.not_configured", service="Sonarr")
+    forget_layout()   # a move can change what the sidebar answer is built on
     from src.services.arr_client import classify_sonarr_category
     headers = {"X-Api-Key": key}
     results = []
