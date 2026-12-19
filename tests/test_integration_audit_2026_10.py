@@ -183,6 +183,7 @@ check("400 candidates cost one bulk read, zero point lookups",
 src_eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
 gen = src_eng.split("async def generate_deletion_proposals(")[1].split("\nasync def ")[0]
 prelim = src_eng.split("async def _prelim_candidates(")[1].split("\nasync def ")[0]
+play_maps = src_eng.split("async def _music_play_maps(")[1].split("\nasync def ")[0]
 check("phase A's DB reads run in one worker-thread call",
       "await asyncio.to_thread(_load_deletion_inputs, user_id, category, arr_items)" in gen)
 check("the embedding prefetch runs on the Chroma thread",
@@ -192,7 +193,7 @@ check("the scoring loop no longer opens the cache per candidate",
           "Phase B")[0].split("rating_ctx, _, cached_genres")[0])
 check("the tech index and the plays aggregate load off the loop",
       "await asyncio.to_thread(load_tech_index)" in gen
-      and "await asyncio.to_thread(_load_play_rows)" in gen)
+      and "await asyncio.to_thread(_load_play_rows)" in play_maps)
 
 # ── 3. set_state: atomic upsert; only-if-changed heartbeat writes ───────────
 from src.services import app_state  # noqa: E402
