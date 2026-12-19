@@ -5,6 +5,8 @@ Condensed release history, newest first.
 ---
 
 ## Unreleased
+- New: a page that waits 20 seconds for its answer logs what Curatarr was busy with, so slow starts
+  can be traced (#186).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
