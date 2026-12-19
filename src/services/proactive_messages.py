@@ -1926,8 +1926,9 @@ async def generate_proactive_message(
     from src.services.llm_priority import background_curator_call
 
     async def _generate() -> Optional[str]:
+        from src.services.ollama_hosts import base_curator_model
         host = host_for("curator")
-        for model in [settings.CURATOR_MODEL, settings.BASE_CURATOR_MODEL]:
+        for model in [settings.CURATOR_MODEL, base_curator_model(host.url)]:
             if not model:
                 continue
             try:
@@ -1956,13 +1957,15 @@ async def generate_proactive_message(
                     # Empty content — try the fallback model rather than store an empty message.
                     logger.debug("Proactive message empty response from %s, trying fallback", model)
                     continue
-                # Any non-200 (404, 500, 502, 503, …) → try the next model.
-                logger.debug("Proactive message HTTP %s from %s, trying fallback",
-                             resp.status_code, model)
-                continue
+                if resp.status_code != 404:
+                    logger.warning("Proactive message HTTP %s from %s", resp.status_code, model)
+                    return None
+                logger.debug("Proactive message: %s missing, trying fallback", model)
             except Exception as e:
-                # Includes timeouts, connection errors — try the next model.
-                logger.warning("Proactive message LLM failed (%s): %s", model, e)
+                # a busy or lost host fails the next model too
+                logger.warning("Proactive message LLM failed (%s, %s): %s",
+                               model, type(e).__name__, e)
+                return None
         return None
 
     return await background_curator_call("proactive message", _generate, quiet_s=30.0)
