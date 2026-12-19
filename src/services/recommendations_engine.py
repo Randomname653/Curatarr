@@ -1843,6 +1843,45 @@ async def _prelim_candidates(ctx: dict, category: str, arr_items: list, followed
     return prelim
 
 
+async def _music_play_maps(
+        user_id: int) -> tuple[dict, dict, Callable[[str], list[str]]] | None:
+    """The owner's real music listens per artist, from ONE grouped read:
+    (plays by folded name, plays by artist mbid, the name-variant function).
+    None when the read fails (logged); the caller stops the run."""
+    plays_by_name: dict = {}
+    plays_by_mbid: dict = {}
+    try:
+        from sqlalchemy import func as _f, or_ as _or
+        from src.database.connection import get_db_session as _gds
+        from src.database.models import WatchHistoryEntry as _W
+        from src.services.watch_status import _artist_variants
+
+        def _load_play_rows() -> list:
+            # A GROUP BY over every music play: on a worker thread, not the loop.
+            with _gds() as _pdb:
+                # Skipped tracks (under REAL_LISTEN_MS) are not listening
+                # depth: an artist the owner keeps skipping earns no protection.
+                return (_pdb.query(_f.lower(_W.series_title),
+                                   _W.artist_mbid, _f.count(_W.id))
+                        .filter(_W.user_id == user_id,
+                                _W.media_type == "music",
+                                _or(_W.completed == True,  # noqa: E712
+                                    _W.view_offset_ms >= REAL_LISTEN_MS))  # type: ignore[arg-type]  # a Column comparison is SQL, not a bool
+                        .group_by(_f.lower(_W.series_title),
+                                  _W.artist_mbid)
+                        .all())
+
+        for _nm, _mb, _n in await asyncio.to_thread(_load_play_rows):
+            if _nm:
+                plays_by_name[_nm] = plays_by_name.get(_nm, 0) + _n
+            if _mb:
+                plays_by_mbid[_mb] = plays_by_mbid.get(_mb, 0) + _n
+    except Exception as _e:
+        logger.warning("[deletions] music: play-map build failed: %s", _e, exc_info=True)
+        return None
+    return plays_by_name, plays_by_mbid, _artist_variants
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -2019,44 +2058,15 @@ async def generate_deletion_proposals(
     _plays_by_mbid: dict = {}
     _variants_fn: Optional[Callable[[str], list[str]]] = None
     if category == "music":
-        try:
-            from sqlalchemy import func as _f, or_ as _or
-            from src.database.connection import get_db_session as _gds
-            from src.database.models import WatchHistoryEntry as _W
-            from src.services.watch_status import _artist_variants as _variants_fn
-
-            def _load_play_rows() -> list:
-                # A GROUP BY over every music play (can be hundreds of thousands of rows) — on a
-                # worker thread, not the loop.
-                with _gds() as _pdb:
-                    # Skipped tracks are excluded (see REAL_LISTEN_MS): they used to
-                    # count as listening depth, which handed deletion protection to
-                    # artists the user demonstrably keeps skipping. Only the margins
-                    # move — heavy rotation is capped by _play_protection anyway —
-                    # but the margins are exactly who gets pitched for deletion.
-                    return (_pdb.query(_f.lower(_W.series_title),
-                                       _W.artist_mbid, _f.count(_W.id))
-                            .filter(_W.user_id == user_id,
-                                    _W.media_type == "music",
-                                    _or(_W.completed == True,  # noqa: E712
-                                        _W.view_offset_ms >= REAL_LISTEN_MS))  # type: ignore[arg-type]  # a Column comparison is SQL, not a bool
-                            .group_by(_f.lower(_W.series_title),
-                                      _W.artist_mbid)
-                            .all())
-
-            for _nm, _mb, _n in await asyncio.to_thread(_load_play_rows):
-                if _nm:
-                    _plays_by_name[_nm] = _plays_by_name.get(_nm, 0) + _n
-                if _mb:
-                    _plays_by_mbid[_mb] = _plays_by_mbid.get(_mb, 0) + _n
-        except Exception as _e:
+        _maps = await _music_play_maps(user_id)
+        if _maps is None:
             # The play map IS the listening-depth protection: without it
             # every heavily played artist would score as if never played.
             _why = spec("task.del.why.depth")
-            logger.warning("[deletions] music: play-map build failed: %s", _e, exc_info=True)
             _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
             _record_deletion_run(category, stopped=_why, degraded=taste_degraded)
             return []
+        _plays_by_name, _plays_by_mbid, _variants_fn = _maps
     _play_protected: list = []
     _taste_src_counts = {"embedding": 0, "genre": 0, "none": 0}
     for p in prelim:
