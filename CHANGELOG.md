@@ -243,6 +243,8 @@ Condensed release history, newest first.
 - ARCHITECTURE: the status-poll memos name each memoized endpoint by its path (#162).
 - Fixed: the Reclassify entry in the sidebar no longer reads all of Sonarr on every page load
   (#163).
+- Fixed: the Tonight card on the home page loads faster: the arr picture index is built once per
+  library refresh, not on every load (#164).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
