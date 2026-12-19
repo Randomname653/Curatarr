@@ -522,8 +522,9 @@ async def _call_llm(prompt: str, max_tokens: int = 800, skip_priority: bool = Fa
     host = host or host_for("judge" if model_override else "curator")
 
     async def _chain() -> Optional[str]:
+        from src.services.ollama_hosts import base_curator_model
         chain = ([model_override] if model_override else []) + [
-            settings.CURATOR_MODEL, settings.BASE_CURATOR_MODEL]
+            settings.CURATOR_MODEL, base_curator_model(host.url)]
         for model in dict.fromkeys(m for m in chain if m):
             try:
                 async with ollama_client(timeout=120) as client:
@@ -545,12 +546,15 @@ async def _call_llm(prompt: str, max_tokens: int = 800, skip_priority: bool = Fa
                     logger.debug("LLM response (%d chars) from %s", len(content), model)
                     return content
                 logger.warning("LLM HTTP %s from model %s", r.status_code, model)
-                if r.status_code == 404:
-                    continue
+                if r.status_code != 404:
+                    return None
             except httpx.TimeoutException:
                 logger.warning("LLM timeout on model %s", model)
+                return None
             except Exception as e:
                 logger.warning("LLM call failed (%s): %s", type(e).__name__, e)
+                return None
+            # only a missing model moves on: a busy or lost host fails the next one too
         return None
 
     if skip_priority:
