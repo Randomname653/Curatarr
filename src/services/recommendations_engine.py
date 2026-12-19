@@ -1882,6 +1882,154 @@ async def _music_play_maps(
     return plays_by_name, plays_by_mbid, _artist_variants
 
 
+async def _score_candidates(ctx: dict, category: str, prelim: list[dict],
+                            lo: float, hi: float, tech_idx: dict,
+                            drop_anchors: Optional[tuple],
+                            plays_by_name: dict, plays_by_mbid: dict,
+                            variants_fn: Optional[Callable[[str], list[str]]]) -> list[dict]:
+    """The shortlist: every candidate scoring above SHORTLIST_SCORE, or rated
+    one star by the owner, with its score terms kept apart for the card's
+    "Why?". ``lo``/``hi`` are the cosine anchors, ``tech_idx`` the tech
+    profiles, the play maps are empty outside music. Unsorted."""
+    from src.services.size_norms import size_outlier
+    ts_genres = ctx["ts_genres"]
+    disliked_lc = ctx["disliked_lc"]
+    feedback_sentiment_lc = ctx["feedback_sentiment_lc"]
+    user_rating_by_artist = ctx["user_rating_by_artist"]
+    scored_candidates: list[dict] = []
+    _play_protected: list = []
+    _taste_src_counts = {"embedding": 0, "genre": 0, "none": 0}
+    for p in prelim:
+        # Taste source: items lack an embedding NOT at random (enrichment
+        # failures, obscure titles), so genre affinity stands in; only items
+        # with neither get the neutral value, with a visible reason code.
+        if p["cosine"] is not None:
+            mismatch = _cosine_to_mismatch(p["cosine"], lo, hi)
+            taste_src = "embedding"
+        else:
+            _genres = [g.strip().lower()
+                       for g in (p["item"].get("genres") or "").split(",")
+                       if g.strip()]
+            _overlap = sum(ts_genres.get(g, 0) for g in _genres)
+            if ts_genres and _genres:
+                # damped to [0.3, 0.6]: coarse metadata must not produce
+                # extreme verdicts either way
+                mismatch = 0.6 - 0.3 * min(1.0, _overlap)
+                taste_src = "genre"
+            else:
+                # no evidence: held under the shortlist bar (NO_TASTE_MISMATCH)
+                mismatch = NO_TASTE_MISMATCH
+                taste_src = "none"
+        _taste_src_counts[taste_src] += 1
+        # Mismatch is the dominant signal (0-80); the rating swing protects
+        # above 5/10 and penalises below, the owner's own stars weigh most.
+        # Size is outlier-based: only bitrate bloat for its class scores,
+        # capped under the mismatch; log1p of the size without a tech profile.
+        _it = p["item"]
+        _tp = (tech_idx.get(("tmdb", _it.get("tmdb_id")))
+               or tech_idx.get(("tvdb", _it.get("tvdb_id"))))
+        # The first call loads the norms table (main DB), the rest hit its cache.
+        _so = await run_read(size_outlier, _tp["media_type"], _tp["resolution"], _tp["codec"],
+                             _tp["mb_per_min"],
+                             is_remux=_tp.get("is_remux", False)) if _tp else None
+        if _so:
+            size_pts = (min(SIZE_PTS_CAP, (_so["ratio"] - 1.0) * 12.0)
+                        if _so["verdict"] == "bloated" else 0.0)
+        else:
+            size_pts = min(SIZE_PTS_CAP, math.log1p(p["size_gb"]) * 5)
+        rating_swing = (p["rating"] - 5.0) * 4
+        user_rating_swing = (
+            (p["user_rating"] - 5.0) * 6 if p["user_rating"] is not None else 0.0
+        )
+        # Explicit owner feedback (taste blob): recorded dislike pushes the
+        # candidate toward a pitch, recorded praise pulls it away. Soft on
+        # purpose — well below the mismatch signal and the consider cap.
+        _tl = (p["item"].get("title") or "").lower()
+        _sent, _fb_weight = feedback_sentiment_lc.get(_tl) or (None, 1.0)
+        # Latest statement wins: recorded praise overrides the dislike list,
+        # which counts only for titles without a feedback statement.
+        if _sent == "negative":
+            feedback_swing = 15.0 * min(_fb_weight, 2.0)
+        elif _sent == "positive":
+            feedback_swing = -15.0 * min(_fb_weight, 2.0)
+        elif _tl in disliked_lc:
+            feedback_swing = 15.0
+        else:
+            feedback_swing = 0.0
+        # Drop centroid: similarity to the owner's ABANDONED items pushes
+        # toward deletion, stretched by its own anchors and capped at 20
+        # points, soft under the 80-point mismatch.
+        drop_penalty = 0.0
+        if p.get("drop_cos") is not None and drop_anchors:
+            d_lo, d_hi = drop_anchors
+            drop_penalty = 20.0 * max(0.0, min(1.0, (p["drop_cos"] - d_lo)
+                                               / (d_hi - d_lo)))
+        # Listening depth (music): repeated plays protect in the pre-rank.
+        play_prot = 0.0
+        if category == "music":
+            _pl = plays_by_mbid.get(_it.get("musicbrainz_id") or "", 0)
+            if not _pl and variants_fn and plays_by_name:
+                for _v in variants_fn(_it.get("title") or ""):
+                    _pl = max(_pl, plays_by_name.get(_v, 0))
+            play_prot = _play_protection(_pl)
+            if play_prot >= 10.0:
+                _play_protected.append((_it.get("title"), _pl, round(play_prot, 1)))
+        # Household taste: only against the owner's EMBEDDING mismatch (the
+        # members' fit is an embedding measure too).
+        hh_pts, hh_name = 0.0, None
+        if taste_src == "embedding" and p.get("hh_fits"):
+            _n, _fit, _w = max(p["hh_fits"], key=lambda f: f[1] * f[2])
+            hh_pts, hh_name = mismatch * 80 * _w * _fit, _n
+            _sn, _sfit, _ = max(p["hh_fits"], key=lambda f: f[1])
+            if _sfit >= HOUSEHOLD_TASTE_STRONG_FIT:
+                p["item"]["_household_taste"] = {"name": _sn, "fit": round(_sfit, 2)}
+        del_score = mismatch * 80 + size_pts - rating_swing - user_rating_swing + feedback_swing + drop_penalty - play_prot - hh_pts
+        _owner_low = owner_low_rated(category, p["item"].get("title"), user_rating_by_artist)
+        if del_score > SHORTLIST_SCORE or _owner_low:
+            scored_candidates.append({
+                "item": p["item"],
+                "score": del_score,
+                # The owner's one-star rating: shortlisted whatever the
+                # score, judged first (OWNER_LOW_RATING).
+                "owner_low": _owner_low,
+                # The same terms, kept apart for the card's "Why?" (the
+                # keep-rules term is added below, once it is known).
+                "score_terms": dict(
+                    mismatch=mismatch, taste_src=taste_src, size_pts=size_pts,
+                    size_gb=round(p["size_gb"], 1),
+                    size_ratio=(_so["ratio"] if _so and _so["verdict"] == "bloated" else None),
+                    rating=p["rating"], rating_swing=rating_swing,
+                    user_rating=p["user_rating"], user_rating_swing=user_rating_swing,
+                    feedback_swing=feedback_swing, drop_penalty=drop_penalty,
+                    play_prot=play_prot,
+                    plays=(_pl if category == "music" else 0),
+                    household_taste_pts=hh_pts, household_name=hh_name,
+                ),
+                "mismatch": mismatch,
+                "taste_source": taste_src,   # embedding / genre / none
+                "rating_breakdown": p["rating_breakdown"],
+                "rating": p["rating"],
+                "arr_rating": p["arr_rating"],
+                "cached_rating": p["cached_rating"],
+                "user_rating": p["user_rating"],   # Plex stars (music) for the pitch
+            })
+
+    if _taste_src_counts["genre"] or _taste_src_counts["none"]:
+        logger.info(
+            "[deletions] %s taste sources: %d embedding, %d genre-fallback, "
+            "%d without any taste signal (neutral 0.5)",
+            category, _taste_src_counts["embedding"],
+            _taste_src_counts["genre"], _taste_src_counts["none"],
+        )
+    if _play_protected:
+        logger.info(
+            "[deletions] listening-depth protection on %d artist(s): %s",
+            len(_play_protected),
+            ", ".join(f"{t} ({n} plays, -{pts})" for t, n, pts in _play_protected[:8]),
+        )
+    return scored_candidates
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -1923,8 +2071,6 @@ async def generate_deletion_proposals(
         except Exception:  # noqa: BLE001 - progress card only
             pass
 
-    import math
-
     # The pool's open proposals, and the most this run could have to fill:
     # what it really fills is known once the candidates are scored (below).
     pooled = await run_read(_pooled, user_id, category)
@@ -1940,8 +2086,6 @@ async def generate_deletion_proposals(
     lang_directive_str = _ctx["lang_directive_str"]
     user_vector = _ctx["user_vector"]
     taste_blurb = _ctx["taste_blurb"]
-    disliked_lc = _ctx["disliked_lc"]
-    feedback_sentiment_lc = _ctx["feedback_sentiment_lc"]
     cal_anchors = _ctx["cal_anchors"]
     corpus_mean = _ctx["corpus_mean"]
     drop_vector = _ctx["drop_vector"]
@@ -1949,7 +2093,6 @@ async def generate_deletion_proposals(
     taste_clusters = _ctx["taste_clusters"]
     ts_genres = _ctx["ts_genres"]
     candidate_titles = _ctx["candidate_titles"]
-    user_rating_by_artist = _ctx["user_rating_by_artist"]
     household_tastes = _ctx.get("household_tastes") or []
     if household_tastes:
         logger.info("[deletions] %s: household taste from %s", category,
@@ -1967,7 +2110,6 @@ async def generate_deletion_proposals(
     followed = _follows
 
     _msg(spec("task.del.scoring", cat=cat_label(category), n=num(len(arr_items))))
-    scored_candidates = []
     # Centered comparison space (eval 2.4): text embeddings share a common
     # cone; subtracting the corpus mean widens the discriminative range and
     # makes drop repulsion real. A blob carrying corpus_mean guarantees its
@@ -2049,7 +2191,7 @@ async def generate_deletion_proposals(
     # Tech-profile index for outlier-based size scoring — loaded once (a DB query
     # per candidate would be thousands). Empty when the tech sync hasn't run yet,
     # in which case size_pts falls back to today's blanket log1p below.
-    from src.services.size_norms import load_tech_index, size_outlier
+    from src.services.size_norms import load_tech_index
     _tech_idx = await asyncio.to_thread(load_tech_index)
     # Owner listening depth (music): ONE grouped query → per-artist plays by
     # folded name and by mbid. The score needs it for every candidate — the
@@ -2067,150 +2209,9 @@ async def generate_deletion_proposals(
             _record_deletion_run(category, stopped=_why, degraded=taste_degraded)
             return []
         _plays_by_name, _plays_by_mbid, _variants_fn = _maps
-    _play_protected: list = []
-    _taste_src_counts = {"embedding": 0, "genre": 0, "none": 0}
-    for p in prelim:
-        # Taste source (eval 1.7): items without an embedding are missing
-        # NOT at random (enrichment failures, keying epochs, obscure titles)
-        # — a silent neutral 0.5 pinned them all mid-range. Genre affinity
-        # is a real, if coarser, taste signal; only items with neither get
-        # the neutral value, now with a visible reason code.
-        if p["cosine"] is not None:
-            mismatch = _cosine_to_mismatch(p["cosine"], _lo, _hi)
-            taste_src = "embedding"
-        else:
-            _genres = [g.strip().lower()
-                       for g in (p["item"].get("genres") or "").split(",")
-                       if g.strip()]
-            _overlap = sum(ts_genres.get(g, 0) for g in _genres)
-            if ts_genres and _genres:
-                # damped to [0.3, 0.6] — coarse metadata must not produce
-                # extreme verdicts either way (the old 0.85 ceiling scored a
-                # title outside the top-20 genres at 68 points)
-                mismatch = 0.6 - 0.3 * min(1.0, _overlap)
-                taste_src = "genre"
-            else:
-                # no evidence: held under the shortlist bar (NO_TASTE_MISMATCH)
-                mismatch = NO_TASTE_MISMATCH
-                taste_src = "none"
-        _taste_src_counts[taste_src] += 1
-        # Vector mismatch is the dominant signal (0-80). Size is logarithmic so
-        # huge files don't dominate; rating swing is protective above 5/10 and
-        # penalising below. USER rating swing (music only) weights the user's own
-        # star rating heaviest. Same coefficients as before — only the mismatch
-        # input is now a real, calibrated cosine instead of a flat constant.
-        # Size penalty — OUTLIER-based, not blanket. A 4K film or a many-specials
-        # series that is normal-per-minute for its class gets ~0; only genuine
-        # bitrate-bloat is penalised (capped at 25 so it never dominates the taste
-        # mismatch). Falls back to the old log1p blanket when no tech profile
-        # exists (tech sync not run / item not in Plex), so nothing regresses.
-        _it = p["item"]
-        _tp = (_tech_idx.get(("tmdb", _it.get("tmdb_id")))
-               or _tech_idx.get(("tvdb", _it.get("tvdb_id"))))
-        # The first call loads the norms table (main DB), the rest hit its cache.
-        _so = await run_read(size_outlier, _tp["media_type"], _tp["resolution"], _tp["codec"],
-                             _tp["mb_per_min"],
-                             is_remux=_tp.get("is_remux", False)) if _tp else None
-        if _so:
-            size_pts = (min(SIZE_PTS_CAP, (_so["ratio"] - 1.0) * 12.0)
-                        if _so["verdict"] == "bloated" else 0.0)
-        else:
-            size_pts = min(SIZE_PTS_CAP, math.log1p(p["size_gb"]) * 5)
-        rating_swing = (p["rating"] - 5.0) * 4
-        user_rating_swing = (
-            (p["user_rating"] - 5.0) * 6 if p["user_rating"] is not None else 0.0
-        )
-        # Explicit owner feedback (taste blob): recorded dislike pushes the
-        # candidate toward a pitch, recorded praise pulls it away. Soft on
-        # purpose — well below the mismatch signal and the consider cap.
-        _tl = (p["item"].get("title") or "").lower()
-        _sent, _fb_weight = feedback_sentiment_lc.get(_tl) or (None, 1.0)
-        # Latest statement wins: an explicit positive verdict overrides an
-        # older entry on the dislike list (the OR used to make dislikes a
-        # ratchet no later praise could undo). The bare dislike-list check
-        # only fires for titles WITHOUT any recorded feedback statement.
-        if _sent == "negative":
-            feedback_swing = 15.0 * min(_fb_weight, 2.0)
-        elif _sent == "positive":
-            feedback_swing = -15.0 * min(_fb_weight, 2.0)
-        elif _tl in disliked_lc:
-            feedback_swing = 15.0
-        else:
-            feedback_swing = 0.0
-        # Drop-centroid penalty (eval 2.3): similarity to the user's
-        # ABANDONED items pushes toward deletion — the scoring-side form
-        # of repulsion the in-centroid subtraction never delivered.
-        # Stretched by the drop centroid's own global anchors; capped at
-        # 20 points, deliberately soft under the 80-point mismatch.
-        drop_penalty = 0.0
-        if p.get("drop_cos") is not None and drop_anchors:
-            d_lo, d_hi = drop_anchors
-            drop_penalty = 20.0 * max(0.0, min(1.0, (p["drop_cos"] - d_lo)
-                                               / (d_hi - d_lo)))
-        # Listening-depth protection (music): counts what the judge's evidence
-        # line always showed but the score ignored.
-        play_prot = 0.0
-        if category == "music":
-            _pl = _plays_by_mbid.get(_it.get("musicbrainz_id") or "", 0)
-            if not _pl and _variants_fn and _plays_by_name:
-                for _v in _variants_fn(_it.get("title") or ""):
-                    _pl = max(_pl, _plays_by_name.get(_v, 0))
-            play_prot = _play_protection(_pl)
-            if play_prot >= 10.0:
-                _play_protected.append((_it.get("title"), _pl, round(play_prot, 1)))
-        # Household taste: only against the owner's EMBEDDING mismatch (the
-        # members' fit is an embedding measure too).
-        hh_pts, hh_name = 0.0, None
-        if taste_src == "embedding" and p.get("hh_fits"):
-            _n, _fit, _w = max(p["hh_fits"], key=lambda f: f[1] * f[2])
-            hh_pts, hh_name = mismatch * 80 * _w * _fit, _n
-            _sn, _sfit, _ = max(p["hh_fits"], key=lambda f: f[1])
-            if _sfit >= HOUSEHOLD_TASTE_STRONG_FIT:
-                p["item"]["_household_taste"] = {"name": _sn, "fit": round(_sfit, 2)}
-        del_score = mismatch * 80 + size_pts - rating_swing - user_rating_swing + feedback_swing + drop_penalty - play_prot - hh_pts
-        _owner_low = owner_low_rated(category, p["item"].get("title"), user_rating_by_artist)
-        if del_score > SHORTLIST_SCORE or _owner_low:
-            scored_candidates.append({
-                "item": p["item"],
-                "score": del_score,
-                # The owner's one-star rating: shortlisted whatever the
-                # score, judged first (OWNER_LOW_RATING).
-                "owner_low": _owner_low,
-                # The same terms, kept apart for the card's "Why?" (the
-                # keep-rules term is added below, once it is known).
-                "score_terms": dict(
-                    mismatch=mismatch, taste_src=taste_src, size_pts=size_pts,
-                    size_gb=round(p["size_gb"], 1),
-                    size_ratio=(_so["ratio"] if _so and _so["verdict"] == "bloated" else None),
-                    rating=p["rating"], rating_swing=rating_swing,
-                    user_rating=p["user_rating"], user_rating_swing=user_rating_swing,
-                    feedback_swing=feedback_swing, drop_penalty=drop_penalty,
-                    play_prot=play_prot,
-                    plays=(_pl if category == "music" else 0),
-                    household_taste_pts=hh_pts, household_name=hh_name,
-                ),
-                "mismatch": mismatch,
-                "taste_source": taste_src,   # embedding / genre / none
-                "rating_breakdown": p["rating_breakdown"],
-                "rating": p["rating"],
-                "arr_rating": p["arr_rating"],
-                "cached_rating": p["cached_rating"],
-                "user_rating": p["user_rating"],   # Plex stars (music) for the pitch
-            })
-
-    if _taste_src_counts["genre"] or _taste_src_counts["none"]:
-        logger.info(
-            "[deletions] %s taste sources: %d embedding, %d genre-fallback, "
-            "%d without any taste signal (neutral 0.5)",
-            category, _taste_src_counts["embedding"],
-            _taste_src_counts["genre"], _taste_src_counts["none"],
-        )
-    if _play_protected:
-        logger.info(
-            "[deletions] listening-depth protection on %d artist(s): %s",
-            len(_play_protected),
-            ", ".join(f"{t} ({n} plays, -{pts})" for t, n, pts in _play_protected[:8]),
-        )
+    scored_candidates = await _score_candidates(
+        _ctx, category, prelim, _lo, _hi, _tech_idx, drop_anchors,
+        _plays_by_name, _plays_by_mbid, _variants_fn)
 
     scored_candidates.sort(key=_judge_order, reverse=True)
     # The yardstick for "N months in the library": the judge reads one
