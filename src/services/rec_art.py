@@ -4,13 +4,17 @@ Curatarr - Recommendation art
 Poster, synopsis and artist picture for a recommendation or deletion card:
 TMDB for films, shows and anime (by id, by tvdb id through /find, or by title
 and year), Deezer for music artists (by MusicBrainz id, or by name). Answers
-are kept in memory for 14 days; an outage or a throttled call is not kept, so
-the next view asks again.
+are kept for 14 days, in memory and in the enrichment cache so a restart
+starts with them. Only the links are kept; the pictures themselves pass
+through the image proxy (Deezer's are never written to disk). An outage or
+a throttled call is not kept, so the next view asks again.
 """
 
+import asyncio
 import logging
 import re
 import time
+from datetime import datetime
 from typing import Optional
 
 import httpx
@@ -24,9 +28,60 @@ logger = logging.getLogger(__name__)
 # ── TMDB / DEEZER POSTER CACHE ────────────────────────────────────────────────
 # Poster paths and synopses are stable for months; cache them for 14 days so
 # repeated card refreshes don't re-hit TMDB or Deezer. One entry per title
-# seen, a few hundred bytes each; a restart empties it.
-_TMDB_CACHE: dict[str, tuple] = {}  # {f"{title}:{category}": (poster_url, synopsis)}
+# seen, a few hundred bytes each. Each new answer (a link and a plot, never
+# a picture) is also written to the enrichment cache under ``art:`` (TMDB
+# allows six months), and load_persisted() brings the live ones back at
+# startup: after a restart every poster otherwise queued behind the
+# enrichment's TMDB calls again.
+_TMDB_CACHE: dict[str, tuple] = {}  # {cache key: (poster_url, synopsis, monotonic time)}
 _TMDB_CACHE_TTL = 14 * 86_400       # 14 days
+_ART_PREFIX = "art:"
+
+
+def _persist(cache_key: str, poster, synopsis) -> None:
+    from src.cache.metadata_cache import MetadataCache
+    mc = MetadataCache()
+    try:
+        mc.set_cache(_ART_PREFIX + cache_key, {"poster": poster, "synopsis": synopsis},
+                     days=_TMDB_CACHE_TTL // 86_400)
+    finally:
+        mc.close()
+
+
+async def _keep(cache_key: str, poster, synopsis) -> None:
+    """Remember an answer in memory and on disk. A failed disk write only
+    costs the next restart a lookup."""
+    _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
+    try:
+        await asyncio.to_thread(_persist, cache_key, poster, synopsis)
+    except Exception as e:  # noqa: BLE001 - the memory copy serves until the restart
+        logger.debug("[recs] poster not kept on disk: %s", e)
+
+
+def load_persisted() -> int:
+    """Fill the memory cache from the enrichment cache, each entry with its
+    real age. Blocking; at startup. Returns how many came back."""
+    from src.cache.metadata_cache import MetadataCache
+    mc = MetadataCache()
+    try:
+        keys = mc.live_key_set(_ART_PREFIX)
+        rows = mc.get_cache_many(keys)
+    finally:
+        mc.close()
+    now_mono, now = time.monotonic(), datetime.now()
+    n = 0
+    for k, row in rows.items():
+        resp = row.get("response") or {}
+        try:
+            age = (now - datetime.fromisoformat(str(row.get("created_at")))).total_seconds()
+        except (TypeError, ValueError):
+            continue
+        key = k[len(_ART_PREFIX):]
+        if age < 0 or age >= _TMDB_CACHE_TTL or key in _TMDB_CACHE:
+            continue
+        _TMDB_CACHE[key] = (resp.get("poster"), resp.get("synopsis"), now_mono - age)
+        n += 1
+    return n
 
 
 # ── POSTER / SYNOPSIS FETCHING ───────────────────────────────────────────────
@@ -112,7 +167,7 @@ async def _fetch_tmdb(
             poster = await _fetch_deezer_artist(title, mbid=mbid)
         except _DeezerAway:
             return None, None      # no answer: not kept, the next view asks again
-        _TMDB_CACHE[cache_key] = (poster, None, time.monotonic())
+        await _keep(cache_key, poster, None)
         return poster, None
 
     tmdb_key = settings.tmdb_key
@@ -181,7 +236,7 @@ async def _fetch_tmdb(
                 if _wrong_work(_entry):
                     return None, None
                 poster, synopsis = _from_entry(_entry)
-                _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
+                await _keep(cache_key, poster, synopsis)
                 return poster, synopsis
 
             # No tmdb_id but a tvdb_id (Sonarr). Resolve it via
@@ -193,7 +248,7 @@ async def _fetch_tmdb(
                     tv_results = found.get("tv_results", [])
                     if tv_results:
                         poster, synopsis = _from_entry(tv_results[0])
-                        _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
+                        await _keep(cache_key, poster, synopsis)
                         return poster, synopsis
                 # /find whiffed — fall through to the title search.
 
@@ -207,7 +262,7 @@ async def _fetch_tmdb(
         if not results:
             return None, None
         poster, synopsis = _from_entry(results[0])
-        _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
+        await _keep(cache_key, poster, synopsis)
         return poster, synopsis
     except TMDBTransientError:
         return None, None              # throttled, down or key refused: not kept, asked again
