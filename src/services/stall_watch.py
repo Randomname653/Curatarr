@@ -30,7 +30,9 @@ STALL_S = 15.0
 DUMP_GAP_S = 600.0
 FRAMES = 10            # the innermost frames of each thread
 
-_state = {"last_dump": 0.0}
+# -inf, not 0: time.monotonic() counts from boot, so 0.0 would hold back the
+# first dump on a host that has been up for less than DUMP_GAP_S.
+_state = {"last_dump": float("-inf")}
 _OURS = (os.sep + "src" + os.sep, "/src/")
 
 
