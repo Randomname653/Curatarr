@@ -573,8 +573,9 @@ backup run in worker threads; the Pass-90c rebuild had lost the two
 
 ## 5. Enrichment
 
-The pipeline lives in `src/routers/enrichment.py` and
-`src/services/media_enricher.py`.
+The pipeline lives in `src/routers/enrichment.py` (the endpoints),
+`src/services/enrichment_pipeline.py` (one run: producer and consumer) and
+`src/services/media_enricher.py` (the fetch and polish per title).
 
 The most intricate subsystem. Read this section before touching either file.
 
@@ -630,9 +631,12 @@ unknown year refuse: `Not found: low_confidence`).
 across **per-category** `asyncio.Queue`s (no longer a single shared FIFO):
 
 - **Item collection**: watch_history rows (if source includes `watch_history`)
-  + ARR collect (if source includes `arr`). Dedup by lowercased title per
-  category. Then a pre-filter drops items already `enriched=True, error IS
-  NULL`. Then a priority sort moves never-enriched fresh items to the front.
+  + ARR collect (if source includes `arr`) + the media server's library for
+  a category no *arr lists. Dedup by `_run_dedupe_key`: an arr item by its
+  arr id, a film by its TMDB id else its name, series and artists by name
+  per category. Then a pre-filter drops items already `enriched=True, error
+  IS NULL` that still have a live profile whose source hash is unchanged.
+  Then a priority sort moves never-enriched fresh items to the front.
 - **ARR collect** (`_collect_arr_items`): `arr_client.listing_timeout()`, 240 s by default (Pass 99-fu7: the
   full `/api/v3/movie` + `/api/v1/artist` payloads are 15-30 MB and time
   out at the old 10 s under load). Failures use `_format_arr_error` so the
@@ -766,7 +770,7 @@ isn't fired. Closing that gap is a known follow-up.
 ### 5.3.1 The consumer-first finalizer ordering
 
 The streaming finalizer (`_finalize_streaming_merge`) is spawned by the
-CONSUMER (`_consume_entry` in enrichment.py) AFTER the consumer's
+CONSUMER (`_consume_entry` in enrichment_pipeline.py) AFTER the consumer's
 `_write_enrichment_db` call commits, NOT by the producer's
 `_process_one`. This ordering matters:
 
@@ -848,22 +852,25 @@ applies the same tier-mismatch check on read.
   merged). 90-day TTL. **Survives prompt changes.** Written by
   `_write_raw_cache()` after every fresh fetch.
 - `enriched:{cat}:{id_key}`: LLM-polished profile, tagged with
-  `profile["prompt_version"] = _PROMPT_VERSION`. No real time expiry: the
-  enricher writes it with 30 days, the run's status step re-writes it with
-  3650 days. It is invalidated by `_source_hash` or the prompt version, not
-  by the calendar. Not-found sentinels live as long as their retry wait.
+  `profile["prompt_version"] = _PROMPT_VERSION`, written by the enricher
+  with 30 days. The run's status step writes the same profile under
+  `enriched:{cat}:{plex_rating_key}` with 3650 days: that copy has no real
+  time expiry and is invalidated by `_source_hash` or the prompt version,
+  not by the calendar. Not-found sentinels live as long as their retry
+  wait ([cache table](#cache-namespaces-and-ttls-metadatacache)).
 
 **`_PROMPT_VERSION` (in media_enricher.py)**: bump this whenever the curator
 or summarizer system prompts change, OR the summarizer model changes, in a
 way that should invalidate cached profiles. Next run treats version-mismatched
 polished entries as "needs re-polish", falls through to the tier-2 raw cache
 (no API re-fetch), and re-runs only the LLM. A bump costs LLM-compute, not API
-quota. Currently `v9` (v1 to v2 was the gpt-oss:20b → granite4.1:8b
+quota. Currently `v10` (v1 to v2 was the gpt-oss:20b → granite4.1:8b
 summarizer swap, Pass 99-fu9).
 
-**A bump alone does NOT re-polish already-LLM-done items.** The `enrichment.py`
-Step-5 pre-filter skips rows with `EnrichmentStatus.enriched=True AND error IS
-NULL` *before* the producer ever consults the cache version. So a bump only
+**A bump alone does NOT re-polish already-LLM-done items.** The
+`enrichment_pipeline.py` Step-5 pre-filter skips rows with
+`EnrichmentStatus.enriched=True AND error IS NULL` and a live profile
+*before* the producer ever consults the cache version. So a bump only
 re-polishes what the producer actually sees (never-enriched + rule-based/failed
 rows). To re-polish the WHOLE library after a bump, run with `force=True` (the
 "🔄 Force Re-Enrich" button); it bypasses the pre-filter; the raw cache still
@@ -871,11 +878,10 @@ spares the API calls. **Two independent skip layers must BOTH yield**: cache
 `prompt_version` (producer side) + `EnrichmentStatus.enriched` (pre-filter side).
 
 `id_key` = `anilist_id or anidb_id or tmdb_id or tvdb_id or title[:40]`.
-**Gotcha (historical):** `_write_enrichment_db` also writes
-`enriched:{cat}:{plex_rating_key}`, a DIFFERENT key namespace that the read
-path doesn't consult. Those writes are effectively dead; the canonical
-read/write key is the id_key form. Don't rely on the plex_rating_key cache
-entries.
+**Two key forms:** `fetch_and_prepare_raw` reads the id_key form.
+`_write_enrichment_db` writes the plex_rating_key form, and that one is
+read too: the Step-5 pre-filter looks for a live profile under either form,
+and the taste engine and the Wrap-Up sound read the plex_rating_key form.
 
 ### 5.5 Transient errors + abort thresholds (Pass 99)
 
@@ -909,13 +915,13 @@ entries.
 
 ### 5.6 Per-service concurrency caps (Pass 99-fu3)
 
-Module-level in `media_enricher.py`, lazy-init via
-`_ensure_concurrency_primitives()`:
+Module-level and lazy-init, each in its client:
 
 - `_SEM_TMDB = 16` (in `tmdb_client.py`, lazy-init via `_tmdb_semaphore()`),
-  `_SEM_OMDB = 10` (raised from 4 in Pass 99-fu11 when
+  `_SEM_OMDB = 10` (in `omdb_client.py`; raised from 4 in Pass 99-fu11 when
   OMDb became primary for movie/show under a supporter key, 100 k req/day
-  ≫ free-tier 1 k), `_SEM_JIKAN = 2`.
+  ≫ free-tier 1 k), `_SEM_JIKAN = 2` (in `media_enricher.py`, via
+  `_ensure_concurrency_primitives()`).
 - `_LOCK_ANILIST` (Lock, in `anilist_client.py`, lazy-init via
   `_ensure_lock()`) serialises through the `_anilist_wait` throttle.
 - MusicBrainz already has its own `_MB_SEM = Semaphore(1)` in
