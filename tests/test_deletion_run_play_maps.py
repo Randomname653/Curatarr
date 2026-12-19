@@ -231,8 +231,8 @@ with conn.get_db_session() as db:
     plays("NAME ARTIST", 4)
     plays("name artist", 2, mbid="mbid-other")
     # dash spellings: the best one, not their sum
-    plays("Gamma–Ray", 2)
-    plays("Gamma-Ray", 3)
+    plays("Artist–C", 2)
+    plays("Artist-C", 3)
     # an id without plays falls back to the name
     plays("Fallback Artist", 6)
     # only real listens count
@@ -247,7 +247,7 @@ with conn.get_db_session() as db:
     plays("Heavy Artist", 60)
     db.commit()
 
-ARTISTS = [("Mbid Artist", "mbid-a"), ("Name Artist", None), ("Gamma–Ray", None),
+ARTISTS = [("Mbid Artist", "mbid-a"), ("Name Artist", None), ("Artist–C", None),
            ("Fallback Artist", "mbid-none"), ("Skipped Artist", None),
            ("Guest Artist", None), ("Heavy Artist", None), ("Quiet Artist", None)]
 
@@ -316,7 +316,7 @@ check("by MusicBrainz id: both spellings under the id are summed, the name's own
 check("by name: case does not matter, rows under any id are summed",
       depth("Name Artist") == 6, depth("Name Artist"))
 check("dash spellings: the best one counts, not their sum",
-      depth("Gamma–Ray") == 3, depth("Gamma–Ray"))
+      depth("Artist–C") == 3, depth("Artist–C"))
 check("an id with no plays falls back to the name",
       depth("Fallback Artist") == 6, depth("Fallback Artist"))
 check("only real listens: completed, or at least REAL_LISTEN_MS",

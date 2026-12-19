@@ -180,7 +180,7 @@ with conn.get_db_session() as db:
 
 _now = datetime.now(timezone.utc).replace(tzinfo=None)
 
-ARTISTS = ["Alpha Band", "Beyoncé Knowles", "Gamma–Ray", "Delta Choir", "Epsilon Trio",
+ARTISTS = ["Alpha Band", "Bébé Artist", "Gamma–Artist", "Delta Choir", "Epsilon Trio",
            "Zeta Duo", "Eta Ensemble", "Theta Quartet"]
 
 
@@ -251,9 +251,9 @@ check("...and no skip is logged", not log.has(logging.INFO, "followed in SoulSyn
 check("...the run is not stopped", not summary.get("stopped"), summary)
 
 # ── followed artists are skipped, on the normalised name ───────────────────
-FOLLOWS["names"] = ["ALPHA BAND", "beyonce knowles", "Gamma-Ray", "Somebody Else"]
+FOLLOWS["names"] = ["ALPHA BAND", "bebe artist", "Gamma-Artist", "Somebody Else"]
 props, summary, log = run()
-skipped = {"Alpha Band", "Beyoncé Knowles", "Gamma–Ray"}
+skipped = {"Alpha Band", "Bébé Artist", "Gamma–Artist"}
 check("followed artists are neither judged nor proposed (case, accents, dashes)",
       not skipped & set(judged_titles()) and not skipped & set(props),
       judged_titles())
@@ -262,7 +262,7 @@ check("...the others still are",
       and set(props) == set(ARTISTS) - skipped, judged_titles())
 check("...the skip is logged at INFO, names sorted",
       log.has(logging.INFO, "3/8 candidates skipped — followed in SoulSync: "
-                            "Alpha Band, Beyoncé Knowles, Gamma–Ray"))
+                            "Alpha Band, Bébé Artist, Gamma–Artist"))
 check("...without an ellipsis for five names or fewer",
       not log.has(logging.INFO, ", ..."))
 
