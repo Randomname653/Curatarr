@@ -523,10 +523,10 @@ async def wishlist_tracks(tracks: list, *, client: Optional[httpx.AsyncClient] =
            "error": None}
     tracks = [t for t in tracks if t]
     if not tracks:
-        out["error"] = "no Spotify tracks to send"
+        out.update(error_of("err.soulsync.no_tracks"))
         return out
     if client is None and not writes_allowed():
-        out.update(error="SoulSync writes are off here", skipped=True)
+        out.update(error_of("err.soulsync.writes_off"), skipped=True)
         return out
     own = client is None
     c = client or httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT)
@@ -546,11 +546,10 @@ async def wishlist_tracks(tracks: list, *, client: Optional[httpx.AsyncClient] =
             if r.status_code == 429 or r.status_code >= 500:
                 # SoulSync is busy or broken: not a rejected track (it was
                 # counted as one and never sent again)
-                out["error"] = f"SoulSync is busy (HTTP {r.status_code}); the rest waits for the next run"
+                out.update(error_of("err.soulsync.busy", code=r.status_code))
                 break
             if r.status_code in (401, 403):
-                out["error"] = (f"SoulSync refused the API key (HTTP {r.status_code}): "
-                                "adding to the wishlist needs an admin key")
+                out.update(error_of("err.soulsync.key_refused", code=r.status_code))
                 break
             out["sent"] += 1
             if r.status_code == 201:
@@ -564,7 +563,7 @@ async def wishlist_tracks(tracks: list, *, client: Optional[httpx.AsyncClient] =
                 logger.info("[soulsync] wishlist: %r rejected (HTTP %s)", t.get("name"), r.status_code)
     except httpx.HTTPError as e:
         logger.info("[soulsync] wishlist: no answer (%s)", e)
-        out["error"] = "SoulSync could not be reached"
+        out.update(error_of("err.svc.unreachable", service="SoulSync"))
     finally:
         if own:
             await c.aclose()
