@@ -226,7 +226,9 @@ def checkpoint_and_dispose() -> None:
 #     polarity for the title's fate ("Keeping it: no gore" became keep gore),
 #     and the prompt that fixes it only reaches statements read after it
 #     (a re-read).
-SCHEMA_VERSION = 6
+# 7 = one play stored twice at one second under one item (a retagged title,
+#     two account ids, the orphan repair's copy) is one play.
+SCHEMA_VERSION = 7
 
 
 # Indexes that need to exist on top of the new columns. ALTER TABLE
@@ -285,6 +287,63 @@ _NEW_INDEXES = [
     # Spotify re-imports dedup on the URI: the matcher rewrites plex_item_id.
     ("ix_wh_spotify_uri_viewed",     "watch_history", "spotify_uri, viewed_at"),
 ]
+
+
+def _v4_music_copies(conn) -> None:
+    # The first read of a music library stored every COPY of a
+    # song Plex marked at the play's second (the album, the
+    # remaster, a compilation): hundreds of rows in a large library,
+    # most of them parked as "marked" by the three-in-a-second
+    # rule. One per song and second stays - the one with genres,
+    # a play (not "marked") - the others go.
+    conn.exec_driver_sql(
+        "CREATE TEMP TABLE _copies AS SELECT id, "
+        "  ROW_NUMBER() OVER (g ORDER BY COALESCE(genres, '') = '', source IS NOT NULL, id) AS rn, "
+        "  COUNT(*) OVER g AS n, source "     # g unordered: the whole group, not a running count
+        "  FROM watch_history WHERE media_type = 'music' "
+        "  AND (source IS NULL OR source = 'marked') "
+        "  WINDOW g AS (PARTITION BY user_id, LOWER(COALESCE(series_title, '')), "
+        "    LOWER(title), viewed_at)")
+    conn.exec_driver_sql(
+        "UPDATE watch_history SET source = NULL WHERE id IN "
+        "(SELECT id FROM _copies WHERE rn = 1 AND n > 1 AND source = 'marked')")
+    conn.exec_driver_sql(
+        "DELETE FROM watch_history WHERE id IN (SELECT id FROM _copies WHERE rn > 1)")
+    conn.exec_driver_sql("DROP TABLE _copies")
+    # One play stored twice: the listing stamps a song at one end,
+    # the history at the other (minutes apart for a 4-minute track),
+    # and the 90-second rule took them for two. A second row of the
+    # same song inside the first one's length is that same play.
+    conn.exec_driver_sql(
+        "DELETE FROM watch_history WHERE id IN ("
+        "  WITH v AS (SELECT id, user_id, plex_item_id AS p,"
+        "    CAST(strftime('%s', viewed_at) AS INTEGER) AS s,"
+        "    COALESCE(duration_ms, 0) / 1000 AS d"
+        "    FROM watch_history WHERE media_type = 'music' AND source IS NULL)"
+        "  SELECT b.id FROM v a JOIN v b ON b.user_id = a.user_id AND b.p = a.p"
+        "    AND b.s > a.s AND b.s - a.s < MAX(90, a.d))")
+
+
+def _v7_same_second_copies(conn) -> int:
+    """One play stored twice at one second under one item: the row with the
+    most data stays. Not the Spotify import (two streams can map to one
+    track), not a pair whose lengths differ by more than 2 s."""
+    conn.exec_driver_sql(
+        "CREATE TEMP TABLE _same AS SELECT id, "
+        "  ROW_NUMBER() OVER (g ORDER BY duration_ms IS NULL, COALESCE(genres, '') = '', "
+        "    source IS NOT NULL, platform IS NULL, id) AS rn, "
+        "  MAX(duration_ms) OVER g - MIN(duration_ms) OVER g AS spread "
+        "  FROM watch_history WHERE COALESCE(source, '') != 'spotify' AND viewed_at IS NOT NULL "
+        "  AND (user_id, plex_item_id, viewed_at) IN ("
+        "    SELECT user_id, plex_item_id, viewed_at FROM watch_history "
+        "    WHERE COALESCE(source, '') != 'spotify' AND viewed_at IS NOT NULL "
+        "    GROUP BY 1, 2, 3 HAVING COUNT(*) > 1) "
+        "  WINDOW g AS (PARTITION BY user_id, plex_item_id, viewed_at)")
+    gone = conn.exec_driver_sql(
+        "DELETE FROM watch_history WHERE id IN "
+        "(SELECT id FROM _same WHERE rn > 1 AND COALESCE(spread, 0) <= 2000)").rowcount
+    conn.exec_driver_sql("DROP TABLE _same")
+    return gone or 0
 
 
 def _migrate_columns() -> None:
@@ -553,38 +612,10 @@ def _migrate_columns() -> None:
                     "  SELECT a.id FROM v a JOIN v b ON b.user_id = a.user_id AND b.t = a.t"
                     "    AND b.p != a.p AND b.s BETWEEN a.s - 60 AND a.s + 60)")
             if schema_was < 4 and "watch_history" in tables:
-                # The first read of a music library stored every COPY of a
-                # song Plex marked at the play's second (the album, the
-                # remaster, a compilation): hundreds of rows in a large library,
-                # most of them parked as "marked" by the three-in-a-second
-                # rule. One per song and second stays - the one with genres,
-                # a play (not "marked") - the others go.
-                conn.exec_driver_sql(
-                    "CREATE TEMP TABLE _copies AS SELECT id, "
-                    "  ROW_NUMBER() OVER (g ORDER BY COALESCE(genres, '') = '', source IS NOT NULL, id) AS rn, "
-                    "  COUNT(*) OVER g AS n, source "     # g unordered: the whole group, not a running count
-                    "  FROM watch_history WHERE media_type = 'music' "
-                    "  AND (source IS NULL OR source = 'marked') "
-                    "  WINDOW g AS (PARTITION BY user_id, LOWER(COALESCE(series_title, '')), "
-                    "    LOWER(title), viewed_at)")
-                conn.exec_driver_sql(
-                    "UPDATE watch_history SET source = NULL WHERE id IN "
-                    "(SELECT id FROM _copies WHERE rn = 1 AND n > 1 AND source = 'marked')")
-                conn.exec_driver_sql(
-                    "DELETE FROM watch_history WHERE id IN (SELECT id FROM _copies WHERE rn > 1)")
-                conn.exec_driver_sql("DROP TABLE _copies")
-                # One play stored twice: the listing stamps a song at one end,
-                # the history at the other (minutes apart for a 4-minute track),
-                # and the 90-second rule took them for two. A second row of the
-                # same song inside the first one's length is that same play.
-                conn.exec_driver_sql(
-                    "DELETE FROM watch_history WHERE id IN ("
-                    "  WITH v AS (SELECT id, user_id, plex_item_id AS p,"
-                    "    CAST(strftime('%s', viewed_at) AS INTEGER) AS s,"
-                    "    COALESCE(duration_ms, 0) / 1000 AS d"
-                    "    FROM watch_history WHERE media_type = 'music' AND source IS NULL)"
-                    "  SELECT b.id FROM v a JOIN v b ON b.user_id = a.user_id AND b.p = a.p"
-                    "    AND b.s > a.s AND b.s - a.s < MAX(90, a.d))")
+                _v4_music_copies(conn)
+            if schema_was < 7 and "watch_history" in tables:
+                _mig_log.info("[migrate] %d play(s) stored twice at one second removed",
+                              _v7_same_second_copies(conn))
             _es_cols = ({row[1] for row in conn.execute(text("PRAGMA table_info(enrichment_status)"))}
                         if "enrichment_status" in tables else set())
             if schema_was < 5 and {"media_category", "error", "attempt_count",
