@@ -389,11 +389,14 @@ def list_principles(
     shadow (captured, not yet affecting judgments), active (injected into the
     judge), rejected. The one place the owner curates the self-learning; a
     'contradiction' novelty is the flagged human touch-point."""
-    from src.database.models import CuratorPrinciple
+    from src.database.models import CuratorPrinciple as P
+    # The columns the page shows: each row also holds its embedding as JSON,
+    # by far the biggest column, which this view never reads.
     rows = (
-        db.query(CuratorPrinciple)
-        .filter(CuratorPrinciple.user_id == user.id)
-        .order_by(CuratorPrinciple.created_at.desc())
+        db.query(P.id, P.text, P.basis, P.category, P.status, P.novelty, P.related,
+                 P.times_reinforced, P.created_at)
+        .filter(P.user_id == user.id)
+        .order_by(P.created_at.desc())
         .all()
     )
     return {
