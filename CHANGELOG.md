@@ -227,6 +227,7 @@ Condensed release history, newest first.
 - Move the deletion run's per-candidate pass out of generate_deletion_proposals (#150).
 - Fixed: before a curator call, a slow Ollama no longer leaves other big models loaded next to it
   (#151).
+- **Fixed:** the README and .env.example say OpenSubtitles needs your own login, not a key (#152).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
