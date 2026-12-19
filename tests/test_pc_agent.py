@@ -15,6 +15,7 @@ from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
 import json
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -108,6 +109,15 @@ try:
     poll(asyncio.CancelledError())
     check("a poll cancelled by the app stopping is no missed poll and raises nothing",
           pc_host.available() and pc_host._state["misses"] == misses)
+    async def _hang(url, tok):
+        await asyncio.sleep(30)
+    poll(report)
+    misses = pc_host._state["misses"]
+    _t0 = time.monotonic()
+    asyncio.run(pc_host.poll_once(_hang))
+    check("a PC that never answers costs one poll's deadline, shorter than the tick, "
+          "and counts as a missed poll",
+          time.monotonic() - _t0 < pc_host.POLL_S and pc_host._state["misses"] == misses + 1)
     poll({**report, "shutting_down": True})
     check("a report that says shutting down: gone at once, draining",
           not pc_host.available() and pc_host.status()["draining"])
