@@ -263,6 +263,32 @@ async def refresh(task=None, *, transport=None, now: Optional[datetime] = None) 
 
 # ── read back ────────────────────────────────────────────────────────────────
 
+# {episode id: (episode dict, its series' episodes)} over every stored series.
+# The chat's starter chips ask per series, a dozen times a load; parsing every
+# series' JSON each time was most of their cost. Kept until a series is saved
+# (count, newest fetch or highest row id moves). Callers only read it.
+_EP_INDEX: dict = {"sig": None, "index": {}}
+
+
+def _episode_index(db) -> dict:
+    from sqlalchemy import func
+    from src.database.models import ShokoSeriesMeta as M
+    sig = tuple(db.query(func.count(M.id), func.max(M.fetched_at), func.max(M.id)).one())
+    if _EP_INDEX["sig"] == sig:
+        return _EP_INDEX["index"]
+    index: dict = {}
+    for (eps,) in db.query(M.episodes):
+        try:
+            episodes = json.loads(eps or "[]")
+        except (TypeError, ValueError):
+            continue
+        for e in episodes:
+            if isinstance(e, dict) and isinstance(e.get("id"), int):
+                index[e["id"]] = (e, episodes)
+    _EP_INDEX.update(sig=sig, index=index)
+    return index
+
+
 def non_regular_play_ids(user_id: int) -> set:
     """watch_history ids of ``user_id``'s plays that landed on no regular
     episode: a Special (where AniDB files recaps), Credits, a Trailer, a
@@ -270,20 +296,13 @@ def non_regular_play_ids(user_id: int) -> set:
     so only the Shoko episode a play was placed on can tell. A play counts
     only when every episode it covers is known and none is regular.
     Blocking."""
-    from src.database.models import ShokoSeriesMeta, ShokoWatchSync
+    from src.database.models import ShokoWatchSync
     with get_db_session() as db:
         plays = db.query(ShokoWatchSync.watch_history_id, ShokoWatchSync.shoko_episode_ids).filter(
             ShokoWatchSync.user_id == user_id, ShokoWatchSync.shoko_episode_ids.isnot(None)).all()
         if not plays:
             return set()
-        types: dict = {}
-        for (eps,) in db.query(ShokoSeriesMeta.episodes):
-            try:
-                for e in json.loads(eps or "[]"):
-                    if isinstance(e.get("id"), int):
-                        types[e["id"]] = e.get("type") or ""
-            except (TypeError, ValueError):
-                continue
+        types = {i: (e.get("type") or "") for i, (e, _eps) in _episode_index(db).items()}
     out = set()
     for wid, ids in plays:
         eps = [int(x) for x in str(ids).split(",") if x.strip().isdigit()]
@@ -335,24 +354,18 @@ def _last_regular(user_id: int, series_title: str) -> Optional[tuple]:
     play of ``series_title`` that the watched sync placed on a REGULAR
     Shoko episode: a recap special watched after it is no place in the
     season (Shoko phase 2, recaps). None when nothing is known. Blocking."""
-    from src.database.models import ShokoSeriesMeta, ShokoWatchSync, WatchHistoryEntry as W
+    from src.database.models import ShokoWatchSync, WatchHistoryEntry as W
     with get_db_session() as db:
         plays = (db.query(W.completed, ShokoWatchSync.shoko_episode_ids)
                  .join(ShokoWatchSync, ShokoWatchSync.watch_history_id == W.id)
-                 .filter(W.user_id == user_id, W.series_title == series_title,
+                 # media_type lets the (user, type, series) index seek; Shoko is never music
+                 .filter(W.user_id == user_id, W.media_type.in_(("movie", "show", "anime")),
+                         W.series_title == series_title,
                          ShokoWatchSync.shoko_episode_ids.isnot(None))
                  .order_by(W.viewed_at.desc()).limit(20).all())
         if not plays:
             return None
-        series_of: dict = {}
-        for (eps,) in db.query(ShokoSeriesMeta.episodes):
-            try:
-                episodes = json.loads(eps or "[]")
-            except (TypeError, ValueError):
-                continue
-            for e in episodes:
-                if isinstance(e.get("id"), int):
-                    series_of[e["id"]] = (e, episodes)
+        series_of = _episode_index(db)
     for completed, ids in plays:
         for ep_id in reversed([int(x) for x in str(ids).split(",") if x.strip().isdigit()]):
             hit = series_of.get(ep_id)
