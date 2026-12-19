@@ -58,6 +58,7 @@ def fake_sonarr(series, roots, qps, down=False):
         kw.pop("transport", None)
         return _RealClient(*a, transport=httpx.MockTransport(handler), **kw)
     httpx.AsyncClient = factory
+    ls.forget_layout()   # each fake Sonarr is a new one
     try:
         with patched(settings, SONARR_URL="http://sonarr.lan", SONARR_API_KEY="k"):
             yield
