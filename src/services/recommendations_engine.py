@@ -1673,6 +1673,176 @@ async def _soulsync_follows(category: str, candidate_titles: set) -> set[str] | 
     return followed
 
 
+async def _prelim_candidates(ctx: dict, category: str, arr_items: list, followed: set[str],
+                             user_cmps: list, drop_cmp, cmp_vec: Callable,
+                             step: Callable) -> list[dict]:
+    """Every library item the run may propose, in library order, with what
+    the score reads: rating, taste and drop-centroid cosines, household fits.
+    ``ctx`` is the input loader's result; ``cmp_vec`` maps an embedding into
+    the run's comparison space, ``step`` reports scoring progress."""
+    from src.services.soulsync_client import norm_name as _ss_norm
+    protected = ctx["protected"]
+    judge_protected = ctx.get("judge_protected") or set()
+    rejected_recent = ctx["rejected_recent"]
+    curator_positioned = ctx["curator_positioned"]
+    recent_watched = ctx["recent_watched"]
+    user_rating_by_artist = ctx["user_rating_by_artist"]
+    household_tastes = ctx.get("household_tastes") or []
+    prelim: list[dict] = []
+    hard_protect_skipped: list[str] = []   # for the post-loop log line
+    cosine_failures: list[str] = []        # one WARNING per run, after the loop
+
+    # Embeddings and cached ratings in bulk, off the event loop: one Chroma
+    # get per 1000 ids and one batched cache query, not a round trip per item.
+    # Deliberately unfiltered: a copy of the skip filters below would drift,
+    # silently costing items their embedding; fetching skipped ones is cheap.
+    from src.vector_store.chromadb_wrapper import run_chroma
+    _prefetched_embeddings, _ratings_by_key = await asyncio.gather(
+        run_chroma(_chroma_get_by_ids, [
+            str(it.get("plex_rating_key") or it.get("tmdb_id") or it.get("title"))
+            for it in arr_items
+        ]),
+        asyncio.to_thread(_bulk_cached_ratings, arr_items, category),
+    )
+
+    for _idx, item in enumerate(arr_items):
+        # Pure CPU from here (filters, one NumPy dot per item) — yield now and
+        # then so a library of thousands never holds the loop in one stretch.
+        # No transaction is open across this await.
+        if _idx % 250 == 0:
+            step(_idx, len(arr_items), "score")
+            if _idx:
+                await asyncio.sleep(0)
+        title = item.get("title")
+        tmdb_id = str(item.get("tmdb_id")) if item.get("tmdb_id") is not None else ""
+        owner_low = owner_low_rated(category, title, user_rating_by_artist)
+
+        _hits = {x for x in (title, tmdb_id) if x and x in protected}
+        # A judge protection gives way to the owner's own one-star rating; a
+        # manual one never does.
+        if _hits and not (owner_low and _hits <= judge_protected):
+            continue
+
+        if followed and _ss_norm(title) in followed:
+            continue
+
+        # Nothing on disk (a monitored Lidarr artist without files): deleting
+        # frees no space, so it is no proposal and no judge call.
+        if not (item.get("size_mb") or 0):
+            continue
+
+        # Keep-cooldown: the user said "Keep" recently.
+        if title in rejected_recent or tmdb_id in rejected_recent:
+            continue
+
+        # A title the curator discussed in chat: a pitch would contradict it.
+        if title and title in curator_positioned:
+            continue
+
+        # Consumed in the last 90 days: the strongest sign a title matters,
+        # which the score cannot see. The owner's one-star rating is the
+        # stronger statement (hearing an artist is how it gets rated).
+        if title and title in recent_watched and not owner_low:
+            continue
+
+        # Kids/family content: judged against the owner's own taste it only
+        # yields category errors; deleting it stays a manual decision.
+        item_genres = item.get("genres", "")
+        if isinstance(item_genres, list):
+            item_genres = ", ".join(item_genres)
+        gl = (item_genres or "").lower()
+        if "children" in gl or "family" in gl or "kids" in gl:
+            continue
+
+        # Music: the owner's highest rating of the artist; 4 stars or more
+        # (Plex 8.0) excludes it, a lower one is a score term.
+        user_rating = None
+        if category == "music" and title:
+            user_rating = user_rating_by_artist.get(title.lower())
+            if user_rating is not None and user_rating >= HARD_PROTECT_THRESHOLD:
+                hard_protect_skipped.append(title)
+                continue
+
+        # Rating: every *arr source, else the enrichment cache, else neutral.
+        arr_rating, rating_breakdown = _aggregate_arr_rating(item)
+        _, cached_rating, _ = (_ratings_by_key.get(_rating_cache_key(item, category))
+                               or (None, None, []))
+
+        if arr_rating > 0:
+            effective_rating = arr_rating
+        elif cached_rating and cached_rating > 0:
+            # a zero is "no rating", never a real 0/10
+            effective_rating = cached_rating
+            rating_breakdown = {"tmdb_cache": round(cached_rating, 2)}
+        else:
+            # Unrated (obscure titles, no votes yet): a neutral 5.5, so they
+            # are judged on taste fit, not punished for a missing score.
+            effective_rating = 5.5
+            rating_breakdown = {}
+
+        size_gb = (item.get("size_mb", 0) or 0) / 1024
+
+        # Taste cosine of the item's embedding (keyed "{service}:{arr_id}",
+        # carried as plex_rating_key) against the owner's taste. Stored
+        # embeddings are raw, so both sides are normalised (cmp_vec) first;
+        # the caller maps the cosine to a mismatch, calibrated on the batch.
+        doc_id = str(item.get("plex_rating_key") or item.get("tmdb_id") or title)
+        item_vector_res = _prefetched_embeddings.get(doc_id)
+        item_vec = item_vector_res.get("embedding") if item_vector_res else None
+        cosine = None
+        drop_cos = None
+        if item_vec is not None and user_cmps:
+            try:
+                iv_c = cmp_vec(item_vec)
+                if iv_c is not None:
+                    # MAX over centroids: one strong interest match counts,
+                    # a blend of unrelated interests doesn't dilute it.
+                    cosine = max(float(np.dot(u, iv_c)) for u in user_cmps)
+                    if drop_cmp is not None:
+                        drop_cos = float(np.dot(drop_cmp, iv_c))
+            except Exception as e:
+                # counted, reported once after the loop: per-item warnings
+                # would flood the log on one bad shape across the library
+                cosine_failures.append(f"{title!r}: {e!r}")
+                cosine = None
+        # A non-finite cosine is no taste evidence: it falls to the genre /
+        # no-taste branch below instead of mapping to maximum mismatch.
+        if cosine is not None and not math.isfinite(cosine):
+            cosine = None
+        if drop_cos is not None and not math.isfinite(drop_cos):
+            drop_cos = None
+
+        hh_fits = _household_fits(item_vec, household_tastes) if (
+            item_vec is not None and household_tastes) else []
+        prelim.append({
+            "item": item,
+            "cosine": cosine,
+            "drop_cos": drop_cos,
+            "hh_fits": hh_fits,
+            "size_gb": size_gb,
+            "rating": effective_rating,
+            "rating_breakdown": rating_breakdown,
+            "arr_rating": arr_rating,
+            "cached_rating": cached_rating,
+            "user_rating": user_rating,
+        })
+
+    if cosine_failures:
+        logger.warning("[deletions] %s: taste cosine failed for %d candidate(s) — "
+                       "scored without taste fit (first: %s)",
+                       category, len(cosine_failures), cosine_failures[0])
+
+    # Answers "why is <artist> not in the list?" without a database dig.
+    if hard_protect_skipped:
+        preview = ", ".join(sorted(hard_protect_skipped)[:5])
+        more = f", +{len(hard_protect_skipped) - 5} more" if len(hard_protect_skipped) > 5 else ""
+        logger.info(
+            "[deletions] hard-protected by ≥ 4-star user rating: %d artist(s) — %s%s",
+            len(hard_protect_skipped), preview, more,
+        )
+    return prelim
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -1739,12 +1909,7 @@ async def generate_deletion_proposals(
     drop_anchors = _ctx["drop_anchors"]
     taste_clusters = _ctx["taste_clusters"]
     ts_genres = _ctx["ts_genres"]
-    protected = _ctx["protected"]
-    judge_protected = _ctx.get("judge_protected") or set()
-    rejected_recent = _ctx["rejected_recent"]
     candidate_titles = _ctx["candidate_titles"]
-    curator_positioned = _ctx["curator_positioned"]
-    recent_watched = _ctx["recent_watched"]
     user_rating_by_artist = _ctx["user_rating_by_artist"]
     household_tastes = _ctx.get("household_tastes") or []
     if household_tastes:
@@ -1753,7 +1918,6 @@ async def generate_deletion_proposals(
     taste_degraded = (spec("task.del.degraded", what=joined(_ctx["taste_unreadable"]))
                       if _ctx["taste_unreadable"] else "")
 
-    from src.services.soulsync_client import norm_name as _ss_norm
     _follows = await _soulsync_follows(category, candidate_titles)
     if _follows is None:
         _why = spec("task.del.why.watchlist")
@@ -1765,9 +1929,6 @@ async def generate_deletion_proposals(
 
     _msg(spec("task.del.scoring", cat=cat_label(category), n=num(len(arr_items))))
     scored_candidates = []
-    prelim: list[dict] = []                # all candidates, pre-calibration
-    hard_protect_skipped: list[str] = []   # for the post-loop log line
-    cosine_failures: list[str] = []        # one WARNING per run, after the loop
     # Centered comparison space (eval 2.4): text embeddings share a common
     # cone; subtracting the corpus mean widens the discriminative range and
     # makes drop repulsion real. A blob carrying corpus_mean guarantees its
@@ -1822,195 +1983,8 @@ async def generate_deletion_proposals(
         _record_deletion_run(category, stopped=_why)
         return []
 
-    # Bulk-prefetch item embeddings: one Chroma get per 1000 ids instead of
-    # one round-trip per item (N+1 — thousands of sequential calls per run;
-    # spotted by Jules PR #14). Deliberately UNFILTERED: mirroring the
-    # skip-filters below just to shave the fetch list is a desync trap — a
-    # filter later edited in only one copy silently costs items their
-    # embedding (neutral 0.5 mismatch, invisible); over-fetching skipped
-    # items in bulk is effectively free.
-    # Both reads run off the event loop: the embeddings on the Chroma thread,
-    # the cached ratings as ONE batched cache query (it was a fresh SQLite
-    # connection, four PRAGMAs and the schema DDL per candidate, on the loop).
-    from src.vector_store.chromadb_wrapper import run_chroma
-    _prefetched_embeddings, _ratings_by_key = await asyncio.gather(
-        run_chroma(_chroma_get_by_ids, [
-            str(it.get("plex_rating_key") or it.get("tmdb_id") or it.get("title"))
-            for it in arr_items
-        ]),
-        asyncio.to_thread(_bulk_cached_ratings, arr_items, category),
-    )
-
-    for _idx, item in enumerate(arr_items):
-        # Pure CPU from here (filters, one NumPy dot per item) — yield now and
-        # then so a library of thousands never holds the loop in one stretch.
-        # No transaction is open across this await.
-        if _idx % 250 == 0:
-            _step(_idx, len(arr_items), "score")
-            if _idx:
-                await asyncio.sleep(0)
-        title = item.get("title")
-        tmdb_id = str(item.get("tmdb_id")) if item.get("tmdb_id") is not None else ""
-        owner_low = owner_low_rated(category, title, user_rating_by_artist)
-
-        _hits = {x for x in (title, tmdb_id) if x and x in protected}
-        # A judge protection gives way to the owner's own one-star rating; a
-        # manual one never does.
-        if _hits and not (owner_low and _hits <= judge_protected):
-            continue
-
-        if followed and _ss_norm(title) in followed:
-            continue
-
-        # Zero-byte guard: music proposals can be
-        # Lidarr MONITORING GHOSTS — artists with no files on
-        # disk. A deletion pitch that frees 0 bytes is the wrong action
-        # entirely (that's an unmonitor decision, not curation); it also
-        # burns a judge call and a proposal slot on nothing.
-        if not (item.get("size_mb") or 0):
-            continue
-
-        # Keep-cooldown (see 2b): the user said "Keep" recently — honor it.
-        if title in rejected_recent or tmdb_id in rejected_recent:
-            continue
-
-        # Pass 37: skip auto-pitches for titles the curator has discussed
-        # in chat — avoids the "your last message praised this, this
-        # message proposes deleting it" self-contradiction trap.
-        if title and title in curator_positioned:
-            continue
-
-        # Pass 38: skip auto-pitches for titles the user has actively
-        # consumed in the last 90 days — recent engagement is the
-        # strongest "this matters to me" signal, and the cold-metadata
-        # mismatch score has no way to see it.
-        # The owner's one-star rating is the stronger statement: hearing an
-        # artist is how its tracks get rated (OWNER_LOW_RATING).
-        if title and title in recent_watched and not owner_low:
-            continue
-
-        # Pass 39: skip kids/family/children content. Items like Tom and
-        # Jerry get evaluated against the user's prestige-TV / anime
-        # taste profile and produce absurd pitches ("lacks narrative
-        # propulsion / thematic depth"). The format is supposed to be
-        # repetitive slapstick — judging it on those axes is a category
-        # error. If the user wants to delete kids content, they'll do
-        # it manually; the auto-pitch shouldn't waste pixels on it.
-        item_genres = item.get("genres", "")
-        if isinstance(item_genres, list):
-            item_genres = ", ".join(item_genres)
-        gl = (item_genres or "").lower()
-        if "children" in gl or "family" in gl or "kids" in gl:
-            continue
-
-        # Pass 82c: Plex-user-rating gate (music only). Look up the max
-        # rating across ANY track/album/artist row tied to this artist
-        # name; ≥ 4 stars (Plex 8.0) hard-excludes the candidate. The
-        # soft-bias for 0 < rating < 8 is applied further down in the
-        # score formula.
-        user_rating = None
-        if category == "music" and title:
-            user_rating = user_rating_by_artist.get(title.lower())
-            if user_rating is not None and user_rating >= HARD_PROTECT_THRESHOLD:
-                hard_protect_skipped.append(title)
-                continue
-
-        # ── Rating: aggregate ALL ARR sources (TMDB + IMDb + RT + Metacritic),
-        #          then fall back to enrichment cache (TMDB), then neutral. ──
-        arr_rating, rating_breakdown = _aggregate_arr_rating(item)
-
-        # Check enrichment cache at scoring time so well-rated items are never
-        # unfairly proposed just because their ARR metadata field is empty/zero.
-        _, cached_rating, _ = (_ratings_by_key.get(_rating_cache_key(item, category))
-                               or (None, None, []))
-
-        if arr_rating > 0:
-            # ARR has multi-source data — that's our richest signal.
-            effective_rating = arr_rating
-        elif cached_rating and cached_rating > 0:
-            # Pass 54: explicit > 0 guard. ``_rating_from_cached`` already
-            # returns None for a zero/absent rating, but keeping the check
-            # here too means a future refactor of that helper can't
-            # silently let a 0 back in as a real score.
-            effective_rating = cached_rating
-            rating_breakdown = {"tmdb_cache": round(cached_rating, 2)}
-        else:
-            # No rating data — use neutral to avoid punishing unknown-quality items.
-            # 5.5 ≈ "slightly below average" on 0-10; enough protection to avoid
-            # false-positive proposals while still allowing genuine trash through.
-            # This is the branch obscure small titles (no TMDB votes, AniList
-            # averageScore still null) land in after Pass 54 — they get judged
-            # on taste-fit alone, not punished for a phantom 0/10.
-            effective_rating = 5.5
-            rating_breakdown = {}
-
-        size_gb = (item.get("size_mb", 0) or 0) / 1024
-
-        # ── Semantic taste-mismatch: proper cosine (user taste vector vs the
-        # item's ChromaDB embedding). The lookup id is the enrichment-pipeline
-        # key "{service}:{arr_id}", carried on the candidate as plex_rating_key
-        # (Pass 64). Both vectors MUST be normalised: the stored embeddings are
-        # raw (norm ~13), so a bare np.dot against the unit taste vector landed
-        # at ≈ 8-14 — far outside [-1, 1] — which the old ``1 - dist`` clamp
-        # pinned to 0, silently killing the dominant deletion signal. The cosine
-        # is mapped to a 0-1 mismatch AFTER the loop, calibrated against this
-        # batch's own (anisotropic, narrow) cosine distribution.
-        doc_id = str(item.get("plex_rating_key") or item.get("tmdb_id") or title)
-        item_vector_res = _prefetched_embeddings.get(doc_id)
-        item_vec = item_vector_res.get("embedding") if item_vector_res else None
-        cosine = None
-        drop_cos = None
-        if item_vec is not None and user_cmps:
-            try:
-                iv_c = _cmp_vec(item_vec)
-                if iv_c is not None:
-                    # MAX over centroids: one strong interest match counts,
-                    # a blend of unrelated interests doesn't dilute it.
-                    cosine = max(float(np.dot(u, iv_c)) for u in user_cmps)
-                    if drop_cmp is not None:
-                        drop_cos = float(np.dot(drop_cmp, iv_c))
-            except Exception as e:
-                # counted, reported once after the loop: per-item warnings
-                # would flood the log on one bad shape across the library
-                cosine_failures.append(f"{title!r}: {e!r}")
-                cosine = None
-        # A non-finite cosine is no taste evidence: it falls to the genre /
-        # no-taste branch below instead of mapping to maximum mismatch.
-        if cosine is not None and not math.isfinite(cosine):
-            cosine = None
-        if drop_cos is not None and not math.isfinite(drop_cos):
-            drop_cos = None
-
-        hh_fits = _household_fits(item_vec, household_tastes) if (
-            item_vec is not None and household_tastes) else []
-        prelim.append({
-            "item": item,
-            "cosine": cosine,
-            "drop_cos": drop_cos,
-            "hh_fits": hh_fits,
-            "size_gb": size_gb,
-            "rating": effective_rating,
-            "rating_breakdown": rating_breakdown,
-            "arr_rating": arr_rating,
-            "cached_rating": cached_rating,
-            "user_rating": user_rating,
-        })
-
-    if cosine_failures:
-        logger.warning("[deletions] %s: taste cosine failed for %d candidate(s) — "
-                       "scored without taste fit (first: %s)",
-                       category, len(cosine_failures), cosine_failures[0])
-
-    # Pass 82c: audit trail — log which artists were hard-protected by the
-    # user's ≥ 4-star Plex rating. Helps explain "why isn't <artist> in the
-    # deletion list?" without forcing the user to dig through the DB.
-    if hard_protect_skipped:
-        preview = ", ".join(sorted(hard_protect_skipped)[:5])
-        more = f", +{len(hard_protect_skipped) - 5} more" if len(hard_protect_skipped) > 5 else ""
-        logger.info(
-            "[deletions] hard-protected by ≥ 4-star user rating: %d artist(s) — %s%s",
-            len(hard_protect_skipped), preview, more,
-        )
+    prelim = await _prelim_candidates(_ctx, category, arr_items, followed,
+                                      user_cmps, drop_cmp, _cmp_vec, _step)
 
     # ── Calibrate taste-mismatch against THIS batch's cosine distribution ────
     # Embedding cosines are anisotropic — they cluster in a narrow band, so a
@@ -2912,7 +2886,6 @@ async def generate_deletion_proposals(
 
             # Genres: prefer enrichment cache (richer tags) over ARR field.
             # Re-use cache values pre-computed in the scoring phase via cand dict.
-            cached_rating   = cand["cached_rating"]      # None if not enriched
             arr_rating_raw  = cand["arr_rating"]          # weighted-avg across all ARR sources
             rating_breakdown = cand["rating_breakdown"]   # per-source dict for the prompt
             rating_ctx, _, cached_genres = await asyncio.to_thread(
