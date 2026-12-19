@@ -5,6 +5,8 @@ Condensed release history, newest first.
 ---
 
 ## Unreleased
+
+## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
 - **Security:** four `orjson` advisories are documented as unreachable (only ChromaDB's HTTP client
   and server use it, Curatarr runs neither) and excepted in the dependency scan until a fix ships
@@ -155,6 +157,8 @@ Condensed release history, newest first.
   (#103).
 - **Security:** a plot or article cannot stand in for the household's watch record in a Reconsider
   scan (#104).
+- **Security:** a line break in a title or a genre cannot add lines to the evidence a Reconsider
+  scan decides on (#105).
 - The facet backfill's Activity progress is tested by running it instead of grepping its source
   (#106).
 - **Fixed:** a Reconsider scan keeps a title you gave positive feedback on instead of handing it
@@ -190,6 +194,8 @@ Condensed release history, newest first.
 - Fixed: the chat no longer pulls in app help when a page name is just an everyday word in the
   message (#126).
 - The custodian's CPU-lane roles are tested on the running code instead of grepped (#128).
+- Fixed: after a Reconsider, later turns of the discussion still know where the verdict came from
+  instead of making up a reason (#129).
 - **Security:** starting wrap-up stories has a per-member limit, like chat and recommendation
   refreshes (#127).
 - **Fixed:** one movie or series with missing genres or size no longer hides all of Radarr's or
