@@ -274,6 +274,8 @@ Condensed release history, newest first.
   titles already in the library (#181).
 - Fixed: plays stored twice at the same second no longer count twice; the orphan repair no longer
   adds such copies (#182).
+- Fixed: when the curator fails on the gaming PC, the fallback uses the PC's own base model, and it
+  no longer loads a second model after a timeout (#183).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
