@@ -252,6 +252,8 @@ Condensed release history, newest first.
 - Fixed: the Knowledge page and the chat's admin tile no longer wait for the enrichment counts on
   every refresh, and the principles list loads less (#169).
 - Move the deletion run's legacy pitch path out of generate_deletion_proposals (#171).
+- Fixed: card posters are kept across restarts (links only, 14 days), so the first pages after an
+  update no longer wait for them (#170).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
