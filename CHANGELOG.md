@@ -221,6 +221,7 @@ Condensed release history, newest first.
   is deleted 30 days after the switch (#146).
 - **Fixed:** a Netflix history file whose dates cannot be read is no longer deleted as "imported 0":
   it stays pending and the import says which file (#147).
+- ARCHITECTURE.md: boot steps and OpenSubtitles gating match the code (#148).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
