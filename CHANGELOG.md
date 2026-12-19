@@ -267,6 +267,8 @@ Condensed release history, newest first.
   (#177).
 - Move the deletion run's judge setup out of generate_deletion_proposals (#178).
 - **Fixed:** a bulk delete that skips an item says why in the UI's language (#179).
+- Fixed: a Plex sync with new plays rebuilds only the taste profiles whose plays changed, instead of
+  every member's whole profile with a new summary each hour (#180).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
