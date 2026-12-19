@@ -232,6 +232,7 @@ Condensed release history, newest first.
   (#153).
 - ARCHITECTURE.md: the enrichment cache table says which profile copy has the long TTL and who reads
   it (#154).
+- New: when the server's worker threads stall, the log says what they were doing (#155).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
