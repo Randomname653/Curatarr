@@ -719,11 +719,13 @@ def test_loaded_models_unknown_on_failure():
               and "/api/ps unreadable" in r.getMessage()) == 1)
 
     evicted = []
+    looks = []
 
-    async def _none(url=None):
+    async def _none(url=None, timeout=5):
+        looks.append(timeout)
         return None
 
-    async def _ev(name, timeout=8.0):
+    async def _ev(name, timeout=8.0, url=None):
         evicted.append(name)
         return True
     with _patched(lp, loaded_models=_none, _evict_model=_ev), \
@@ -736,6 +738,28 @@ def test_loaded_models_unknown_on_failure():
     check("unknown residency is a WARNING, not 'no other big model resident'",
           _warned(recs, "residency unknown")
           and not any("no other big model resident" in r.getMessage() for r in recs))
+    check("the gate looks a second time, with a longer wait, before giving up",
+          looks[:2] == [5, 15])
+
+    # A slow first answer, a readable second: the resident model goes.
+    answers = [None, [{"name": "summ:latest"}]]
+    evicted.clear()
+
+    async def _slow_then_ok(url=None, timeout=5):
+        return answers.pop(0)
+    with _patched(lp, loaded_models=_slow_then_ok, _evict_model=_ev), \
+            _patched(settings, CURATOR_MODEL="cur", SUMMARIZER_MODEL="summ",
+                     PITCHER_MODEL=""), _logs(lp.__name__):
+        asyncio.run(lp.evict_others("cur"))
+    check("...and a readable second look evicts what is resident", evicted == ["summ"])
+
+    # The warning names the host and how long it waited.
+    lp._ps_failing = False
+    with _patched(lp.httpx, AsyncClient=_Down), _logs(lp.__name__) as recs:
+        asyncio.run(lp.loaded_models("http://ollama.test:11434"))
+    lp._ps_failing = False
+    check("the /api/ps warning names the host and the wait",
+          _warned(recs, "on http://ollama.test:11434") and _warned(recs, " s)"))
 
 
 # ── 10. app_state: a write that did not land is reported ────────────────────

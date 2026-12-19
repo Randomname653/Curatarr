@@ -356,7 +356,7 @@ class Preempted(Exception):
 _ps_failing = False   # warn once per /api/ps outage, not every 0.3 s poll
 
 
-async def loaded_models(url: str | None = None) -> Optional[list[dict]]:
+async def loaded_models(url: str | None = None, timeout: float = 5) -> Optional[list[dict]]:
     """
     Return the list of models currently resident in Ollama VRAM - on the
     host at ``url``, by default the one the next curator call runs on.
@@ -372,22 +372,28 @@ async def loaded_models(url: str | None = None) -> Optional[list[dict]]:
     """
     global _ps_failing
     err = None
+    # Default: the ACTIVE host - the PC while it takes work, else this
+    # install's Ollama - where the next curator call will run.
+    host = url or ollama_for('curator')
+    t0 = time.monotonic()
     try:
-        async with httpx.AsyncClient(verify=tls_context(), timeout=5) as client:
-            # Default: the ACTIVE host - the PC while it takes work, else
-            # this install's Ollama - where the next curator call will run.
-            r = await client.get(f"{url or ollama_for('curator')}/api/ps")
+        async with httpx.AsyncClient(verify=tls_context(), timeout=timeout) as client:
+            r = await client.get(f"{host}/api/ps")
         if r.status_code == 200:
             _ps_failing = False
             return r.json().get("models", [])
         err = f"HTTP {r.status_code}"
     except Exception as e:
         err = str(e) or type(e).__name__
+    # Host and time in the line: an idle Ollama answers in milliseconds, so
+    # which host stalled, and for how long, is what tells the cause.
+    took = time.monotonic() - t0
     if not _ps_failing:
         _ps_failing = True
-        logger.warning("Ollama /api/ps unreadable (%s) — VRAM residency unknown", err)
+        logger.warning("Ollama /api/ps unreadable on %s (%s after %.1f s) — VRAM residency unknown",
+                       host, err, took)
     else:
-        logger.debug("Ollama /api/ps still unreadable: %s", err)
+        logger.debug("Ollama /api/ps still unreadable on %s: %s after %.1f s", host, err, took)
     return None
 
 
@@ -621,6 +627,12 @@ async def evict_others(target_model: str, url: str | None = None) -> None:
     if not candidates:
         return
     loaded = await loaded_models(url)
+    if loaded is None:
+        # One more look with a longer wait: this runs before a big call, so
+        # a few seconds cost little, while "unknown" evicts nothing and can
+        # leave two big models side by side - the memory pressure that
+        # slows /api/ps in the first place.
+        loaded = await loaded_models(url, timeout=15)
     if loaded is None:
         # Residency unknown: evicting blind would LOAD absent models (see
         # above), so evict nothing — but say so instead of "none resident".
