@@ -256,12 +256,12 @@ dc._admin_id = lambda: 1
 dc._active_user_ids = lambda: [1]
 
 
-async def _chain_with_new_plays(user_id=None):
+async def _chain_with_new_plays(user_id=None, categories=None):
     # A Plex sync finds new plays while the follow-up is still working.
     await app_state.aset_state(dc._FOLLOWUP_FLAG, "2026-01-10T12:00:01")
 
 
-async def _chain(user_id=None):
+async def _chain(user_id=None, categories=None):
     return None
 
 
