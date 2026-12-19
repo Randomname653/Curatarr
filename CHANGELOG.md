@@ -214,6 +214,8 @@ Condensed release history, newest first.
 - Fixed: a proxy's HTML error page no longer shows up as text in an error box (#141).
 - Move the deletion run's learned keep-values out of generate_deletion_proposals (#142).
 - Types: the deletion path is type-checked in CI (#143).
+- Fixed: deletion refusals and notes read in the UI's language; a returned title deleted again keeps
+  its link; a negated "reversed" is no longer read as the curator changing its mind (#144).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
