@@ -23,10 +23,13 @@ not keep prompting for another TTL).
 
 import asyncio
 import functools
+import logging
 import time
 
+logger = logging.getLogger(__name__)
 
-def ttl_response(seconds: float, key=None, *, shared: bool = False):
+
+def ttl_response(seconds: float, key=None, *, shared: bool = False, stale: float = 0):
     """Decorate an endpoint: cache its return value for ``seconds``.
 
     A plain ``def`` endpoint (blocking database work) runs on a worker
@@ -44,6 +47,16 @@ def ttl_response(seconds: float, key=None, *, shared: bool = False):
     multi-user app: a future per-user endpoint would have inherited one
     shared body without anyone typing a word about it. Now the call site
     has to say which it is, and a reviewer sees it in the diff.
+
+    ``stale`` (seconds, 0 = off): an answer older than ``seconds`` but
+    younger than ``stale`` is returned at once while one background
+    recompute replaces it. Under enrichment load the overview and backfill
+    reads took longer than their TTL, so every poll waited the full
+    recompute and the memo saved nothing.
+    With ``stale`` the page never waits after the first read; its numbers
+    trail by one recompute. Only for answers where that is fine, and never
+    for an endpoint with a request-bound dependency (``Depends(get_db)``):
+    the background recompute runs after that request's session is closed.
     """
     if key is None and not shared:
         raise ValueError(
@@ -51,6 +64,7 @@ def ttl_response(seconds: float, key=None, *, shared: bool = False):
             "for a response that is identical for every caller")
     cache: dict = {}
     locks: dict = {}
+    refreshing: dict = {}   # key -> the background recompute in flight
 
     def deco(fn):
         is_coro = asyncio.iscoroutinefunction(fn)
@@ -62,6 +76,11 @@ def ttl_response(seconds: float, key=None, *, shared: bool = False):
             now = time.monotonic()
             if ent and now - ent[0] < seconds:
                 return ent[1]
+            if ent and stale and now - ent[0] < stale:
+                if k not in refreshing:
+                    refreshing[k] = asyncio.get_running_loop().create_task(
+                        _refresh(k, args, kwargs))
+                return ent[1]
             lock = locks.setdefault(k, asyncio.Lock())
             async with lock:
                 ent = cache.get(k)
@@ -71,6 +90,17 @@ def ttl_response(seconds: float, key=None, *, shared: bool = False):
                          else await asyncio.to_thread(fn, *args, **kwargs))
                 cache[k] = (time.monotonic(), value)
                 return value
+
+        async def _refresh(k, args, kwargs):
+            try:
+                async with locks.setdefault(k, asyncio.Lock()):
+                    value = (await fn(*args, **kwargs) if is_coro
+                             else await asyncio.to_thread(fn, *args, **kwargs))
+                    cache[k] = (time.monotonic(), value)
+            except Exception as e:  # noqa: BLE001 - the old answer stays; the next poll retries
+                logger.warning("[ttl] background refresh of %s failed: %r", fn.__name__, e)
+            finally:
+                refreshing.pop(k, None)
 
         wrapped._ttl_seconds = seconds      # introspectable for tests
         wrapped.invalidate = cache.clear    # drop every key; next call recomputes

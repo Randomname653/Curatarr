@@ -100,14 +100,15 @@ def test_the_polled_endpoints_are_actually_memoized():
     # Since issue #100 every site states its kind — keyed, or shared on
     # purpose — and the shared ones carry a trailing comment saying why,
     # so match the decorator head and the function separately.
-    for anchor in ('@ttl_response(10, shared=True)', '@ttl_response(15, shared=True)',
+    for anchor in ('@ttl_response(10, shared=True)', '@ttl_response(15, shared=True, stale=1800)',
+                   '@ttl_response(10, shared=True, stale=600)',
                    # per user: the status counts the caller's own watch history
                    '@ttl_response(10, key=lambda **kw: (kw["user"].id, bool(kw.get("quick"))))'):
         assert anchor in en, anchor
     # async when the body awaits, a plain def (memo runs it on a worker
     # thread) when it only reads the database.
     for fn_name in ('enrichment_overview', 'custodian_status_endpoint',
-                    'enrichment_status', 'backfill_status'):
+                    'enrichment_status', 'backfill_status', '_archive_coverage'):
         assert f'async def {fn_name}' in en or f'\ndef {fn_name}' in en, fn_name
     # A plain def is memoized the same way; its body runs on a worker thread.
     assert ('@ttl_response(10, key=lambda **kw: kw["user"].id)\ndef sync_status'
@@ -133,3 +134,59 @@ def test_invalidate_forces_the_next_call_to_recompute():
 
     assert asyncio.run(run()) == {"n": 2}
     assert len(calls) == 2
+
+
+def test_stale_answer_comes_at_once_while_one_recompute_runs_behind():
+    """Past the TTL but inside ``stale``: the last answer at once, one
+    background recompute (not one per poll), and the next poll gets it."""
+    calls = []
+    release = None
+
+    @ttl_response(0.05, shared=True, stale=60)
+    async def fn(user=None):
+        calls.append(1)
+        if len(calls) > 1:
+            try:                        # a slow rebuild (bounded: never hang the suite)
+                await asyncio.wait_for(release.wait(), 1)
+            except asyncio.TimeoutError:
+                pass
+        return {"n": len(calls)}
+
+    async def run():
+        nonlocal release
+        release = asyncio.Event()
+        first = await fn(user="x")
+        await asyncio.sleep(0.1)        # past the TTL
+        t0 = asyncio.get_running_loop().time()
+        polls = [await fn(user="x") for _ in range(3)]
+        waited = asyncio.get_running_loop().time() - t0
+        release.set()
+        await asyncio.sleep(0.01)       # the rebuild lands
+        return first, polls, waited, await fn(user="x")
+
+    first, polls, waited, after = asyncio.run(run())
+    assert first == {"n": 1}
+    assert polls == [{"n": 1}] * 3, polls          # served stale, no waiting
+    assert waited < 0.05, waited
+    assert len(calls) == 2, calls                  # one rebuild for three polls
+    assert after == {"n": 2}
+
+
+def test_a_failed_background_recompute_keeps_the_old_answer():
+    calls = []
+
+    @ttl_response(0.01, shared=True, stale=60)
+    async def fn(user=None):
+        calls.append(1)
+        if len(calls) > 1:
+            raise RuntimeError("database locked")
+        return "old"
+
+    async def run():
+        await fn(user="x")
+        await asyncio.sleep(0.05)
+        a = await fn(user="x")
+        await asyncio.sleep(0.01)
+        return a, await fn(user="x")
+
+    assert asyncio.run(run()) == ("old", "old")

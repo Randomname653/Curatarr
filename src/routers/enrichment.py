@@ -59,7 +59,10 @@ class EnrichRequest(BaseModel):
 
 
 @router.get("/overview")
-@ttl_response(10, shared=True)   # library-wide counts, identical for every user
+# Library-wide counts, identical for every user. Under load the build took
+# longer than the TTL, so the page waited every poll: past 10 s the last
+# answer comes at once and one rebuild runs behind it.
+@ttl_response(10, shared=True, stale=600)
 async def enrichment_overview(user: User = Depends(get_current_user)):
     """The consolidated Knowledge-Base truth (see services/kb_overview.py):
     one denominator per category, states derived from the JOIN of status
@@ -736,14 +739,24 @@ async def rollback_embedding(user: User = Depends(get_current_user)):
 # the coverage figure that decides whether offering them is still useful.
 
 
-@router.get("/backfill-status")
-@ttl_response(15, shared=True)   # archive coverage of the shared library
-def backfill_status(user: User = Depends(get_current_user)):
-    """Per-source coverage of the archive metadata, and whether a manual
-    catch-up is still worth offering (see archive_backfill.THRESHOLD_PCT)."""
+@ttl_response(15, shared=True, stale=1800)
+async def _archive_coverage():
+    """The coverage counts read every raw entry of the library: the slow
+    part, shared and served stale while one recompute runs behind it."""
     from src.services.archive_backfill import coverage
-    data = coverage()
-    enriching = get_state("enrichment_running") == "1"
+    return await run_read(coverage)
+
+
+@router.get("/backfill-status")
+async def backfill_status(user: User = Depends(get_current_user)):
+    """Per-source coverage of the archive metadata, and whether a manual
+    catch-up is still worth offering (see archive_backfill.THRESHOLD_PCT).
+    The running flags are read fresh every call: a Start or Stop shows on
+    the next poll even while the counts are a recompute behind."""
+    import copy
+    data = copy.deepcopy(await _archive_coverage())
+    from src.services.app_state import aget_state
+    enriching = await aget_state("enrichment_running") == "1"
     for src in data["sources"]:
         if src.get("kind") == "summary":
             # A re-summarise IS an enrichment run and stops where enrichment

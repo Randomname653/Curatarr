@@ -728,7 +728,7 @@ try:
         set_state("enrichment_running", "1")
         ejobs._resummarising.clear()
         ejobs._resummarising.add("movie")
-        er.backfill_status.invalidate()
+        er._archive_coverage.invalidate()
         rows = {s["key"]: s for s in client.get("/api/enrichment/backfill-status").json()["sources"]}
         check("a re-summarise of movies: the movie row runs, the others only wait",
               rows["summary:movie"]["running"] is True and rows["summary:movie"]["busy"] is False
@@ -736,7 +736,7 @@ try:
               {k: (v.get("running"), v.get("busy")) for k, v in rows.items() if k.startswith("summary:")})
         ejobs._resummarising.clear()
         set_state("enrichment_running", "0")
-        er.backfill_status.invalidate()
+        er._archive_coverage.invalidate()
 
     # ── the num_gpu flag: wizard, Settings, validation ───────────────────
     _env(summarizer_num_gpu=-1, pc_summarizer_num_gpu=-1)
