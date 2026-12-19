@@ -276,6 +276,7 @@ Condensed release history, newest first.
   adds such copies (#182).
 - Fixed: when the curator fails on the gaming PC, the fallback uses the PC's own base model, and it
   no longer loads a second model after a timeout (#183).
+- Fixed: bell notes and expired messages no longer stop new curator messages from coming (#184).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
