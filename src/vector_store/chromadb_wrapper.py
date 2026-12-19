@@ -1410,9 +1410,8 @@ def _fn_name(fn: Callable) -> str:
 
 async def run_chroma(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
     """Run a blocking Chroma call (or a function built around one, NumPy
-    included) on the Chroma thread and await its result. A call that waited
-    long for the thread says so, with what ran when it was queued: a chat's
-    small query queues behind bulk reads (a taste rebuild, a deletion scan)."""
+    included) on the Chroma thread and await its result. A long wait for the
+    thread is logged with what ran when it was queued."""
     loop = asyncio.get_running_loop()
     queued, ahead = _time.monotonic(), _chroma_running["name"]
 
