@@ -265,6 +265,7 @@ Condensed release history, newest first.
   (#176).
 - Fixed: a chat message no longer embeds the same text up to three times before the curator answers
   (#177).
+- Move the deletion run's judge setup out of generate_deletion_proposals (#178).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
