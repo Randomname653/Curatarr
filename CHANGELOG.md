@@ -257,6 +257,8 @@ Condensed release history, newest first.
 - **Fixed:** a failed Test connection on an arr app explains itself in the UI's language (#172).
 - ARCHITECTURE.md: the taste engine's memory carry-over and recompute triggers match the code
   (#173).
+- Fixed: the "Your week" card on the chat landing no longer takes up to a minute on Sunday evenings
+  and Mondays (#174).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
