@@ -4,10 +4,10 @@ Curatarr - Recommendation art
 Poster, synopsis and artist picture for a recommendation or deletion card:
 TMDB for films, shows and anime (by id, by tvdb id through /find, or by title
 and year), Deezer for music artists (by MusicBrainz id, or by name). Answers
-are kept for 14 days in memory; TMDB's also in the enrichment cache so a
-restart starts with them (Deezer's terms bar any local copy, so its
-pictures stay in memory only). An outage or a throttled call is not kept,
-so the next view asks again.
+are kept for 14 days, in memory and in the enrichment cache so a restart
+starts with them. Only the links are kept; the pictures themselves pass
+through the image proxy (Deezer's are never written to disk). An outage or
+a throttled call is not kept, so the next view asks again.
 """
 
 import asyncio
@@ -28,11 +28,11 @@ logger = logging.getLogger(__name__)
 # ── TMDB / DEEZER POSTER CACHE ────────────────────────────────────────────────
 # Poster paths and synopses are stable for months; cache them for 14 days so
 # repeated card refreshes don't re-hit TMDB or Deezer. One entry per title
-# seen, a few hundred bytes each. Each new TMDB answer is also written to the
-# enrichment cache under ``art:`` (TMDB allows six months), and
-# load_persisted() brings the live ones back at startup: after a restart every
-# poster otherwise queued behind the enrichment's TMDB calls again. Never a
-# Deezer answer: its terms bar any local copy.
+# seen, a few hundred bytes each. Each new answer (a link and a plot, never
+# a picture) is also written to the enrichment cache under ``art:`` (TMDB
+# allows six months), and load_persisted() brings the live ones back at
+# startup: after a restart every poster otherwise queued behind the
+# enrichment's TMDB calls again.
 _TMDB_CACHE: dict[str, tuple] = {}  # {cache key: (poster_url, synopsis, monotonic time)}
 _TMDB_CACHE_TTL = 14 * 86_400       # 14 days
 _ART_PREFIX = "art:"
@@ -77,8 +77,6 @@ def load_persisted() -> int:
         except (TypeError, ValueError):
             continue
         key = k[len(_ART_PREFIX):]
-        if key.endswith(":music"):
-            continue   # never kept on disk (Deezer); a stray row is not served
         if age < 0 or age >= _TMDB_CACHE_TTL or key in _TMDB_CACHE:
             continue
         _TMDB_CACHE[key] = (resp.get("poster"), resp.get("synopsis"), now_mono - age)
@@ -169,8 +167,7 @@ async def _fetch_tmdb(
             poster = await _fetch_deezer_artist(title, mbid=mbid)
         except _DeezerAway:
             return None, None      # no answer: not kept, the next view asks again
-        # Memory only: Deezer's terms bar any local copy of its content.
-        _TMDB_CACHE[cache_key] = (poster, None, time.monotonic())
+        await _keep(cache_key, poster, None)
         return poster, None
 
     tmdb_key = settings.tmdb_key

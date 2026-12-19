@@ -4,8 +4,9 @@ The memory cache emptied on every restart, and the first card views after
 it (the chat's recent-history tiles, recommendation and deletion cards)
 queued behind the enrichment's TMDB calls for minutes. Each new answer is
 now also kept in the enrichment cache, and load_persisted() brings the
-live ones back at startup with their real age. A throttled call is still
-not kept, and an answer older than 14 days does not come back.
+live ones back at startup with their real age. Only links and plots are
+kept, never a picture. A throttled call is still not kept, and an answer
+older than 14 days does not come back.
 
     python tests/test_poster_cache_persist.py
 """
@@ -77,21 +78,20 @@ M._TMDB_CACHE["id:11:movie"] = ("newer", None, time.monotonic())
 M.load_persisted()
 check("a load never overwrites what memory already holds", M._TMDB_CACHE["id:11:movie"][0] == "newer")
 
-# music: Deezer's terms bar any local copy
+# music: Deezer's picture links are kept like TMDB's (the picture files never
+# are: they pass through the image proxy, test_image_proxy_pass_through)
 async def deezer(title, mbid=None):
+    deezer_calls.append(title)
     return "https://cdn-images.dzcdn.net/images/artist/0123456789abcdef0123456789abcdef/250x250.jpg"
 
 
+deezer_calls: list = []
 M._fetch_deezer_artist = deezer
 pic = asyncio.run(M._fetch_tmdb("Artist A", "music"))
-mc = MetadataCache()
-on_disk = [k for k in mc.live_key_set(M._ART_PREFIX) if k.endswith(":music")]
-mc.set_cache(M._ART_PREFIX + "Artist B:music", {"poster": "x", "synopsis": None}, days=14)
-mc.close()
-check("a Deezer picture is served", bool(pic[0]), pic)
-check("...but never written to disk", on_disk == [], on_disk)
 M._TMDB_CACHE.clear()
 M.load_persisted()
-check("a stray music row on disk is not served", "Artist B:music" not in M._TMDB_CACHE)
+again = asyncio.run(M._fetch_tmdb("Artist A", "music"))
+check("a Deezer picture link is kept across a restart too", again == pic and deezer_calls == ["Artist A"],
+      (again, deezer_calls))
 
 check.done()
