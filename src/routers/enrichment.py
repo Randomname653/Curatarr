@@ -114,111 +114,115 @@ def custodian_sprint(
     return {"until": until.isoformat() if until else None, "awake": sprint_status()["awake"]}
 
 
+def _count_categories(user_id: int) -> dict:
+    """Per category: plays, titles, and how many of the member's titles are
+    enriched and vector-ready. Blocking."""
+    from sqlalchemy import case as _case, func as _func, or_ as _or
+
+    with get_db_session() as db:
+        # One grouped query for every category instead of two per category
+        # (#106). total_raw is the row count, shown as "X plays tracked".
+        # total_unique is a DISTINCT count on the canonical title — series_title
+        # for shows / anime / music, title for movies — and it must stay one:
+        # Pass 91a found the movie branch counting rows, so a user who re-watched
+        # films read "6 pending" with one title actually unenriched, because the
+        # downstream not_enriched = total_unique - enriched math ran on plays.
+        # COUNT(DISTINCT …) ignores NULLs, so the old series_title IS NOT NULL
+        # filter is implied.
+        stats_query = db.query(
+            WatchHistoryEntry.media_type,
+            _func.count(WatchHistoryEntry.id).label("total_raw"),
+            _func.count(_func.distinct(
+                _case(
+                    ((WatchHistoryEntry.media_type == "movie", WatchHistoryEntry.title)),
+                    else_=WatchHistoryEntry.series_title
+                )
+            )).label("total_unique")
+        ).filter(
+            WatchHistoryEntry.user_id == user_id,
+            WatchHistoryEntry.media_type.in_(CATEGORIES)
+        ).group_by(WatchHistoryEntry.media_type).all()
+
+        stats_by_cat = {
+            row.media_type: {"total_raw": row.total_raw, "total_unique": row.total_unique}
+            for row in stats_query
+        }
+
+        result = {}
+        for cat in CATEGORIES:
+            cat_stats = stats_by_cat.get(cat, {"total_raw": 0, "total_unique": 0})
+            total_unique = cat_stats["total_unique"]
+            total_raw = cat_stats["total_raw"]
+
+            # canonical_col: the WatchHistoryEntry column that maps to EnrichmentStatus.title
+            if cat in ("show", "anime", "music"):
+                # series/artist-level: canonical = series_title (artist name for music)
+                # Subquery: canonical titles this user has in their history
+                user_titles_sq = db.query(
+                    _func.distinct(WatchHistoryEntry.series_title)
+                ).filter(
+                    WatchHistoryEntry.user_id == user_id,
+                    WatchHistoryEntry.media_type == cat,
+                    WatchHistoryEntry.series_title != None,
+                ).scalar_subquery()
+            else:
+                # movie: canonical = title
+                user_titles_sq = db.query(
+                    _func.distinct(WatchHistoryEntry.title)
+                ).filter(
+                    WatchHistoryEntry.user_id == user_id,
+                    WatchHistoryEntry.media_type == cat,
+                ).scalar_subquery()
+
+            # Count only titles this user actually has in their watch history.
+            # One pass for both numbers: music walks every play of the
+            # member's artists, and two queries walked them twice.
+            enriched, vector_ready = db.query(
+                _func.count(_func.distinct(
+                    _case((EnrichmentStatus.enriched == True, EnrichmentStatus.title)))),  # noqa: E712
+                _func.count(_func.distinct(
+                    _case((EnrichmentStatus.vector_ready == True, EnrichmentStatus.title)))),  # noqa: E712
+            ).filter(
+                EnrichmentStatus.media_category == cat,
+                EnrichmentStatus.title.in_(user_titles_sq),
+                _or(EnrichmentStatus.enriched == True, EnrichmentStatus.vector_ready == True),  # noqa: E712
+            ).one()
+            enriched, vector_ready = enriched or 0, vector_ready or 0
+
+            result[cat] = {
+                "total_in_history": total_raw,
+                "total_unique": total_unique,
+                "enriched": enriched,
+                "not_enriched": max(0, total_unique - enriched),
+                "vector_ready": vector_ready,
+                # Clamp: a reclassified title (EnrichmentStatus.media_category moved
+                # to anime while WatchHistoryEntry.media_type stays show) can put the
+                # enriched count above this category's watch-history denominator.
+                "pct": min(100, round(100 * enriched / max(total_unique, 1))),
+                "unit": "series" if cat in ("show","anime") else "artists" if cat=="music" else "items",
+            }
+    return result
+
+
+# The chat's admin tile reads these counts; the Knowledge page polls this
+# endpoint every few seconds for the running flag only. On a big music
+# history the counts take longer than a poll, so a count past its TTL
+# comes back at once while one recompute runs behind it. Per member.
+@ttl_response(10, key=lambda **kw: kw["user_id"], stale=600)
+async def _status_counts(*, user_id: int) -> dict:
+    return await run_read(_count_categories, user_id)
+
+
 @router.get("/status")
-# Per user: the "watched titles enriched" numbers count the caller's own
-# history (keyed on quick alone, one member saw another's for 10 s).
-@ttl_response(10, key=lambda **kw: (kw["user"].id, bool(kw.get("quick"))))
 async def enrichment_status(
     user: User = Depends(get_current_user),
     quick: bool = False,
 ):
-    """Return enrichment progress per category. quick=true skips live ARR API calls."""
-    from sqlalchemy import func as _func
-
-    from sqlalchemy import case as _case
-
-    user_id = user.id
-
-    # Its own session in a worker: the non-quick path awaits the arrs, so
-    # none of this may run on the event loop.
-    def _count():
-        with get_db_session() as db:
-            # One grouped query for every category instead of two per category
-            # (#106). total_raw is the row count, shown as "X plays tracked".
-            # total_unique is a DISTINCT count on the canonical title — series_title
-            # for shows / anime / music, title for movies — and it must stay one:
-            # Pass 91a found the movie branch counting rows, so a user who re-watched
-            # films read "6 pending" with one title actually unenriched, because the
-            # downstream not_enriched = total_unique - enriched math ran on plays.
-            # COUNT(DISTINCT …) ignores NULLs, so the old series_title IS NOT NULL
-            # filter is implied.
-            stats_query = db.query(
-                WatchHistoryEntry.media_type,
-                _func.count(WatchHistoryEntry.id).label("total_raw"),
-                _func.count(_func.distinct(
-                    _case(
-                        ((WatchHistoryEntry.media_type == "movie", WatchHistoryEntry.title)),
-                        else_=WatchHistoryEntry.series_title
-                    )
-                )).label("total_unique")
-            ).filter(
-                WatchHistoryEntry.user_id == user_id,
-                WatchHistoryEntry.media_type.in_(CATEGORIES)
-            ).group_by(WatchHistoryEntry.media_type).all()
-
-            stats_by_cat = {
-                row.media_type: {"total_raw": row.total_raw, "total_unique": row.total_unique}
-                for row in stats_query
-            }
-
-            result = {}
-            for cat in CATEGORIES:
-                cat_stats = stats_by_cat.get(cat, {"total_raw": 0, "total_unique": 0})
-                total_unique = cat_stats["total_unique"]
-                total_raw = cat_stats["total_raw"]
-
-                # canonical_col: the WatchHistoryEntry column that maps to EnrichmentStatus.title
-                if cat in ("show", "anime", "music"):
-                    # series/artist-level: canonical = series_title (artist name for music)
-                    # Subquery: canonical titles this user has in their history
-                    user_titles_sq = db.query(
-                        _func.distinct(WatchHistoryEntry.series_title)
-                    ).filter(
-                        WatchHistoryEntry.user_id == user_id,
-                        WatchHistoryEntry.media_type == cat,
-                        WatchHistoryEntry.series_title != None,
-                    ).scalar_subquery()
-                else:
-                    # movie: canonical = title
-                    user_titles_sq = db.query(
-                        _func.distinct(WatchHistoryEntry.title)
-                    ).filter(
-                        WatchHistoryEntry.user_id == user_id,
-                        WatchHistoryEntry.media_type == cat,
-                    ).scalar_subquery()
-
-                # Count only titles this user actually has in their watch history
-                enriched = db.query(
-                    _func.count(_func.distinct(EnrichmentStatus.title))
-                ).filter(
-                    EnrichmentStatus.media_category == cat,
-                    EnrichmentStatus.enriched == True,
-                    EnrichmentStatus.title.in_(user_titles_sq),
-                ).scalar() or 0
-
-                vector_ready = db.query(
-                    _func.count(_func.distinct(EnrichmentStatus.title))
-                ).filter(
-                    EnrichmentStatus.media_category == cat,
-                    EnrichmentStatus.vector_ready == True,
-                    EnrichmentStatus.title.in_(user_titles_sq),
-                ).scalar() or 0
-
-                result[cat] = {
-                    "total_in_history": total_raw,
-                    "total_unique": total_unique,
-                    "enriched": enriched,
-                    "not_enriched": max(0, total_unique - enriched),
-                    "vector_ready": vector_ready,
-                    # Clamp: a reclassified title (EnrichmentStatus.media_category moved
-                    # to anime while WatchHistoryEntry.media_type stays show) can put the
-                    # enriched count above this category's watch-history denominator.
-                    "pct": min(100, round(100 * enriched / max(total_unique, 1))),
-                    "unit": "series" if cat in ("show","anime") else "artists" if cat=="music" else "items",
-                }
-        return result
-
-    result = await run_read(_count)
+    """Return enrichment progress per category. quick=true skips live ARR API
+    calls. The counts may trail by one recompute; the running flag and the
+    last run are read fresh on every call."""
+    import copy
+    result = copy.deepcopy(await _status_counts(user_id=user.id))
 
     if quick:
         import json as _json
