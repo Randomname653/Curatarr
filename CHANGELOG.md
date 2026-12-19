@@ -228,6 +228,8 @@ Condensed release history, newest first.
 - Fixed: before a curator call, a slow Ollama no longer leaves other big models loaded next to it
   (#151).
 - **Fixed:** the README and .env.example say OpenSubtitles needs your own login, not a key (#152).
+- Fixed: the Knowledge page no longer waits for its counts on every refresh while enrichment runs
+  (#153).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
