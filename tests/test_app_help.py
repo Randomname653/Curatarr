@@ -68,6 +68,7 @@ async def _fake_query(text, profile=None):
 
 from src.services import embed_service  # noqa: E402
 
+_real_by_model = app_help.by_model
 embed_service.embed_documents, embed_service.embed_query = _fake_docs, _fake_query
 
 
@@ -115,5 +116,65 @@ check("the curator's page and a named one, at most two, no repeats",
 check("the page question lists every section and allows 'none'",
       set(app_help.PAGE_PURPOSE) == set(APP_HELP_TEMPLATES)
       and app_help._PAGE_SCHEMA["properties"]["app_page"]["enum"][0] == "")
+
+# ── the page question gives up after its deadline ───────────────────────────
+import contextlib  # noqa: E402
+import logging  # noqa: E402
+import time  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+import httpx  # noqa: E402
+
+from src.services import llm_priority, llm_utils, ollama_hosts, pc_guard  # noqa: E402
+
+
+async def _hangs(request):
+    await asyncio.sleep(5)
+    return httpx.Response(200, json={"message": {"content": '{"app_page": "kb"}'}})
+
+
+async def _answers(request):
+    return httpx.Response(200, json={"message": {"content": '{"app_page": "kb"}'}})
+
+
+@contextlib.asynccontextmanager
+async def _no_gate(*a, **kw):
+    yield
+
+
+lines: list = []
+
+
+class _Lines(logging.Handler):
+    def emit(self, r):
+        lines.append(r.getMessage())
+
+
+logging.getLogger("src.services.app_help").addHandler(_Lines())
+logging.getLogger("src.services.app_help").setLevel(logging.INFO)
+saved = (llm_priority.curator_busy, llm_priority.curator_priority, ollama_hosts.host_for,
+         pc_guard.ollama_client, app_help._PAGE_TIMEOUT_S, llm_utils.curator_payload)
+llm_utils.curator_payload = lambda messages, **kw: {"model": "m", "messages": messages}
+llm_priority.curator_busy = lambda: False
+llm_priority.curator_priority = _no_gate
+ollama_hosts.host_for = lambda role: SimpleNamespace(url="http://ollama.invalid")
+handler = {"fn": _hangs}
+pc_guard.ollama_client = lambda timeout, **kw: httpx.AsyncClient(
+    timeout=60, transport=httpx.MockTransport(lambda r: handler["fn"](r)))
+app_help._PAGE_TIMEOUT_S = 0.3
+try:
+    t0 = time.monotonic()
+    got = asyncio.run(_real_by_model("where do I fix a wrong year"))
+    took = time.monotonic() - t0
+    check("a page question that hangs gives up at its deadline, not the client's timeout",
+          got is None and took < 2, (got, round(took, 2)))
+    check("...and its log line names the failure", any("TimeoutError" in x for x in lines), lines)
+    handler["fn"] = _answers
+    check("an answer inside the deadline is used",
+          asyncio.run(_real_by_model("where do I fix a wrong year")) == "kb")
+finally:
+    (llm_priority.curator_busy, llm_priority.curator_priority, ollama_hosts.host_for,
+     pc_guard.ollama_client, app_help._PAGE_TIMEOUT_S, llm_utils.curator_payload) = saved
+check("the deadline stays short: answers took 1-5 s, the chat waits for it", app_help._PAGE_TIMEOUT_S <= 10)
 
 check.done()
