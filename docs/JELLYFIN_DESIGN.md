@@ -688,7 +688,8 @@ the flag the target server's own state is not touched.
   file would drop them). For Chroma it upserts the vector back under the
   old id and then **deletes the copy under the new id** explicitly, so no
   twin vectors remain to surface twice in recommendations. The backup file
-  stays as the last resort.
+  stays as the last resort, for 30 days after the switch or its undo (it
+  holds every token); the nightly backup then deletes it, the manifest stays.
 - The tool refuses to run while a manifest without a "completed" or
   "undone" mark exists.
 

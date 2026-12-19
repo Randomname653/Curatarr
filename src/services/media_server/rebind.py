@@ -35,7 +35,7 @@ import time
 import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -377,6 +377,37 @@ def running_manifest(root: Path) -> Optional[Path]:
         except (OSError, ValueError):
             continue
     return None
+
+
+# Days a finished switch keeps its restore point (docs/PRIVACY.md).
+RESTORE_POINT_DAYS = 30
+
+
+def prune_restore_points(root: Optional[Path] = None, *, days: int = RESTORE_POINT_DAYS) -> int:
+    """Delete the database copy of each switch that finished or was undone
+    more than ``days`` ago: it holds every member's token and a deleted
+    member's rows. The manifest stays, since the undo and the way back to
+    Plex read only that; a switch that never finished keeps its copy, the
+    one thing to restore it from. Returns how many files went."""
+    cutoff = (datetime.utcnow() - timedelta(days=days)).isoformat()
+    removed = 0
+    for m in sorted((root or default_backup_root()).glob("rebind-*/manifest.json")):
+        try:
+            man = json.loads(m.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if man.get("status") not in ("completed", "undone"):
+            continue
+        ended = max(str(man.get("finished") or ""), str(man.get("undone") or ""))
+        if not ended or ended > cutoff:
+            continue
+        for f in m.parent.glob("curatarr.db*"):
+            try:
+                f.unlink()
+                removed += 1
+            except OSError as e:
+                logger.warning("[rebind] restore point %s not removed: %s", f, e)
+    return removed
 
 
 def _save(path: Path, manifest: dict) -> None:
