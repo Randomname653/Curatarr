@@ -1327,11 +1327,17 @@ tab names the parked count so a bar short of 100 % explains itself.
 Reads watch history + enriched profiles + episodic memories + explicit
 feedback. Produces a per-user, per-category embedding centroid (stored in
 `encrypted_taste_vectors`) plus a written summary line injected into every
-curator prompt. **Memory carry-over**: on recompute, prior aversions
-(genre/theme/mood) and disliked titles are merged with the strongest value
-preserved: recomputing doesn't wipe learned signal. Recompute triggers on
-demand or after `recs_invalidate_at` bumps (any Plex sync that wrote rows,
-any enrichment that finished items).
+curator prompt. **Memory carry-over**: on recompute, what the chat taught
+carries over: explicit feedback and disliked titles as stored, theme
+aversions decayed with a 60-day half-life (below 0.05 dropped, the top 20
+kept). Genre aversion is not carried: it is the drop rate computed fresh
+each time. A chat feedback merge that lands during a recompute is kept
+(compare-and-swap on the blob's `rev`). Recompute runs on demand, after a
+sync with new plays (inline, or handed to the custodian's `plex_followup`
+task), after an enrichment run that finished items, from the custodian's
+`custodian_taste` task once 100 new profiles landed, and for one category
+after a post-watch verdict. The same sync and enrichment bump
+`recs_invalidate_at`; that flag only marks stored deletion proposals stale.
 
 `taste_engine.py` computes the vectors; `taste_vectors.py` keeps the helpers
 for the feedback merge, CAS updates and temporal patterns.
@@ -1352,14 +1358,15 @@ custodian job.
 
 **Code:** `src/services/embed_service.py`
 
-The app_state embedding profile is the single truth (v2-moe stack);
+The app_state embedding profile is the single truth (the v2-moe stack is
+the default when it holds none);
 `effective_embedding_model()` feeds tray/setup/game-watcher checks; v1
 collection deleted 2026-08-18.
 
 ### Vector identity
 
 **Code:** `ChromaDBWrapper.upsert_documents` / `use_collection`,
-`taste_engine._doc_is_item`, `enrichment._clear_emb_caches`,
+`taste_engine._doc_is_item`, `enrichment_write._clear_emb_caches`,
 `media_enricher.ensure_verified_data`
 
 Chroma's `add` keeps the old vector for an existing id without raising, so
@@ -1417,8 +1424,9 @@ enriched rows have a doc, the owner is told weekly.
 - `src/services/embed_models.py`: what an embedding model needs besides its
   name: its input prefixes and the cosine thresholds calibrated in its own
   space.
-- `src/services/embedding_migration.py`: one-shot v2 embedding-corpus build
-  in a parallel Chroma collection, sanity-gated before flipping the profile.
+- `src/services/embedding_migration.py`: moves every vector onto another
+  calibrated embedding model in parallel Chroma collections, eval-gated,
+  one atomic profile flip, and a full rollback.
 - `src/services/embedding_switch.py`: the one-time offer to move to the
   better embedding model.
 - `src/embeddings/embedding_generator.py`: the old document-side facade over
