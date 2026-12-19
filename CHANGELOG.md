@@ -217,6 +217,8 @@ Condensed release history, newest first.
 - Fixed: deletion refusals and notes read in the UI's language; a returned title deleted again keeps
   its link; a negated "reversed" is no longer read as the curator changing its mind (#144).
 - Move the deletion run's SoulSync follow veto out of generate_deletion_proposals (#145).
+- **Fixed:** the database copy made before a Plex/Jellyfin switch, which keeps every member's token,
+  is deleted 30 days after the switch (#146).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
