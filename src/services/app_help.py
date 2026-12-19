@@ -229,11 +229,7 @@ _PAGE_SYSTEM = (
 _PAGE_SCHEMA = {"type": "object",
                 "properties": {"app_page": {"type": "string", "enum": [""] + list(PAGE_PURPOSE)}},
                 "required": ["app_page"]}
-# The answer is a dozen tokens: 1-5 s in my logs when it came at all. The
-# chat waits for it before the curator writes, and holding the curator's
-# gate for 30 s on a hang cost the member 30 s of a blank reply for a hint
-# the vector match gives too. Past this the page question is dropped.
-_PAGE_TIMEOUT_S = 8.0
+_PAGE_TIMEOUT_S = 8.0   # the chat waits for it; past this the vector match answers
 
 
 async def by_model(message: str):
@@ -253,8 +249,7 @@ async def by_model(message: str):
         async with curator_priority("chat: which app page", priority=INTERACTIVE):
             host = host_for("chat")
             async with ollama_client(timeout=_PAGE_TIMEOUT_S) as client:
-                # A deadline for the whole call: the client's timeout is per
-                # step (connect, each read), not the total.
+                # the client's timeout is per step, not for the whole call
                 r = await asyncio.wait_for(client.post(f"{host.url}/api/chat", json=curator_payload(
                     [{"role": "system", "content": _PAGE_SYSTEM},
                      {"role": "user", "content": message[:1000]}],
@@ -263,7 +258,6 @@ async def by_model(message: str):
             return None
         page = json.loads(r.json().get("message", {}).get("content") or "{}").get("app_page")
     except Exception as e:  # noqa: BLE001 - the vector match answers instead
-        # A timeout's text is empty: the line said "failed:" and nothing else.
         logger.info("[app_help] page question failed (%s): %s", type(e).__name__, e)
         return None
     return page if page in PAGE_PURPOSE or page == "" else None
