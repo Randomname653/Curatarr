@@ -261,6 +261,8 @@ Condensed release history, newest first.
   and Mondays (#174).
 - Fixed: the history page's status no longer reads every play on each poll, so it answers at once on
   large libraries (#175).
+- ARCHITECTURE.md: the status-poll memos name the enrichment /status counts and their stale window
+  (#176).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
