@@ -222,6 +222,8 @@ Condensed release history, newest first.
 - **Fixed:** a Netflix history file whose dates cannot be read is no longer deleted as "imported 0":
   it stays pending and the import says which file (#147).
 - ARCHITECTURE.md: boot steps and OpenSubtitles gating match the code (#148).
+- Fixed: the PC poll and the game-mode watcher no longer pile up when the gaming PC or Ollama is
+  slow to answer (#149).
 
 ## 2026-12-10, v2.0.0: a fresh history, cleaned of private data
 
