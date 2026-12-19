@@ -182,12 +182,13 @@ check("400 candidates cost one bulk read, zero point lookups",
 
 src_eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
 gen = src_eng.split("async def generate_deletion_proposals(")[1].split("\nasync def ")[0]
+prelim = src_eng.split("async def _prelim_candidates(")[1].split("\nasync def ")[0]
 check("phase A's DB reads run in one worker-thread call",
       "await asyncio.to_thread(_load_deletion_inputs, user_id, category, arr_items)" in gen)
 check("the embedding prefetch runs on the Chroma thread",
-      "run_chroma(_chroma_get_by_ids" in gen)
+      "run_chroma(_chroma_get_by_ids" in prelim)
 check("the scoring loop no longer opens the cache per candidate",
-      "_get_cached_rating(item, category)" not in gen.split("_load_deletion_inputs, user_id, category, arr_items)")[1].split(
+      "_get_cached_rating(item, category)" not in prelim + gen.split("_load_deletion_inputs, user_id, category, arr_items)")[1].split(
           "Phase B")[0].split("rating_ctx, _, cached_genres")[0])
 check("the tech index and the plays aggregate load off the loop",
       "await asyncio.to_thread(load_tech_index)" in gen
