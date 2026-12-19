@@ -599,6 +599,38 @@ def _anime_season(db, user_id: int, period: Period, now: datetime) -> dict:
             "series": len(series)}
 
 
+def card_facts(user_id: int, scope: str, period_key: str,
+               now: Optional[datetime] = None) -> dict:
+    """The few facts the home page's week card shows (services/wrapup_cards):
+    ``empty``, ``eligible``, ``tempo``, ``top`` (the first title) and
+    ``genres``. The same helpers on the same window as build_wrapup_facts, so
+    the numbers match; the full set (discovery, music, the Curatarr angle,
+    ...) took seconds on a big library for three lines on a card."""
+    from sqlalchemy import func
+    from src.database.models import WatchHistoryEntry as W
+    from src.services.user_time import local_sql, user_zone, user_zone_by_id
+
+    now = now or datetime.utcnow()
+    period = resolve_period(period_key, now, user_zone_by_id(user_id))
+    types = scope_types(scope)
+    ms = played_ms_sql(W)
+    base = (W.user_id == user_id, W.viewed_at >= period.start,
+            W.viewed_at < period.end, W.media_type.in_(types), a_play(W))
+    with get_db_session() as db:
+        orphaned.include(db)
+        first = db.query(func.min(W.viewed_at)).filter(*base).scalar()
+        local = local_sql(W.viewed_at, user_zone(db, user_id),
+                          max(period.start, first or period.start), period.end)
+        plays, total_ms, est_ms = db.query(
+            func.count(), func.sum(ms), func.sum(_estimated_sql(W) * ms)).filter(*base).one()
+        if not plays:
+            return {"empty": True, "eligible": False}
+        return {"tempo": _tempo(db, W, ms, base, local, total_ms, est_ms, plays),
+                "eligible": plays >= _ELIGIBLE_PLAYS and _h(total_ms) >= _ELIGIBLE_HOURS,
+                "top": _title_rollup(db, W, ms, base)[:1],
+                "genres": _genres(db, W, ms, user_id, period, types)}
+
+
 def _finish(out: dict) -> dict:
     out["facts_hash"] = facts_hash(out)
     out["generated_at"] = datetime.utcnow().isoformat()

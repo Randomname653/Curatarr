@@ -98,4 +98,31 @@ finally:
     wc.moments = _real
 check("GET /api/home/moments carries the cards of the moment", out == {"cards": [card]}, out)
 
+# The card reads card_facts, the few facts it shows, not the full Wrap-Up
+# (seconds on a big library); the same helpers on the same window, so the
+# numbers are the full set's own.
+from src.services import wrapup_facts as wf  # noqa: E402
+from src.services.wrapup_facts import week_key  # noqa: E402
+
+key = week_key(datetime(2026, 11, 8, 23, 0))
+for uid in (UID, QUIET):
+    full = wf.build_wrapup_facts(uid, "all", key, now=monday)
+    light = wf.card_facts(uid, "all", key, now=monday)
+    # under the threshold the card shows nothing: only that has to agree
+    shown = ("empty", "eligible", "top", "genres") if full.get("eligible") else ("empty", "eligible")
+    same = all(light.get(k) == (full.get(k)[:1] if k == "top" else full.get(k)) for k in shown)
+    same = same and all(light.get("tempo", {}).get(k) == full.get("tempo", {}).get(k)
+                        for k in ("hours", "active_days"))
+    check(f"the card's facts are the full Wrap-Up's own (member {uid})", same,
+          {k: (light.get(k), full.get(k)) for k in ("empty", "eligible", "top", "genres")})
+
+_full = wf.build_wrapup_facts
+wf.build_wrapup_facts = lambda *a, **k: (_ for _ in ()).throw(AssertionError("full facts built"))
+wc._week_cache.clear()
+try:
+    again = wc.week_card(UID, now=monday, zone=BERLIN, lang="en")
+finally:
+    wf.build_wrapup_facts = _full
+check("the week card never builds the full Wrap-Up", again == card, again)
+
 check.done()
