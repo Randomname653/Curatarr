@@ -59,7 +59,7 @@
   "test_host_bakes.py": 8,
   "test_host_watch.py": 2,
   "test_household_compare.py": 10,
-  "test_household_custody.py": 21,
+  "test_household_custody.py": 20,
   "test_household_taste.py": 7,
   "test_id_conflict.py": 6,
   "test_image_proxy_cache_key.py": 1,

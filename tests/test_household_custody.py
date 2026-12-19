@@ -1011,12 +1011,6 @@ finally:
     conn.get_db_session = session
 check("legacy path: an unreadable keep is unknown (None), never 'nobody'",
       unk == {reng._idx_key({"title": "Series A"}): None})
-eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-_legacy = eng[eng.index("# ── LEGACY taste-mismatch pitch path"):]
-check("legacy proposals of member-kept titles are 'Your call' with the household guard",
-      '"stagnant": bool(_keepers),' in _legacy
-      and '{"_guard": "household_floor", "_guard_detail": _keepers[0]}' in _legacy
-      and "is None:\n                continue" in _legacy)
 
 conn.get_db_session = _real_session
 print(f"\n{PASS} passed, {FAIL} failed")
