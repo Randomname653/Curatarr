@@ -141,6 +141,14 @@ def count_tree(tree: ast.AST) -> dict:
             for k, v in zip(node.keys, node.values):
                 if isinstance(k, ast.Constant) and k.value in UI_KEYS and _prose(v):
                     n["ui"] += 1
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                and isinstance(node.targets[0], ast.Subscript):
+            # out["error"] = f"..." after the dict was built: the same
+            # answer field, set later (outside review 2026-12-18 found two
+            # deletion refusals this way).
+            key = node.targets[0].slice
+            if isinstance(key, ast.Constant) and key.value in UI_KEYS and _prose(node.value):
+                n["ui"] += 1
     return n
 
 
@@ -206,6 +214,9 @@ task_monitor.update(task, message=f"Deleted {title}")                # task (one
 task_monitor.update(task, message=f"{n} pinned")                     # task
 _msg(f"bell.key_{why}_title")                                        # a key, not words
 _msg(f"HTTP {status}")                                               # a code
+out["error"] = f'"{title}" was NOT deleted'                         # ui (set after the dict)
+out["status"] = "deleted"                                            # not a UI key
+out["reason"] = "cancelled"                                          # one word
 '''
     tree = ast.parse(sample)
     _CONSTS.clear()
@@ -224,7 +235,7 @@ if __name__ == "__main__" and "--update" in sys.argv:
 
 check("the counter: details (written or passed through), prose labels, task messages and their "
       "wrappers count; keys, codes and ids do not",
-      _self_check() == {"detail": 2, "passed": 1, "ui": 4, "task": 3, "wrap": 4}, _self_check())
+      _self_check() == {"detail": 2, "passed": 1, "ui": 5, "task": 3, "wrap": 4}, _self_check())
 
 base = json.loads(BASELINE.read_text(encoding="utf-8"))
 now = current()

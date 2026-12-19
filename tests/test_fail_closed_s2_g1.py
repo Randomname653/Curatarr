@@ -146,6 +146,8 @@ check(f"an unreadable history says so, not 'No items imported' ({msg[:60]!r})",
       "Couldn't read" in msg and "Sonarr" in msg and "No items imported" not in msg)
 check("...and carries the unavailable service",
       out.get("activity_unavailable") == ["sonarr"])
+check("...in the UI's language (the message carries its key)",
+      (out.get("message_i18n") or {}).get("i18n") == "del.activity_unavailable")
 
 # A known stamp survives a run that couldn't read the history.
 known = datetime.utcnow() - timedelta(days=2)
@@ -168,7 +170,8 @@ out = asyncio.run(recs.get_deletion_proposals(
 check("the cached Just-arrived read keeps the row and says the history was unreadable",
       [p["title"] for p in out["proposals"]] == ["Old Show"]
       and out.get("activity_unavailable") == ["sonarr"]
-      and "Couldn't read" in (out.get("activity_note") or ""))
+      and "Couldn't read" in (out.get("activity_note") or "")
+      and (out.get("activity_note_i18n") or {}).get("i18n") == "del.activity_unavailable")
 
 
 async def _readable(svc):

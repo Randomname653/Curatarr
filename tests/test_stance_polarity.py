@@ -34,6 +34,18 @@ check.table("without a verdict line the old tokens still read", [
     ("empty", "", None),
 ], stance_polarity)
 
+check.table("a negated legacy token is no stance (outside review 2026-12-18)", [
+    ("not reversed", "The verdict stands, NOT REVERSED.", None),
+    ("not reversed, then confirmed", "Not reversed: CONFIRMED, it goes.", "CONFIRMED"),
+    ("never reversed", "I never reversed that.", None),
+    ("nicht reversed", "Das wird nicht reversed.", None),
+    ("not confirmed", "This is not confirmed yet.", None),
+    ("negation two words back", "It was not really REVERSED.", None),
+    ("negation far away does not count", "Not a fan at first, but after all this I REVERSED it.", "REVERSED"),
+    ("one plain mention is enough", "Not reversed at first; in the end REVERSED.", "REVERSED"),
+    ("a word that only contains it", "IRREVERSED is not a word.", None),
+], stance_polarity)
+
 check("the scan asks for the closing line the parser reads",
       "Close with one line of its own: VERDICT: KEEP, VERDICT: DELETE or VERDICT: OWNER CALL."
       in _LEVEL_2_REEVAL_FRAMING)

@@ -135,6 +135,19 @@ try:
     check("Artist E is a candidate on service jellyfin", c.get("service") == "jellyfin" and c.get("category") == "music")
     check("the card links into Jellyfin", (c.get("arr_url") or "").startswith(f"http://jf:8096/web/#/details?id={ARTIST_E}"))
     check("with the footprint and the MusicBrainz id", c.get("size_mb", 0) > 0 and c.get("musicbrainz_id") == bj.get("mbid"))
+    import src.services.media_server as _ms
+    _real_ga = _ms.get_adapter
+
+    def _broken_adapter(*a, **k):
+        raise RuntimeError("adapter down")
+    _ms.get_adapter = _broken_adapter
+    try:
+        c2 = next((x for x in asyncio.run(rec._plex_music_candidates())
+                   if x["plex_rating_key"] == ARTIST_E), {})
+    finally:
+        _ms.get_adapter = _real_ga
+    check("without a Jellyfin adapter the card has no link, never a Plex one",
+          c2.get("service") == "jellyfin" and c2.get("arr_url") is None)
 
     stubborn = JellyfinAdapter("http://jf:8096", "jf-key", transport=JellyfinWriteServer(deny_delete=True).transport())
     check("an artist whose albums stay is not reported deleted", asyncio.run(stubborn.delete_artist(ARTIST_E)) is False)
