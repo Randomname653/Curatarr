@@ -348,9 +348,21 @@ Prewarmed at startup.
 **Code:** `src/services/ttl_memo.py`
 
 `@ttl_response(seconds, key=…)`: in-process TTL cache + single-flight lock
-on the polled status endpoints (sync/enrichment/backfill/discover). They
-recomputed full-table aggregates every 10 s poll; now one compute per window
-serves all pollers. Exceptions are never cached.
+on the polled status endpoints (sync status, enrichment status / overview /
+custodian / backfill, discover, and the process monitor's `/unknown` and
+`/status`). They recomputed full-table aggregates every 10 s poll; now one
+compute per window serves all pollers. Exceptions are never cached. Each
+call site says whose answer it is: `key=` when it depends on the user or an
+argument, `shared=True` for one answer for everybody; with neither the
+decorator refuses.
+
+`stale=` (seconds, off by default): an answer past its TTL but younger than
+`stale` comes back at once while one background recompute replaces it, so a
+page whose numbers take longer to build than the TTL stops waiting on every
+poll; its numbers trail by one recompute. The enrichment overview
+(`stale=600`) and the backfill coverage (`stale=1800`) use it. Never on an
+endpoint with `Depends(get_db)`: the recompute runs after that request's
+session is closed.
 
 ### Whose clock
 
@@ -374,6 +386,11 @@ through it, the sittings' dayparts through `to_local`.
 - `src/database/runner.py`: `run_read` (thread pool; WAL readers run side
   by side) and `run_write` (one dedicated writer thread); a cancelled caller
   does not abort a write already running. `shutdown_writer` drains it.
+- `src/services/stall_watch.py`: every 5 s one trivial read through the
+  default worker pool (the one `asyncio.to_thread` and the memoized plain
+  `def` endpoints use); past 15 s without an answer it logs the stacks of
+  the threads running Curatarr code, at most once per 10 minutes, then how
+  long the stall lasted. Diagnosis only, started from `lifespan`.
 - `src/database/loop_guard.py`: engine hook that records any statement run
   on the event-loop thread, by call site (`GET /api/system/loop-guard`,
   `CURATARR_LOOP_GUARD` warn / raise / off); `sqlite_connect` brings the
@@ -393,7 +410,8 @@ through it, the sittings' dayparts through `to_local`.
   DB backup does not cover: the caches in `data/cache/*.db` and the vector
   store.
 - `src/services/ttl_memo.py`: `@ttl_response`, the short-TTL memo with a
-  single-flight lock for polled status endpoints (Status-poll memos above).
+  single-flight lock and an optional stale window for polled status
+  endpoints (Status-poll memos above).
 - `src/services/user_time.py`: whose clock: the user's IANA zone, else the
   machine's, with the offset in force at each row's time; `local_sql` for
   queries ([Whose clock](#whose-clock)).
