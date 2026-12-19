@@ -1305,12 +1305,13 @@ async def job_source_upgrade():
         return False   # not stamped: the startup catch-up gets another go
 
 
-async def _recompute_and_cache_recs(user_id: int = None):
-    """Recompute taste vectors then pre-cache recommendations."""
+async def _recompute_and_cache_recs(user_id: int = None, categories: list = None) -> bool:
+    """Recompute taste vectors (``categories``, default all) then pre-cache
+    recommendations. False when it did not run or failed."""
     from src.database.runner import run_read
     if await run_read(_gaming):
         logger.info("[scheduler] Game running — skipping recompute + cache (VRAM)")
-        return
+        return False
     try:
         from src.database.connection import get_db_session
         from src.database.models import User
@@ -1323,12 +1324,12 @@ async def _recompute_and_cache_recs(user_id: int = None):
 
             user_id = await run_read(_admin_id)
             if user_id is None:
-                return
+                return False
 
         # Step 1: Recompute taste vectors
         logger.info("[scheduler] Recomputing taste vectors for user %d", user_id)
         from src.services.taste_engine import compute_all_taste_vectors
-        await compute_all_taste_vectors(user_id)
+        await compute_all_taste_vectors(user_id, categories=categories)
 
         # Step 2: Pre-cache recommendations per category
         logger.info("[scheduler] Pre-caching recommendations for user %d", user_id)
@@ -1343,6 +1344,8 @@ async def _recompute_and_cache_recs(user_id: int = None):
 
     except Exception as e:
         logger.error("[scheduler] Recompute+cache failed: %s", e)
+        return False
+    return True
 
 
 async def _warm_top_track_metadata(user_id: int, limit: int = 100, days: int = 30) -> int:

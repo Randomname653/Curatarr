@@ -234,12 +234,12 @@ async def fake_tech(**kw):
     return {"skipped": True}
 
 
-async def fake_chain(user_id=None):
+async def fake_chain(user_id=None, categories=None):
     calls["chain"] += 1
     calls["recs"].append(user_id)
 
 
-async def fake_taste(uid):
+async def fake_taste(uid, categories=None):
     calls["taste"].append(uid)
 
 
@@ -264,6 +264,7 @@ check("a direct job_plex_sync still chains inline as before",
 calls.update(chain=0, taste=[], recs=[])
 dc._admin_id = lambda: 1
 dc._active_user_ids = lambda: [1, 2]
+dc._play_marks = lambda uid: {}     # no play table here: nothing recorded, so all categories
 state[dc._FOLLOWUP_FLAG] = "1"
 sched._gaming = lambda: True
 check("the follow-up stays due while a game holds the card",

@@ -874,12 +874,49 @@ def _clear_flag_if_unchanged(key: str, seen, cleared: str) -> bool:
     return True
 
 
-async def _run_plex_followup() -> bool:
-    """What a sync with new plays used to run inline: taste vectors for every
-    active user (the curator writes the taste summary), then the admin's
-    recommendation cache and verification questions. A no-op unless the sync
-    left the flag; stays due while a game holds the card."""
+_TASTE_CATEGORIES = ("music", "movie", "show", "anime")
+_MARKS_KEY = "taste_play_marks:{}"
+
+
+def _play_marks(user_id: int) -> dict:
+    """Per category, the member's play count and newest play id: what the
+    taste vectors were last built from. One grouped read on the user +
+    family index."""
+    from sqlalchemy import func
+
+    from src.database.connection import get_db_session
+    from src.database.models import WatchHistoryEntry as W
+    with get_db_session() as db:
+        rows = (db.query(W.media_type, func.count(W.id), func.max(W.id))
+                .filter(W.user_id == user_id, W.media_type.in_(_TASTE_CATEGORIES))
+                .group_by(W.media_type).all())
+    return {mt: [int(n), int(top or 0)] for mt, n, top in rows}
+
+
+def _changed_categories(user_id: int, marks: dict) -> list:
+    """The categories whose plays moved since the last follow-up for this
+    member; all of them when there is no record yet."""
     from src.services.app_state import get_state
+    try:
+        seen = json.loads(get_state(_MARKS_KEY.format(user_id)) or "null")
+    except ValueError:
+        seen = None
+    if not isinstance(seen, dict):
+        return list(_TASTE_CATEGORIES)
+    return [c for c in _TASTE_CATEGORIES if marks.get(c) != seen.get(c)]
+
+
+async def _run_plex_followup() -> bool:
+    """What a sync with new plays used to run inline: taste vectors (the
+    curator writes the taste summary), then the admin's recommendation cache
+    and verification questions. A no-op unless the sync left the flag; stays
+    due while a game holds the card.
+
+    Only for the members and categories whose plays moved: a sync finds new
+    plays nearly every hour (one member's music), and rebuilding every
+    member's four vectors, each with a fresh summary from the curator, held
+    the model and the Chroma thread for minutes each time."""
+    from src.services.app_state import get_state, set_state
     flag = await run_read(get_state, _FOLLOWUP_FLAG)
     if flag in (None, "", "0"):
         return True
@@ -888,11 +925,21 @@ async def _run_plex_followup() -> bool:
         return False
     from src.services.taste_engine import compute_all_taste_vectors
     admin = await run_read(_admin_id)
-    for uid in await run_read(_active_user_ids):
-        if uid != admin:
-            await compute_all_taste_vectors(uid)
-    if admin is not None:
-        await sched._recompute_and_cache_recs(admin)   # the admin's taste + recs + verification
+    users = [u for u in await run_read(_active_user_ids) if u != admin]
+    users += [admin] if admin is not None else []     # the admin last, as before
+    for uid in users:
+        # Read before the rebuild: plays arriving meanwhile count next time.
+        marks = await run_read(_play_marks, uid)
+        cats = await run_read(_changed_categories, uid, marks)
+        if not cats:
+            continue
+        if uid == admin:
+            # the admin's taste + recs + verification
+            if await sched._recompute_and_cache_recs(admin, categories=cats) is False:
+                continue
+        else:
+            await compute_all_taste_vectors(uid, categories=cats)
+        await run_write(set_state, _MARKS_KEY.format(uid), json.dumps(marks))
     if not await run_write(_clear_flag_if_unchanged, _FOLLOWUP_FLAG, flag, "0"):
         logger.info("[custodian] new plays arrived during the follow-up - it runs again next tick")
         return False
