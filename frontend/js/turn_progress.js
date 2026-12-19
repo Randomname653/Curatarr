@@ -184,7 +184,12 @@ export function turnProgress(bubble, { onCancel, stall } = {}) {
       cur = addRow({ step: 'write', state: 'run', status: t('chat.status.writing') });
     }
     setGpu(true);
-    if (onCancel) bubble.after(cancel);
+    if (onCancel) {
+      // Re-parenting drops focus to <body>; a keyboard user sitting on Cancel keeps their place.
+      const held = document.activeElement === cancel;
+      bubble.after(cancel);
+      if (held) cancel.focus();
+    }
     box.remove();
     details.open = false;
     details.classList.add('is-past');
