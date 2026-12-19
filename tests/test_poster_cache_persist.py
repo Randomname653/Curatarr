@@ -77,4 +77,21 @@ M._TMDB_CACHE["id:11:movie"] = ("newer", None, time.monotonic())
 M.load_persisted()
 check("a load never overwrites what memory already holds", M._TMDB_CACHE["id:11:movie"][0] == "newer")
 
+# music: Deezer's terms bar any local copy
+async def deezer(title, mbid=None):
+    return "https://cdn-images.dzcdn.net/images/artist/0123456789abcdef0123456789abcdef/250x250.jpg"
+
+
+M._fetch_deezer_artist = deezer
+pic = asyncio.run(M._fetch_tmdb("Artist A", "music"))
+mc = MetadataCache()
+on_disk = [k for k in mc.live_key_set(M._ART_PREFIX) if k.endswith(":music")]
+mc.set_cache(M._ART_PREFIX + "Artist B:music", {"poster": "x", "synopsis": None}, days=14)
+mc.close()
+check("a Deezer picture is served", bool(pic[0]), pic)
+check("...but never written to disk", on_disk == [], on_disk)
+M._TMDB_CACHE.clear()
+M.load_persisted()
+check("a stray music row on disk is not served", "Artist B:music" not in M._TMDB_CACHE)
+
 check.done()
