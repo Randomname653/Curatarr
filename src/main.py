@@ -36,6 +36,18 @@ async def _load_anime_mapping():
         log_topup_failure(logger, "[boot] anime mapping", "anime-lists", e)
 
 
+async def _load_posters():
+    """The posters and synopses kept on disk (services/rec_art), so the
+    first card views after a restart do not queue behind the enrichment's
+    TMDB calls."""
+    try:
+        from src.services.rec_art import load_persisted
+        n = await asyncio.to_thread(load_persisted)
+        logger.info("[boot] %d poster(s) back from the cache", n)
+    except Exception as e:
+        logger.warning("[boot] poster cache not loaded: %s", e)
+
+
 async def _prewarm_library():
     """Pass 16k: pre-warm Library Manager arr caches.
       1. Load any persisted L2 (DB) caches into L1 (in-process) so the
@@ -200,6 +212,7 @@ async def lifespan(app: FastAPI):
 
     track_task(_load_anime_mapping(), name="anime_mapping_load")
     track_task(_prewarm_library(), name="library_prewarm")
+    track_task(_load_posters(), name="poster_cache_load")
     # A worker pool that stops answering logs its threads' stacks once.
     from src.services.stall_watch import watch_forever
     track_task(watch_forever(), name="stall_watch")
