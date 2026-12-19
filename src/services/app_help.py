@@ -229,13 +229,14 @@ _PAGE_SYSTEM = (
 _PAGE_SCHEMA = {"type": "object",
                 "properties": {"app_page": {"type": "string", "enum": [""] + list(PAGE_PURPOSE)}},
                 "required": ["app_page"]}
-_PAGE_TIMEOUT_S = 30.0
+_PAGE_TIMEOUT_S = 8.0   # the chat waits for it; past this the vector match answers
 
 
 async def by_model(message: str):
     """The page the curator says the message asks about, "" for none, or
     None when it could not be asked: the GPU slot is taken (never queued
     behind background work, like the title recognition) or the call failed."""
+    import asyncio
     import json
 
     from src.services.llm_priority import INTERACTIVE, curator_busy, curator_priority
@@ -248,15 +249,16 @@ async def by_model(message: str):
         async with curator_priority("chat: which app page", priority=INTERACTIVE):
             host = host_for("chat")
             async with ollama_client(timeout=_PAGE_TIMEOUT_S) as client:
-                r = await client.post(f"{host.url}/api/chat", json=curator_payload(
+                # the client's timeout is per step, not for the whole call
+                r = await asyncio.wait_for(client.post(f"{host.url}/api/chat", json=curator_payload(
                     [{"role": "system", "content": _PAGE_SYSTEM},
                      {"role": "user", "content": message[:1000]}],
-                    temperature=0.0, num_predict=24, fmt=_PAGE_SCHEMA, host=host))
+                    temperature=0.0, num_predict=24, fmt=_PAGE_SCHEMA, host=host)), _PAGE_TIMEOUT_S)
         if r.status_code != 200:
             return None
         page = json.loads(r.json().get("message", {}).get("content") or "{}").get("app_page")
     except Exception as e:  # noqa: BLE001 - the vector match answers instead
-        logger.info("[app_help] page question failed: %s", e)
+        logger.info("[app_help] page question failed (%s): %s", type(e).__name__, e)
         return None
     return page if page in PAGE_PURPOSE or page == "" else None
 

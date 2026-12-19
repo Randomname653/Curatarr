@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import math
+from functools import partial
 from datetime import datetime
 from typing import Callable, Counter as CounterT, Optional
 
@@ -798,7 +799,7 @@ async def generate_recommendations(
 
     # Shared memory layer for the watched/owned filters below.
     from src.services.library_memory import (
-        seen_index, owned_index, removed_index, is_seen, partition, normalize_title,
+        seen_index, owned_index, removed_index, is_seen, normalize_title,
     )
 
     # Taste context. No cache read here — this function always generates fresh;
@@ -1029,30 +1030,12 @@ Output format:
             # but the HARD guarantee is partition() after parsing, which strips
             # anything owned or seen no matter what the model returns.
             avoid_hint = ", ".join(top_titles[:8]) or "—"
-            prompt = f"""[MODE: ELITE EXTERNAL DISCOVERY]
-You are Curatarr, a highly analytical and slightly opinionated personal media curator.
-
-{lang_directive_str}
-
-USER'S {cat.upper()} TASTE PROFILE:
-{cat_summary or f"Top genres: {', '.join(top_genres)}. Often watches: {', '.join(top_titles[:5])}."}
-{context_line}{trend_block}
-
-DO NOT suggest these (the user already knows them well) — and do NOT suggest anything they already OWN or have already SEEN. Owned/seen titles are stripped automatically, so any such pick is a wasted slot. Spend every pick on something genuinely NEW to them:
-{avoid_hint}
-
-MISSION: Suggest {limit} {cat} {noun} that are NEW to the user — not owned, not already seen/heard.
-
-CRITICAL RULES AND GUARDRAILS:
-1. THE PITCH: Each suggestion needs a 2-3 sentence pitch — the hook, the texture/tone, and why it lands for THIS user; say plainly what might put them off when the title has a clear catch. Direct and opinionated, nothing past the setup, no stock praise, no closing recap.
-2. SYNTHESIZE, DON'T QUOTE: Use the Taste Profile to UNDERSTAND what fits, then describe each suggestion in YOUR OWN vocabulary. Don't narrate the profile back at the user — they wrote those signals, they don't need them echoed.
-{_blacklist_rule(3)}
-4. NO LAZY ANCHORING: DO NOT explicitly name titles from the Taste Profile to draw comparisons.
-5. EXPLORATION QUOTA: make ~15% of the picks (1-2) deliberate stretches slightly OUTSIDE the profile — an adjacent genre, era or tone they haven't tried; start those reasons with "Exploration pick:".
-6. JSON ONLY: Output as a strictly valid JSON array.
-
-Output format:
-[{{"title": "...", "reason": "Your elite 2-3 sentence pitch.", "confidence": 0.0-1.0, "genres": "..."}}]"""
+            owned_near = await _owned_near_taste(user_id, cat)
+            _discovery_prompt = partial(
+                _discovery_prompt_text, cat=cat, noun=noun, lang=lang_directive_str,
+                profile=cat_summary or f"Top genres: {', '.join(top_genres)}. Often watches: {', '.join(top_titles[:5])}.",
+                context=f"{context_line}{trend_block}", avoid_hint=avoid_hint, owned_near=owned_near)
+            prompt = _discovery_prompt(limit, [])
 
         # Richer 2-3 sentence pitches need more headroom than the old
         # 1-sentence form: ~5 items × 3 sentences ≈ 600-700 tokens of content
@@ -1080,13 +1063,8 @@ Output format:
         # on stable id + normalised title — is the real guarantee that a
         # watched/owned title never surfaces here.
         if lane == "discovery":
-            kept = partition(recs, seen, owned, removed)["new"]
-            if len(kept) != len(recs):
-                logger.info(
-                    "[recs] discovery/%s: dropped %d owned/seen/removed of %d "
-                    "LLM suggestions", cat, len(recs) - len(kept), len(recs),
-                )
-            recs = kept
+            recs = await _discovery_fill(cat, recs, limit, seen, owned, removed,
+                                         _discovery_prompt)
         trend_n = {normalize_title(t) for t in trend_titles}
         nb_n = {normalize_title(n) for n in nb}
         for rec in recs:
@@ -1103,6 +1081,101 @@ Output format:
             all_recs.append(rec)
 
     return all_recs
+
+
+def _discovery_prompt_text(n: int, also_avoid: list, *, cat: str, noun: str, lang: str,
+                           profile: str, context: str, avoid_hint: str, owned_near: list) -> str:
+    """The discovery lane's prompt for ``n`` picks; ``owned_near`` are the
+    owned titles closest to the taste, ``also_avoid`` the titles a refill
+    must not repeat."""
+    owned_block = ("\nALREADY IN THEIR LIBRARY (the owned titles closest to this "
+                   "taste; never suggest these): " + ", ".join(owned_near) if owned_near else "")
+    again = ("\nALREADY SUGGESTED OR ALREADY THEIRS (do not repeat any): "
+             + ", ".join(also_avoid) if also_avoid else "")
+    return f"""[MODE: ELITE EXTERNAL DISCOVERY]
+You are Curatarr, a highly analytical and slightly opinionated personal media curator.
+
+{lang}
+
+USER'S {cat.upper()} TASTE PROFILE:
+{profile}
+{context}
+
+DO NOT suggest these (the user already knows them well) — and do NOT suggest anything they already OWN or have already SEEN. Owned/seen titles are stripped automatically, so any such pick is a wasted slot. Spend every pick on something genuinely NEW to them:
+{avoid_hint}{owned_block}{again}
+
+MISSION: Suggest {n} {cat} {noun} that are NEW to the user — not owned, not already seen/heard.
+
+CRITICAL RULES AND GUARDRAILS:
+1. THE PITCH: Each suggestion needs a 2-3 sentence pitch — the hook, the texture/tone, and why it lands for THIS user; say plainly what might put them off when the title has a clear catch. Direct and opinionated, nothing past the setup, no stock praise, no closing recap.
+2. SYNTHESIZE, DON'T QUOTE: Use the Taste Profile to UNDERSTAND what fits, then describe each suggestion in YOUR OWN vocabulary. Don't narrate the profile back at the user — they wrote those signals, they don't need them echoed.
+{_blacklist_rule(3)}
+4. NO LAZY ANCHORING: DO NOT explicitly name titles from the Taste Profile to draw comparisons.
+5. EXPLORATION QUOTA: make ~15% of the picks (1-2) deliberate stretches slightly OUTSIDE the profile — an adjacent genre, era or tone they haven't tried; start those reasons with "Exploration pick:".
+6. JSON ONLY: Output as a strictly valid JSON array.
+
+Output format:
+[{{"title": "...", "reason": "Your elite 2-3 sentence pitch.", "confidence": 0.0-1.0, "genres": "..."}}]"""
+
+
+_OWNED_NEAR_N = 40
+
+
+async def _owned_near_taste(user_id: int, cat: str) -> list:
+    """The owned titles closest to the member's taste in ``cat`` (the
+    library lane's ranking); [] when unreadable."""
+    try:
+        from src.routers.recommendations import _fetch_arr_candidates
+        items = await _fetch_arr_candidates(cat)
+        if not items:
+            return []
+        ranked = await score_arr_items(user_id, cat, list(items), top_n=_OWNED_NEAR_N)
+    except Exception as e:
+        logger.warning("[recs] discovery/%s: owned titles near the taste unread: %s", cat, e)
+        return []
+    out: list = []
+    for it in ranked:
+        t = str(it.get("title") or "").strip()
+        if t and t not in out:
+            out.append(t)
+    return out[:_OWNED_NEAR_N]
+
+
+def _parse_recs(response: str, cat: str) -> list:
+    try:
+        recs = json.loads(clean_llm_text(response))
+    except ValueError:
+        return []
+    return [r for r in recs if isinstance(r, dict) and r.get("title")] if isinstance(recs, list) else []
+
+
+async def _discovery_fill(cat: str, recs: list, limit: int, seen, owned, removed,
+                          make_prompt) -> list:
+    """Discovery's hard filter, then one refill round for the shortfall with
+    every title already named listed as taken."""
+    from src.services.library_memory import normalize_title, partition
+    kept = partition(recs, seen, owned, removed)["new"]
+    dropped = len(recs) - len(kept)
+    if dropped:
+        logger.info("[recs] discovery/%s: dropped %d owned/seen/removed of %d "
+                    "LLM suggestions", cat, dropped, len(recs))
+    short = limit - len(kept)
+    if short <= 0 or not recs:
+        return kept[:limit]
+    named = [str(r.get("title")) for r in recs]
+    response = await _call_llm(make_prompt(short, named), max_tokens=2600)
+    more = partition(_parse_recs(response or "", cat), seen, owned, removed)["new"]
+    have = {normalize_title(r.get("title") or "") for r in kept}
+    added = 0
+    for r in more:
+        n = normalize_title(r.get("title") or "")
+        if n and n not in have and len(kept) < limit:
+            kept.append(r)
+            have.add(n)
+            added += 1
+    logger.info("[recs] discovery/%s: refill asked for %d, added %d (%d of %d)",
+                cat, short, added, len(kept), limit)
+    return kept
 
 
 # ── Taste-mismatch (semantic distance) helpers ────────────────────────────────

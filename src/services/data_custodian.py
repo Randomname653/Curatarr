@@ -907,15 +907,11 @@ def _changed_categories(user_id: int, marks: dict) -> list:
 
 
 async def _run_plex_followup() -> bool:
-    """What a sync with new plays used to run inline: taste vectors (the
-    curator writes the taste summary), then the admin's recommendation cache
-    and verification questions. A no-op unless the sync left the flag; stays
-    due while a game holds the card.
-
-    Only for the members and categories whose plays moved: a sync finds new
-    plays nearly every hour (one member's music), and rebuilding every
-    member's four vectors, each with a fresh summary from the curator, held
-    the model and the Chroma thread for minutes each time."""
+    """After a sync with new plays: taste vectors (the curator writes the
+    taste summary), then the admin's recommendation cache and verification
+    questions, only for the members and categories whose plays moved. A
+    no-op unless the sync left the flag; stays due while a game holds the
+    card."""
     from src.services.app_state import get_state, set_state
     flag = await run_read(get_state, _FOLLOWUP_FLAG)
     if flag in (None, "", "0"):
@@ -926,9 +922,9 @@ async def _run_plex_followup() -> bool:
     from src.services.taste_engine import compute_all_taste_vectors
     admin = await run_read(_admin_id)
     users = [u for u in await run_read(_active_user_ids) if u != admin]
-    users += [admin] if admin is not None else []     # the admin last, as before
+    users += [admin] if admin is not None else []     # the admin last
     for uid in users:
-        # Read before the rebuild: plays arriving meanwhile count next time.
+        # read before the rebuild: plays arriving meanwhile count next time
         marks = await run_read(_play_marks, uid)
         cats = await run_read(_changed_categories, uid, marks)
         if not cats:

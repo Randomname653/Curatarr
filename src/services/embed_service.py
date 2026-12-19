@@ -211,11 +211,8 @@ async def embed_documents(texts: list, profile: dict = None, gpu: bool = False) 
     return out
 
 
-# One chat message embedded the same text up to three times (the page
-# help, the library retrieval and the memory recall), each a round trip to
-# Ollama that queued behind whatever else that host was doing. A query's
-# vector is kept for two minutes, and a second ask while the first is still
-# on its way waits for that one. A failure is never kept.
+# A query's vector is kept for two minutes; a second ask while the first is
+# on its way waits for it. A failure is never kept.
 _QUERY_MEMO_S = 120.0
 _QUERY_MEMO_MAX = 64
 _SLOW_EMBED_S = 3.0
@@ -227,8 +224,6 @@ async def _embed_one_query(model: str, inp: str, num_ctx: int) -> Optional[list]
     vecs = await _post_embed(model, [inp], num_ctx)
     took = time.monotonic() - t0
     if took >= _SLOW_EMBED_S:
-        # The chat's "rag" and "memories" steps took tens of seconds at times
-        # with no line saying why: this says whether the embedder was it.
         logger.info("[embed] a query embedding took %.1f s on %s", took, ollama_for("embed"))
     return _l2(vecs[0]) if vecs else None
 
