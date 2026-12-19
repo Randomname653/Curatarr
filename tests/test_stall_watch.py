@@ -10,6 +10,8 @@ import time
 
 from src.services import stall_watch as sw
 
+STARTUP_STATE = sw._state["last_dump"]   # before any test touches it
+
 
 class _Logs(logging.Handler):
     def __init__(self):
@@ -36,7 +38,7 @@ def test_a_quick_probe_is_quiet():
 
 
 def test_a_stalled_probe_dumps_the_stacks_once_and_logs_the_end():
-    sw._state["last_dump"] = 0.0
+    sw._state["last_dump"] = float("-inf")
     real_ours = sw._OURS
     sw._OURS = real_ours + ("test_stall_watch",)   # the probe below lives in this file
     h = _capture()
@@ -70,3 +72,17 @@ def test_the_dump_shows_threads_in_our_code_and_only_counts_the_rest():
     assert "idle-lib-thread" not in text
     assert "other thread(s) idle or outside Curatarr code" in text
 
+
+def test_the_first_dump_is_not_held_back_by_a_fresh_boot():
+    # monotonic() counts from boot: a host up for two minutes reads ~120.
+    real = sw.time.monotonic
+    boot = real() - 120.0
+    sw._state["last_dump"] = STARTUP_STATE
+    sw.time.monotonic = lambda: real() - boot
+    h = _capture()
+    try:
+        asyncio.run(sw.watch_once(probe=lambda: time.sleep(0.3), stall_s=0.05))
+    finally:
+        sw.logger.removeHandler(h)
+        sw.time.monotonic = real
+    assert any("has not come back" in m for m in h.lines), h.lines
