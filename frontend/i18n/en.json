@@ -4925,6 +4925,8 @@
  "task.bulk.deleted_one": "Deleted {title}",
  "task.bulk.limbo_one": "{title}: {service} not reachable – parked in limbo",
  "task.bulk.skipped_one": "{title}: skipped – {why}",
+ "task.bulk.why_closed": "proposal is {status}",
+ "task.bulk.why_protected": "title is protected",
  "task.credits.step": "{new} new, {updated} updated",
  "task.crossref.pinned": {
   "one": "{n} pinned",

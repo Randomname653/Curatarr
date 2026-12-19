@@ -143,6 +143,36 @@ check("task finished with summary log",
       and "1 deleted" in task.logs[-1].message
       and "1 in limbo" in task.logs[-1].message)
 
+# a Keep that lands after the list was loaded (during the reachability probe)
+# skips the item, with the reason named in the reader's language
+_shared.add(DeletionProposal(id=50, user_id=1, title="Closed Meanwhile", service="radarr",
+                             media_id=5, reason="pitch", confidence=0.8,
+                             storage_mb=1, status="pending", category="movie"))
+_shared.commit()
+from src.services.i18n import word  # noqa: E402
+
+
+def _keep_50():
+    with fake_db_session() as s:
+        s.get(DeletionProposal, 50).status = "rejected"
+
+
+async def probe_while_kept(service):
+    await asyncio.to_thread(_keep_50)
+    return True
+
+
+dc._probe_arr = recs._probe_arr = probe_while_kept
+task = task_monitor.create(name="Bulk delete (closed)", category="curation", total=1)
+asyncio.run(recs._run_bulk_delete_bg(task, 1, [50], ""))
+skip = next((l for l in task.logs if "Closed Meanwhile" in l.message), None)
+dc._probe_arr = recs._probe_arr = fake_probe
+check("a proposal closed meanwhile is skipped with its reason in English",
+      skip is not None and "skipped" in skip.message and "proposal is rejected" in skip.message)
+check("...and the reason is German in the German UI, not an English sentence",
+      skip is not None and skip.i18n is not None and "proposal is" not in word(skip.i18n, "de")
+      and "übersprungen" in word(skip.i18n, "de"))
+
 # ── wiring asserts ───────────────────────────────────────────────────────────
 
 from src.routers.auth import require_admin  # noqa: E402

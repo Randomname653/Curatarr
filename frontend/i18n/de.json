@@ -4925,6 +4925,8 @@
  "task.bulk.deleted_one": "{title} gelöscht",
  "task.bulk.limbo_one": "{title}: {service} nicht erreichbar – im Limbo geparkt",
  "task.bulk.skipped_one": "{title}: übersprungen – {why}",
+ "task.bulk.why_closed": "Vorschlag ist {status}",
+ "task.bulk.why_protected": "der Titel ist geschützt",
  "task.credits.step": "{new} neu, {updated} aktualisiert",
  "task.crossref.pinned": {
   "one": "{n} festgelegt",

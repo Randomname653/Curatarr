@@ -30,7 +30,7 @@ from src.services import deletion_candidates, deletion_stance
 from src.services.debate_outcome import safe_fields_for
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
-from src.services.i18n import num, spec
+from src.services.i18n import num, said_text, spec
 from src.services.media_server.plex_http import plex_headers
 
 if TYPE_CHECKING:
@@ -320,12 +320,12 @@ def _blocked_reason(db: Session, user_id: int, p) -> Optional[str]:
     db.commit()
     db.refresh(p)
     if p.status not in _OPEN_STATUSES:
-        return f"proposal is {p.status}"
+        return said_text("task.bulk.why_closed", status=p.status)
     prot = _protection_for(db, user_id, p)
     if prot is not None:
         _transition_if_open(db, p, "rejected", resolved_at=datetime.utcnow(),
                             user_comment="Auto-rejected by ProtectedMedia entry")
-        return "title is protected"
+        return said_text("task.bulk.why_protected")
     return None
 
 
@@ -781,7 +781,7 @@ async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str,
             if blocked:
                 skipped += 1
                 task_monitor.update(task, processed=i,
-                                    message=spec("task.bulk.skipped_one", title=title, why=blocked),
+                                    message=spec("task.bulk.skipped_one", title=title, why=getattr(blocked, "i18n", blocked)),
                                     level="warn")
                 continue
             if not reachable.get(p.service) and not _service_configured(p.service):
