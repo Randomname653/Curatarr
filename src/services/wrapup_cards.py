@@ -69,7 +69,7 @@ def week_card(user_id: int, now: Optional[datetime] = None, zone=None,
     from src.services.chat_starters import local_now
     from src.services.user_language import user_language
     from src.services.user_time import user_zone_by_id
-    from src.services.wrapup_facts import build_wrapup_facts, week_key
+    from src.services.wrapup_facts import card_facts, week_key
     now = now or datetime.utcnow()
     local = local_now(zone or user_zone_by_id(user_id), now)
     day = week_due(local)
@@ -80,7 +80,7 @@ def week_card(user_id: int, now: Optional[datetime] = None, zone=None,
     if hit and time.monotonic() - hit[0] < _WEEK_TTL_S:
         facts = hit[1]
     else:
-        facts = build_wrapup_facts(user_id, "all", key, now=now)
+        facts = card_facts(user_id, "all", key, now=now)
         _week_cache[(user_id, key)] = (time.monotonic(), facts)
     if facts.get("empty") or not facts.get("eligible"):
         return None
