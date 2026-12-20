@@ -258,8 +258,8 @@ def test_vector_retried_and_crashes_logged():
     finally:
         eg.EmbeddingGenerator = real
     check("store_profile_vector reports a vector that did not land", ok is False)
-    pas = inspect.getsource(me.process_and_save)
-    check("process_and_save marks vector_pending before caching",
+    pas = inspect.getsource(me._store_profile)
+    check("the profile store marks vector_pending before caching",
           pas.index('profile["vector_pending"] = True') < pas.index("cache.set_cache("))
     enr = "".join((ROOT / f).read_text(encoding="utf-8") for f in (
         "src/routers/enrichment.py", "src/services/enrichment_pipeline.py"))
