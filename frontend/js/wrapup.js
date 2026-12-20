@@ -7,7 +7,7 @@ import { api } from './api.js';
 import { serverLabel, state } from './state.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { _repBar as _bar, renderLedger } from './report.js';
-import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, escAttr, safeUrl, haptic, loc, toast } from './ui.js';
+import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, safeUrl, haptic, loc, toast } from './ui.js';
 import { asOf, closeWrapupStory, periodLabel, playStory, seasonLabel, shareWrapupSummary } from './wrapup_story.js';
 import { t, th } from './i18n.js';
 import { brandMarkHtml } from './brand.js';
