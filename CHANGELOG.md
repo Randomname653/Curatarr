@@ -27,6 +27,7 @@ Condensed release history, newest first.
 - **Fixed:** a title whose TMDB release date is unreadable keeps its profile, only the year stays
   empty (#193).
 - ROADMAP.md lists the work since 2.0.0 under v2.1.0 (#194).
+- Move the deletion run's comparison space out of generate_deletion_proposals (#195).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
