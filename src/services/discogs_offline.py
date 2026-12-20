@@ -49,7 +49,7 @@ MAX_AGE_DAYS = 30
 _MASTER_RE = re.compile(rb"<master id=\"(\d+)\">(.*?)</master>", re.S)
 _TITLE_RE = re.compile(rb"<title>([^<]*)</title>")
 _YEAR_RE = re.compile(rb"<year>(\d{4})</year>")
-_ARTIST_NAME_RE = re.compile(rb"<artist><id>\d+</id><name>([^<]*)</name>")
+_ARTIST_NAME_RE = re.compile(rb"<artist><id>(\d+)</id><name>([^<]*)</name>")
 _GENRE_RE = re.compile(rb"<genre>([^<]*)</genre>")
 _STYLE_RE = re.compile(rb"<style>([^<]*)</style>")
 
@@ -271,7 +271,7 @@ async def refresh_discogs_styles(max_bytes: int = None, force: bool = False,
             am = _ARTIST_NAME_RE.search(block)
             if not am:
                 continue
-            a_norm = _norm(_unescape(am.group(1)))
+            a_norm = _norm(_unescape(am.group(2)))
             if a_norm not in wanted:
                 continue
             tm = _TITLE_RE.search(block)
@@ -287,10 +287,10 @@ async def refresh_discogs_styles(max_bytes: int = None, force: bool = False,
                 if not (m_fams & known_fams):
                     continue
             masters.append((
-                a_norm, _unescape(am.group(1)),
+                a_norm, _unescape(am.group(2)),
                 _unescape(tm.group(1)) if tm else "",
                 int(ym.group(1)) if ym else None,
-                json.dumps(genres), json.dumps(styles)))
+                json.dumps(genres), json.dumps(styles), int(am.group(1))))
         if last_end:
             buf = buf[last_end:]
         if len(buf) > 8 << 20:      # runaway guard
@@ -338,10 +338,10 @@ async def refresh_discogs_styles(max_bytes: int = None, force: bool = False,
                 DROP TABLE IF EXISTS artist_styles;
                 CREATE TABLE master_styles (
                     artist_norm TEXT, artist TEXT, title TEXT, year INTEGER,
-                    genres TEXT, styles TEXT);
+                    genres TEXT, styles TEXT, artist_id INTEGER);
                 CREATE TABLE artist_styles (artist_norm TEXT PRIMARY KEY, styles TEXT);
             """)
-            cur.executemany("INSERT INTO master_styles VALUES (?,?,?,?,?,?)", masters)
+            cur.executemany("INSERT INTO master_styles VALUES (?,?,?,?,?,?,?)", masters)
             # Aggregation with a KNOWN-STYLE boost: within-family same-name
             # collisions survive the genre anchor (Discogs files Disco under
             # Electronic, so an ambient Artist E still absorbs a Disco act).
@@ -350,7 +350,7 @@ async def refresh_discogs_styles(max_bytes: int = None, force: bool = False,
             # styles also need >=2 masters to make the top list at all.
             agg: dict[str, Counter] = {}
             boosted: dict[str, set] = {}
-            for a_norm, _a, _t, _y, _g, styles_json in masters:
+            for a_norm, _a, _t, _y, _g, styles_json, _id in masters:
                 c = agg.setdefault(a_norm, Counter())
                 _fams, toks = wanted.get(a_norm, (set(), set()))
                 for s in json.loads(styles_json):
@@ -383,6 +383,7 @@ async def refresh_discogs_styles(max_bytes: int = None, force: bool = False,
 
     await asyncio.to_thread(_rebuild)
     result = {"read_mb": round(read_c / 1e6, 1),
+              **(await _artists_after(key, masters, task) if not stopped else {}),
               "matched_masters": len(masters),
               "artists_with_styles": len({m[0] for m in masters}),
               "seconds": round(time.time() - t0, 1)}
@@ -392,18 +393,39 @@ async def refresh_discogs_styles(max_bytes: int = None, force: bool = False,
     return result
 
 
+async def _artists_after(masters_key: str, masters: list, task) -> dict:
+    """The same month's artists file for the artists the masters matched:
+    {"artist_profiles": n} or {"artists_error": key}; a failure keeps the old table."""
+    from src.services import discogs_artists
+    ids = Counter((m[0], m[6]) for m in masters)
+    got = await discogs_artists.refresh(masters_key.replace("_masters.", "_artists."), ids, task=task)
+    return ({"artists_error": got["error"]} if "error" in got
+            else {"artist_profiles": got.get("kept", 0)})
+
+
 # None until the first warning: time.monotonic() counts from boot, so a 0.0
 # start swallowed the first one on a host up for less than the window.
 _styles_warned_at: Optional[float] = None
 
 
-def artist_styles(artist: str) -> list[str]:
-    """Sync read: the aggregated Discogs styles for one artist ([] if none)."""
+def artist_styles(artist: str, discogs_id=None) -> list[str]:
+    """Sync read: the Discogs styles for one artist ([] if none). With its
+    Discogs id (from MusicBrainz's links) only that artist's own masters
+    count, so a same-named act cannot add its styles."""
     global _styles_warned_at
-    if not artist or not STYLES_DB_PATH.exists():
+    if not (artist or discogs_id) or not STYLES_DB_PATH.exists():
         return []
     try:
         with contextlib.closing(sqlite_connect(STYLES_DB_PATH)) as con:
+            if str(discogs_id or "").isdigit():
+                own: Counter = Counter()
+                # A snapshot from before the artist_id column: the name decides.
+                with contextlib.suppress(sqlite3.OperationalError):
+                    own.update(s for (js,) in con.execute(
+                        "SELECT styles FROM master_styles WHERE artist_id=?", (int(discogs_id),))
+                        for s in json.loads(js or "[]"))
+                if own:
+                    return [s for s, _n in own.most_common(8)]
             row = con.execute("SELECT styles FROM artist_styles WHERE artist_norm=?",
                               (_norm(artist),)).fetchone()
         return json.loads(row[0]) if row else []

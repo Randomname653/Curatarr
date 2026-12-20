@@ -77,6 +77,7 @@ def _fresh() -> bool:
     try:
         with contextlib.closing(sqlite_connect(OFFLINE_DB_PATH)) as con:
             n = con.execute("SELECT COUNT(*) FROM offline_anime").fetchone()[0]
+            con.execute("SELECT status, season, duration_s FROM offline_anime LIMIT 1")
         return n > 10000
     except sqlite3.Error as e:
         # corrupt file / dropped table: not fresh, so the caller rebuilds it
@@ -154,12 +155,22 @@ def _usable() -> bool:
     try:
         con = sqlite_connect(OFFLINE_DB_PATH)
         try:
+            # A snapshot from before the status/season/length columns is rebuilt.
+            con.execute("SELECT status, season, duration_s FROM offline_anime LIMIT 1")
             return con.execute("SELECT COUNT(*) FROM offline_anime").fetchone()[0] > 0
         finally:
             con.close()
     except sqlite3.Error as e:
         logger.warning("[anime-offline] snapshot unusable: %s", e)
         return False
+
+
+def _seconds(duration) -> Optional[int]:
+    """An entry's episode length ({"value": 1440, "unit": "SECONDS"}) in seconds."""
+    try:
+        return int(duration["value"]) if (duration or {}).get("unit") == "SECONDS" else None
+    except (TypeError, ValueError, KeyError):
+        return None
 
 
 def _rebuild(entries: list[dict]) -> None:
@@ -181,21 +192,23 @@ def _rebuild(entries: list[dict]) -> None:
                 id INTEGER PRIMARY KEY,
                 anidb INTEGER, anilist INTEGER, mal INTEGER,
                 title TEXT, year INTEGER, type TEXT, episodes INTEGER,
-                score_median REAL, studios TEXT, tags TEXT
+                score_median REAL, studios TEXT, tags TEXT,
+                status TEXT, season TEXT, duration_s INTEGER
             )
         """)
         cur.execute("CREATE TABLE offline_names_new (name TEXT, anime_id INTEGER)")
         for i, e in enumerate(entries):
             src = e.get("sources") or []
             cur.execute(
-                "INSERT INTO offline_anime_new VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO offline_anime_new VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (i, _id_from(src, "anidb.net"), _id_from(src, "anilist.co"),
                  _id_from(src, "myanimelist.net"),
                  e.get("title"), (e.get("animeSeason") or {}).get("year"),
                  e.get("type"), e.get("episodes"),
                  (e.get("score") or {}).get("median"),
                  json.dumps(e.get("studios") or []),
-                 json.dumps(e.get("tags") or [])),
+                 json.dumps(e.get("tags") or []),
+                 e.get("status"), (e.get("animeSeason") or {}).get("season"), _seconds(e.get("duration"))),
             )
             names = {_norm(e.get("title") or "")}
             names.update(_norm(s) for s in (e.get("synonyms") or []))
@@ -320,6 +333,8 @@ def lookup(*, anilist_id=None, mal_id=None, anidb_id=None,
             "episodes": row["episodes"], "score_median": row["score_median"],
             "studios": json.loads(row["studios"] or "[]"),
             "tags": json.loads(row["tags"] or "[]"),
+            "type": row["type"],
+            **{k: row[k] if k in row.keys() else None for k in ("status", "season", "duration_s")},
         }
     except Exception as e:
         # A broken snapshot (missing table, corrupt file) read as "not in the

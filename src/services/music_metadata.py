@@ -345,10 +345,10 @@ async def _live_artist(artist_name: str, mbid: Optional[str], rejected: set, cac
 
             # Fetch full artist details with tags — rate limited. artist-rels
             # rides along in the same call: a band's members with their roles
-            # and years (members_from_relations).
+            # and years (members_from_relations); url-rels its Wikidata/Discogs ids.
             r2 = await _mb_request(
                 client, f"{MB_BASE}/artist/{mbid}",
-                {"inc": "tags+genres+ratings+artist-rels", "fmt": "json"},
+                {"inc": "tags+genres+ratings+artist-rels+url-rels", "fmt": "json"},
             )
             if r2.status_code in (400, 404):
                 # 404: no such mbid; 400: "Invalid mbid." - not one at all.
@@ -433,16 +433,18 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
         "country": data.get("country", ""),
         "genres": genres or tag_names[:8],
         "tags": tag_names,
-        "rating": data.get("rating", {}).get("value"),
+        "rating": data.get("rating", {}).get("value"),   # MusicBrainz scale 0-5
+        "rating_votes": (data.get("rating") or {}).get("votes-count"),
         # A band's line-up (None for a person, who has no members).
         "members": (members_from_relations(data.get("relations") or [])
                     if data.get("type") == "Group" else None),
         "source": "musicbrainz",
     }
-    # Harvested along: when it began and ended, where from, its links elsewhere.
+    # Harvested along: active years, home area, links elsewhere (Wikidata/Discogs ids).
     area = data.get("area")
-    extra = {"life_span": data.get("life-span"), "gender": data.get("gender"),
-             "area": area.get("name") if isinstance(area, dict) else area, "links": data.get("urls")}
+    extra = {"active_years": active_years(data.get("life-span")),
+             "area": area.get("name") if isinstance(area, dict) else area,
+             "links": data.get("urls") or _url_rels(data.get("relations"))}
     result.update({k: v for k, v in extra.items() if v})
     if not mbid_given:
         result["qv"] = _MB_QUERY_VERSION
@@ -490,6 +492,37 @@ def members_from_relations(relations: list) -> list:
         if p["current"]:
             p["end"] = None
     return sorted(out, key=lambda p: (not p["current"], p["begin"] or "9999", p["name"]))
+
+
+def active_years(span) -> str:
+    """MusicBrainz life-span as "1994-2009", "since 1994" or ""."""
+    if not isinstance(span, dict):
+        return ""
+    begin, end = (span.get("begin") or "")[:4], (span.get("end") or "")[:4]
+    if begin and end:
+        return f"{begin}-{end}"
+    if begin:
+        return f"{begin}-?" if span.get("ended") else f"since {begin}"
+    return f"until {end}" if end else ""
+
+
+def _url_rels(relations) -> dict:
+    """The live lookup's url relations grouped like the dump's: {type: [url, ...]}."""
+    out: dict = {}
+    for rel in relations or []:
+        url = (rel.get("url") or {}).get("resource")
+        if rel.get("target-type") == "url" and url:
+            out.setdefault(rel.get("type") or "link", []).append(url)
+    return out
+
+
+def link_id(links: dict, kind: str) -> str:
+    """The Wikidata QID or Discogs artist id out of an artist's links, or ""."""
+    for url in (links or {}).get(kind) or []:
+        m = re.search(r"wikidata\.org/wiki/(Q\d+)$" if kind == "wikidata" else r"discogs\.com/artist/(\d+)", url)
+        if m:
+            return m.group(1)
+    return ""
 
 
 def format_members(members: list, limit: int = 10) -> str:
@@ -879,7 +912,11 @@ async def enrich_artist(artist_name: str, skip_mb: bool = False, mbid: Optional[
         "playcount": (lfm or {}).get("playcount"),
         "disambiguation": (mb or {}).get("disambiguation", ""),
         "rating": (mb or {}).get("rating"),
+        "rating_votes": (mb or {}).get("rating_votes"),
         "members": (mb or {}).get("members"),
+        "active_years": (mb or {}).get("active_years") or "",
+        "area": (mb or {}).get("area") or "",
+        "links": (mb or {}).get("links") or {},
         # SoulSync extras — mood for prompts, deezer_id lets the poster
         # path skip the MB→Deezer bridge. NOT part of embedding_text: the
         # text template stays byte-stable so the index doesn't drift.

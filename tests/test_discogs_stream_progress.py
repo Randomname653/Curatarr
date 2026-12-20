@@ -26,6 +26,13 @@ MB = 1 << 20
 updates: list = []
 
 
+async def _no_artists(*a, **k):
+    return {}
+
+
+dg._artists_after = _no_artists   # the masters stream's own cadence; the artists file has its test
+
+
 def _update(task, message=None, **kw):
     updates.append((task, message, kw))
 

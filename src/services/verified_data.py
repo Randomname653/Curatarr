@@ -100,6 +100,14 @@ def build_verified_data(
                     return v
             return None
 
+        _music = media_type == "music" or raw.get("media_type") == "music"
+        _year = pick(enriched.get("year"), raw.get("year"))
+        _imdb_id = pick(raw.get("imdb_id"), enriched.get("imdb_id"))
+        _id = (_imdb_details(_imdb_id) if not _music else None) or {}
+        _ao = (_anime_offline(raw, anilist_id, pick(enriched.get("title"), raw.get("title"), title),
+                              int(_year) if str(_year or "").isdigit() else None)
+               if media_type == "anime" else None) or {}
+
         def _longer_text(*vals):
             best = ""
             for v in vals:
@@ -127,7 +135,9 @@ def build_verified_data(
             "source_author":  raw.get("source_author"),
             "source_kind":    raw.get("source_kind"),
             "cast":           pick(enriched.get("cast_top3"), raw.get("cast")),
-            "rating":         pick(rating_number(raw.get("rating")), rating_number(enriched.get("rating"))),
+            # Music has no 0-10 score: its rating is MusicBrainz's 0-5 (mb_rating below).
+            "rating":         None if _music else pick(rating_number(raw.get("rating")),
+                                                       rating_number(enriched.get("rating"))),
             # Vote MASS next to the score (TMDB vote_count / OMDb imdbVotes):
             # 7.4/10 means something different at 50 votes and at 500k. scored_by is
             # MAL's equivalent (rides the Jikan passthrough); AniList
@@ -141,9 +151,19 @@ def build_verified_data(
             "imdb_score":     _imdb(pick(raw.get("imdb_id"), enriched.get("imdb_id"))),
             "country":        raw.get("country"),
             "seasons":        raw.get("seasons"),
-            "episodes_total": raw.get("episodes_total"),
-            "runtime_min":    raw.get("runtime_min"),
-            "studios":        raw.get("studios"),
+            "episodes_total": pick(raw.get("episodes_total"), _ao.get("episodes")),
+            "runtime_min":    pick(raw.get("runtime_min"), _ao.get("runtime_min"), _id.get("runtime")),
+            # IMDb's datasets ("Lighten API load"): years on air, the crew behind
+            # the look and sound, the cast with their roles, each season's rating.
+            "imdb_years":     _id.get("years"),
+            "imdb_crew":      _id.get("crew"),
+            "imdb_roles":     _id.get("roles"),
+            "imdb_seasons":   _id.get("seasons"),
+            "studios":        pick(raw.get("studios"), _ao.get("studios")),
+            # The anime database's median score across its sites, format and airing status.
+            "anime_score":    _ao.get("score"),
+            "anime_format":   _ao.get("format"),
+            "airing_status":  _ao.get("status"),
             "studio_note":    _studio_note_for(cache, raw.get("studios")),
             "director_note":  _director_note_for(cache, pick(enriched.get("director"),
                                                              raw.get("director"))),
@@ -178,6 +198,8 @@ def build_verified_data(
             "staff":             raw.get("staff"),
             # Music-artist fields (musicbrainz+lastfm).
             "discogs_styles":  _discogs_styles_for(raw),
+            "discogs":         _discogs_profile_for(raw) if _music else None,
+            "discography":     _discography_for(raw) if _music else None,
             # Wikidata's genres and the Wikipedia intro (services/wikidata_music)
             "wd_genres":       raw.get("wd_genres") if raw.get("media_type") == "music" else None,
             "wiki_intro":      raw.get("wiki_intro") if raw.get("media_type") == "music" else None,
@@ -185,7 +207,14 @@ def build_verified_data(
             "listeners":       raw.get("listeners"),
             "playcount":       raw.get("playcount"),
             "disambiguation":  raw.get("disambiguation"),
-            "artist_type":     raw.get("type") if raw.get("media_type") == "music" else None,
+            "artist_type":     raw.get("type") if _music else None,
+            # MusicBrainz, harvested: its 0-5 rating with votes, years, home, line-up, tags.
+            **(dict(zip(("mb_rating", "mb_rating_votes"), _mb_rating(raw))) if _music
+               else {"mb_rating": None, "mb_rating_votes": None}),
+            "active_years":    raw.get("active_years") if _music else None,
+            "area":            raw.get("area") if _music else None,
+            "members":         raw.get("members") if _music else None,
+            "mb_tags":         raw.get("tags") if _music else None,
             "similar_artists": raw.get("similar_artists"),
             # ListenBrainz global popularity digest (music only, own field —
             # never merged into the Last.fm listeners count); lb_checked
@@ -204,10 +233,50 @@ def _discogs_styles_for(raw: dict) -> Optional[list]:
         return None
     try:
         from src.services.discogs_offline import artist_styles
-        return artist_styles(raw.get("name") or raw.get("title")) or None
+        return artist_styles(raw.get("name") or raw.get("title"), raw.get("discogs_artist_id")) or None
     except Exception as e:
         logger.warning("[enricher] Discogs styles read failed for %r: %s",
                        raw.get("name") or raw.get("title"), e)
+        return None
+
+
+def _discogs_profile_for(raw: dict) -> Optional[dict]:
+    """The artist's Discogs profile (local dump read): bio, projects, groups, members."""
+    try:
+        from src.services.discogs_artists import profile_for
+        return profile_for(raw.get("name") or raw.get("title"), raw.get("discogs_artist_id"))
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+        logger.debug("[verified] Discogs profile lookup failed: %s", e)
+        return None
+
+
+# A MusicBrainz rating from fewer voters says nothing about the artist.
+MB_MIN_VOTES = 3
+
+
+def _mb_rating(raw: dict) -> tuple:
+    """(0-5 rating, votes) for an artist. A cached rating without its vote
+    count takes both from the MusicBrainz dump when it is on; with no count
+    at all there is no rating, since one vote would read like acclaim."""
+    value, votes = raw.get("mb_rating"), raw.get("mb_rating_votes")
+    if votes is None:
+        try:
+            from src.services.mb_offline import by_mbid
+            r = (by_mbid(raw.get("mbid")) or {}).get("rating") or {}
+            value, votes = r.get("value"), r.get("votes-count")
+        except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+            logger.debug("[verified] dump rating lookup failed: %s", e)
+            return None, None
+    return (value, votes) if value is not None and votes is not None else (None, None)
+
+
+def _discography_for(raw: dict) -> Optional[list]:
+    """The artist's studio albums from the MusicBrainz dump, when it is on."""
+    try:
+        from src.services.mb_offline import discography
+        return discography(raw.get("mbid")) or None
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+        logger.debug("[verified] discography lookup failed: %s", e)
         return None
 
 
@@ -239,6 +308,33 @@ def _studio_note_for(cache, studios) -> Optional[str]:
     return None
 
 
+def _anime_offline(raw: dict, anilist_id, title, year) -> Optional[dict]:
+    """The anime database's own facts for an anime: the score across its
+    sites, studios, format, airing status, episode length. None when unknown."""
+    try:
+        from src.services.anime_offline import lookup
+        hit = lookup(anilist_id=anilist_id or raw.get("anilist_id"), mal_id=raw.get("mal_id"),
+                     title=title, year=year if isinstance(year, int) else None)
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+        logger.debug("[verified] anime snapshot lookup failed: %s", e)
+        return None
+    if not hit:
+        return None
+    return {"score": hit.get("score_median"), "studios": hit.get("studios") or None,
+            "format": hit.get("type"), "status": hit.get("status"),
+            "episodes": hit.get("episodes"),
+            "runtime_min": round(hit["duration_s"] / 60) if hit.get("duration_s") else None}
+
+
+def _imdb_details(imdb_id) -> Optional[dict]:
+    try:
+        from src.services.imdb_details import details
+        return details(imdb_id)
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+        logger.debug("[verified] IMDb details lookup failed: %s", e)
+        return None
+
+
 def _imdb(imdb_id) -> Optional[dict]:
     """{"rating", "votes"} from the local IMDb dataset, None when unknown."""
     try:
@@ -250,7 +346,7 @@ def _imdb(imdb_id) -> Optional[dict]:
     return {"rating": hit[0], "votes": hit[1]} if hit else None
 
 
-def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
+def format_verified_block(data: Optional[dict], *, header: str = None, judge: bool = False) -> str:
     """Render the verified dataset as a curator-facing prompt block. Empty fields
     are omitted; the header forbids invention beyond what's listed. "" if no data."""
     if not data:
@@ -319,6 +415,24 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
         except (TypeError, ValueError):
             pass
     add("Studio", data.get("studios"))
+    if data.get("media_type") in ("show", "anime"):
+        add("On air", data.get("imdb_years"))
+    _crew = {k: v for k, v in (data.get("imdb_crew") or {}).items() if k not in ("Director", "Writing")}
+    add("Look and sound (IMDb)", "; ".join(f"{k}: {', '.join(v[:2])}" for k, v in _crew.items()), cap=400)
+    if not judge:               # who plays whom helps a talk, not a keep-or-cut verdict
+        add("Roles (IMDb)", (data.get("imdb_roles") or [])[:6], cap=400)
+    _seasons = data.get("imdb_seasons") or []
+    if len(_seasons) > 1:
+        add("IMDb by season", ", ".join(f"S{n} {r:.1f}" for n, r, _v in _seasons[:12]))
+    if data.get("anime_format") not in (None, "", "TV", "UNKNOWN"):
+        add("Anime format", data["anime_format"])
+    if data.get("airing_status") in ("ONGOING", "UPCOMING"):
+        add("Status", data["airing_status"].lower())
+    if data.get("anime_score"):
+        try:
+            add("Anime sites' score", f"{float(data['anime_score']):.1f}/10 (median across the anime sites)")
+        except (TypeError, ValueError):
+            pass
     add("Studio note", data.get("studio_note"), cap=350)
     add("Notable", data.get("extra_context"))
     # rating can be a CONTENT rating string for anime ("PG-13 - Teens 13 or
@@ -368,6 +482,23 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
     # MB's disambiguation is the anti-wrong-entity anchor ("UK rock band"
     # vs a same-named folk act) — grounds which entity is being judged.
     add("Disambiguation", data.get("disambiguation"))
+    add("Active", data.get("active_years"))
+    add("From", data.get("area"))
+    _dg = data.get("discogs") or {}
+    if data.get("members"):
+        from src.services.music_metadata import format_members
+        add("Members", format_members(data["members"], limit=8), cap=400)
+    else:
+        add("Members", _dg.get("members"), cap=400)
+    add("Also in (Discogs)", _dg.get("groups"), cap=300)
+    add("Other names and projects (Discogs)", _dg.get("aliases"), cap=300)
+    add("Tags (MusicBrainz)", (data.get("mb_tags") or [])[:10])
+    try:
+        if data.get("mb_rating") and int(data.get("mb_rating_votes") or 0) >= MB_MIN_VOTES:
+            add("MusicBrainz rating", f"{float(data['mb_rating']):g}/5 ({int(data['mb_rating_votes'])} votes)")
+    except (TypeError, ValueError):
+        pass
+    add("Studio albums (MusicBrainz)", data.get("discography"), cap=500)
     add("Styles (Discogs)", data.get("discogs_styles"))
     add("Genres (Wikidata)", data.get("wd_genres"))
     if data.get("listeners"):
@@ -399,6 +530,8 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
     sim = data.get("similar_artists")
     add("Similar artists", sim[:8] if isinstance(sim, list) else sim)
     add("Bio", data.get("bio"), cap=650)
+    if not data.get("bio") and not data.get("wiki_intro"):
+        add("Bio (Discogs)", _dg.get("profile"), cap=650)
     if data.get("wiki_intro") and data.get("wiki_intro") != data.get("bio"):
         add("Wikipedia", data.get("wiki_intro"), cap=650)
     add("Significance", data.get("significance"), cap=600)

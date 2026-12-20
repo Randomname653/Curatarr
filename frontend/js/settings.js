@@ -255,6 +255,9 @@ const SERVICE_SETTINGS = {
   animethemes: {liveSwitch: 'wrapup_openings'},
   'musicbrainz-dump': {liveSwitch: 'lighten_api_load', title: 'set.int.lighten_title',
                        tip: 'set.int.lighten_tip', hint: 'set.int.lighten_hint'},
+  // The same switch, shown again where films and series are set up.
+  'imdb-details': {liveSwitch: 'lighten_api_load', title: 'set.int.lighten_title',
+                   tip: 'set.int.lighten_tip', hint: 'set.int.lighten_hint'},
   listenbrainz: {fields: [{id: 'listenbrainz_token', label: 'set.int.listenbrainz_token', secret: true}]},
   lastfm: {test: 'lastfm', fields: [{id: 'lastfm_api_key', label: 'set.int.lastfm_key', secret: true}]},
 };

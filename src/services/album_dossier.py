@@ -102,6 +102,21 @@ def find_album(albums: list, album_title: str) -> Optional[dict]:
     return next((a for a in albums if _norm(a.get("title")) == want), None)
 
 
+def mb_album_line(rg: dict) -> str:
+    """One release group from the MusicBrainz dump as a dossier line."""
+    bits = []
+    for key in ("genres", "tags"):
+        names = [g["name"] for g in sorted(rg.get(key) or [], key=lambda g: -g.get("count", 0))[:6]]
+        if names:
+            bits.append(f"{key} " + ", ".join(names))
+    r = rg.get("rating") or {}
+    if r.get("value"):
+        bits.append(f"rating {float(r['value']):g}/5 ({int(r.get('votes-count') or 0)} votes)")
+    if rg.get("first-release-date"):
+        bits.append(f"first released {rg['first-release-date']}")
+    return "MusicBrainz: " + "; ".join(bits) if bits else ""
+
+
 async def build_album_dossier(artist_name: str, album_title: str) -> Optional[str]:
     """One evidence block for a single album, or None when the album isn't
     in Lidarr under this artist. Deterministic — every number has a source."""
@@ -251,6 +266,17 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
                         f"of {lb['n_release_groups']} releases by global listens")
         except Exception as e:
             log_topup_failure(logger, "[album] listenbrainz rank", album_title, e)
+
+    # MusicBrainz's own facts for this release group ("Lighten API load" dump)
+    if mbid:
+        try:
+            from src.services.mb_offline import albums_of
+            hit = await asyncio.to_thread(albums_of, mbid, alb.get("title") or album_title)
+            line = mb_album_line(hit[0]) if hit else ""
+            if line:
+                lines.append(line)
+        except Exception as e:  # noqa: BLE001 - a missing line, not a failed dossier
+            logger.debug("[album] MusicBrainz dump read failed: %s", e)
 
     # per-work Discogs styles from the offline snapshot
     def _styles_row():
