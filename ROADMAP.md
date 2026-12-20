@@ -34,20 +34,19 @@ whether collections belong on the home screen.
 
 > *TL;DR: playlists and collections tried out in daily use.*
 
-**Lighten API load, and harvesting the dumps we already have**
-
-One switch in Settings → Integrations downloads about 4.6 GB a week and
-keeps only the library's part: MusicBrainz artists and albums (tags,
-ratings, members, links, each album's genres) and four IMDb files (the
-crew behind a title's look and sound, the cast with roles, each season's
-rating). The dumps that load anyway give more too: the anime database's
-score, studios, format and airing status, and Discogs artist profiles.
-What I'm still checking is how the longer fact block changes the
-curator's answers, on the bench set before release.
-
-> *TL;DR: one switch, big dumps instead of slow APIs, every dump fully used.*
-
 ## Researching
+
+**Deeper music knowledge, and a chat that uses what it knows**
+
+The curator should know as much about music as it knows about films and
+shows. Album ids now come with the MusicBrainz dump, so links between
+records (cover of, part of) no longer queue behind the 1.1 s API limit;
+music awards (Grammys) from Wikidata belong here too. The chat already gets
+the new facts (crew, seasons, albums, line-ups) but hardly uses them. I'm
+working out what it should do with them, and benching any prompt change
+before it ships.
+
+> *TL;DR: more music facts, and a chat that actually talks about them.*
 
 **Comparing against your closest titles, not one average**
 
@@ -73,11 +72,6 @@ artists you play most and most recently.
   uses the 10.9 routes Emby doesn't have, Emby has no Quick Connect, and its
   numeric item ids look like Plex keys, so the id memory would have to
   store the server kind with every key.
-- **Deeper music knowledge.** The curator should know as much about music
-  as it knows about films and shows. Music awards (Grammys) from Wikidata
-  belong here. So do MusicBrainz links (cover of, part of), if album MBIDs
-  ever get captured. I dropped them because each one queues behind
-  MusicBrainz's 1.1 s limit.
 - **Per-episode knowledge.** TMDB has per-episode data (titles, overviews,
   air dates), but enrichment works per series today. Watch history is
   already per episode, so the curator can say "S2E5, last night" and admit
@@ -121,6 +115,14 @@ artists you play most and most recently.
   Every wait now shows live progress with a named step and Cancel (chat,
   Activity, Recommendations, search, Wrap-Up, setup), and model downloads
   and builds are cards in Activity with the gigabytes downloaded.
+
+- **Since 2.1.0** (in the `:main` image): "Lighten API load", one switch in
+  Settings → Integrations that reads MusicBrainz and four IMDb files from
+  their weekly dumps instead of the APIs, and keeps only the library's part.
+  The curator now reads much more of what Curatarr already has: MusicBrainz
+  tags, years, home and line-up, albums and discographies, Discogs profiles,
+  the anime database's score and status, and the crew, cast and per-season
+  ratings from IMDb. Music ratings are no longer shown at half their value.
 
 > *TL;DR: the details are in the changelog.*
 
