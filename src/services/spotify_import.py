@@ -180,7 +180,7 @@ def _entry(item: dict) -> tuple:
     A play under ``MIN_MS_PLAYED`` is a skip: kept in ``music_skips``, never
     in watch history (a skip is not a play). Podcasts and audiobooks, entries
     without a track or artist, and unreadable timestamps are left out."""
-    if item.get("episode_name") or item.get("audiobook_title"):
+    if not isinstance(item, dict) or item.get("episode_name") or item.get("audiobook_title"):
         return "skipped", None
     track_name = item.get("master_metadata_track_name")
     artist_name = item.get("master_metadata_album_artist_name")
@@ -334,6 +334,10 @@ def run_import(user_id: int, import_dir: Path = None, task=None) -> dict:
             except Exception as e:
                 logger.warning("[spotify-import] unreadable %s: %s",
                                file_path.name, e)
+                continue
+            if not isinstance(data, list):
+                logger.warning("[spotify-import] %s holds no list of plays - skipped",
+                               file_path.name)
                 continue
             for item in data:
                 kind, fields = _entry(item)

@@ -1082,9 +1082,9 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         logger.info("Enrichment cancelled")
         # The card that is still live ends as cancelled — the setup card
         # finished long ago once the pipeline runs.
-        _live = [t for t in (locals().get("main_task"), setup_task)
-                 if t is not None and t.live]
-        task_monitor.skip(_live[0] if _live else setup_task, spec("task.cancelled"))
+        _live = [t for t in (locals().get("main_task"), locals().get("setup_task")) if t and t.live]
+        if _live:   # a cancel before the setup card exists finds neither
+            task_monitor.skip(_live[0], spec("task.cancelled"))
         await run_write(set_state, "enrichment_interrupted", "0")
     finally:
         await run_write(set_state, "enrichment_running", "0")

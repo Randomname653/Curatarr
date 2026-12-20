@@ -107,7 +107,7 @@ export async function loadWrapup() {
     if (wu.data.generating) _follow(wu.data.generating);
     if (wu.data.refreshing) _recheck(seq, 0);
   } catch (e) {
-    el.innerHTML = _errHtml(e, act('loadWrapup'));
+    if (seq === _loadSeq) el.innerHTML = _errHtml(e, act('loadWrapup'));
   }
 }
 

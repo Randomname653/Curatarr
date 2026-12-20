@@ -179,6 +179,18 @@ def _store_scan_result(proposal_id: int, user_id: int, result: str) -> None:
         db.commit()
 
 
+async def _arr_titles(acache_get) -> list:
+    """Every title in the cached Sonarr and Radarr libraries: a franchise
+    spans films and series."""
+    out = []
+    for svc in ("sonarr", "radarr"):
+        resp = ((await acache_get(f"arr_library:{svc}")) or {}).get("response")
+        items = (resp if isinstance(resp, list)
+                 else (resp or {}).get("items_raw") or (resp or {}).get("items") or [])
+        out += [i.get("title") for i in items if isinstance(i, dict)]
+    return out
+
+
 async def _build_discuss_context_block(
     ctx,
     user_id: int,
@@ -430,13 +442,9 @@ async def _build_discuss_context_block(
             try:
                 import re as _re
                 from src.cache.metadata_cache import acache_get
-                _arr = await acache_get("arr_library:sonarr")
-                _resp = (_arr or {}).get("response")
-                _items = (_resp if isinstance(_resp, list)
-                          else (_resp or {}).get("items_raw") or (_resp or {}).get("items") or [])
                 def _tnorm(s):
                     return _re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
-                _lib = {_tnorm(i.get("title")) for i in _items if isinstance(i, dict)}
+                _lib = {_tnorm(t) for t in await _arr_titles(acache_get)}
                 if _lib:
                     _fl = []
                     for r in _rels[:6]:
@@ -458,6 +466,7 @@ async def _build_discuss_context_block(
         try:
             from src.services.media_enricher import fetch_wikipedia_summary
             from src.services.wikipedia_client import split_wiki_plot
+            from src.services.llm_utils import fence_untrusted
             # The verified record's id and year pick the right same-name work.
             _vp = verified_payload or {}
             _tmark("d:viewing+arr")
@@ -470,14 +479,15 @@ async def _build_discuss_context_block(
                     block += ("\nPLOT (Wikipedia, " + (
                         "complete, ending included" if _whole else "cut off before the end")
                         + "; the story as it happens — reason from this, not "
-                        "from a synopsis):\n" + _plot + "\n")
+                        "from a synopsis):\n" + fence_untrusted("wikipedia plot", _plot) + "\n")
                     # One plot only: the metadata's teaser goes.
                     if verified_payload and verified_payload.get("plot"):
                         verified_block = await run_read(
                             format_verified_block, dict(verified_payload, plot=None))
                 if _rest:
                     block += ("\nWIKIPEDIA (article excerpt — verified grounding; reason "
-                              "from this and don't contradict it):\n" + _rest + "\n")
+                              "from this and don't contradict it):\n"
+                              + fence_untrusted("wikipedia", _rest) + "\n")
         except Exception as _e:
             log_topup_failure(logger, "[chat] wikipedia lead", proposal.title, _e)
         if verified_block:
@@ -510,7 +520,8 @@ async def _build_discuss_context_block(
                 "say so plainly.\n"
             )
             if proposal.synopsis:
-                block += f"Synopsis: {proposal.synopsis}\n"
+                from src.services.llm_utils import fence_untrusted
+                block += f"Synopsis:\n{fence_untrusted('synopsis', proposal.synopsis)}\n"
             if proposal.genres:
                 block += f"Genres: {proposal.genres}\n"
             block += "\n"

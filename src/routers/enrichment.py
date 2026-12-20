@@ -1376,7 +1376,7 @@ async def _audit_enrichments(dry_run: bool, task=None) -> dict:
             try:
                 for (k,) in mc3.conn.execute(
                     "SELECT cache_key FROM api_cache WHERE cache_key LIKE ? "
-                    "AND expires_at > datetime('now')", (prefix + "%",)):
+                    "AND expires_at > ?", (prefix + "%", datetime.now().isoformat())):
                     live_keys.add(k[len(_CACHE_VERSION) + 1:])   # strip "v2:"
             finally:
                 mc3.close()
@@ -1895,7 +1895,7 @@ def cache_inventory(user: User = Depends(get_current_user)):
     try:
         for key, L, live in mc.conn.execute(
             "SELECT cache_key, length(response), "
-            "expires_at > datetime('now') FROM api_cache"):
+            "expires_at > ? FROM api_cache", (datetime.now().isoformat(),)):
             c = classes.setdefault(_cls(key), {"rows": 0, "live": 0,
                                                "expired": 0, "mb": 0.0})
             c["rows"] += 1

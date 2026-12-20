@@ -154,7 +154,10 @@ const _arrBrowserState = {
   // svc → { sort, needs_enrichment, items, loaded_at }
 };
 
+let _browserSeq = 0;   // only the newest list request may draw
+
 export async function renderSynopsisBrowser(svc, tabId, opts = {}) {
+  const seq = ++_browserSeq;
   const contentEl = document.getElementById(`arr-content-${svc}`);
   contentEl.innerHTML = skeletonHtml(t('common.loading'), {kind: 'rows'});
 
@@ -179,13 +182,15 @@ export async function renderSynopsisBrowser(svc, tabId, opts = {}) {
   try {
     data = await api(`/api/library/items/${encodeURIComponent(svc)}?${params.toString()}`);
   } catch (e) {
+    if (seq !== _browserSeq) return;
     contentEl.innerHTML = `${_errHtml(e)}
       <p class="fs-12 t3 mt-8">${th('arr.first_fetch', {svc})}</p>
       <div class="mt-8"><button type="button" class="btn btn-secondary btn-sm" ${act('renderSynopsisBrowser', svc, tabId, {forceRefresh: true})}>${th('common.retry')}</button></div>`;
     return;
   }
 
-  // Pass 16i: cache badge — 'live' (just fetched), 'cache' (Xm old), 'stale' (arr down)
+  if (seq !== _browserSeq) return;
+  // cache badge — 'live' (just fetched), 'cache' (Xm old), 'stale' (arr down)
   const ci = data.cache || {};
   const ageMin = Math.floor((ci.age_s || 0) / 60);
   const ageStr = ageMin === 0 ? t('time.just_now') : t('time.minutes_ago', {n: ageMin});

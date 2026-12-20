@@ -135,7 +135,8 @@ try:
           wiki_calls[-1] == ("Film CD", "movie", "tt0000001", 1999))
     check("the plot section rides as PLOT, the rest as an excerpt",
           "\nPLOT (Wikipedia, complete, ending included; the story as it happens — "
-          "reason from this, not from a synopsis):\nThe story unfolds.\n" in block
+          "reason from this, not from a synopsis):\n<<<UNTRUSTED_SOURCE:wikipedia plot>>>\n"
+          "The story unfolds.\n<<<END_UNTRUSTED_SOURCE>>>\n" in block
           and "\nWIKIPEDIA (article excerpt — verified grounding; reason from this "
               "and don't contradict it):\n" in block)
     check("the teaser plot goes once the article's plot is there",

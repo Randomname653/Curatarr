@@ -144,16 +144,20 @@ export async function loadHistoryStatus() {
   } catch(e){ document.getElementById('history-stats').innerHTML=_errHtml(e, act('loadHistoryStatus')); }
 }
 
+let _tasteSeq = 0;   // only the newest tab's answers may draw
+
 export function showTasteTab(type,btn) {
   document.querySelectorAll('#taste-tabs .cat-tab').forEach(b=>b.classList.remove('active'));
   if(btn) btn.classList.add('active');
   // A failed load used to leave the previous tab's numbers under the new
   // tab's heading. Each half says it failed, with a Retry of this tab.
   const retry = act('showTasteTab', type, null);
-  api('/api/history/status').then(s=>showTasteTabData(s.taste_vector.by_type||{},s.taste_vector.summary||'',type))
-    .catch(e => _tasteErr('taste-content', e, retry));
-  api(`/api/history/recent?limit=100&category=${encodeURIComponent(type)}`).then(h=>renderRecent(h.entries,type))
-    .catch(e => _tasteErr('recent-history', e, retry));
+  const seq = ++_tasteSeq;
+  const mine = fn => x => { if (seq === _tasteSeq) fn(x); };
+  api('/api/history/status').then(mine(s=>showTasteTabData(s.taste_vector.by_type||{},s.taste_vector.summary||'',type)))
+    .catch(mine(e => _tasteErr('taste-content', e, retry)));
+  api(`/api/history/recent?limit=100&category=${encodeURIComponent(type)}`).then(mine(h=>renderRecent(h.entries,type)))
+    .catch(mine(e => _tasteErr('recent-history', e, retry)));
 }
 function _tasteErr(id, e, retry) {
   const el = document.getElementById(id);

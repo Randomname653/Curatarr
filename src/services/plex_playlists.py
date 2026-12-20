@@ -176,9 +176,15 @@ async def rename_playlist(token: str, rating_key: str, title: str) -> None:
         raise RuntimeError(f"playlist rename HTTP {r.status_code}")
 
 
-async def delete_playlist(token: str, rating_key: str) -> None:
+async def delete_playlist(token: str, rating_key: str) -> bool:
+    """True when the playlist is gone (a 404 counts). A refused delete is
+    logged: the push goes on, and the old copy shows up next to the new one."""
     async with httpx.AsyncClient(verify=tls_context(), timeout=_TIMEOUT) as c:
-        await c.delete(f"{_base()}/playlists/{rating_key}", headers=_headers(token))
+        r = await c.delete(f"{_base()}/playlists/{rating_key}", headers=_headers(token))
+    if r.status_code in (200, 204, 404):
+        return True
+    logger.warning("[playlists] delete of playlist %s refused: HTTP %s", rating_key, r.status_code)
+    return False
 
 
 async def create_playlist(token: str, title: str, metadata_keys: list[str],
