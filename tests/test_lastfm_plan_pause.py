@@ -54,7 +54,7 @@ check("error 33 is a configuration verdict, not an outage",
 check("... Last.fm sits out: the key reads empty", settings.lastfm_key == "")
 check("... the bell names the paid plan", titles() == ["Last.fm needs a paid plan for this key"], titles())
 note = key_health.notice_items(lang="en")[0]["text"]
-check("... and says what to do", "Settings > Integrations" in note and "Where your data goes" in note)
+check("... and says what to do", "Settings → Integrations" in note and "Where your data goes" in note)
 
 settings.LASTFM_API_KEY = "lf-test-key-two"
 check("a new key lifts the pause at once", settings.lastfm_key == "lf-test-key-two")

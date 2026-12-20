@@ -1,16 +1,12 @@
-"""
-ARR Suite LLM - Media Enricher
+"""Media enricher: one structured profile per title.
 
-Full pipeline per media item:
-  1. Fetch rich metadata from TMDB (plot, cast, keywords, similar titles, ratings)
-  2. Fetch AniList data for anime (themes, demographics, tags)
-  3. Small fast LLM (configurable, default qwen2.5:3b) summarizes everything
-     into a structured JSON profile
-  4. nomic-embed-text generates the embedding
-  5. Everything stored in ChromaDB + SQLite cache
-
-The small LLM does ALL the synthesis work so the curator LLM never has to
-guess or hallucinate facts about a title.
+Per title:
+  1. Fetch metadata (TMDB, AniList/Jikan for anime, OMDb, Wikipedia;
+     MusicBrainz, Last.fm and the music sources for artists).
+  2. The summariser model (BASE_SUMMARIZER_MODEL) turns it into a JSON
+     profile, so the curator never guesses facts about a title.
+  3. The embedding model (EMBEDDING_MODEL) embeds it; the profile goes to the
+     metadata cache, the vector to ChromaDB.
 """
 
 import asyncio
@@ -64,98 +60,24 @@ from src.services.verified_data import (  # noqa: F401 - re-exported for callers
 )
 
 
-# Pass 99-fu2: prompt version tag for the two-tier cache split.
+# Prompt version of the polished profiles (two-tier cache).
 #
-# BUMP THIS WHENEVER the curator or summariser system prompts change in a
-# way that should invalidate previously-polished profiles. The next
-# enrichment run after the bump will:
-#   - skip any ``enriched:*`` cache entry whose ``prompt_version`` doesn't
-#     match (treats it as "needs re-polish")
-#   - reuse the matching ``raw:*`` cache entry (no API re-fetch) and feed
-#     it straight to the consumer's LLM polish
-#
-# A bump costs ~LLM-summarizer-throughput × library-size — i.e. for a
-# 30k-item library at ~5 s/item, roughly 40 hours of LLM compute, but
-# ZERO new API calls. The raw cache absorbs the API cost across bumps.
-#
-# Format: opaque short string. Bump format is "v{n}" for clarity but
-# anything that changes the literal counts as a bump.
-#
-# CAVEAT: a bump only re-polishes items the producer actually SEES. The
-# enrichment.py Step-5 pre-filter skips items already marked
-# EnrichmentStatus.enriched=True + error IS NULL — so to re-polish the
-# ALREADY-LLM-done items after a bump, run enrichment with force=True
-# (force bypasses that pre-filter; the raw cache still spares the API calls).
-#
-# Pass 99-fu9: bumped v1 -> v2 when switching the summariser base model
-# gpt-oss:20b -> granite4.1:8b, to re-polish the whole library uniformly.
-# Phase-2 quality pass: bumped v2 -> v3 after adding the GROUNDING
-# DISCIPLINE block to SUMMARIZE_PROMPT (4 rules: source-trace, exact
-# numbers, tags-are-themes-not-character-bios, tone-hints-authoritative).
-# A/B test over a small sample of items: an actual fix or two,
-# 0 regressions, 0 parse errors. Items re-polish naturally as the cache
-# read sees the version mismatch + falls through to fresh polish.
-# Bumped v3 -> v4 when the archetype-tag blacklist landed (Idea A from
-# the external review — the LLM was attention-bridging tags like
-# "tsundere" to nearby character nouns; filtering them deterministically
-# at prompt-input is more reliable than the soft v3 rule asking the LLM
-# to handle them correctly).
-# Bumped v4 -> v5 when Idea C landed (title-number self-correction loop
-# — post-generation regex check that every digit-run from the title
-# appears verbatim in the polished output; one retry with override
-# directive on miss). Beats the LLM's "smoother prose" prior for
-# numbers ("3600" -> "3,000 individuals") deterministically.
-# Bumped v5 -> v6 when BASE_SUMMARIZER_MODEL switched granite4.1:8b ->
-# granite4.1:3b (model tournament finale; the 3b scored higher on the
-# curated set than the 8b, ≈1.7× faster, frees ~4GB VRAM).
-# Forces a uniform re-polish of every cached profile under the new model
-# so old 8b outputs do not coexist with new 3b outputs in the library.
-# Bumped v6 -> v7 with the cast_top3 surgical fix (Round 2-style A/B
-# bench): v5 had a
-# noticeable cast-hallucination rate — a truncated
-# "(played by)" glitch + directors-as-cast — that auto-eval never caught
-# because we had no assertion comparing returned cast against source
-# CAST field. The new line forces "ACTOR-only, verbatim from CAST field,
-# empty array if none" and dropped the rate to zero at the cost
-# of fewer cast entries overall (the model now correctly emits
-# empty arrays when source is sparse). Pass-rate dipped slightly
-# but the regression was entirely HTTP-500 / JSON-parse errors on
-# random items, a bench-only concurrency artifact (production runs at
-# concurrency=1).
-# Bumped v7 -> v8 with the NO-FILL POLICY (rule #5) + model-swap back
-# to granite4.1:8b. Three benches (R1/R2/R3, 3
-# variants v5.1/v5.2/v5.3 × 3 models granite-3b/qwen-4b/granite-8b)
-# confirmed granite4.1:8b + the v5.2 "no-fill" rule as the most stable
-# Quality/Speed combination: high pass-rate median, 0% cast
-# hallucinations, lowest cross-run std-dev. The v5.2 NO-FILL
-# rule targets invented character names placed in the wrong series and
-# lore names borrowed from another show - all character/lore name fabrications
-# the soft grounding rules 1-4 could not catch.
-# Bumped v8 -> v9 with GROUNDING rule #6 (DESCRIBE, DON'T EDITORIALIZE /
-# anti-over-labeling) + descriptive-not-interpretive themes/keywords hints.
-# Targets the summariser projecting loaded fandom labels (loaded relationship tropes)
-# and critical-theory frames ("heteronormative expectations", "subverts",
-# "deconstructs") onto premises that are, on their face, simpler — a class of
-# error rules 1-5 don't catch because nothing is factually fabricated, only
-# the *reading* is imposed. Additive guidance only (no model/format change),
-# same precedent as the v2->v3 GROUNDING bump. Existing v8 profiles re-polish
-# lazily / under force=True; raw cache spares all API calls.
-# Bumped v9 -> v10 with the summariser switch granite4.1:8b -> gemma4:12b
-# (preferred over granite in most blind pairwise comparisons on the
-# summariser bench) and the new plot_summary / why_watch / artist
-# lines (no endings, concrete hooks, no stock praise). Same reason as v6: one
-# model's prose in the library, not two. v10 belongs to the switch: the
-# Knowledge page offers the re-summarise per category (below
-# archive_backfill.THRESHOLD_PCT on this version) only once a benched
-# summariser runs; an install still on granite keeps its summaries, and only
-# its new titles get the v10 prompts.
+# Bump it when the summariser prompts or the summariser model change in a way
+# that should re-polish existing profiles: ``enriched:*`` entries with another
+# ``prompt_version`` count as "needs re-polish", and the matching ``raw:*``
+# entry is reused, so a bump costs LLM time but no API calls. A bump only
+# reaches items the producer sees: the enrichment pre-filter skips items
+# already enriched, so run enrichment with force=True to re-polish those.
+# The current version belongs to the summariser switch: the Knowledge page
+# offers the re-summarise per category (below archive_backfill.THRESHOLD_PCT
+# on this version) only once a benched summariser runs.
 _PROMPT_VERSION = "v10"
 
 
-# ── PHASE-2 QUALITY: CHARACTER-ARCHETYPE TAG BLACKLIST ──────────────────────
+# ── Character-archetype tag blacklist ───────────────────────────────────────
 # AniList/Jikan attach character-archetype labels to a work's keywords as
 # WORK-LEVEL themes ("this show contains a tsundere character"). The
-# summariser model (granite4.1:8b) treats them as attention-bridge
+# summariser model treats them as attention-bridge
 # candidates and routinely misattributes the archetype to a nearby named
 # character in its output — an overprotective mother character (the exact
 # opposite of tsundere) gets labelled a "tsundere mother" because "tsundere"
@@ -188,7 +110,7 @@ def _filter_archetype_tags(keywords) -> list[str]:
     return out
 
 
-# ── PHASE-2 QUALITY: TITLE-NUMBER SELF-CORRECTION LOOP (Idea C) ──────────────
+# ── Title-number self-correction loop ───────────────────────────────────────
 # Digit-runs that appear in the source TITLE are facts the LLM must
 # reproduce verbatim. The v3 grounding rule #2 ("numbers in source are
 # exact, reproduce verbatim") was a soft nudge that the model overrides
@@ -232,7 +154,7 @@ def _numbers_preserved_in_profile(numbers: list[str], profile: dict) -> bool:
             return False
     return True
 
-# Pass 99-fu2: tier-2 raw cache TTL. Long enough that prompt bumps don't
+# tier-2 raw cache TTL. Long enough that prompt bumps don't
 # trigger API re-fetches; short enough that genuinely-changed upstream
 # metadata (a TMDB rewrite, a Last.fm artist merge) still gets refreshed.
 _RAW_CACHE_DAYS = 90
@@ -913,12 +835,11 @@ async def run_omdb_backfill(task=None, limit: Optional[int] = None) -> dict:
     return {"candidates": total, "enriched": state["updated"], "remaining": remaining}
 
 
-# ── Pass 99-fu3: Per-service concurrency caps for the parallel producer ─────
+# ── Per-service concurrency caps for the parallel producer ──────────────────
 #
 # Sized to stay well within each service's published rate limits even with
 # the bulk producer running N workers in parallel. Anything more would risk
-# bursts that trigger 429s (which we now handle gracefully via Pass 99,
-# but better to never trigger them in the first place).
+# bursts that trigger 429s (handled, but better never triggered).
 #
 # MusicBrainz already has its own ``_MB_SEM = asyncio.Semaphore(1)`` in
 # ``src/services/music_metadata.py`` — not duplicated here.
@@ -940,7 +861,7 @@ def _ensure_concurrency_primitives() -> None:
         _SEM_JIKAN    = asyncio.Semaphore(2)
 
 
-# ── PHASE 2 #38 — PER-ITEM SOURCE-STATE TRACKING ─────────────────────────────
+# ── Per-item source-state tracking ──────────────────────────────────────────
 # Records which external APIs were consulted for each item and how they
 # responded. The dict is built up across one call of ``fetch_and_prepare_raw``
 # and persisted to ``enrichment_status.sources_state`` by
@@ -980,7 +901,7 @@ def _record_source(state: dict, src: str, status: str, **evidence) -> None:
     state[src] = entry
 
 
-# ── PHASE 2 #39 — PER-SOURCE STREAMING-MERGE HELPERS ─────────────────────────
+# ── Per-source streaming-merge helpers ──────────────────────────────────────
 # These power the streaming fetch (``fetch_and_prepare_streaming``): instead
 # of running APIs sequentially and waiting for the slowest before LLM polish,
 # the producer fires every relevant source for an item IN PARALLEL. The first
@@ -1002,8 +923,8 @@ def _expected_sources_for(media_type: str, is_anime: bool, ids: dict) -> list[st
     key: without one it answered "miss" for every artist and counted as a
     source that knew nothing) and Wikidata (by the MusicBrainz
     id, so it waits for MusicBrainz or SoulSync). Movies/shows are
-    {tmdb} + {omdb} when imdb_id is present (the OMDb-primary case from
-    Pass 99-fu11). Anime is {anilist, jikan}; ``tmdb`` joins the set only
+    {tmdb} + {omdb} when imdb_id is present (OMDb-primary). Anime is
+    {anilist, jikan}; ``tmdb`` joins the set only
     when AniList has no usable result + we'd be falling back to a TMDB
     search anyway.
     """
@@ -1137,8 +1058,7 @@ def _merge_source_into_raw(raw: dict, source: str, data: Optional[dict],
         raw.clear()
         raw.update(merged)
     except Exception as _me:
-        # _merge_raw_metadata historically crashed on shape drift
-        # (Pass 99-fu11 float-rating bug). Don't let a merge failure
+        # A shape drift in _merge_raw_metadata (a float rating) must not
         # take down the whole streaming run — keep the setdefault'd data.
         # That data skipped the merge's adult-genre guard, though, so an
         # arr-supplied 'Hentai' rode through unconfirmed while the source
@@ -1417,7 +1337,7 @@ async def _finalize_streaming_merge(
     id_key,
     is_anime: bool,
 ) -> None:
-    """Phase 2 #39: background finalizer for the streaming-merge runner.
+    """Background finalizer for the streaming-merge runner.
 
     Awaits the still-running per-source tasks from a streaming run that
     returned early on first-sufficiency, merges each result into the
@@ -1753,7 +1673,7 @@ def _merge_raw_metadata(primary: dict, *supplements) -> dict:
         # Tone hints from MAL content rating. Jikan puts a STRING here
         # (e.g. "R - 17+", "Rx - Hentai"); OMDb/TMDB put a NUMERIC score in
         # `rating`, which is NOT a content rating. Guard the type so a float
-        # can't crash the ``in`` checks below — Pass 99-fu11: once
+        # can't crash the ``in`` checks below — once
         # fetch_omdb_data started returning a float `rating`, this line threw
         # ``argument of type 'float' is not iterable`` for EVERY movie/show in
         # _merge_raw_metadata, so _process_one errored on each one and the
@@ -2302,7 +2222,7 @@ async def _summarize_with_small_llm(raw_metadata: dict, *, model: Optional[str] 
                     recovered["source"] = f"{raw_metadata.get('source', 'unknown')}+llm"
                     logger.debug("Recovered truncated JSON for '%s'", raw_metadata.get("title", "?"))
             except Exception as _e:
-                # Pass 47 (B3-rest): the suffix-loop is a recovery best-effort,
+                # the suffix-loop is a recovery best-effort,
                 # but a silent miss here masks bugs in the recovery itself.
                 logger.warning("[enricher] truncated-JSON recovery failed: %r", _e)
             if recovered:
@@ -2534,7 +2454,7 @@ async def fetch_and_prepare_raw(
     plex_rating_key: Optional[str] = None,
     sonarr_series_type: Optional[str] = None,
     year: Optional[int] = None,    # disambiguation hint for title search
-    fast_only: bool = False,       # Phase 2 #38b: provisional fast-pass mode
+    fast_only: bool = False,       # provisional fast-pass mode
 ) -> Optional[dict]:
     """Phase 1: fetch API metadata only (no LLM).
 
@@ -2542,7 +2462,7 @@ async def fetch_and_prepare_raw(
     ``_tmdb_id`` / ``_anilist_id`` embedded so the consumer can save
     without needing those IDs separately.
 
-    Return shapes the caller MUST distinguish (Pass 99-fu, healing):
+    Return shapes the caller MUST distinguish:
       - dict with ``_already_enriched=True`` + ``_cached_profile`` →
         the cache already holds a fully-enriched profile for this
         item. Caller should reconcile the EnrichmentStatus row with the
@@ -2602,7 +2522,7 @@ async def fetch_and_prepare_raw(
             raw_data["_plex_rating_key"] = plex_rating_key
             raw_data["_tmdb_id"]         = tmdb_id or raw_data.get("_tmdb_id")
             raw_data["_anilist_id"]      = anilist_id or raw_data.get("_anilist_id")
-            # Phase 2 #38a/b: game-mode prefetched blobs were ALWAYS the
+            # game-mode prefetched blobs were ALWAYS the
             # canonical full fetch (game-mode skips only the LLM polish,
             # not the API round-trips). Stamp tier="full" + provisional=
             # False so the consumer's downstream write reconciles the DB
@@ -2613,7 +2533,7 @@ async def fetch_and_prepare_raw(
             logger.debug("Raw prefetch cache hit for '%s' (%s)", title, plex_rating_key)
             return raw_data
 
-    # Pass 99-fu2: two-tier cache read.
+    # two-tier cache read.
     #
     # Tier 1 (polished): ``enriched:{cat}:{id_key}`` carries the LLM-
     # polished profile tagged with ``prompt_version``. Hit + version
@@ -2645,12 +2565,12 @@ async def fetch_and_prepare_raw(
 
         if is_llm_polished and cached_version == _PROMPT_VERSION:
             # Tier-1 hit, prompt version matches — terminal state.
-            # Phase 2 #38a: legacy cached profiles (cached pre-#38a) lack
+            # legacy cached profiles lack
             # ``fetch_tier``. They went through the canonical fetch path
             # so default them to "full"; ``_write_enrichment_db`` will
             # stamp the DB column on every cache-hit reconcile.
             cached_profile.setdefault("fetch_tier", "full")
-            # #38b: tier-mismatch check. If the cached profile is "fast"
+            # tier-mismatch check. If the cached profile is "fast"
             # but the caller wants a full enrichment, fall through past
             # the tier-1 short-circuit so a fresh full fetch + re-polish
             # actually runs. The #41 source-upgrade scheduler uses this
@@ -2685,8 +2605,8 @@ async def fetch_and_prepare_raw(
         # Embed the cache routing fields so the consumer's ``process_and_save``
         # writes the polished cache back under the same id_key.
         raw_data = dict(raw_hit["response"])
-        # Phase 2 #38b: cached blob carries its own tier via
-        # ``cache_tier`` (legacy cached blobs from pre-#38b don't —
+        # cached blob carries its own tier via
+        # ``cache_tier`` (legacy cached blobs don't —
         # we default them to "full" since the only writer back then was
         # the canonical full path).
         cached_tier = raw_data.get("cache_tier", "full")
@@ -2717,7 +2637,7 @@ async def fetch_and_prepare_raw(
             title, year, tvdb_id=tvdb_id, anilist_id=anilist_id, anidb_id=anidb_id,
             mal_id=mal_id)
 
-    # Phase 2 #39: streaming-merge fetch.
+    # streaming-merge fetch.
     # All relevant per-source APIs fire IN PARALLEL via
     # _streaming_fetch_runner. The runner returns as soon as the first
     # source provides enough data for the LLM polish to run — the item
@@ -2730,11 +2650,9 @@ async def fetch_and_prepare_raw(
     # once all expected sources are back — the "provisorium marker
     # rausnehmen" moment.
     #
-    # Pre-#39 the body was a ~250-line serial waterfall: OMDb-primary,
-    # then TMDB, then supplements, all sequential — the LLM polish
-    # waited for the slowest (MB at 1 req/s for music = music-lane
-    # killer). Each per-API semaphore (TMDB_SEM=16, OMDb_SEM=10,
-    # MB_SEM=1, Jikan_SEM=2, AniList_LOCK) still enforces its own rate
+    # The sources run in parallel so the polish does not wait for the
+    # slowest (MusicBrainz at 1 req/s). Each per-API semaphore (TMDB_SEM=16,
+    # OMDb_SEM=10, MB_SEM=1, Jikan_SEM=2, AniList_LOCK) still enforces its own rate
     # limit inside the parallel fan-out, so we don't burst-429 any
     # upstream.
 
@@ -2914,7 +2832,7 @@ async def fetch_and_prepare_raw(
     initial_raw["_finalize_is_anime"]   = is_anime
 
     logger.debug(
-        "[enricher] #39 streaming: title=%r tier=%r remaining=%s sources_initial=%s",
+        "[enricher] streaming: title=%r tier=%r remaining=%s sources_initial=%s",
         title, initial_raw["_fetch_tier"],
         list(remaining_tasks.keys()) if remaining_tasks else [],
         list(initial_raw["_sources_state"].keys()),
@@ -2933,7 +2851,7 @@ async def process_and_save(raw: dict) -> Optional[dict]:
     plex_rating_key = raw.pop("_plex_rating_key", None) or raw.get("plex_rating_key")
     tmdb_id = raw.pop("_tmdb_id", None) or raw.get("tmdb_id")
     anilist_id = raw.pop("_anilist_id", None) or raw.get("anilist_id")
-    # Phase 2 #38a: pop the source-state transport fields BEFORE the LLM
+    # pop the source-state transport fields BEFORE the LLM
     # call so they don't end up in the LLM prompt. They get re-attached
     # below as PUBLIC profile fields (no underscore), which means the
     # polished cache stores them too — on the next ``_already_enriched``
@@ -2950,17 +2868,13 @@ async def process_and_save(raw: dict) -> Optional[dict]:
     if not profile:
         return None
 
-    if media_type == "music" and "+llm" in str(profile.get("source") or ""):
-        # (a fallback without the model keeps its own label: it was called
-        # "+llm" here too, and so never came back for the model)
-        profile["source"] = "musicbrainz+lastfm+llm"
     profile["tmdb_id"] = tmdb_id
     profile["anilist_id"] = anilist_id
     profile["plex_rating_key"] = plex_rating_key
-    # Pass 99-fu2: tag the polished profile with the current prompt
+    # tag the polished profile with the current prompt
     # version so a future bump invalidates this cache entry on read.
     profile["prompt_version"] = _PROMPT_VERSION
-    # Phase 2 #38a: stamp the source-state + tier onto the profile so
+    # stamp the source-state + tier onto the profile so
     # ``_write_enrichment_db`` reads them straight off the profile dict
     # (one place, fewer arguments). Only set when present — keeps the
     # profile shape stable for callers that don't go through
@@ -3081,7 +2995,7 @@ async def enrich_media_item(
     plex_rating_key: Optional[str] = None,
     sonarr_series_type: Optional[str] = None,  # "anime"/"standard"/"daily" from Sonarr
     year: Optional[int] = None,                 # disambiguation hint for title search
-    skip_llm_summary: bool = False,             # Pass 14.8: chat-cascade fast path
+    skip_llm_summary: bool = False,             # chat-cascade fast path
 ) -> Optional[dict]:
     """
     Full pipeline for a single media item.
@@ -3091,7 +3005,7 @@ async def enrich_media_item(
       - Movies: TMDB (tmdb_id) > title search
       - Shows: TMDB (tmdb_id) > TVDB > title search
 
-    ``skip_llm_summary`` (Pass 14.8): chat-cascade fast path. When True we
+    ``skip_llm_summary``: chat-cascade fast path. When True we
     run all the API fetches (TMDB / AniList / Jikan / OMDB / MusicBrainz)
     but skip the final ``summarize_with_small_llm`` call — that step adds
     3-8 s of LLM-summarisation latency that the chat cascade can't afford
@@ -3128,7 +3042,7 @@ async def enrich_media_item(
                 cached_dt = datetime.fromisoformat(str(cached_at_str))
                 cache_age_days = (datetime.utcnow() - cached_dt).days
             except (ValueError, TypeError) as _e:
-                # Pass 43 (B3): timestamp parse fail leaves cache_age_days at
+                # timestamp parse fail leaves cache_age_days at
                 # the "very old" default — cache miss path takes over.
                 logger.debug("[enricher] cached_at parse failed (%r): %s", cached_at_str, _e)
         if "+llm" in cached_source or cached_source == "llm" or cache_age_days < 7:
@@ -3149,8 +3063,7 @@ async def enrich_media_item(
         artist_raw["media_type"] = "music"
         artist_raw["source"] = "musicbrainz+lastfm"
 
-        # Pass 14.12: chat cascade fast-path also for music (was missing in
-        # Pass 14.8 — that pass only fixed the movie/tv/anime branch). Music
+        # Chat cascade fast path for music too. Music
         # lookups for "Artist E" / "Band H" hit MusicBrainz +
         # Last.fm in <1s but the subsequent summarize_with_small_llm pushes
         # total past the 10s cascade timeout. Skip-mode returns the raw
@@ -3180,7 +3093,7 @@ async def enrich_media_item(
             return None
         profile["source"] = "musicbrainz+lastfm+llm"
         profile["plex_rating_key"] = plex_rating_key
-        profile["prompt_version"] = _PROMPT_VERSION   # Pass 99-fu2
+        profile["prompt_version"] = _PROMPT_VERSION
         await asyncio.to_thread(_with_handle, None,
                                 lambda c: c.set_cache(cache_key, profile, days=30))
         # Generate embedding and store in ChromaDB
@@ -3242,7 +3155,7 @@ async def enrich_media_item(
                     from src.services.anime_mapping import update_anilist_id
                     await asyncio.to_thread(update_anilist_id, anidb_id, raw["id"])
                 except Exception as _e:
-                    # Pass 43 (B3): anime-mapping update is best-effort —
+                    # anime-mapping update is best-effort —
                     # log so failures don't silently rot the cross-ref DB.
                     logger.warning("[enricher] update_anilist_id(%s) failed: %s", anidb_id, _e)
     elif tmdb_id and media_type == "movie":
@@ -3355,7 +3268,7 @@ async def enrich_media_item(
         await asyncio.to_thread(_write_raw_cache, media_type, raw_key,
                                 {**raw, "cache_tier": "fast"})
 
-    # Pass 14.8 fast-path: skip LLM summarisation when called from the chat
+    # fast-path: skip LLM summarisation when called from the chat
     # cascade. We hand back a raw-derived profile with the curator-relevant
     # fields and DON'T cache (the partial profile would mask later full
     # enrichments). Cache misses repeat the API fetches but the API layer is
@@ -3394,7 +3307,7 @@ async def enrich_media_item(
     profile["tmdb_id"] = tmdb_id or raw.get("tmdb_id")
     profile["anilist_id"] = anilist_id or raw.get("anilist_id")
     profile["plex_rating_key"] = plex_rating_key
-    profile["prompt_version"] = _PROMPT_VERSION   # Pass 99-fu2
+    profile["prompt_version"] = _PROMPT_VERSION
 
 # 3. Cache result (30 days)
     await asyncio.to_thread(_with_handle, None,
@@ -3455,7 +3368,7 @@ async def enrich_media_item(
             try:
                 await generator.close()
             except Exception as _e:  # noqa: BLE001 - generator close is teardown; vector already stored
-                # Pass 47 (B3-rest): generator close is best-effort cleanup;
+                # generator close is best-effort cleanup;
                 # logging at debug surfaces leak-pattern bugs without
                 # spamming the happy-path log.
                 logger.debug("[enricher] generator close on happy path failed: %s", _e)
@@ -3465,7 +3378,7 @@ async def enrich_media_item(
         try:
             await generator.close()
         except Exception as _e:  # noqa: BLE001 - teardown close after the store error is logged
-            # Pass 43 (B3): close-on-error is itself error-prone (HTTP client
+            # close-on-error is itself error-prone (HTTP client
             # already-closed, transport gone). Log at debug — a generator
             # leak is benign at process scope but worth seeing if it spikes.
             logger.debug("[enricher] generator close on error failed: %s", _e)
@@ -3566,7 +3479,7 @@ def _candidate_matches(
             # "Artist E" vs "Artist E: Live in Venue" — reject
             return False
 
-    # Pass 15.2 single-word-query guard: when the query is a single word,
+    # single-word-query guard: when the query is a single word,
     # the substring must appear at the START of the candidate (followed
     # by a word boundary). Otherwise "Spirits" matches "Film KQ Spirits",
     # "Film KR Spirits", "Spirit Film KS" — fuzzy noise that lets the wrong
@@ -3605,13 +3518,13 @@ def _candidate_matches(
 def _titles_close_enough(query: str, candidates: list[str], threshold: float = 0.6) -> bool:
     """Sharper matcher that prevents false positives on long titles.
 
-    Short-query guard (Pass 14.4): when the query is ≤ 4 characters
+    Short-query guard: when the query is ≤ 4 characters
     (e.g. "It", "Up", "Big"), require an EXACT match. Substring-matching
     on 2-3 character words produces noise — "It" matches "Spirit Film EL",
     "Limit Film AG", "Orbit Film EB". The cure is worse than the disease
     so for tiny queries we just trust the exact-match path.
 
-    Colon-suffix guard (Pass 14.10): "Artist E" must NOT match
+    Colon-suffix guard: "Artist E" must NOT match
     "Artist E: Live in Venue". A colon followed by extra text marks the
     candidate as a *specific* sub-item (live concert, special edition,
     season title, …) — if the user typed only the bare name, they meant

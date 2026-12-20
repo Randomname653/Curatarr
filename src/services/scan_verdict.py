@@ -81,7 +81,7 @@ _WIN = re.compile(r"\b(?:\d+\s+wins?|won|winner)\b", re.I)
 _OSCAR_NOM = re.compile(r"nominated for (?:\d+|an?|the|two|three|four|five|six|seven|eight|nine|ten)"
                         r"(?: [\w-]+){0,2} (?:oscars?|academy awards?)\b"
                         r"|\b(?:oscar|academy award)[- ]nominated\b"
-                        r"|\b(?:oscar|academy award) nominations?\b", re.I)
+                        r"|(?<!\bno )\b(?:oscar|academy award) nominations?\b", re.I)
 _RT = re.compile(r"\b(?:RT|Rotten Tomatoes):?\s*(\d{1,3})\s*%", re.I)
 _MC = re.compile(r"\bMETACRITIC:?\s*(\d{1,3})\b", re.I)
 # The facts' own acclaim lines: read by code, so a score the signals call
@@ -92,7 +92,7 @@ _ACCLAIM_LINE = re.compile(r"^\s*(?:Critics|Notable):.*$", re.I | re.M)
 # someone "won" something is no award for this title.
 _STRONG_SOURCE = re.compile(r"^\s*(?:Critics|Notable|Significance|On record):.*$", re.I | re.M)
 _TASTE_LINE = re.compile(r"^OWNER TASTE:.*$", re.M)
-_DONE = re.compile(r"(?<!not )\bcompleted\b|\bwatched\s+(?:[2-9]|\d{2,})x|\brewatch|\byou said so\b", re.I)
+_DONE = re.compile(r"(?<!not )(?<!never )(?<!not yet )\bcompleted\b|\bwatched\s+(?:[2-9]|\d{2,})x|\brewatch|\byou said so\b", re.I)
 
 
 def acclaim_strong(line: str) -> bool:
@@ -328,11 +328,17 @@ async def scan_signals(facts: str, *, host=None) -> dict:
         async with lp.curator_priority("reconsider signals", priority=lp.INTERACTIVE,
                                        role="chat"):
             data = await post_chat(host.url, payload, read_timeout=120)
-        out = json.loads((data.get("message") or {}).get("content", "") or "{}")
+        content = (data.get("message") or {}).get("content") or ""
     except Exception as e:  # noqa: BLE001 - every failure means: no verdict
         logger.warning("[scan] signals call failed: %s", e)
         raise ScanFailed(_reason(e)) from e
-    if not isinstance(out, dict):
+    # an empty or broken answer is no "none" on every field
+    try:
+        out = json.loads(content)
+    except ValueError:
+        out = None
+    if not isinstance(out, dict) or not out:
+        logger.warning("[scan] signals answer unreadable (%d chars)", len(content))
         raise ScanFailed("unreadable")
     return out
 
