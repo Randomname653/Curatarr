@@ -1751,6 +1751,57 @@ async def _soulsync_follows(category: str, candidate_titles: set) -> set[str] | 
     return followed
 
 
+def _comparison_space(ctx: dict, category: str) -> tuple[
+        list, Optional[np.ndarray], Callable, Optional[tuple], Optional[tuple]]:
+    """Where the run takes its cosines: the owner's taste vectors, the drop
+    centroid and the mapping for each candidate's embedding, plus the cosine
+    and drop anchors that belong to that space. ``ctx`` is the input
+    loader's result and is not changed."""
+    user_vector = ctx["user_vector"]
+    cal_anchors = ctx["cal_anchors"]
+    corpus_mean = ctx["corpus_mean"]
+    drop_vector = ctx["drop_vector"]
+    drop_anchors = ctx["drop_anchors"]
+    taste_clusters = ctx["taste_clusters"]
+    # Text embeddings share a common cone; subtracting the corpus mean widens
+    # the discriminative range and makes drop repulsion real. A blob carrying
+    # corpus_mean computed its anchors in that centered space; a blob without
+    # it stays uncentered end-to-end, never mixed.
+    # A stored mean that is non-finite or from another embedding space is not
+    # used, and the blob's anchors go with it (they belong to ITS centered
+    # space): the run scores uncentered against batch anchors instead.
+    _mean_v = None
+    if corpus_mean:
+        _m = _normalize_vec(corpus_mean)   # finiteness + shape check only
+        if _m is not None and (not user_vector or len(user_vector) == len(corpus_mean)):
+            _mean_v = np.asarray(corpus_mean, dtype=float)
+        else:
+            logger.warning("[deletions] %s: stored corpus mean is unusable "
+                           "(non-finite or wrong dimension) — scoring uncentered "
+                           "against batch anchors until the next taste rebuild",
+                           category)
+            cal_anchors = drop_anchors = None
+
+    def _cmp_vec(vec):
+        vn = _normalize_vec(vec)
+        if vn is None or _mean_v is None:
+            return vn
+        if vn.shape != _mean_v.shape:
+            return None
+        c = vn - _mean_v
+        n = np.linalg.norm(c)
+        return c / n if n > 1e-12 else None
+
+    if taste_clusters:
+        user_cmps = [v for v in (_cmp_vec(c.get("embedding"))
+                                 for c in taste_clusters) if v is not None]
+    else:
+        _u = _cmp_vec(user_vector) if user_vector else None
+        user_cmps = [_u] if _u is not None else []
+    drop_cmp = _cmp_vec(drop_vector) if drop_vector else None
+    return user_cmps, drop_cmp, _cmp_vec, cal_anchors, drop_anchors
+
+
 async def _prelim_candidates(ctx: dict, category: str, arr_items: list, followed: set[str],
                              user_cmps: list, drop_cmp, cmp_vec: Callable,
                              step: Callable) -> list[dict]:
@@ -2518,13 +2569,7 @@ async def generate_deletion_proposals(
         _record_deletion_run(category, stopped=_why)
         return []
     lang_directive_str = _ctx["lang_directive_str"]
-    user_vector = _ctx["user_vector"]
     taste_blurb = _ctx["taste_blurb"]
-    cal_anchors = _ctx["cal_anchors"]
-    corpus_mean = _ctx["corpus_mean"]
-    drop_vector = _ctx["drop_vector"]
-    drop_anchors = _ctx["drop_anchors"]
-    taste_clusters = _ctx["taste_clusters"]
     ts_genres = _ctx["ts_genres"]
     candidate_titles = _ctx["candidate_titles"]
     household_tastes = _ctx.get("household_tastes") or []
@@ -2544,44 +2589,7 @@ async def generate_deletion_proposals(
     followed = _follows
 
     _msg(spec("task.del.scoring", cat=cat_label(category), n=num(len(arr_items))))
-    # Centered comparison space (eval 2.4): text embeddings share a common
-    # cone; subtracting the corpus mean widens the discriminative range and
-    # makes drop repulsion real. A blob carrying corpus_mean guarantees its
-    # anchors were computed against the SAME centered space; legacy blobs
-    # without it stay uncentered end-to-end — never mixed.
-    # A stored mean that is non-finite (one NaN corpus row used to make it so)
-    # or from another embedding space must not be used — and the blob's
-    # anchors were computed in ITS centered space, so they go with it: score
-    # uncentered against batch anchors instead (never mixed).
-    _mean_v = None
-    if corpus_mean:
-        _m = _normalize_vec(corpus_mean)   # finiteness + shape check only
-        if _m is not None and (not user_vector or len(user_vector) == len(corpus_mean)):
-            _mean_v = np.asarray(corpus_mean, dtype=float)
-        else:
-            logger.warning("[deletions] %s: stored corpus mean is unusable "
-                           "(non-finite or wrong dimension) — scoring uncentered "
-                           "against batch anchors until the next taste rebuild",
-                           category)
-            cal_anchors = drop_anchors = None
-
-    def _cmp_vec(vec):
-        vn = _normalize_vec(vec)
-        if vn is None or _mean_v is None:
-            return vn
-        if vn.shape != _mean_v.shape:
-            return None
-        c = vn - _mean_v
-        n = np.linalg.norm(c)
-        return c / n if n > 1e-12 else None
-
-    if taste_clusters:
-        user_cmps = [v for v in (_cmp_vec(c.get("embedding"))
-                                 for c in taste_clusters) if v is not None]
-    else:
-        _u = _cmp_vec(user_vector) if user_vector else None
-        user_cmps = [_u] if _u is not None else []
-    drop_cmp = _cmp_vec(drop_vector) if drop_vector else None
+    user_cmps, drop_cmp, _cmp_vec, cal_anchors, drop_anchors = _comparison_space(_ctx, category)
 
     # Cold start: with neither a taste vector nor genre stats for this
     # category, every candidate would be ranked by size and rating alone —
