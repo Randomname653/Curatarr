@@ -261,13 +261,14 @@ def details(imdb_id) -> Optional[dict]:
     if not t and not people:
         return None
     crew: dict = {}
-    roles = []
+    cast: dict = {}                      # a series lists one person once per credited role
     for cat, name, rj in people:
         if cat == "actor":
-            chars = json.loads(rj) if rj and rj.startswith("[") else []
-            roles.append(f"{name} as {' / '.join(chars)}" if chars else name)
-        elif cat in CREW:
+            chars = cast.setdefault(name, [])
+            chars.extend(c for c in (json.loads(rj) if rj and rj.startswith("[") else []) if c not in chars)
+        elif cat in CREW and name not in crew.get(CREW[cat], []):
             crew.setdefault(CREW[cat], []).append(name)
+    roles = [f"{n} as {' / '.join(c)}" if c else n for n, c in cast.items()]
     out: dict = {"crew": {k: crew[k] for k in CREW.values() if k in crew}, "roles": roles[:MAX_CAST],
                  "seasons": [tuple(s) for s in seasons]}
     if t:

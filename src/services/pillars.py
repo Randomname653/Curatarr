@@ -796,7 +796,7 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
                 "to judge on a misfiled record",
                 title, item.get("year"), vd.get("title"), vd.get("year"))
         # It also looks the edition up in the DB (editions.edition_by_title).
-        verified_text = await run_read(format_verified_block, vd) or ""
+        verified_text = await run_read(lambda: format_verified_block(vd, judge=True)) or ""
         # "9 episodes played" means something different for a 12- vs a
         # 100-episode series — join the two data sources for the judge.
         if (ow and (ow.get("episodes") or 0) >= 2

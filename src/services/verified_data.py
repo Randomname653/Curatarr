@@ -326,7 +326,7 @@ def _imdb(imdb_id) -> Optional[dict]:
     return {"rating": hit[0], "votes": hit[1]} if hit else None
 
 
-def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
+def format_verified_block(data: Optional[dict], *, header: str = None, judge: bool = False) -> str:
     """Render the verified dataset as a curator-facing prompt block. Empty fields
     are omitted; the header forbids invention beyond what's listed. "" if no data."""
     if not data:
@@ -399,7 +399,8 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
         add("On air", data.get("imdb_years"))
     _crew = {k: v for k, v in (data.get("imdb_crew") or {}).items() if k not in ("Director", "Writing")}
     add("Look and sound (IMDb)", "; ".join(f"{k}: {', '.join(v[:2])}" for k, v in _crew.items()), cap=400)
-    add("Roles (IMDb)", (data.get("imdb_roles") or [])[:6], cap=400)
+    if not judge:               # who plays whom helps a talk, not a keep-or-cut verdict
+        add("Roles (IMDb)", (data.get("imdb_roles") or [])[:6], cap=400)
     _seasons = data.get("imdb_seasons") or []
     if len(_seasons) > 1:
         add("IMDb by season", ", ".join(f"S{n} {r:.1f}" for n, r, _v in _seasons[:12]))

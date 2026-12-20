@@ -228,7 +228,7 @@ def _build(url: str, names: set, ids: set, progress: dict, stop, max_bytes=None)
         progress["file"] = "artist"
         kept = _stream(url, "mbdump/artist", lambda f: _scan(f, names, ids, con, progress),
                        progress, stop, max_bytes)
-        artists = {r[0] for r in con.execute("SELECT mbid FROM artist")}
+        artists = {m for m, doc in con.execute("SELECT mbid, doc FROM artist") if not _placeholder(json.loads(doc))}
         progress.update(file="release-group", seen=0, kept=0)
         albums = _stream(url.replace("/artist.tar.xz", "/release-group.tar.xz"), "mbdump/release-group",
                          lambda f: _scan_albums(f, artists, con, progress), progress, stop, max_bytes)
@@ -249,6 +249,17 @@ def _build(url: str, names: set, ids: set, progress: dict, stop, max_bytes=None)
             con.close()
     os.replace(part, DB_PATH)
     return {"kept": kept, "albums": albums}
+
+
+# Albums and EPs; singles would triple the file for little the curator reads.
+_ALBUM_TYPES = {"Album", "EP"}
+
+
+def _placeholder(doc: dict) -> bool:
+    """MusicBrainz's special purpose artists ("Various Artists", "[unknown]"):
+    credited on hundreds of thousands of records, none of them an artist's own."""
+    name = doc.get("name") or ""
+    return name.startswith("[") or (doc.get("type") == "Other" and name.lower() == "various artists")
 
 
 def slim_album(doc: dict) -> dict:
@@ -274,6 +285,8 @@ def _scan_albums(lines, artists: set, con, progress: dict) -> int:
     for ln in lines:
         progress["seen"] += 1
         doc = json.loads(ln)
+        if doc.get("primary-type") not in _ALBUM_TYPES:
+            continue
         mine = {(c.get("artist") or {}).get("id") for c in doc.get("artist-credit") or []} & artists
         if not mine:
             continue

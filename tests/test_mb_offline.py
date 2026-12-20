@@ -31,6 +31,7 @@ A = "11111111-1111-1111-1111-111111111111"
 B = "22222222-2222-2222-2222-222222222222"
 C = "33333333-3333-3333-3333-333333333333"
 M = "44444444-4444-4444-4444-444444444444"
+V = "55555555-5555-5555-5555-555555555555"
 DOCS = [
     {"id": A, "name": "Àrtist A", "sort-name": "A, Artist", "type": "Person", "country": "DE",
      "disambiguation": "", "gender": "Female", "life-span": {"begin": "1980"}, "area": {"name": "Germany"},
@@ -44,6 +45,7 @@ DOCS = [
          {"type": "member of band", "direction": "backward", "target-type": "artist",
           "attributes": ["guitar"], "begin": "2001", "end": None, "ended": False,
           "artist": {"id": M, "name": "Member M", "type": "Person"}}]},
+    {"id": V, "name": "Various Artists", "sort-name": "Various Artists", "type": "Other", "aliases": [], "relations": []},
     {"id": C, "name": "Stranger C", "sort-name": "Stranger C", "type": "Person", "aliases": [], "relations": []},
 ]
 
@@ -58,6 +60,8 @@ RG = [
     {"id": "rg-2", "title": "Live Y", "primary-type": "Album", "secondary-types": ["Live"],
      "first-release-date": "2003", "artist-credit": [{"artist": {"id": B}}]},
     {"id": "rg-3", "title": "Other", "primary-type": "Album", "artist-credit": [{"artist": {"id": C}}]},
+    {"id": "rg-4", "title": "Single S", "primary-type": "Single", "artist-credit": [{"artist": {"id": B}}]},
+    {"id": "rg-5", "title": "Mix M", "primary-type": "Album", "artist-credit": [{"artist": {"id": V}}]},
 ]
 
 
@@ -92,14 +96,15 @@ def _serving(data, albums=None):
     return stream
 
 
-LIB = ({mm._fold("Artist A"), mm._fold("Band B")}, set())
+LIB = ({mm._fold("Artist A"), mm._fold("Band B"), mm._fold("Various Artists")}, set())
 
 # ── the build ────────────────────────────────────────────────────────────────
 mo.httpx.stream = _serving(_dump(DOCS))
 progress = {"seen": 0, "kept": 0, "total": None}
 got = mo._build("https://example.invalid/artist.tar.xz", *LIB, progress, lambda: False)
-check("the library's artists are kept, a stranger is not, and their albums",
-      got == {"kept": 2, "albums": 2} and mo.DB_PATH.exists(), got)
+check("the library's artists are kept, a stranger is not, and their albums and EPs: "
+      "no singles, nothing through Various Artists",
+      got == {"kept": 3, "albums": 2} and mo.DB_PATH.exists(), got)
 
 settings.LIGHTEN_API_LOAD = True
 a = mo.by_mbid(A)
