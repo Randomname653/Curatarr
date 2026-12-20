@@ -39,6 +39,9 @@ logger = logging.getLogger(__name__)
 DUMP_BASE = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps"
 DB_PATH = _REPO_ROOT / "data" / "cache" / "musicbrainz_artists.db"
 MAX_AGE_DAYS = 7
+# Raised when the kept fields change: a file built by older code is rebuilt
+# on the next run instead of waiting out its week.
+SCHEMA = 2
 _MEMBER = "member of band"
 # Other artist-to-artist links worth a line: who it worked with, founded,
 # split into, or performs as.
@@ -66,6 +69,13 @@ def available() -> bool:
 
 def _fresh() -> bool:
     if not DB_PATH.exists():
+        return False
+    try:
+        with _connect() as con:
+            if con.execute("PRAGMA user_version").fetchone()[0] < SCHEMA:
+                return False
+    except Exception as e:  # noqa: BLE001 - an unreadable file is rebuilt
+        logger.debug("[mb-dump] version read failed: %s", e)
         return False
     return time.time() - DB_PATH.stat().st_mtime < MAX_AGE_DAYS * 86400
 
@@ -240,6 +250,7 @@ def _build(url: str, names: set, ids: set, progress: dict, stop, max_bytes=None)
         progress.update(file="release-group", seen=0, kept=0)
         albums = _stream(url.replace("/artist.tar.xz", "/release-group.tar.xz"), "mbdump/release-group",
                          lambda f: _scan_albums(f, artists, con, progress), progress, stop, max_bytes)
+        con.execute(f"PRAGMA user_version = {SCHEMA}")
         con.commit()
     except (PermissionError, LookupError, InterruptedError, EOFError, tarfile.TarError,
             OSError, ValueError, httpx.HTTPError) as e:
