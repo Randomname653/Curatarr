@@ -14,6 +14,9 @@ Condensed release history, newest first.
 - Fixed: "Summary" re-enrich really re-summarises; the deletion debate knows Radarr films for the
   franchise check; a principle without a verdict is no longer stored as new; plus small fixes from a
   code audit (#189).
+- Fixed: model checks no longer mistake one size of a model for another; titles in other scripts
+  match the library; same-named albums no longer share a cache row; plus small fixes and hardening
+  from a code audit (#190).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
