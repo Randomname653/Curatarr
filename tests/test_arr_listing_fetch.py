@@ -5,9 +5,9 @@ Pins what callers rely on, whatever client does the HTTP:
 
   * the candidate shape per service (null ``statistics`` / ``genres`` kept,
     anime classified, file-less movies skipped)
-  * an arr that answers non-200 logs the status and gives no candidates
-    from that service (no stale cache); an unreachable one falls back to
-    the stale cache
+  * an arr that answers 4xx logs the status and gives no candidates from
+    that service (no stale cache); a 5xx or no answer falls back to the
+    stale cache; every failure and success goes to sync_health
   * every full listing reads with the ARR_LISTING_TIMEOUT_S budget
   * the history walks pages newest first, stops past the window, keeps the
     latest import per item; unreadable is None, unconfigured or empty {}
@@ -17,7 +17,7 @@ invented.
 
     python tests/test_arr_listing_fetch.py
 """
-from _harness import check  # noqa: I001 - first: temp stores
+from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
 import logging
@@ -25,6 +25,8 @@ import socket
 from datetime import datetime, timedelta, timezone
 
 from aiohttp import web
+
+app_db()
 
 from src.config import settings
 import src.routers.recommendations as recs
@@ -194,19 +196,27 @@ check("a category filter reads only its service and keeps only its items",
 print("\n-- refused / unreachable --")
 # "at" far in the past: monotonic time can be small on a fresh machine
 STALE = {"items": [{"title": "Stale", "category": "movie", "plex_rating_key": "radarr:99"}], "at": -1e9}
+from src.services import sync_health  # noqa: E402
+
 for status in (401, 500):
     MODE["status"] = status
     log = _Capture()
     dc.logger.addHandler(log)
+    sync_health.ok("radarr")
     try:
         dc._ARR_CACHE.clear()
         dc._ARR_CACHE["radarr"] = dict(STALE)
         got = asyncio.run(_with_server(lambda: dc._fetch_arr_candidates("movie")))
     finally:
         dc.logger.removeHandler(log)
-    check(f"HTTP {status}: no candidates, and no stale cache", got == [], got)
+    if status == 401:
+        check("HTTP 401: no candidates, and no stale cache", got == [], got)
+    else:
+        check("HTTP 500: the stale cache stands in", [c["title"] for c in got] == ["Stale"], got)
     check(f"HTTP {status}: the status is logged",
           log.warned(f"Radarr: /api/v3/movie returned HTTP {status}"))
+    check(f"HTTP {status}: counted for the bell",
+          "HTTP %d" % status in (sync_health._read("radarr").get("error") or ""), sync_health._read("radarr"))
 MODE["status"] = 500
 log = _Capture()
 dc.logger.addHandler(log)

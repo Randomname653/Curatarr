@@ -14,6 +14,7 @@ Usage:
 """
 
 import asyncio
+import contextlib
 import logging
 import sqlite3
 import xml.etree.ElementTree as ET
@@ -294,27 +295,29 @@ def _load_from_db() -> AnimeMapping:
     try:
         conn = sqlite_connect(MAPPING_DB_PATH)
         try:
-            rows = conn.execute("SELECT anidb_id, tvdb_id, anilist_id, is_primary "
-                                "FROM anime_mapping").fetchall()
-        except sqlite3.OperationalError:
-            # A cache written before is_primary: one row per TVDB series,
-            # every row the primary one.
-            rows = [(*r, 1) for r in conn.execute(
-                "SELECT anidb_id, tvdb_id, anilist_id FROM anime_mapping").fetchall()]
-        for anidb_id, tvdb_id, anilist_id, primary in rows:
-            mapping.anidb_to_tvdb[anidb_id] = tvdb_id
-            if primary or tvdb_id not in mapping.tvdb_to_anidb:
-                mapping.tvdb_to_anidb[tvdb_id] = anidb_id
-            if anilist_id:
-                mapping.anidb_to_anilist[anidb_id] = anilist_id
-                if primary:
-                    mapping.tvdb_to_anilist[tvdb_id] = anilist_id
-        mapping.total_entries = len(rows)
+            try:
+                rows = conn.execute("SELECT anidb_id, tvdb_id, anilist_id, is_primary "
+                                    "FROM anime_mapping").fetchall()
+            except sqlite3.OperationalError:
+                # A cache written before is_primary: one row per TVDB series,
+                # every row the primary one.
+                rows = [(*r, 1) for r in conn.execute(
+                    "SELECT anidb_id, tvdb_id, anilist_id FROM anime_mapping").fetchall()]
+            for anidb_id, tvdb_id, anilist_id, primary in rows:
+                mapping.anidb_to_tvdb[anidb_id] = tvdb_id
+                if primary or tvdb_id not in mapping.tvdb_to_anidb:
+                    mapping.tvdb_to_anidb[tvdb_id] = anidb_id
+                if anilist_id:
+                    mapping.anidb_to_anilist[anidb_id] = anilist_id
+                    if primary:
+                        mapping.tvdb_to_anilist[tvdb_id] = anilist_id
+            mapping.total_entries = len(rows)
 
-        ts = conn.execute("SELECT value FROM meta WHERE key='downloaded_at'").fetchone()
-        if ts:
-            mapping.loaded_at = datetime.fromisoformat(ts[0])
-        conn.close()
+            ts = conn.execute("SELECT value FROM meta WHERE key='downloaded_at'").fetchone()
+            if ts:
+                mapping.loaded_at = datetime.fromisoformat(ts[0])
+        finally:
+            conn.close()
     except Exception as e:
         logger.warning("Failed to load anime mapping from DB: %s", e)
     return mapping
@@ -331,13 +334,10 @@ def update_anilist_id(anidb_id: int, anilist_id: int):
 
     if MAPPING_DB_PATH.exists():
         try:
-            conn = sqlite_connect(MAPPING_DB_PATH)
-            conn.execute(
-                "UPDATE anime_mapping SET anilist_id=? WHERE anidb_id=?",
-                (anilist_id, anidb_id)
-            )
-            conn.commit()
-            conn.close()
+            with contextlib.closing(sqlite_connect(MAPPING_DB_PATH)) as conn:
+                conn.execute("UPDATE anime_mapping SET anilist_id=? WHERE anidb_id=?",
+                             (anilist_id, anidb_id))
+                conn.commit()
         except Exception as e:
             logger.warning("[anime-mapping] could not store AniDB %s -> AniList %s: %s",
                            anidb_id, anilist_id, e)

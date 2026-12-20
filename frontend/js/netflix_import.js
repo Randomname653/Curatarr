@@ -4,7 +4,7 @@
 // household member to attach it to; Import writes the plays as watch history
 // (services/netflix_import). Profiles left on "skip" are not imported.
 import { EL, EVENT, _errMsg, act, actOn, esc } from './ui.js';
-import { api, authHeaders } from './api.js';
+import { api, authHeaders, endsSession } from './api.js';
 import { dropzoneLeave } from './spotify_import.js';
 import { t, th } from './i18n.js';
 
@@ -81,6 +81,7 @@ export async function uploadNetflix(files) {
   // a multipart upload: api() sends JSON
   try {
     const r = await fetch('/api/import/netflix/files', {method: 'POST', body: fd, headers: authHeaders('/api/import/')});
+    if (await endsSession(r, '/api/import/')) return;
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || t('spotify.upload_failed'));
     if (el) el.innerHTML = [

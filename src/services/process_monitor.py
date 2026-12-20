@@ -104,11 +104,15 @@ _cached_game_pid: Optional[int] = None
 
 _cached_classified: Optional[tuple] = None   # (classified names, ignored families)
 _cached_classified_time: float = 0
+# Bumped by invalidate_process_cache: a read that began before it never stores
+# its (older) answer. Readers keep their own copy: the global may turn None under them.
+_cache_gen = 0
 
 
 def invalidate_process_cache() -> None:
     """Invalidate process monitor caches (e.g. after user classifies a game)."""
-    global _cached_targets, _cached_time, _cached_classified, _cached_classified_time
+    global _cached_targets, _cached_time, _cached_classified, _cached_classified_time, _cache_gen
+    _cache_gen += 1
     _cached_targets = None
     _cached_time = 0
     _cached_classified = None
@@ -381,7 +385,7 @@ def unknown_gpu_user(report: "dict | None") -> "str | None":
         drawing[nl] = (name, pct)
     for nl in list(_gpu_proc_streak):
         if nl not in drawing:
-            del _gpu_proc_streak[nl]
+            _gpu_proc_streak.pop(nl, None)
     now = time.time()
     hits = []
     for nl, (name, pct) in drawing.items():
@@ -431,7 +435,7 @@ def foreign_compute(report: "dict | None", streak: "dict | None" = None) -> "str
             drawing[nl] = (name, pct)
     for nl in list(streak):
         if nl not in drawing:
-            del streak[nl]
+            streak.pop(nl, None)
     hits = []
     for nl, (name, pct) in drawing.items():
         streak[nl] = streak.get(nl, 0) + 1
@@ -540,9 +544,10 @@ def _game_targets() -> frozenset:
 
     global _cached_targets, _cached_time
     now = time.time()
+    gen, cached = _cache_gen, _cached_targets
 
     # Refresh cache every 60 seconds
-    if _cached_targets is None or now - _cached_time > 60:
+    if cached is None or now - _cached_time > 60:
         targets = set(GAME_LAUNCHER_SIGNALS)
         try:
             with get_db_session() as db:
@@ -559,17 +564,18 @@ def _game_targets() -> frozenset:
             # mid-match. The last list read is kept instead.
             logger.warning("process_monitor: reading the classified games failed (%s) — "
                            "using the last list read", e)
-            if _cached_targets:
-                targets.update(_cached_targets)
+            if cached:
+                targets.update(cached)
 
         extra = getattr(settings, "EXTRA_GAME_PROCESSES", "")
         if extra:
             targets.update(p.strip().lower() for p in extra.split(",") if p.strip())
 
-        _cached_targets = frozenset(targets)
-        _cached_time = now
+        cached = frozenset(targets)
+        if gen == _cache_gen:
+            _cached_targets, _cached_time = cached, now
 
-    return _cached_targets
+    return cached
 
 
 def _probe_game_process() -> bool:
@@ -751,7 +757,8 @@ def _classified() -> "tuple | None":
     import time
     global _cached_classified, _cached_classified_time
     now = time.time()
-    if _cached_classified is None or now - _cached_classified_time > 60:
+    gen, cached = _cache_gen, _cached_classified
+    if cached is None or now - _cached_classified_time > 60:
         try:
             from src.database.connection import get_db_session
             from src.database.models import GameProcess
@@ -763,10 +770,11 @@ def _classified() -> "tuple | None":
             logger.warning("process_monitor: reading the classified processes failed (%s) — "
                            "no game prompts this round", e)
             return None
-        _cached_classified = (frozenset(n.lower() for n, _ in rows),
-                              frozenset(process_family(n) for n, g in rows if not g))
-        _cached_classified_time = now
-    return _cached_classified
+        cached = (frozenset(n.lower() for n, _ in rows),
+                  frozenset(process_family(n) for n, g in rows if not g))
+        if gen == _cache_gen:
+            _cached_classified, _cached_classified_time = cached, now
+    return cached
 
 
 def _question_report():

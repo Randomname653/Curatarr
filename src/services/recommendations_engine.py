@@ -412,9 +412,10 @@ def pool_kept(category: str) -> set | None:
     the category (no longer a candidate: watched, kept, protected, gone).
     None when the run stopped or did not pool - see run_judged_everything."""
     run = DELETION_RUN_SUMMARY.get(category)
-    if not run or run.get("stopped") or category not in _POOL_KEPT:
+    kept = _POOL_KEPT.get(category)   # one read: a new run on the loop may pop it
+    if not run or run.get("stopped") or kept is None:
         return None
-    return set(_POOL_KEPT[category])
+    return set(kept)
 
 
 def run_judged_everything(category: str) -> bool:

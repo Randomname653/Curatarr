@@ -726,6 +726,15 @@ export function escAttr(s){
     .replace(/`/g, '&#96;');
 }
 
+// A link from server data for an href: http(s) or a same-site path, attribute-escaped;
+// anything else (javascript:, data:) becomes "#".
+export function safeUrl(u){
+  try {
+    const p = new URL(String(u ?? ''), location.href).protocol;
+    return p === 'http:' || p === 'https:' ? escAttr(String(u)) : '#';
+  } catch { return '#'; }
+}
+
 
 // Template handler mechanism: the two tokens the dispatcher (app.js) replaces
 // at run time — EL becomes the element carrying the attribute, EVENT the event.

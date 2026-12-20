@@ -17,6 +17,7 @@ clients, so this module never retries aggressively.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -145,17 +146,16 @@ def _library_artists() -> dict[str, tuple[set[str], set[str]]]:
         p = Path(str(_s.ENRICHMENT_CACHE))
         if not p.is_absolute():
             p = _REPO_ROOT / p
-        con = sqlite_connect(str(p))
-        for (resp,) in con.execute(
-                "SELECT response FROM api_cache WHERE cache_key LIKE '%raw:music:%'"):
-            try:
-                d = json.loads(resp)
-            except (ValueError, TypeError):
-                continue
-            if isinstance(d, dict) and (d.get("name") or d.get("title")):
-                _add(d.get("name") or d.get("title"),
-                     (d.get("genres") or []) + (d.get("tags") or []))
-        con.close()
+        with contextlib.closing(sqlite_connect(str(p))) as con:
+            for (resp,) in con.execute(
+                    "SELECT response FROM api_cache WHERE cache_key LIKE '%raw:music:%'"):
+                try:
+                    d = json.loads(resp)
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(d, dict) and (d.get("name") or d.get("title")):
+                    _add(d.get("name") or d.get("title"),
+                         (d.get("genres") or []) + (d.get("tags") or []))
     except Exception as e:
         logger.warning("[discogs] cache genre anchor failed: %s", e)
     return names
@@ -193,9 +193,8 @@ def _fresh() -> bool:
     if age >= timedelta(days=MAX_AGE_DAYS):
         return False
     try:
-        con = sqlite_connect(STYLES_DB_PATH)
-        n = con.execute("SELECT COUNT(*) FROM artist_styles").fetchone()[0]
-        con.close()
+        with contextlib.closing(sqlite_connect(STYLES_DB_PATH)) as con:
+            n = con.execute("SELECT COUNT(*) FROM artist_styles").fetchone()[0]
         return n > 0
     except sqlite3.Error as e:
         # corrupt file / dropped table: not fresh, so the next tick rebuilds it
@@ -403,10 +402,9 @@ def artist_styles(artist: str) -> list[str]:
     if not artist or not STYLES_DB_PATH.exists():
         return []
     try:
-        con = sqlite_connect(STYLES_DB_PATH)
-        row = con.execute("SELECT styles FROM artist_styles WHERE artist_norm=?",
-                          (_norm(artist),)).fetchone()
-        con.close()
+        with contextlib.closing(sqlite_connect(STYLES_DB_PATH)) as con:
+            row = con.execute("SELECT styles FROM artist_styles WHERE artist_norm=?",
+                              (_norm(artist),)).fetchone()
         return json.loads(row[0]) if row else []
     except (ValueError, TypeError):
         return []          # one malformed row

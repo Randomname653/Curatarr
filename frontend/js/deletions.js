@@ -5,7 +5,7 @@
 // Invalidated whenever a targeted single-category analysis runs (because that
 // category's slice would then be out of sync with the stored full list).
 // Moved state._delProposalsAll to state
-import { skeletonHtml, EL, EVENT, SVG_CHECK, SVG_TRASH, SVG_WARN, haptic, _errHtml, _errMsg, resultError, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, loc, menuHtml, setPulse, toast, loadingHtml } from './ui.js';
+import { skeletonHtml, EL, EVENT, SVG_CHECK, SVG_TRASH, SVG_WARN, haptic, _errHtml, _errMsg, resultError, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, safeUrl, loc, menuHtml, setPulse, toast, loadingHtml } from './ui.js';
 import { state } from './state.js';
 import { openMatchPicker } from './picker.js';
 import { api } from './api.js';
@@ -270,7 +270,7 @@ function _factLines(p) {
   const items = q.items && q.items > 1
     ? th(p.category === 'music' ? 'del.facts.tracks' : 'del.facts.episodes', {n: q.items}) : '';
   const line = [
-    p.arr_url ? `<a href="${escAttr(p.arr_url)}" target="_blank" rel="noopener" title="${th('del.open_in', {service: serviceName(p.service)})}">${svc} ↗</a>` : svc,
+    p.arr_url ? `<a href="${safeUrl(p.arr_url)}" target="_blank" rel="noopener" title="${th('del.open_in', {service: serviceName(p.service)})}">${svc} ↗</a>` : svc,
     f.year ? String(f.year) : '',
     f.added ? th('del.facts.added', {day: _fmtDay(f.added)}) : '',
     esc(file), items,

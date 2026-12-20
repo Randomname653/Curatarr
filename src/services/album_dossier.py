@@ -212,11 +212,9 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
     if not mbid:
         def _cached_artist():
             from src.cache.metadata_cache import MetadataCache
-            _c = MetadataCache()
-            _hit = _c.get_cache(
-                f"mb:artist:{(artist.get('artistName') or '')[:60].lower()}")
-            _c.close()
-            return _hit
+            with MetadataCache() as _c:
+                return _c.get_cache(
+                    f"mb:artist:{(artist.get('artistName') or '')[:60].lower()}")
 
         try:
             _hit = await asyncio.to_thread(_cached_artist)

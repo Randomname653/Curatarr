@@ -8,7 +8,7 @@
 //      (real tabs filled in Pass 16d-g)
 //
 // Tab definitions per arr — adjust here when new tabs land.
-import { api } from './api.js';
+import { api, endsSession } from './api.js';
 import { skeletonHtml, EL, _errHtml, _errMsg, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, emptyHtml, esc, escAttr, loc, openModal, proxyImg, setStatus, toast, loadingHtml } from './ui.js';
 import { serverLabel, state } from './state.js';
 import { showView, tabToHash } from './nav.js';
@@ -408,6 +408,7 @@ export async function addSearchExec(svc) {
       headers, signal: st.controller.signal,
     });
     if (!r.ok) {
+      if (await endsSession(r, '/api/library/search/')) return;
       const err = await r.json().catch(() => ({detail: r.statusText}));
       setStatus(stat, err.detail || t('common.failed'), 'err');
       out.innerHTML = '';

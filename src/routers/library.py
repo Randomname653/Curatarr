@@ -320,27 +320,15 @@ async def library_configure(
     if not test_result.get("ok"):
         raise UserError(400, "err.arr.test_failed", error=test_result.get('error', 'unknown'))
 
-    # The live config with secrets unwrapped, from the one place that knows
-    # the .env shape (setup_wizard.current_env_config); a hand-built copy
-    # here once passed raw SecretStr objects and stale model fallbacks.
-    from src.services.setup_wizard import write_env, current_env_config
-    cfg = current_env_config()
-    # Override the changed service
-    cfg[f"{req.service}_url"]     = req.url
-    # A blank key keeps the saved one: the test above already ran with it
-    # (it only lends the saved key to the saved address). Writing the blank
-    # erased the key while the answer said ok.
-    if req.api_key.strip():
-        cfg[f"{req.service}_api_key"] = req.api_key
-
+    # Read, merge, write and reload under the .env lock. A blank key keeps the
+    # saved one (None = leave as is): the test above already ran with it.
+    from src.services.setup_wizard import update_env
+    changes = {f"{req.service}_url": req.url,
+               f"{req.service}_api_key": req.api_key if req.api_key.strip() else None}
     try:
-        # write_env runs icacls twice on Windows: a subprocess, off the loop.
-        await asyncio.to_thread(write_env, cfg)
+        await asyncio.to_thread(update_env, changes)   # icacls on Windows: off the loop
     except ValueError as e:   # a value .env must not hold (line break, mask)
         raise UserError.of(400, e, "err.env.write_failed")
-    # Live-reload the in-process settings so the next request sees the
-    # new values without a full app restart.
-    settings.__init__()
     logger.info("[library] %s reconfigured by admin (URL changed)", req.service)
     return {"ok": True, "service": req.service, "version": test_result.get("version")}
 

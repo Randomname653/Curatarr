@@ -102,6 +102,7 @@ SPRINT_MAX_HOURS = 24
 _SPRINT_CHUNK = 2000
 _ES_CONTINUOUS, _ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
 _awake_stop: threading.Event | None = None
+_awake_lock = threading.Lock()
 _sprint_seen: datetime | None = None      # the end this process last announced
 
 
@@ -1817,8 +1818,15 @@ def _keep_awake(on: bool) -> None:
     lasts until that thread clears it or ends, so it ends with the sprint or
     with the process. No setting changes; ``powercfg /requests`` lists it.
     Elsewhere a no-op."""
+    if sys.platform != "win32":
+        return
+    with _awake_lock:   # reached from the loop, the DB writer and a route thread
+        _keep_awake_locked(on)
+
+
+def _keep_awake_locked(on: bool) -> None:
     global _awake_stop
-    if sys.platform != "win32" or on == (_awake_stop is not None):
+    if on == (_awake_stop is not None):
         return
     if not on:
         _awake_stop.set()

@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 # enrichment's TMDB calls again.
 _TMDB_CACHE: dict[str, tuple] = {}  # {cache key: (poster_url, synopsis, monotonic time)}
 _TMDB_CACHE_TTL = 14 * 86_400       # 14 days
+_TMDB_CACHE_MAX = 5000
 _ART_PREFIX = "art:"
 
 
@@ -52,6 +53,8 @@ async def _keep(cache_key: str, poster, synopsis) -> None:
     """Remember an answer in memory and on disk. A failed disk write only
     costs the next restart a lookup."""
     _TMDB_CACHE[cache_key] = (poster, synopsis, time.monotonic())
+    if len(_TMDB_CACHE) > _TMDB_CACHE_MAX:   # the disk copy keeps the rest
+        _TMDB_CACHE.pop(next(iter(_TMDB_CACHE)), None)
     try:
         await asyncio.to_thread(_persist, cache_key, poster, synopsis)
     except Exception as e:  # noqa: BLE001 - the memory copy serves until the restart

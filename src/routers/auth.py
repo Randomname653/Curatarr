@@ -24,6 +24,7 @@ from src.services.i18n import UserError
 from pydantic import BaseModel, Field
 import jwt
 from jwt import PyJWTError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.config import settings
@@ -567,15 +568,23 @@ async def login_with_plex_token(auth_token: str, client_id: Optional[str],
                 plex_token=auth_token,
             )
             db.add(user)
-            db.commit()
+            try:
+                db.commit()
+            except IntegrityError:
+                # a second sign-in of the same new account (two tabs) inserted first
+                db.rollback()
+                return None
             db.refresh(user)
             return _user_info(user)
 
     info, first_ever = await run_write(_login_existing)
+    created = None
     if info is None:
         if settings.PLEX_LOGIN_REQUIRE_MEMBERSHIP:
             await _assert_plex_membership(plex_id, first_ever)
-        info = await run_write(_create_user, first_ever)
+        created = await run_write(_create_user, first_ever)
+        info = created or (await run_write(_login_existing))[0]
+    if created:
         logger.info("New user: %s (admin=%s)", plex_username, info[1])
         # A secondary user just arrived → set up their data automatically:
         # re-attribute their Plex plays off the admin + build their taste

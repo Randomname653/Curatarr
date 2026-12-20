@@ -4899,5 +4899,6 @@
   "other": "{section}: {n} files"
  },
  "task.wrapup.name": "Wrap-Up: {scope} · {period}",
- "task.wrapup.writing_for": "Writing the wrap-up for {name} ({period})…"
+ "task.wrapup.writing_for": "Writing the wrap-up for {name} ({period})…",
+ "recl.n_partial": "{n} moved in Sonarr but not yet re-filed in Curatarr"
 }

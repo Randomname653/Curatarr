@@ -53,6 +53,15 @@ async def _refuse_resolved(values: dict) -> None:
 router = APIRouter()
 
 
+def _update_env_or_400(changes: dict) -> "tuple[dict, dict]":
+    """``update_env`` with its ValueError (a value .env must not hold) as a 400."""
+    from src.services.setup_wizard import update_env
+    try:
+        return update_env(changes)
+    except ValueError as e:
+        raise UserError.of(400, e, "err.env.write_failed")
+
+
 def _write_env_or_400(cfg: dict) -> None:
     """write_env refuses values it must not persist (a line break that would
     inject another .env key, a masked secret placeholder) with ValueError -
@@ -584,7 +593,8 @@ def _reload_after_setup() -> None:
     """The settings the wizard just wrote, live in this process: the
     settings object itself, and the curator window llm_utils resolved
     from the defaults at import (the wizard may have set a smaller card's)."""
-    settings.__init__()
+    from src.services.setup_wizard import reload_settings
+    reload_settings()
     from src.services import llm_utils
     llm_utils.CURATOR_NUM_CTX = llm_utils._resolve_num_ctx()
 
@@ -807,7 +817,6 @@ async def reconfigure(req: ReconfigureRequest, _admin=Depends(require_admin)):
     changes additionally need a rebuild (POST /build-models) and a restart;
     the response says so.
     """
-    from src.services.setup_wizard import current_env_config, merge_env_config
     changes = req.model_dump(exclude_none=True)
     if not changes:
         raise UserError(422, "err.setup.nothing")
@@ -820,10 +829,7 @@ async def reconfigure(req: ReconfigureRequest, _admin=Depends(require_admin)):
             if key in changes and not changes[key].strip():
                 raise UserError(422, "err.setup.jf_field_empty", field=key)
     await _refuse_resolved(changes)
-    before = current_env_config()
-    merged = merge_env_config(before, changes)
-    await asyncio.to_thread(_write_env_or_400, merged)   # file I/O + icacls, as above
-    settings.__init__()   # live reload, same as the library panel does
+    before, merged = await asyncio.to_thread(_update_env_or_400, changes)   # file I/O + icacls
     if any(k.startswith("opensubtitles_") for k in changes):
         # A day's pause from refused credentials ends with new ones.
         from src.services.subtitle_signals import reset_opensubtitles
@@ -947,13 +953,10 @@ async def switch_service(service_id: str, req: ServiceSwitchRequest, _admin=Depe
     live at once. Only the switchable ones; the household's own accounts and
     the system have no switch."""
     from src.services.external_services import disabled_value, public, switchable
-    from src.services.setup_wizard import current_env_config, merge_env_config
     if service_id not in switchable():
         raise UserError(404, "err.setup.no_switch")
     value = disabled_value({service_id: req.on})
-    merged = merge_env_config(current_env_config(), {"disabled_services": value})
-    await asyncio.to_thread(_write_env_or_400, merged)
-    settings.__init__()
+    await asyncio.to_thread(_update_env_or_400, {"disabled_services": value})
     logger.info("[setup] %s switched %s by admin", service_id, "on" if req.on else "off")
     return {"ok": True, "services": public()}
 
@@ -1152,14 +1155,11 @@ async def jellyfin_save(req: JellyfinSaveRequest, _admin=Depends(require_admin))
     Which server signs people in does not change here - that is the media
     server switch's job."""
     from src.services.media_server.jellyfin_connect import held, release
-    from src.services.setup_wizard import current_env_config, merge_env_config
     got = held(req.ticket)
     if got is None:
         raise UserError(422, "err.setup.jf_expired")
     url, api_key = got
-    merged = merge_env_config(current_env_config(), {"jellyfin_url": url, "jellyfin_api_key": api_key})
-    await asyncio.to_thread(_write_env_or_400, merged)
-    settings.__init__()
+    await asyncio.to_thread(_update_env_or_400, {"jellyfin_url": url, "jellyfin_api_key": api_key})
     release(req.ticket)
     logger.info("[setup] Jellyfin address and key saved by admin")
     return {"ok": True, "url": url}

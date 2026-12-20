@@ -1431,6 +1431,12 @@ async def run_chroma(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
     return await loop.run_in_executor(_get_chroma_pool(), _run)
 
 
+def call_chroma(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
+    """``run_chroma`` for blocking code (a DB writer thread): runs ``fn`` on the
+    Chroma thread and waits. Never from the Chroma thread itself."""
+    return _get_chroma_pool().submit(fn, *args, **kwargs).result()
+
+
 def shutdown_chroma_pool() -> None:
     """Let a queued bulk read finish, then drop the thread (shutdown)."""
     global _chroma_pool

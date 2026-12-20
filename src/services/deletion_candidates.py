@@ -15,11 +15,12 @@ from typing import Optional
 import httpx
 
 from src.config import settings
-from src.database.runner import run_read
+from src.database.runner import run_read, run_write
 from src.services.arr_client import (
     ArrHTTPError, LidarrClient, MediaService, RadarrClient, SonarrClient, listing_timeout,
 )
 from src.services.enrichment_state import log_topup_failure
+from src.services import sync_health
 from src.services.http_client import tls_context
 from src.services.media_server.plex_http import plex_headers
 from src.services.rec_art import _fetch_tmdb
@@ -137,12 +138,44 @@ async def _arr_get(client: MediaService, endpoint: str, timeout: float) -> tuple
         return e.status, None
 
 
+async def _health(fn, *args) -> None:
+    """Report to sync_health (the bell after a long run of failures); best-effort."""
+    try:
+        await run_write(fn, *args)
+    except Exception as e:  # noqa: BLE001 - the notice must never fail the listing
+        logger.warning("[deletion] sync health not recorded: %s", e)
+
+
+async def _unreachable(service: str, e: Exception, hit: dict, age: float) -> list:
+    """No answer: the last listing, if any, and a failure for sync_health."""
+    await _health(sync_health.failed, service, f"{type(e).__name__}: {e}")
+    if not hit:
+        return []
+    logger.warning("%s: falling back to stale cache (%.0fs old)", service.capitalize(), age)
+    return hit["items"]
+
+
+async def _refused(service: str, path: str, status: int, hit: dict, age: float) -> list:
+    """A non-200 answer. 5xx is the arr having trouble: the last listing
+    stands in, as for no answer. 4xx is a wrong key or URL: no candidates
+    rather than a list that never refreshes. Both count toward the bell."""
+    name = service.capitalize()
+    await _health(sync_health.failed, service, f"{path} returned HTTP {status}")
+    if status >= 500 and hit:
+        logger.warning("%s: %s returned HTTP %d — falling back to stale cache (%.0fs old)",
+                       name, path, status, age)
+        return hit["items"]
+    logger.warning("%s: %s returned HTTP %d — no candidates from it this cycle "
+                   "(check URL / API key)", name, path, status)
+    return []
+
+
 async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
     """
     Fetch all items from the arr services.
 
     Each service is cached independently for _ARR_CACHE_TTL seconds; on a
-    connection error its stale cache is used.
+    connection error or a 5xx its stale cache is used (``_refused``).
 
     plex_rating_key is "{service}:{arr_id}", the id the enrichment pipeline
     (_collect_arr_items) stores embeddings under, so deletion scoring finds
@@ -191,21 +224,14 @@ async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
                             "collection": (m.get("collection") or {}).get("title") or "",
                         })
                     _ARR_CACHE["radarr"] = {"items": items, "at": now}
+                    await _health(sync_health.ok, "radarr")
                     logger.debug("Radarr: cached %d items", len(items))
                     candidates.extend(items)
                 else:
-                    # Bad key, wrong URL or an empty library look alike to
-                    # the user otherwise.
-                    logger.warning(
-                        "Radarr: /api/v3/movie returned HTTP %d — no movie "
-                        "candidates this cycle (check URL / API key)",
-                        status,
-                    )
+                    candidates.extend(await _refused("radarr", "/api/v3/movie", status, hit, age))
             except Exception as e:
                 logger.warning("Radarr fetch failed: %s", e)
-                if hit:
-                    logger.warning("Radarr: falling back to stale cache (%.0fs old)", age)
-                    candidates.extend(hit["items"])
+                candidates.extend(await _unreachable("radarr", e, hit, age))
 
     # ── SONARR ────────────────────────────────────────────────────────────────
     if (not category or category in ("show", "anime")) and settings.SONARR_URL and settings.SONARR_API_KEY:
@@ -252,6 +278,7 @@ async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
                             "monitored": s.get("monitored", True),
                         })
                     _ARR_CACHE["sonarr"] = {"items": items, "at": now}
+                    await _health(sync_health.ok, "sonarr")
                     if size_zero:
                         # All of them at size 0 means the statistics field
                         # is missing wholesale, not a few file-less series.
@@ -263,16 +290,10 @@ async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
                         logger.debug("Sonarr: cached %d items", len(items))
                     candidates.extend(items)
                 else:
-                    logger.warning(
-                        "Sonarr: /api/v3/series returned HTTP %d — no show/anime "
-                        "candidates this cycle (check URL / API key)",
-                        status,
-                    )
+                    candidates.extend(await _refused("sonarr", "/api/v3/series", status, hit, age))
             except Exception as e:
                 logger.warning("Sonarr fetch failed: %s", e)
-                if hit:
-                    logger.warning("Sonarr: falling back to stale cache (%.0fs old)", age)
-                    candidates.extend(hit["items"])
+                candidates.extend(await _unreachable("sonarr", e, hit, age))
 
     # ── LIDARR ────────────────────────────────────────────────────────────────
     if (not category or category == "music") and settings.LIDARR_URL and settings.LIDARR_API_KEY:
@@ -315,6 +336,7 @@ async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
                             "monitored": a.get("monitored", True),
                         })
                     _ARR_CACHE["lidarr"] = {"items": items, "at": now}
+                    await _health(sync_health.ok, "lidarr")
                     if size_zero:
                         logger.info(
                             "Lidarr: cached %d items (%d with size 0 — kept, "
@@ -324,18 +346,12 @@ async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
                         logger.debug("Lidarr: cached %d items", len(items))
                     candidates.extend(items)
                 else:
-                    logger.warning(
-                        "Lidarr: /api/v1/artist returned HTTP %d — no music "
-                        "candidates this cycle (check URL / API key)",
-                        status,
-                    )
+                    candidates.extend(await _refused("lidarr", "/api/v1/artist", status, hit, age))
             except Exception as e:
                 # The exception class names the cause: a timeout str()s to "".
                 logger.warning("Lidarr fetch failed: %s: %s",
                                type(e).__name__, e or "(no message — likely timeout)")
-                if hit:
-                    logger.warning("Lidarr: falling back to stale cache (%.0fs old)", age)
-                    candidates.extend(hit["items"])
+                candidates.extend(await _unreachable("lidarr", e, hit, age))
 
     # ── PLEX MUSIC (Lidarr optional) ──────────────────
     if (not category or category == "music") and not (settings.LIDARR_URL and settings.LIDARR_API_KEY):

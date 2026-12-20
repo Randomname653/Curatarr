@@ -128,6 +128,14 @@ function _endsSession(path) {
   return !!state.token && !path.startsWith('/api/setup/') && !path.startsWith('/api/auth/');
 }
 
+// For a raw fetch(): a 401 on a signed-in call ends the session like api() does.
+// True when it did; the caller then stops.
+export async function endsSession(r, path) {
+  if (r.status !== 401 || !_endsSession(path)) return false;
+  sessionEnded(await r.text().catch(() => ''));
+  return true;
+}
+
 export function sessionEnded(body) {
   if (_sessionEnding) return;
   _sessionEnding = true;

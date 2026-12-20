@@ -650,8 +650,8 @@ async def measure(a: dict) -> dict:
 
 # ── switch ──────────────────────────────────────────────────────────────────
 def _reload() -> None:
-    from src.config import settings
-    settings.__init__()
+    from src.services.setup_wizard import reload_settings
+    reload_settings()
 
 
 async def _build(host: str, desired: str) -> bool:
@@ -734,7 +734,7 @@ async def switch(a: dict, resummarise_now: bool, user_id: int) -> dict:
     Knowledge page. Any failure puts the rebuilt hosts back (a host where
     that fails too is named in the bell) and leaves .env as it was. Never
     raises. Runs under a ``claim("switch")`` and releases it."""
-    from src.services.setup_wizard import current_env_config, merge_env_config, write_env
+    from src.services.setup_wizard import current_env_config, update_env, write_env
     held = False
     handed_over = False
     built: list[dict] = []
@@ -754,11 +754,9 @@ async def switch(a: dict, resummarise_now: bool, user_id: int) -> dict:
                               await _rollback(built))
             built.append(c)
         before = await asyncio.to_thread(current_env_config)
-        wrote = False
         try:
-            await asyncio.to_thread(write_env, merge_env_config(before, env_changes(a)))
-            wrote = True
-            _reload()
+            wrote = True   # putting `before` back is harmless if this write never landed
+            await asyncio.to_thread(update_env, env_changes(a))   # written and reloaded
         except Exception as e:  # noqa: BLE001 - the bakes go back to match the .env
             if wrote:
                 try:

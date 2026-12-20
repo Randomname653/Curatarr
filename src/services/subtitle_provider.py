@@ -47,7 +47,7 @@ from __future__ import annotations
 import json
 import logging
 from typing import Optional
-from src.services.http_client import tls_context
+from src.services.http_client import declared_length, tls_context
 
 logger = logging.getLogger(__name__)
 
@@ -115,12 +115,18 @@ async def fetch_best(*, anidb_id=None, anilist_id=None, tvdb_id=None,
     for name, val in (("anidb_id", anidb_id), ("anilist_id", anilist_id),
                       ("tvdb_id", tvdb_id)):
         if val:
-            params[name] = int(val)
+            try:
+                params[name] = int(val)
+            except (TypeError, ValueError):
+                continue               # a malformed id: try the next kind
             break                      # one id is enough; the service resolves
     if len(params) < 2:
         return ""                      # nothing to ask with — definitive
     if episode:
-        params["ep"] = int(episode)
+        try:
+            params["ep"] = int(episode)
+        except (TypeError, ValueError):
+            return ""                  # no episode number to ask with — definitive
 
     import httpx
     try:
@@ -130,7 +136,7 @@ async def fetch_best(*, anidb_id=None, anilist_id=None, tvdb_id=None,
             # headers rather than downloaded and then discarded.
             async with c.stream("GET", f"{base}/subs/best", headers=_headers(),
                                 params=params) as resp:
-                size = int(resp.headers.get("content-length") or 0)
+                size = declared_length(resp.headers)
                 if size > _MAX_BYTES:
                     logger.info("[subtitle-provider] refusing a %.1f MB "
                                 "response for %s — not one episode's dialogue",

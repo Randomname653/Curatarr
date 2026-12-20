@@ -208,10 +208,7 @@ async def _held(task):
 
 def _settings_writer(target):
     """Flip ``MEDIA_SERVER_TYPE`` and reload the settings in this process."""
-    from src.config import settings
-    old = rebind._write_settings(target)
-    settings.__init__()
-    return old
+    return rebind._write_settings(target)   # written and reloaded
 
 
 async def start_switch(target: str, options: Optional[dict] = None) -> dict:

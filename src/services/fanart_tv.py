@@ -33,6 +33,7 @@ IMAGE = re.compile(r"https://assets[.]fanart[.]tv/fanart/(?:music/[0-9a-f-]{36}|
 _LANGS = ("en", "00", "")          # a logo in English or without words first
 _TTL_S, _MISS_TTL_S = 7 * 24 * 3600, 6 * 3600
 _cache: dict = {}
+_CACHE_MAX = 5000   # oldest answers dropped past this
 _param: dict = {"name": None}      # "client-key" or "api-key", once one worked
 _backoff = {"until": 0.0}          # a 429's Retry-After
 
@@ -125,6 +126,12 @@ async def artist(mbid: str, client: Optional[httpx.AsyncClient] = None) -> dict:
     return await _fetch(mbid, API.format(mbid=mbid), pick, client)
 
 
+def _remember(cache_key: str, got: dict) -> None:
+    _cache[cache_key] = (time.monotonic(), got)
+    if len(_cache) > _CACHE_MAX:
+        _cache.pop(next(iter(_cache)), None)
+
+
 async def _fetch(cache_key: str, url: str, parse, client: Optional[httpx.AsyncClient]) -> dict:
     from src.config import settings
     key_ = (settings.fanart_key or "").strip()   # empty when switched off
@@ -152,7 +159,7 @@ async def _fetch(cache_key: str, url: str, parse, client: Optional[httpx.AsyncCl
             if r.status_code == 401 and name != order[-1]:
                 continue               # not a personal key: try it as a project one
             if r.status_code == 404:   # fanart.tv has nothing for it
-                _cache[cache_key] = (time.monotonic(), {})
+                _remember(cache_key, {})
                 return {}
             if r.status_code == 401:   # refused as both kinds of key
                 from src.services import key_health
@@ -166,7 +173,7 @@ async def _fetch(cache_key: str, url: str, parse, client: Optional[httpx.AsyncCl
             from src.services import key_health
             await key_health.accepted("fanart")
             got = parse(r.json())
-            _cache[cache_key] = (time.monotonic(), got)
+            _remember(cache_key, got)
             return dict(got)
         return {}
     except Exception as e:   # noqa: BLE001 - no fanart: the slide keeps its colours

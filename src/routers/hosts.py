@@ -159,13 +159,11 @@ async def set_node_enrich(body: NodeEnrich, user: User = Depends(require_admin))
     live at once - the node's enrichment drain reads it before every title,
     a run in progress included."""
     import asyncio
-    from src.config import settings
     from src.services.ollama_hosts import enrich_on_pc, split
     if not split():
         raise UserError(409, "err.hosts.no_node")
-    from src.services.setup_wizard import current_env_config, merge_env_config, write_env
-    await asyncio.to_thread(write_env, merge_env_config(current_env_config(), {"enrich_on_pc": body.on}))
-    settings.__init__()
+    from src.services.setup_wizard import update_env
+    await asyncio.to_thread(update_env, {"enrich_on_pc": body.on})
     if enrich_on_pc() != body.on:
         # The process environment wins over the .env (a container variable).
         raise UserError(409, "err.hosts.enrich_pinned")

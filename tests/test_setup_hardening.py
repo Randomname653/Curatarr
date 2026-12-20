@@ -149,8 +149,9 @@ def test_setup_routes_turn_a_refused_value_into_a_400():
         setup_router.write_env = real
     assert seen
     src = (_ROOT / "src/routers/setup.py").read_text(encoding="utf-8")
-    assert src.count("asyncio.to_thread(_write_env_or_400,") == 4, \
-        "complete, reconfigure, the Jellyfin save and a service switch all go through it, off the loop"
+    # complete writes the whole config; reconfigure, the Jellyfin save and a
+    # service switch merge under the .env lock; all off the loop
+    assert [src.count(f"asyncio.to_thread({f},") for f in ("_write_env_or_400", "_update_env_or_400")] == [1, 3]
 
 
 class _FreshInstall(_LiveSettings):
@@ -274,7 +275,7 @@ def test_the_small_gates_are_in_place():
     assert "/me/pin" not in users and "_hash_pin" not in users
     # library_configure now overlays on setup_wizard.current_env_config(),
     # which unwraps every secret - the raw SecretStr must never come back.
-    assert "current_env_config()" in lib and "settings.JWT_SECRET," not in lib
+    assert "asyncio.to_thread(update_env," in lib and "settings.JWT_SECRET," not in lib
 
 
 def test_a_blank_arr_key_keeps_the_saved_one():

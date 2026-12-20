@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from datetime import datetime, timedelta
 
 from src.services.i18n import keyed, spec
@@ -54,6 +55,7 @@ _probe = {"on": False}
 # Runs that lean on the vector store: the migration waits for them.
 _BUSY = ("curation", "recs")
 _running: dict = {"task": None}
+_start_lock = threading.Lock()   # start() runs on worker threads: one check-and-claim at a time
 # Every open client polls the bell; change() counts the collections.
 _cache = {"at": float("-inf"), "change": None}
 _CACHE_S = 60
@@ -447,18 +449,20 @@ def start(gpu: bool = False) -> dict:
     RuntimeError when it runs already or a run that leans on the vector
     store is busy. Blocking."""
     from src.services.task_monitor import task_monitor
-    if _running["task"] is not None:
-        raise keyed(RuntimeError, "err.switch.running")
-    busy = [t["name"] for t in task_monitor.get_running() if t.get("category") in _BUSY]
-    if busy:
-        raise keyed(RuntimeError, "err.switch.job_busy", job=busy[0])
-    c = change(measure=False)
-    if not c:
-        raise keyed(ValueError, "err.switch.no_embedder")
-    _running["task"] = task_monitor.create(
-        name=spec("task.search_model.gpu" if gpu else "task.search_model.name", model=c["desired"]),
-        category="maintenance", total=c["docs"])
-    return c
+    # Runs on a worker thread: a double click must not pass the check twice.
+    with _start_lock:
+        if _running["task"] is not None:
+            raise keyed(RuntimeError, "err.switch.running")
+        busy = [t["name"] for t in task_monitor.get_running() if t.get("category") in _BUSY]
+        if busy:
+            raise keyed(RuntimeError, "err.switch.job_busy", job=busy[0])
+        c = change(measure=False)
+        if not c:
+            raise keyed(ValueError, "err.switch.no_embedder")
+        _running["task"] = task_monitor.create(
+            name=spec("task.search_model.gpu" if gpu else "task.search_model.name", model=c["desired"]),
+            category="maintenance", total=c["docs"])
+        return c
 
 
 async def switch(c: dict, gpu: bool = False) -> dict:

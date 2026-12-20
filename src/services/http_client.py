@@ -73,3 +73,12 @@ def tls_context() -> ssl.SSLContext:
             if _ctx is None:
                 _ctx = httpx.create_ssl_context()
     return _ctx
+
+
+def declared_length(headers) -> int:
+    """The Content-Length a response claims, 0 when absent or not a number
+    (a malformed header must not crash the size check; the read stays bounded)."""
+    try:
+        return max(0, int(headers.get("content-length") or 0))
+    except (TypeError, ValueError):
+        return 0

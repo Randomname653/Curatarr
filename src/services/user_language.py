@@ -20,6 +20,7 @@ from src.database.connection import get_db_session
 
 _TTL_S = 3600
 _cache: dict = {}            # user id -> (language, when)
+_changes: dict = {}          # user id -> saves so far: a read older than the last save stores nothing
 # The languages the UI is written in; "auto" (stored as NULL) detects.
 UI_LANGUAGES = ("en", "de")
 SETTINGS = ("auto",) + UI_LANGUAGES
@@ -48,6 +49,7 @@ def set_setting(user_id: int, value: str) -> str:
             raise ValueError("no such user")
         row.ui_language = None if value == "auto" else value
         db.commit()
+    _changes[user_id] = _changes.get(user_id, 0) + 1
     _cache.pop(user_id, None)
     return value
 
@@ -68,13 +70,15 @@ def user_language(user_id: int) -> str:
     hit = _cache.get(user_id)
     if hit and time.monotonic() - hit[1] < _TTL_S:
         return hit[0]
+    gen = _changes.get(user_id, 0)
     setting: Optional[str]
     try:
         setting = stored_setting(user_id)
     except Exception:  # noqa: BLE001 - an unreadable setting is "Automatic"
         setting = "auto"
     lang = setting if setting != "auto" else detected_language(user_id)
-    _cache[user_id] = (lang, time.monotonic())
+    if _changes.get(user_id, 0) == gen:
+        _cache[user_id] = (lang, time.monotonic())
     return lang
 
 
