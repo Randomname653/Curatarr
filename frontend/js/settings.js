@@ -1,5 +1,5 @@
 // ── ADMIN MAINTENANCE ACTIONS ─────────────────────────────────────────────────
-import { EL, _errHtml, _errMsg, _showTestResult, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, haptic, loc, openModal, setLocale, setStatus, toast, trackDirty, loadingHtml } from './ui.js';
+import { EL, _errHtml, _errMsg, _showTestResult, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, haptic, loc, openModal, setLocale, setStatus, toast, trackDirty, loadingHtml , parseTs } from './ui.js';
 import { setLanguage, t, th } from './i18n.js';
 import { CANCELLED, followModelBuild, withProgress } from './task_progress.js';
 // _muEval and _muHistory name a vote tally `t` (tests read it): they say their words through these.
@@ -253,6 +253,8 @@ const SERVICE_SETTINGS = {
   anilist: {fields: [{id: 'wrapup_characters', label: 'set.int.wrapup_characters', toggle: true}]},
   myanimelist: {fields: [{id: 'mal_client_id', label: 'set.int.mal_id', secret: true}]},
   animethemes: {liveSwitch: 'wrapup_openings'},
+  'musicbrainz-dump': {liveSwitch: 'lighten_api_load', title: 'set.int.lighten_title',
+                       tip: 'set.int.lighten_tip', hint: 'set.int.lighten_hint'},
   listenbrainz: {fields: [{id: 'listenbrainz_token', label: 'set.int.listenbrainz_token', secret: true}]},
   lastfm: {test: 'lastfm', fields: [{id: 'lastfm_api_key', label: 'set.int.lastfm_key', secret: true}]},
 };
@@ -329,7 +331,8 @@ function _blockSwitch(b, cfg) {
   const aria = esc(t('ext.switch_aria', {name: sv.name}));
   if (b.liveSwitch) {
     const on = !!cfg[b.liveSwitch];
-    return `<label class="row pointer"><span class="fs-12 t2">${th(on ? 'ext.on' : 'ext.off')}</span><input type="checkbox" class="switch" ${on ? 'checked' : ''} aria-label="${aria}" ${act('switchIntegrationSetting', b.key, EL)}></label>`;
+    const tip = b.tip ? ` title="${escAttr(t(b.tip))}"` : '';
+    return `<label class="row pointer"${tip}><span class="fs-12 t2">${th(on ? 'ext.on' : 'ext.off')}</span><input type="checkbox" class="switch" ${on ? 'checked' : ''} aria-label="${aria}" ${act('switchIntegrationSetting', b.key, EL)}></label>`;
   }
   if (!sv.switchable) return '';
   return `<label class="row pointer"><span class="fs-12 t2">${th(sv.on ? 'ext.on' : 'ext.off')}</span><input type="checkbox" class="switch" ${sv.on ? 'checked' : ''} aria-label="${aria}" ${act('toggleService', sv.id, EL)}></label>`;
@@ -395,9 +398,9 @@ export function renderIntegrationCard(card, cfg) {
     : card.key === 'jellyfin' && state.currentUser?.server === 'jellyfin'
       ? `<button type="button" class="btn btn-secondary btn-sm" ${act('showJellyfinWebhook')}>${th('set.int.webhook')}</button>` : '';
   const logo = sv ? (sv.logo ? logoImg(sv.logo) : '') : (card.logo ? logoImg(card.logo) : '');
-  const name = sv
-    ? `<a class="t-amber" href="${esc(sv.site)}" target="_blank" rel="noopener noreferrer">${esc(sv.name)}</a>`
-    : th(card.title);
+  const svLink = sv ? `<a class="t-amber" href="${esc(sv.site)}" target="_blank" rel="noopener noreferrer">${esc(sv.name)}</a>` : '';
+  // A card named for what it does ("Lighten API load") keeps its source beside the name.
+  const name = sv && card.title ? `${th(card.title)} <span class="fs-12 t3">· ${svLink}</span>` : sv ? svLink : th(card.title);
   const about = sv ? `<p class="panel-item-sub">${esc(_svWord(sv, 'purpose'))}</p>
       <p class="panel-item-meta mt-4">${th('ext.sends')} ${esc(_svWord(sv, 'sends'))}</p>` : '';
   const hint = card.hint ? `<p class="panel-item-meta mt-4">${th(card.hint)}</p>` : '';
@@ -766,7 +769,7 @@ function _muEval(role, ev, facts_rebuilt, run, err, summary) {
       <div class="section-actions mt-8"><button class="btn btn-secondary btn-sm" ${run ? 'disabled' : ''} ${act('evaluateModelUpdate', role, EL)}>${_th('set.mu.review_again_full')}</button></div></div></div>`;
 }
 
-const _muTime = iso => iso ? new Date(iso).toLocaleTimeString(loc(), {hour: '2-digit', minute: '2-digit'}) : '';
+const _muTime = iso => iso ? parseTs(iso).toLocaleTimeString(loc(), {hour: '2-digit', minute: '2-digit'}) : '';
 
 function _muCompare(role, c, run, err) {
   const s = c.summary;
@@ -851,7 +854,7 @@ function _muHistory(hist) {
   if (!hist?.length) return '';
   const rows = [...hist].reverse().map(h => {
     const t = h.tally?.titles;
-    return `<li>${esc(h.at ? new Date(h.at).toLocaleString(loc()) : '?')} — ${h.recommendation ? esc(h.recommendation) : _th('set.mu.no_review')}`
+    return `<li>${esc(h.at ? parseTs(h.at).toLocaleString(loc()) : '?')} — ${h.recommendation ? esc(h.recommendation) : _th('set.mu.no_review')}`
       + (t ? _th('set.mu.hist_tally', {new: t.new, old: t.old, tie: t.tie}) : '')
       + `<span class="t3"> · ${esc((h.titles || []).join(', '))}</span></li>`;
   }).join('');

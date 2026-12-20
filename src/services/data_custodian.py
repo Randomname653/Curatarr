@@ -102,6 +102,7 @@ SPRINT_MAX_HOURS = 24
 _SPRINT_CHUNK = 2000
 _ES_CONTINUOUS, _ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
 _awake_stop: threading.Event | None = None
+_awake_lock = threading.Lock()
 _sprint_seen: datetime | None = None      # the end this process last announced
 
 
@@ -368,6 +369,21 @@ async def _run_discogs_styles(deep: bool = False, task=None) -> bool:
     # off — a permanent one no longer re-downloads every 30 minutes.
     if "error" in r:
         raise TaskFailed(spec("task.cust.styles_failed", error=r.get("error_i18n") or r.get("error")))
+    return True
+
+
+async def _run_mb_dump(deep: bool = False, task=None) -> bool:
+    """"Lighten API load": the weekly MusicBrainz artist dump, or its file
+    removed once the switch is off. Checked daily, downloaded weekly."""
+    from src.services.mb_offline import refresh
+    r = await refresh(task=task)
+    if r.get("skipped"):
+        _report(task, spec("task.cust.mbdump_off" if r["skipped"] == "off" else "task.cust.mbdump_current"),
+                noop=True)
+        return True
+    if "error" in r:
+        raise TaskFailed(spec("task.cust.mbdump_failed", error=r.get("error_i18n") or r.get("error")))
+    _report(task, spec("task.cust.mbdump_built", n=num(r.get("kept", 0))), noop=False)
     return True
 
 
@@ -1095,6 +1111,7 @@ def _registry() -> list[Task]:
              takes_deep=True, takes_task=True),
         Task("discogs_styles",   "Discogs styles dump",  24.0,  _run_discogs_styles,
              takes_deep=True, takes_task=True),
+        Task("mb_dump",          "MusicBrainz dump",     24.0,  _run_mb_dump, takes_task=True),
         Task("wikidata_artists", "Top artists from Wikidata", 24.0, _run_wikidata_artists,
              takes_task=True),
         Task("custodian_taste",  "Taste vectors",        24.0,  _run_taste_if_due,
@@ -1817,8 +1834,15 @@ def _keep_awake(on: bool) -> None:
     lasts until that thread clears it or ends, so it ends with the sprint or
     with the process. No setting changes; ``powercfg /requests`` lists it.
     Elsewhere a no-op."""
+    if sys.platform != "win32":
+        return
+    with _awake_lock:   # reached from the loop, the DB writer and a route thread
+        _keep_awake_locked(on)
+
+
+def _keep_awake_locked(on: bool) -> None:
     global _awake_stop
-    if sys.platform != "win32" or on == (_awake_stop is not None):
+    if on == (_awake_stop is not None):
         return
     if not on:
         _awake_stop.set()

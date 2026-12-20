@@ -4,7 +4,7 @@
 // on: Link names the AniDB entry (the pin's first episode = its episode 1),
 // Skip stops the retries. AniDB splits a season into cours, so one season can
 // carry two links (episodes 1-11 -> part 1, from episode 12 -> part 2).
-import { EL, _errHtml, _errMsg, act, actOn, btnBusy, btnDone, closeModal, emptyHtml, esc, loc, openModal, toast, loadingHtml } from './ui.js';
+import { EL, _errHtml, _errMsg, act, actOn, btnBusy, btnDone, closeModal, emptyHtml, esc, loc, openModal, toast, loadingHtml , parseTs } from './ui.js';
 import { api } from './api.js';
 import { t, th } from './i18n.js';
 
@@ -13,7 +13,7 @@ let _pinTarget = null;     // the group the search dialog links
 
 function _seasonLabel(s) { return s === null || s === undefined ? t('shoko.no_season') : t('shoko.season', {n: s}); }
 
-function _when(iso) { return iso ? new Date(iso).toLocaleDateString(loc()) : ''; }
+function _when(iso) { return iso ? parseTs(iso).toLocaleDateString(loc()) : ''; }
 
 function _pinLine(p) {
   const from = p.from_episode > 1 ? `${t('shoko.from_episode', {n: p.from_episode})} ` : '';

@@ -95,6 +95,12 @@ class _FakeCache:
     def __init__(self, *a, **k):
         pass
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
     def set_cache(self, key, value, days=None):
         _FakeCache.writes.append((key, days))
 

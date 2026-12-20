@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 from typing import Optional
+from src.services.clock import household_now
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +34,7 @@ def _answers(url: str, get=None) -> bool:
 def check(get=None, now: Optional[datetime] = None) -> None:
     """One probe of the main host (blocking: run it on a worker thread)."""
     from src.services.ollama_hosts import main_host
-    now = now or datetime.now()
+    now = now or household_now()
     url = main_host().url
     if _answers(url, get):
         if _state["down_since"]:

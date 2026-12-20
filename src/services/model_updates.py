@@ -37,10 +37,10 @@ import logging
 import re
 import statistics
 import time
-from datetime import datetime, timezone
 
 import httpx
 
+from src.services.clock import utc_now_aware
 from src.services.i18n import keyed, spec
 from src.database.runner import run_read, run_write
 from src.services.http_client import tls_context
@@ -62,7 +62,7 @@ _FROM = re.compile(r"^FROM\s+.*?sha256[-:]([0-9a-f]{64})", re.M | re.I)
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return utc_now_aware().isoformat(timespec="seconds")
 
 
 # ── identity ────────────────────────────────────────────────────────────────

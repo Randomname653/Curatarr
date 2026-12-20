@@ -224,7 +224,7 @@ def test_reconfigure_model_exists_with_every_wizard_key_optional():
 
 def test_library_configure_uses_the_shared_config():
     lib = (_ROOT / "src/routers/library.py").read_text(encoding="utf-8")
-    assert "current_env_config()" in lib
+    assert "asyncio.to_thread(update_env," in lib
     for stale in ("qwen2.5:32b", "dolphin3", '"nomic-embed-text"'):
         assert stale not in lib, stale
 

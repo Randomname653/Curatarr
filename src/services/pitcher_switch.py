@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 
 from src.services.i18n import keyed
 
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 STATE_KEY = "pitcher_switch"
 _BASE_KEY = {"main": "base_pitcher_model", "pc": "pc_base_pitcher_model"}
 _running = {"on": False}
+_start_lock = threading.Lock()   # start() runs on worker threads: one check-and-claim at a time
 # Every open client polls the bell; host_plan reads the embedding profile.
 _cache = {"at": float("-inf"), "changes": []}
 _CACHE_S = 60
@@ -69,8 +71,8 @@ def _record_result(err: str | None, done: dict | None) -> None:
 
 def _reload() -> None:
     """The .env just written, live in this process."""
-    from src.config import settings
-    settings.__init__()
+    from src.services.setup_wizard import reload_settings
+    reload_settings()
 
 
 def _label(host: str) -> str:
@@ -300,24 +302,24 @@ def start() -> list[dict]:
     click; ValueError when nothing is to change, RuntimeError when the
     switch runs already or only the busy node's part is left."""
     from src.services.ollama_hosts import pc_reachable
-    if _running["on"]:
-        raise keyed(RuntimeError, "err.switch.running")
-    todo = changes()
-    if not todo:
-        raise keyed(ValueError, "err.switch.no_pitcher")
-    now = [c for c in todo if not _needs_node(c) or pc_reachable()]
-    if not now:
-        raise keyed(RuntimeError, "err.switch.node_busy", host=_label("pc"))
-    _running["on"] = True
-    return now
+    with _start_lock:
+        if _running["on"]:
+            raise keyed(RuntimeError, "err.switch.running")
+        todo = changes()
+        if not todo:
+            raise keyed(ValueError, "err.switch.no_pitcher")
+        now = [c for c in todo if not _needs_node(c) or pc_reachable()]
+        if not now:
+            raise keyed(RuntimeError, "err.switch.node_busy", host=_label("pc"))
+        _running["on"] = True
+        return now
 
 
 async def switch(todo: list[dict]) -> dict:
     """Build the new deletion models, then write .env for what stood.
     Never raises."""
     from src.services.ollama_hosts import forget_judge_scores, pitcher_hosts
-    from src.services.setup_wizard import (build_pitcher_bake, current_env_config,
-                                           merge_env_config, write_env)
+    from src.services.setup_wizard import build_pitcher_bake, update_env
     done, failed = [], []
     try:
         for c in todo:
@@ -349,8 +351,7 @@ async def switch(todo: list[dict]) -> dict:
             env["pitcher_hosts"] = ",".join(sorted(hosts))
             if not hosts:
                 env["enable_pitcher"] = False
-            await asyncio.to_thread(write_env, merge_env_config(current_env_config(), env))
-            _reload()
+            await asyncio.to_thread(update_env, env)   # written and reloaded
             forget_judge_scores()
         err = (f"building on {', '.join(_label(c['host']) for c in failed)} failed - see the log"
                if failed else None)
@@ -358,7 +359,7 @@ async def switch(todo: list[dict]) -> dict:
         if done:
             from datetime import datetime
             from src.services.ollama_hosts import judge_waits_for_pc, split
-            result = {"at": datetime.now().isoformat(timespec="seconds"),
+            result = {"at": datetime.utcnow().isoformat(timespec="seconds"),
                       "lines": [_done_line(c) for c in done],
                       "no_wait": split() and not judge_waits_for_pc(),
                       # The old base is no longer used on that host; its file stays.

@@ -17,6 +17,7 @@ import logging
 import os
 import secrets
 import tempfile
+import threading
 from typing import Optional
 
 import httpx
@@ -394,6 +395,7 @@ def current_env_config() -> dict:
         "llm_cpu_lane":          bool(getattr(s, "LLM_CPU_LANE", True)),
         "wrapup_openings":       bool(getattr(s, "WRAPUP_OPENINGS", False)),
         "wrapup_characters":     bool(getattr(s, "WRAPUP_CHARACTERS", True)),
+        "lighten_api_load":      bool(getattr(s, "LIGHTEN_API_LOAD", False)),
         "disabled_services":     str(getattr(s, "DISABLED_SERVICES", "lastfm") or ""),
         "fanart_api_key":        getattr(s, "FANART_API_KEY", None) or "",
         "llm_cpu_threads":       int(getattr(s, "LLM_CPU_THREADS", 6)),
@@ -497,8 +499,36 @@ def _disabled_line(value) -> str:
 RETIRED_ENV_KEYS = frozenset({"OPENSUBTITLES_API_KEY"})
 
 
+# One writer of the .env at a time, its read and the settings reload included:
+# two saves at once read the same file, and the second write dropped the first change.
+_ENV_LOCK = threading.RLock()
+
+
+def reload_settings() -> None:
+    """The .env as written, live in this process."""
+    with _ENV_LOCK:
+        _live_settings().__init__()
+
+
+def update_env(changes: dict) -> "tuple[dict, dict]":
+    """Fold ``changes`` into the live .env (``merge_env_config`` rules), write it
+    and reload the settings, under one lock. Blocking: call off the loop.
+    Returns (config before, config written)."""
+    with _ENV_LOCK:
+        before = current_env_config()
+        merged = merge_env_config(before, changes)
+        write_env(merged)
+        reload_settings()
+        return before, merged
+
+
 def write_env(config: dict) -> None:
     """Write a validated config dict to .env file."""
+    with _ENV_LOCK:
+        _write_env(config)
+
+
+def _write_env(config: dict) -> None:
     # Carry the live secret forward: the wizard's request never includes it,
     # and regenerating it on every re-run logged the whole household out.
     jwt_secret = (_plain(config.get("jwt_secret"))
@@ -593,6 +623,7 @@ def write_env(config: dict) -> None:
         f"LLM_CPU_LANE={'true' if config.get('llm_cpu_lane', getattr(_live_settings(), 'LLM_CPU_LANE', True)) else 'false'}",
         f"WRAPUP_OPENINGS={'true' if config.get('wrapup_openings', getattr(_live_settings(), 'WRAPUP_OPENINGS', False)) else 'false'}",
         f"WRAPUP_CHARACTERS={'true' if config.get('wrapup_characters', getattr(_live_settings(), 'WRAPUP_CHARACTERS', True)) else 'false'}",
+        f"LIGHTEN_API_LOAD={'true' if config.get('lighten_api_load', getattr(_live_settings(), 'LIGHTEN_API_LOAD', False)) else 'false'}",
         # Outside services switched off (services/external_services): only
         # known ids reach the file, whatever the request carried.
         f"DISABLED_SERVICES={_disabled_line(config.get('disabled_services', getattr(_live_settings(), 'DISABLED_SERVICES', 'lastfm')))}",
@@ -1231,6 +1262,13 @@ SETUP_FIELDS = [
         "id": "wrapup_characters",
         "required": False,
         "default": True,
+        "type": "toggle",
+        "category": "metadata",
+    },
+    {
+        "id": "lighten_api_load",
+        "required": False,
+        "default": False,
         "type": "toggle",
         "category": "metadata",
     },

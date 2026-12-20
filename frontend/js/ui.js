@@ -553,17 +553,24 @@ function _markHtml() {
   return m.outerHTML;
 }
 
+// A server time: one without a zone is UTC (the server keeps every clock in
+// UTC), where a bare Date() would read it as this browser's local time.
+export function parseTs(v) {
+  if (typeof v === 'string' && /\d[T ]\d\d:\d\d/.test(v) && !/(Z|[+-]\d\d:?\d\d)$/.test(v)) v = v.replace(' ', 'T') + 'Z';
+  return new Date(v);
+}
+
 // _fmtRel(iso) → "in 3 d" / "2 h ago"; pair it with _fmtAbs(iso) in title=.
 export function _fmtRel(iso) {
   if (!iso) return '';
-  const at = new Date(iso).getTime();     // not "t": that is the UI's words, t()
+  const at = parseTs(iso).getTime();     // not "t": that is the UI's words, t()
   if (isNaN(at)) return '';
   const d = at - Date.now(), a = Math.abs(d);
   if (a < 60e3) return t('time.now');
   const [n, u] = a < 3600e3 ? [Math.round(a / 60e3), 'min'] : a < 86400e3 ? [Math.round(a / 3600e3), 'h'] : [Math.round(a / 86400e3), 'd'];
   return t(d > 0 ? 'time.in' : 'time.ago', {n, unit: t(`time.unit.${u}`)});
 }
-export function _fmtAbs(iso) { const dt = new Date(iso); return isNaN(dt.getTime()) ? '' : dt.toLocaleString(loc()); }
+export function _fmtAbs(iso) { const dt = parseTs(iso); return isNaN(dt.getTime()) ? '' : dt.toLocaleString(loc()); }
 
 // setStatus(el, text, kind) — the inline status next to a Save / Test button
 // (kind: ok | err | busy | none). Extra classes on the element survive.
@@ -724,6 +731,15 @@ export function escAttr(s){
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
     .replace(/`/g, '&#96;');
+}
+
+// A link from server data for an href: http(s) or a same-site path, attribute-escaped;
+// anything else (javascript:, data:) becomes "#".
+export function safeUrl(u){
+  try {
+    const p = new URL(String(u ?? ''), location.href).protocol;
+    return p === 'http:' || p === 'https:' ? escAttr(String(u)) : '#';
+  } catch { return '#'; }
 }
 
 

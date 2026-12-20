@@ -17,6 +17,7 @@ clients, so this module never retries aggressively.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -24,12 +25,13 @@ import sqlite3
 import time
 import zlib
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Optional
 
 import httpx
 
+from src.services.clock import household_now
 from src.services.i18n import error_of, num, spec
 from src.services.http_client import USER_AGENT
 
@@ -145,17 +147,16 @@ def _library_artists() -> dict[str, tuple[set[str], set[str]]]:
         p = Path(str(_s.ENRICHMENT_CACHE))
         if not p.is_absolute():
             p = _REPO_ROOT / p
-        con = sqlite_connect(str(p))
-        for (resp,) in con.execute(
-                "SELECT response FROM api_cache WHERE cache_key LIKE '%raw:music:%'"):
-            try:
-                d = json.loads(resp)
-            except (ValueError, TypeError):
-                continue
-            if isinstance(d, dict) and (d.get("name") or d.get("title")):
-                _add(d.get("name") or d.get("title"),
-                     (d.get("genres") or []) + (d.get("tags") or []))
-        con.close()
+        with contextlib.closing(sqlite_connect(str(p))) as con:
+            for (resp,) in con.execute(
+                    "SELECT response FROM api_cache WHERE cache_key LIKE '%raw:music:%'"):
+                try:
+                    d = json.loads(resp)
+                except (ValueError, TypeError):
+                    continue
+                if isinstance(d, dict) and (d.get("name") or d.get("title")):
+                    _add(d.get("name") or d.get("title"),
+                         (d.get("genres") or []) + (d.get("tags") or []))
     except Exception as e:
         logger.warning("[discogs] cache genre anchor failed: %s", e)
     return names
@@ -166,7 +167,7 @@ def _latest_masters_key() -> Optional[str]:
     (dumps are always data/YYYY/discogs_YYYYMM01_masters.xml.gz), because the
     index endpoint 429s eager IPs for hours and we don't actually need it."""
     try:
-        r = httpx.get(DATA_INDEX, params={"prefix": f"data/{datetime.now().year}/"},
+        r = httpx.get(DATA_INDEX, params={"prefix": f"data/{household_now().year}/"},
                       timeout=30, headers=UA)
         if r.status_code == 200:
             keys = re.findall(r'\?download=([^"]*masters\.xml\.gz)', r.text)
@@ -177,7 +178,7 @@ def _latest_masters_key() -> Optional[str]:
         logger.debug("[discogs] index fetch failed: %s", e)
     except Exception as e:
         logger.warning("[discogs] index fetch failed: %r", e, exc_info=True)
-    now = datetime.now()
+    now = household_now()
     first = now.replace(day=1)
     prev = (first - timedelta(days=1)).replace(day=1)
     # current month's dump when it exists yet, else last month's
@@ -189,13 +190,12 @@ def _latest_masters_key() -> Optional[str]:
 def _fresh() -> bool:
     if not STYLES_DB_PATH.exists():
         return False
-    age = datetime.utcnow() - datetime.fromtimestamp(STYLES_DB_PATH.stat().st_mtime)
+    age = timedelta(seconds=time.time() - STYLES_DB_PATH.stat().st_mtime)
     if age >= timedelta(days=MAX_AGE_DAYS):
         return False
     try:
-        con = sqlite_connect(STYLES_DB_PATH)
-        n = con.execute("SELECT COUNT(*) FROM artist_styles").fetchone()[0]
-        con.close()
+        with contextlib.closing(sqlite_connect(STYLES_DB_PATH)) as con:
+            n = con.execute("SELECT COUNT(*) FROM artist_styles").fetchone()[0]
         return n > 0
     except sqlite3.Error as e:
         # corrupt file / dropped table: not fresh, so the next tick rebuilds it
@@ -403,10 +403,9 @@ def artist_styles(artist: str) -> list[str]:
     if not artist or not STYLES_DB_PATH.exists():
         return []
     try:
-        con = sqlite_connect(STYLES_DB_PATH)
-        row = con.execute("SELECT styles FROM artist_styles WHERE artist_norm=?",
-                          (_norm(artist),)).fetchone()
-        con.close()
+        with contextlib.closing(sqlite_connect(STYLES_DB_PATH)) as con:
+            row = con.execute("SELECT styles FROM artist_styles WHERE artist_norm=?",
+                              (_norm(artist),)).fetchone()
         return json.loads(row[0]) if row else []
     except (ValueError, TypeError):
         return []          # one malformed row

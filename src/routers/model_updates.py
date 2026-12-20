@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from src.database.models import User
 from src.routers.auth import require_admin
+from src.services.clock import utc_now_aware
 from src.services.i18n import UserError, spec
 
 logger = logging.getLogger(__name__)
@@ -22,8 +23,7 @@ _running: dict = {"role": None, "kind": None, "since": None}
 
 
 def _start(role: str, kind: str) -> None:
-    from datetime import datetime, timezone
-    _running.update(role=role, kind=kind, since=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    _running.update(role=role, kind=kind, since=utc_now_aware().isoformat(timespec="seconds"))
 
 
 def _stop() -> None:

@@ -657,7 +657,7 @@ async def run_significance_backfill(limit: int = 150, task=None) -> dict:
                  OR response NOT LIKE ?
                   )
             """,
-            (datetime.now().isoformat(), f"%{_SIG_PROMPT_VERSION}%"),
+            (datetime.utcnow().isoformat(), f"%{_SIG_PROMPT_VERSION}%"),
         )
         # keys only: the pass sorts every candidate but reads `limit` of
         # them; fetching each response with it held the whole raw cache
@@ -727,7 +727,7 @@ async def run_significance_backfill(limit: int = 150, task=None) -> dict:
                 added += 1
         except Exception as e:
             log_topup_failure(logger, "[significance-backfill]", title, e)
-        attempts[_row_key(row)] = datetime.now().isoformat(timespec="seconds")
+        attempts[_row_key(row)] = datetime.utcnow().isoformat(timespec="seconds")
         checked += 1
     await run_write(save_walker_attempts, _SIG_ATTEMPTS_KEY, attempts,
                     keep={_row_key(k) for k in keys})

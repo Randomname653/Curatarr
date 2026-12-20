@@ -29,7 +29,7 @@ node = shutil.which("node")
 STUBS = r"""
 const document = {getElementById: () => null, createElement: () => ({}), addEventListener() {}};
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const escAttr = esc;
+const escAttr = esc; const safeUrl = esc;
 const act = (name, ...args) => `data-action="${name}"` + (args.length ? ` data-args='${JSON.stringify(args)}'` : '');
 const actOn = (ev, name, ...args) => `data-on-${ev}="${name}"` + (args.length ? ` data-args='${JSON.stringify(args)}'` : '');
 const EL = '$el', EVENT = '$event';

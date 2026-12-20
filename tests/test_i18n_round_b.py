@@ -81,7 +81,7 @@ const document = {createElement: () => ({dataset: {}, setAttribute() {}, querySe
   addEventListener() {}, set innerHTML(v) { this._h = v; }, get innerHTML() { return this._h; }}),
   getElementById: () => null};
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const escAttr = esc;
+const escAttr = esc; const safeUrl = esc;
 const act = (name, ...args) => `data-action="${name}"` + (args.length ? ` data-args='${JSON.stringify(args)}'` : '');
 const actOn = (ev, name, ...args) => act(name, ...args);
 const EL = '$el';

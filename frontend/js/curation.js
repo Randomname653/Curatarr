@@ -1,6 +1,6 @@
 // ── Protections (judge auto-saves AND chat-intent grants, both liftable) ─────
 import { api } from './api.js';
-import { CAT_LABELS, EL, SVG_CHECK, _errHtml, _errMsg, act, btnBusy, btnDone, confirmDialog, emptyHtml, esc, loc, toast, loadingHtml, skeletonHtml } from './ui.js';
+import { CAT_LABELS, EL, SVG_CHECK, _errHtml, _errMsg, act, btnBusy, btnDone, confirmDialog, emptyHtml, esc, safeUrl, loc, toast, loadingHtml, skeletonHtml , parseTs } from './ui.js';
 import { startTaskStream, stopTaskStream } from './activity.js';
 import { brandMark } from './brand.js';
 import { t, th, word } from './i18n.js';
@@ -21,14 +21,14 @@ export async function loadJudgeProtections() {
         : (p.verdict === 'KEEP_WITH_FLAG'
             ? `<span class="badge amber badge-sm">${th('cur.badge_keep_downscale')}</span>`
             : `<span class="badge muted badge-sm">${th('cur.badge_protected')}</span>`);
-      const when = p.created_at ? new Date(p.created_at).toLocaleDateString(loc()) : '';
+      const when = p.created_at ? parseTs(p.created_at).toLocaleDateString(loc()) : '';
       return `<div class="panel-item">
         <div class="panel-item-head">
           <div class="panel-item-title">${esc(p.title || '—')} ${badge}
             <span class="panel-item-meta">${esc(p.category || '')}${when ? ' · ' + when : ''}</span></div>
           <div class="panel-actions">
             <button type="button" class="btn btn-secondary btn-sm" ${act('liftProtection', p.id, EL)}>${th('cur.lift_protection')}</button>
-            ${p.arr_url ? `<a href="${esc(p.arr_url)}" target="_blank" rel="noopener" aria-label="${th('cur.open_title_in', {title: p.title, app: _arrLabel(p.category)})}" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: _arrLabel(p.category)})}</a>` : ''}
+            ${p.arr_url ? `<a href="${safeUrl(p.arr_url)}" target="_blank" rel="noopener" aria-label="${th('cur.open_title_in', {title: p.title, app: _arrLabel(p.category)})}" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: _arrLabel(p.category)})}</a>` : ''}
           </div>
         </div>
         ${_pillarReason(word(p.reason))}
@@ -98,7 +98,7 @@ export async function loadPrinciples() {
         : (p.novelty ? ` <span class="badge muted">${esc(p.novelty)}</span>` : '');
       const reinf = (p.times_reinforced || 0) > 0 ? ` <span class="fs-11 t3">×${p.times_reinforced} ${th('cur.reinforced')}</span>` : '';
       const meta = [p.basis, p.category].filter(Boolean).map(esc).join(' · ');
-      const when = p.created_at ? new Date(p.created_at).toLocaleDateString(loc()) : '';
+      const when = p.created_at ? parseTs(p.created_at).toLocaleDateString(loc()) : '';
       const actions = p.status === 'merged'
         ? ''
         : p.status === 'active'
@@ -246,14 +246,14 @@ export async function loadDownscale() {
       const tech = p.tech
         ? `<span class="badge muted">${esc(p.tech.resolution || '?')} ${esc(p.tech.codec || '')} · ${p.tech.size_gb} GB${p.tech.mb_per_min ? ` · ${p.tech.mb_per_min} MB/min` : ''}</span>`
         : `<span class="badge muted">${th('cur.no_tech')}</span>`;
-      const when = p.created_at ? new Date(p.created_at).toLocaleDateString(loc()) : '';
+      const when = p.created_at ? parseTs(p.created_at).toLocaleDateString(loc()) : '';
       return `<div class="panel-item">
         <div class="panel-item-head">
           <div class="panel-item-title">${esc(p.title || '—')} ${tech}
             <span class="panel-item-meta">${esc(p.category || '')}${when ? ' · ' + when : ''}</span></div>
           <div class="panel-actions">
             <button type="button" class="btn btn-secondary btn-sm" ${act('downscaleDone', p.id, EL)} title="${th('cur.downscale_done_title')}">${th('common.done')}</button>
-            ${p.arr_url ? `<a href="${esc(p.arr_url)}" target="_blank" rel="noopener" aria-label="${th('cur.open_title_in', {title: p.title, app: _arrLabel(p.category)})}" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: _arrLabel(p.category)})}</a>` : ''}
+            ${p.arr_url ? `<a href="${safeUrl(p.arr_url)}" target="_blank" rel="noopener" aria-label="${th('cur.open_title_in', {title: p.title, app: _arrLabel(p.category)})}" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: _arrLabel(p.category)})}</a>` : ''}
           </div>
         </div>
         ${p.bitrate_note ? `<div class="panel-item-sub">${esc(p.bitrate_note)}</div>` : ''}
@@ -281,7 +281,7 @@ export async function loadUpgrades() {
           <div class="panel-item-title">${esc(p.title || '—')}
             <span class="badge amber">${esc(word(p.weakness))}</span>
             <span class="panel-item-meta">${esc(CAT_LABELS[p.category] || p.category || '')}${p.size_gb ? ` · ${p.size_gb} GB` : ''}</span></div>
-          ${p.arr_url ? `<div class="panel-actions"><a href="${esc(p.arr_url)}" target="_blank" rel="noopener" aria-label="${th('cur.open_title_in', {title: p.title, app: _arrLabel(p.category)})}" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: _arrLabel(p.category)})}</a></div>` : ''}
+          ${p.arr_url ? `<div class="panel-actions"><a href="${safeUrl(p.arr_url)}" target="_blank" rel="noopener" aria-label="${th('cur.open_title_in', {title: p.title, app: _arrLabel(p.category)})}" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: _arrLabel(p.category)})}</a></div>` : ''}
         </div>
         <div class="panel-item-sub">${th('cur.why_qualifies')} ${esc(word(p.love_reason))}</div>
         ${p.kind === 'edition' ? `<div class="row mt-4"><button type="button" class="btn btn-secondary btn-sm" ${act('checkUncensored', p.arr_id, EL)} title="${th('cur.search_releases_title')}">${th('cur.search_releases')}</button></div>` : ''}
@@ -307,11 +307,11 @@ export async function loadRedundancy() {
     const ARR = { movie: 'radarr', show: 'sonarr', anime: 'sonarr', music: 'lidarr' };
     const links = (e) => {
       const plex = e.server_url
-        ? `<a href="${esc(e.server_url)}" aria-label="${th('cur.open_title_in', {title: e.title || t('cur.media'), app: 'Jellyfin'})}" target="_blank" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: 'Jellyfin'})}</a>`
+        ? `<a href="${safeUrl(e.server_url)}" aria-label="${th('cur.open_title_in', {title: e.title || t('cur.media'), app: 'Jellyfin'})}" target="_blank" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: 'Jellyfin'})}</a>`
         : r.plex_web_base && e.plex_rating_key
-        ? `<a href="${esc(r.plex_web_base + encodeURIComponent('/library/metadata/' + e.plex_rating_key))}" aria-label="${th('cur.open_title_in', {title: e.title || t('cur.media'), app: 'Plex'})}" target="_blank" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: 'Plex'})}</a>` : '';
+        ? `<a href="${safeUrl(r.plex_web_base + encodeURIComponent('/library/metadata/' + e.plex_rating_key))}" aria-label="${th('cur.open_title_in', {title: e.title || t('cur.media'), app: 'Plex'})}" target="_blank" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: 'Plex'})}</a>` : '';
       const arr = e.arr_url
-        ? `<a href="${esc(e.arr_url)}" target="_blank" aria-label="${th('cur.open_title_in', {title: e.title || t('cur.media'), app: ARR[e.media_type] || 'arr'})}" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: ARR[e.media_type] || 'arr'})}</a>` : '';
+        ? `<a href="${safeUrl(e.arr_url)}" target="_blank" aria-label="${th('cur.open_title_in', {title: e.title || t('cur.media'), app: ARR[e.media_type] || 'arr'})}" class="btn btn-secondary btn-sm">${th('actions.open_in', {server: ARR[e.media_type] || 'arr'})}</a>` : '';
       return plex + arr;
     };
 

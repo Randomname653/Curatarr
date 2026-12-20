@@ -113,7 +113,7 @@ def _profile_index() -> tuple:
             "AND json_valid(response) "
             "AND COALESCE(json_extract(response, '$._not_found'), 0) IN (0, '')",
             # Local time, as MetadataCache._expires_at writes it.
-            (f"{_CACHE_VERSION}:enriched:%", datetime.now().isoformat()))
+            (f"{_CACHE_VERSION}:enriched:%", datetime.utcnow().isoformat()))
         for ck, prk, tmdb_id, anilist_id, title, has_text in cur:
             key = ck[len(_CACHE_VERSION) + 1:]                      # enriched:{cat}:{id}
             cat = key.split(":", 2)[1] if key.count(":") >= 2 else ""

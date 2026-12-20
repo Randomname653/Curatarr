@@ -52,7 +52,7 @@ def fake_write_env(cfg):
 sw.build_pitcher_bake = fake_build
 sw.write_env = fake_write_env
 sw.current_env_config = lambda: {k: getattr(settings, a) for k, a in ENV_ATTR.items()}
-ps._reload = lambda: None
+ps._reload = sw.reload_settings = lambda: None
 oh.pc_usable = oh.pc_reachable = lambda: world["pc_free"]
 ha.node_card = lambda: {"vram_gb": world["pc_card"]}
 

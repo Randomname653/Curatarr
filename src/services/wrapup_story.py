@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import re
 from typing import Optional
+from src.services.clock import household_now
 from src.services.i18n import LANGUAGES, spec, table
 
 logger = logging.getLogger(__name__)
@@ -660,7 +661,7 @@ async def warm(uid: int, admin: bool) -> None:
     try:
         local = to_local(datetime.utcnow(), await run_read(user_zone_by_id, uid))
     except Exception:   # noqa: BLE001 - no zone: the server's clock
-        local = datetime.now()
+        local = household_now()
     who = SimpleNamespace(id=uid, is_admin=admin)
     try:
         from src.services.wrapup_facts import available

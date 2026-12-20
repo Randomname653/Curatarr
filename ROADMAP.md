@@ -34,6 +34,19 @@ whether collections belong on the home screen.
 
 > *TL;DR: playlists and collections tried out in daily use.*
 
+**Lighten API load: more offline data**
+
+One switch in Settings → Integrations downloads the MusicBrainz artist dump
+once a week (about 1.8 GB) and looks up the library's artists on this
+machine instead of one MusicBrainz request a second. Tags, ratings,
+members and links to other databases come along. Next for the same switch,
+each only if it adds data the curator uses: MusicBrainz albums (genres and
+tags per album), more IMDb files (genres, runtime, crew, alternate titles),
+the anime database's scores, tags and studios (already downloaded, only
+its ids are used today), and Discogs artists (members, aliases).
+
+> *TL;DR: one switch, big dumps instead of slow APIs; MusicBrainz artists first.*
+
 ## Researching
 
 **Comparing against your closest titles, not one average**

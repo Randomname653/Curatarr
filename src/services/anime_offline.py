@@ -19,12 +19,13 @@ Mirrors anime_mapping.py: weekly re-download, SQLite cache, module singleton.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
 import sqlite3
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Optional
 
 import httpx
@@ -70,13 +71,12 @@ def _id_from(sources: list, provider: str) -> Optional[int]:
 def _fresh() -> bool:
     if not OFFLINE_DB_PATH.exists():
         return False
-    age = datetime.utcnow() - datetime.fromtimestamp(OFFLINE_DB_PATH.stat().st_mtime)
+    age = timedelta(seconds=time.time() - OFFLINE_DB_PATH.stat().st_mtime)
     if age >= timedelta(days=MAX_AGE_DAYS):
         return False
     try:
-        con = sqlite_connect(OFFLINE_DB_PATH)
-        n = con.execute("SELECT COUNT(*) FROM offline_anime").fetchone()[0]
-        con.close()
+        with contextlib.closing(sqlite_connect(OFFLINE_DB_PATH)) as con:
+            n = con.execute("SELECT COUNT(*) FROM offline_anime").fetchone()[0]
         return n > 10000
     except sqlite3.Error as e:
         # corrupt file / dropped table: not fresh, so the caller rebuilds it
@@ -289,25 +289,27 @@ def lookup(*, anilist_id=None, mal_id=None, anidb_id=None,
         return None
     try:
         con = sqlite_connect(OFFLINE_DB_PATH)
-        con.row_factory = sqlite3.Row
-        row = None
-        for col, val in (("anilist", anilist_id), ("mal", mal_id)):
-            if val:
+        try:
+            con.row_factory = sqlite3.Row
+            row = None
+            for col, val in (("anilist", anilist_id), ("mal", mal_id)):
+                if val:
+                    row = con.execute(
+                        f"SELECT * FROM offline_anime WHERE {col}=?", (int(val),)).fetchone()  # nosec B608 - col is one of two literals above, value is bound
+                    if row:
+                        break
+            if row is None and title:
+                cands = con.execute(
+                    "SELECT a.* FROM offline_names n JOIN offline_anime a "
+                    "ON a.id=n.anime_id WHERE n.name=?", (_norm(title),)).fetchall()
+                if year:
+                    cands = [c for c in cands if c["year"] and abs(c["year"] - year) <= 1]
+                row = cands[0] if cands else None
+            if row is None and anidb_id:
                 row = con.execute(
-                    f"SELECT * FROM offline_anime WHERE {col}=?", (int(val),)).fetchone()  # nosec B608 - col is one of two literals above, value is bound
-                if row:
-                    break
-        if row is None and title:
-            cands = con.execute(
-                "SELECT a.* FROM offline_names n JOIN offline_anime a "
-                "ON a.id=n.anime_id WHERE n.name=?", (_norm(title),)).fetchall()
-            if year:
-                cands = [c for c in cands if c["year"] and abs(c["year"] - year) <= 1]
-            row = cands[0] if cands else None
-        if row is None and anidb_id:
-            row = con.execute(
-                "SELECT * FROM offline_anime WHERE anidb=?", (int(anidb_id),)).fetchone()
-        con.close()
+                    "SELECT * FROM offline_anime WHERE anidb=?", (int(anidb_id),)).fetchone()
+        finally:
+            con.close()
         if row is None:
             return None
         if year and row["year"] and abs(row["year"] - year) > 1:

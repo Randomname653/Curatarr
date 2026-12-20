@@ -28,6 +28,7 @@ tab's count.
 from __future__ import annotations
 
 import logging
+from src.services.clock import household_now
 
 logger = logging.getLogger(__name__)
 
@@ -260,13 +261,12 @@ def _ollama_down_items() -> list[dict]:
     """This server's Ollama stopped answering (host_watch, a probe every
     30 s). Nothing to click: it is restarted where it runs, and the waiting
     work resumes by itself."""
-    from datetime import datetime
     from src.services import host_watch
     from src.services.ollama_hosts import split
     since = host_watch.down_since()
     if since is None:
         return []
-    mins = max(1, int((datetime.now() - since).total_seconds() // 60))
+    mins = max(1, int((household_now() - since).total_seconds() // 60))
     took = f"{mins} min" if mins < 120 else f"{mins // 60} h"
     vars_ = {"since": f"{since:%H:%M}", "took": took}
     text = "bell.ollama_down_text"

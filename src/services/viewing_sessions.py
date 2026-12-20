@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from typing import Optional
+from src.services.clock import household_now, utc_now
 
 SITTING_GAP_MIN = 45          # slack between two plays of one sitting, on top of the episode length
 DEFAULT_EPISODE_MIN = 45      # assumed length when duration_ms is unknown
@@ -71,7 +72,7 @@ def utc_offset() -> timedelta:
     the owner's evening is a local notion. Rounded to whole minutes: the two
     clock reads are microseconds apart, and a noon computed from one read
     must equal a noon computed from the next."""
-    delta = datetime.now() - datetime.utcnow()
+    delta = household_now() - utc_now()
     return timedelta(minutes=round(delta.total_seconds() / 60))
 
 

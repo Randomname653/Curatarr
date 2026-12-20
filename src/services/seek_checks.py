@@ -23,6 +23,7 @@ from typing import Optional
 
 from src.database.connection import get_db_session
 from src.database.models import SessionPoll
+from src.services.clock import utc_from_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ def verdict(polls: list, item_key: str, viewed_at: datetime, duration_ms: int,
 
 def _ts(entry: dict) -> Optional[datetime]:
     ts = entry.get("viewedAt") or entry.get("lastViewedAt")
-    return datetime.utcfromtimestamp(int(ts)) if ts else None
+    return utc_from_timestamp(int(ts)) if ts else None
 
 
 def window(entries: list) -> Optional[tuple]:

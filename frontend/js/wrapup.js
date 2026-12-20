@@ -7,7 +7,7 @@ import { api } from './api.js';
 import { serverLabel, state } from './state.js';
 import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { _repBar as _bar, renderLedger } from './report.js';
-import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, escAttr, haptic, loc, toast } from './ui.js';
+import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, safeUrl, haptic, loc, toast } from './ui.js';
 import { asOf, closeWrapupStory, periodLabel, playStory, seasonLabel, shareWrapupSummary } from './wrapup_story.js';
 import { t, th } from './i18n.js';
 import { brandMarkHtml } from './brand.js';
@@ -684,7 +684,7 @@ export function playlistCardHtml(r, id = '') {
     <p>${th('wrapup.pl_on', {server: serverLabel()})} ${pushed.map(p => `<b>${esc(p.title)}</b> (${esc(String(p.items))})`).join(th('wrapup.hh_and_plain'))}</p>
     ${r.missing?.length ? `<p class="fs-12 t3">${th('wrapup.pl_missing', {list: r.missing.slice(0, 3).join(', ')})}</p>` : ''}
     <div class="flex gap-8 flex-wrap mt-10">${pushed.filter(p => p.link).map(p =>
-      `<a class="btn btn-primary btn-sm" href="${escAttr(p.link)}" target="_blank" rel="noopener">${th('wrapup.pl_play', {title: p.title})}</a>`).join('')}</div>
+      `<a class="btn btn-primary btn-sm" href="${safeUrl(p.link)}" target="_blank" rel="noopener">${th('wrapup.pl_play', {title: p.title})}</a>`).join('')}</div>
   </div>`;
 }
 

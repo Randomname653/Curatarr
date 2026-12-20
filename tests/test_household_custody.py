@@ -121,6 +121,9 @@ class _NoCache:
     def get_cache(self, k):
         return None
 
+    def close(self):
+        pass
+
     def set_cache(self, *a, **k):
         pass
 

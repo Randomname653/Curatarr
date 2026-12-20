@@ -353,7 +353,7 @@ class MediaService(ABC):
         """Get value from cache if not expired."""
         if key in self._cache:
             value, expiry = self._cache[key]
-            if datetime.now() < expiry:
+            if datetime.utcnow() < expiry:
                 return value
             else:
                 del self._cache[key]
@@ -361,7 +361,7 @@ class MediaService(ABC):
 
     def _cache_set(self, key: str, value: Any):
         """Store value in cache."""
-        expiry = datetime.now() + timedelta(seconds=self.cache_ttl_seconds)
+        expiry = datetime.utcnow() + timedelta(seconds=self.cache_ttl_seconds)
         self._cache[key] = (value, expiry)
 
 

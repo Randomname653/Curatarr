@@ -1,6 +1,6 @@
 // ── MUSIC PIPELINE ────────────────────────────────────────────────────────────
 import { api } from './api.js';
-import { CAT_LABELS, _errHtml, _errMsg, btnBusy, btnDone, confirmDialog, esc, loc, toast, loadingHtml } from './ui.js';
+import { CAT_LABELS, _errHtml, _errMsg, btnBusy, btnDone, confirmDialog, esc, loc, toast, loadingHtml , parseTs } from './ui.js';
 import { loadEnrichStatus } from './kb.js';
 import { showView } from './nav.js';
 import { t, th } from './i18n.js';
@@ -27,7 +27,7 @@ export function _renderMusicStatus(s) {
     `<b>${stats.source_spotify ?? '—'}</b> ${th('music.from_spotify')}`,
     `<b>${stats.unmatched_spotify ?? '—'}</b> ${th('music.unmatched')}`,
     `<b>${stats.missing_genres ?? '—'}</b> ${th('music.missing_genres')}`,
-    s.last_run ? th('music.last_run', {when: new Date(s.last_run).toLocaleString(loc())}) : th('music.never_run'),
+    s.last_run ? th('music.last_run', {when: parseTs(s.last_run).toLocaleString(loc())}) : th('music.never_run'),
   ].join(' · ');
   // Lyrics from Plex: the SoulSync sidecars on file and the artists profiled from them.
   const ly = s.lyrics;

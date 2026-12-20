@@ -1,7 +1,7 @@
 // ── SPOTIFY HISTORY IMPORT (shared by the setup step and the admin card) ──
 import { state } from './state.js';
 import { EL, EVENT, _errMsg, act, actOn, esc, toast } from './ui.js';
-import { api, authHeaders } from './api.js';
+import { api, authHeaders, endsSession } from './api.js';
 import { collectStep } from './setup.js';
 import { t, th } from './i18n.js';
 // compact: the setup wizard's card, one short line (the how-to is in
@@ -64,6 +64,7 @@ export async function uploadSpotify(files, p) {
   for (const f of files) fd.append('files', f);
   try {
     const r = await fetch('/api/import/spotify/files', {method: 'POST', body: fd, headers: authHeaders('/api/import/')});
+    if (await endsSession(r, '/api/import/')) return;
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || t('spotify.upload_failed'));
     if (el) el.innerHTML = [

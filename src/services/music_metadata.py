@@ -273,6 +273,11 @@ async def artist_names(mbid: str) -> Optional[list]:
     cached = await asyncio.to_thread(_cache_get, key)
     if cached and isinstance(cached.get("response"), list):
         return cached["response"]
+    from src.services import mb_offline
+    doc = await asyncio.to_thread(mb_offline.by_mbid, mbid)
+    if doc:
+        return [n for n in [doc.get("name"), doc.get("sort-name")]
+                + [x.get("name") for x in doc.get("aliases") or []] if n]
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
             for attempt in range(3):
@@ -293,6 +298,76 @@ async def artist_names(mbid: str) -> Optional[list]:
                  + [x.get("name") for x in d.get("aliases") or []] if n]
     await asyncio.to_thread(_cache_set, key, names, 365)
     return names
+
+
+def _dump_artist(artist_name: str, mbid: Optional[str], rejected: set) -> Optional[dict]:
+    """The artist from the local MusicBrainz dump ("Lighten API load"),
+    None when the dump is off, does not hold it, or the name is ambiguous
+    there (the API decides then). Blocking."""
+    from src.services import mb_offline
+    if mbid:
+        return mb_offline.by_mbid(mbid)
+    docs = mb_offline.by_name(artist_name)
+    return mb_pick_artist(docs, artist_name, rejected) if docs else None
+
+
+async def _live_artist(artist_name: str, mbid: Optional[str], rejected: set, cache_key: str):
+    """The artist from the API: (its record, its MBID), or (None/TRANSIENT,
+    None) for a definitive miss or an outage."""
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
+            if not mbid:
+                # No id from the arr — fall back to a name search (ambiguous:
+                # the first hit not excluded by the owner wins — the
+                # name-collision risk the negative pin exists for).
+                r = await _mb_request(
+                    client, f"{MB_BASE}/artist",
+                    {"query": mb_artist_query(artist_name), "limit": 10, "fmt": "json"},
+                )
+                if r.status_code == 400:
+                    # MB refused the query itself: the name cannot be searched
+                    # this way, which no retry changes. A miss, kept 7 days.
+                    await asyncio.to_thread(_cache_set, cache_key,
+                                            {"miss": _MB_QUERY_VERSION}, 7)
+                    return None, None
+                if r.status_code != 200:
+                    # 429/503 is MB having a moment, not "no such artist" —
+                    # neg-caching it froze a hiccup into a 7-day miss and the
+                    # enrichment wrote the artist down as not found.
+                    return TRANSIENT, None
+                hit = mb_pick_artist(r.json().get("artists") or [], artist_name, rejected)
+                if hit is None:
+                    await asyncio.to_thread(_cache_set, cache_key,
+                                            {"miss": _MB_QUERY_VERSION}, 7)
+                    return None, None
+
+                mbid = hit.get("id")
+
+            # Fetch full artist details with tags — rate limited. artist-rels
+            # rides along in the same call: a band's members with their roles
+            # and years (members_from_relations).
+            r2 = await _mb_request(
+                client, f"{MB_BASE}/artist/{mbid}",
+                {"inc": "tags+genres+ratings+artist-rels", "fmt": "json"},
+            )
+            if r2.status_code in (400, 404):
+                # 404: no such mbid; 400: "Invalid mbid." - not one at all.
+                # Both definitive: retrying them was forever (API audit).
+                await asyncio.to_thread(_cache_set, cache_key, None, 7)
+                return None, None
+            if r2.status_code != 200:
+                return TRANSIENT, None                     # throttled / down
+
+            data = r2.json()
+
+    except (httpx.HTTPError, ValueError) as e:
+        # An outage or a non-JSON body: TRANSIENT tells the caller, nothing is
+        # cached. A response-shape bug propagates - the caller logs it.
+        logger.debug("MusicBrainz error for %s: %s", artist_name, e)
+        # No neg-cache on exception (timeout, DNS, etc.) — transient.
+        return TRANSIENT, None
+    return data, mbid
+
 
 
 async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
@@ -335,58 +410,13 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
             return _resp
         # The cached hit is the one the owner just excluded — search again.
 
-    try:
-        async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
-            if not mbid:
-                # No id from the arr — fall back to a name search (ambiguous:
-                # the first hit not excluded by the owner wins — the
-                # name-collision risk the negative pin exists for).
-                r = await _mb_request(
-                    client, f"{MB_BASE}/artist",
-                    {"query": mb_artist_query(artist_name), "limit": 10, "fmt": "json"},
-                )
-                if r.status_code == 400:
-                    # MB refused the query itself: the name cannot be searched
-                    # this way, which no retry changes. A miss, kept 7 days.
-                    await asyncio.to_thread(_cache_set, cache_key,
-                                            {"miss": _MB_QUERY_VERSION}, 7)
-                    return None
-                if r.status_code != 200:
-                    # 429/503 is MB having a moment, not "no such artist" —
-                    # neg-caching it froze a hiccup into a 7-day miss and the
-                    # enrichment wrote the artist down as not found.
-                    return TRANSIENT
-                hit = mb_pick_artist(r.json().get("artists") or [], artist_name, rejected)
-                if hit is None:
-                    await asyncio.to_thread(_cache_set, cache_key,
-                                            {"miss": _MB_QUERY_VERSION}, 7)
-                    return None
-
-                mbid = hit.get("id")
-
-            # Fetch full artist details with tags — rate limited. artist-rels
-            # rides along in the same call: a band's members with their roles
-            # and years (members_from_relations).
-            r2 = await _mb_request(
-                client, f"{MB_BASE}/artist/{mbid}",
-                {"inc": "tags+genres+ratings+artist-rels", "fmt": "json"},
-            )
-            if r2.status_code in (400, 404):
-                # 404: no such mbid; 400: "Invalid mbid." - not one at all.
-                # Both definitive: retrying them was forever (API audit).
-                await asyncio.to_thread(_cache_set, cache_key, None, 7)
-                return None
-            if r2.status_code != 200:
-                return TRANSIENT                           # throttled / down
-
-            data = r2.json()
-
-    except (httpx.HTTPError, ValueError) as e:
-        # An outage or a non-JSON body: TRANSIENT tells the caller, nothing is
-        # cached. A response-shape bug propagates - the caller logs it.
-        logger.debug("MusicBrainz error for %s: %s", artist_name, e)
-        # No neg-cache on exception (timeout, DNS, etc.) — transient.
-        return TRANSIENT
+    data = await asyncio.to_thread(_dump_artist, artist_name, mbid, rejected)
+    if data:
+        mbid = data["id"]
+    else:
+        data, mbid = await _live_artist(artist_name, mbid, rejected, cache_key)
+        if data is None or data is TRANSIENT:
+            return data
 
     tags = sorted(
         data.get("tags", []),
@@ -409,6 +439,11 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
                     if data.get("type") == "Group" else None),
         "source": "musicbrainz",
     }
+    # Harvested along: when it began and ended, where from, its links elsewhere.
+    area = data.get("area")
+    extra = {"life_span": data.get("life-span"), "gender": data.get("gender"),
+             "area": area.get("name") if isinstance(area, dict) else area, "links": data.get("urls")}
+    result.update({k: v for k, v in extra.items() if v})
     if not mbid_given:
         result["qv"] = _MB_QUERY_VERSION
 

@@ -20,6 +20,7 @@ from typing import Optional
 import httpx
 
 from src.config import settings
+from src.services.clock import utc_now_aware
 from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ def _sonarr_row_stamp(mc) -> Optional[tuple]:
     rows = {r[0]: r for r in mc.conn.execute(
         "SELECT cache_key, expires_at, length(response) FROM api_cache "
         "WHERE cache_key IN (?, ?) AND expires_at > ?",
-        (versioned, key, datetime.now().isoformat())).fetchall()}
+        (versioned, key, datetime.utcnow().isoformat())).fetchall()}
     row = rows.get(versioned) or rows.get(key)
     return (str(mc.cache_path),) + tuple(row) if row else None
 
@@ -115,8 +116,7 @@ async def series_availability(series_title: str) -> Optional[str]:
     eps = await _fetch_episodes(series_title)
     if not eps:
         return None
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc).isoformat()
+    now = utc_now_aware().isoformat()
     regular = [e for e in eps if (e.get("seasonNumber") or 0) >= 1]
     total = len(regular)
     aired = [e for e in regular if (e.get("airDateUtc") or "9999") <= now]

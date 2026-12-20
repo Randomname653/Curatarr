@@ -5,7 +5,7 @@
 // redraw these out from under a selection in progress. moveReclassify()
 // invalidates explicitly before its own reload, so a real refresh after an
 // apply still shows the post-apply state, not a stale one.
-import { EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, toast, loadingHtml } from './ui.js';
+import { EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, safeUrl, toast, loadingHtml } from './ui.js';
 import { _swrCache, _swrInvalidate, _swrRun, api } from './api.js';
 import { t, th } from './i18n.js';
 // The sidebar shows Reclassify only where it has something to sort: anime in
@@ -81,7 +81,7 @@ export function reclassifyCard(it, mode) {
   const cu = it.current, ex = it.expected || {}, iss = it.issues || [];
   const poster = _posterImg(it.poster, 48, 72, false);
   const link = it.sonarr_link
-    ? ` <a href="${escAttr(it.sonarr_link)}" target="_blank" rel="noopener" aria-label="${th('cur.open_title_in', {title: it.title, app: 'Sonarr'})}" title="${th('actions.open_in', {server: 'Sonarr'})}" class="no-underline t-amber fs-11">↗</a>` : '';
+    ? ` <a href="${safeUrl(it.sonarr_link)}" target="_blank" rel="noopener" aria-label="${th('cur.open_title_in', {title: it.title, app: 'Sonarr'})}" title="${th('actions.open_in', {server: 'Sonarr'})}" class="no-underline t-amber fs-11">↗</a>` : '';
   const card = (inner) => `<div class="panel-item rc-card">${inner}</div>`;
 
   if (mode === 'uncertain') {
@@ -167,7 +167,10 @@ export async function moveReclassify(btn) {
     const r = await api('/api/library/reclassify/apply', 'POST',
       { items: items.map(i => ({ sonarr_id: i.sonarr_id, fix: i.fix })) });
     const fails = (r.results || []).filter(x => !x.ok);
-    toast(t('recl.applied', {n: r.applied || 0}) + (r.failed ? `, ${t('recl.n_failed', {n: r.failed})}` : ''), fails.length ? 'amber' : 'success', {ms: 6000});
+    // "partial": Sonarr moved it, Curatarr's own re-file failed - a warning, not a success
+    toast(t('recl.applied', {n: r.applied || 0}) + (r.partial ? `, ${t('recl.n_partial', {n: r.partial})}` : '')
+          + (r.failed ? `, ${t('recl.n_failed', {n: r.failed})}` : ''),
+          fails.length || r.partial ? 'amber' : 'success', {ms: 6000});
     _swrInvalidate('reclassify'); // without this, noAutoReplace above would suppress this intentional re-render too
     await loadReclassify();   // re-scan so the lists reflect the new state
     if (fails.length) {

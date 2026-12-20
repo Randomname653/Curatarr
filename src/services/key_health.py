@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ SERVICES = {
 }
 
 _mem: dict = {}            # service -> "refused:<fingerprint>" | "ok", as last written or read
+_write_lock = threading.Lock()   # the stored JSON holds every service: one read-edit-write at a time
 
 
 def _configured(service: str) -> str:
@@ -101,6 +103,11 @@ def _store(rec: dict) -> None:
 
 
 def _write_refused(service: str, detail: str, fp=None, why: str = "") -> None:
+    with _write_lock:
+        _write_refused_locked(service, detail, fp, why)
+
+
+def _write_refused_locked(service: str, detail: str, fp, why: str) -> None:
     from src.services.sync_health import scrub
     rec = _load()
     prev = rec.get(service) or {}
@@ -111,11 +118,12 @@ def _write_refused(service: str, detail: str, fp=None, why: str = "") -> None:
 
 
 def _write_accepted(service: str) -> None:
-    rec = _load()
-    if service in rec:
-        del rec[service]
-        _store(rec)
-        logger.info("[keys] %s accepts the key again", service)
+    with _write_lock:
+        rec = _load()
+        if service in rec:
+            del rec[service]
+            _store(rec)
+            logger.info("[keys] %s accepts the key again", service)
 
 
 def refused_sync(service: str, detail: str = "", why: str = "") -> None:

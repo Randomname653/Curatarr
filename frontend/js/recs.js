@@ -3,7 +3,7 @@
 // Moved state._recsPollTimer to state
 // Moved state._recsPollKillswitch to state
 import { serverLabel, state } from './state.js';
-import { skeletonHtml, EL, EVENT, _errHtml, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, loc, toast } from './ui.js';
+import { skeletonHtml, EL, EVENT, _errHtml, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, safeUrl, loc, toast } from './ui.js';
 import { onDiscussRec } from './chat.js';
 import { api } from './api.js';
 import { _whyButton } from './deletions.js';
@@ -122,7 +122,7 @@ export function _recCard(rec, key) {
         <div class="panel-item-head">
           <div class="fs-16 panel-item-title">${esc(rec.title)}${laneBadge}${rec.confidence != null && rec.lane !== 'rediscover' ? `<span class="badge amber badge-sm" title="${th('recs.match_title')}">${th('recs.match', {pct: Math.round(rec.confidence*100)})}</span>` : ''}${why.btn}</div>
           <div class="panel-actions">
-            ${isLib && rec.link ? `<a class="btn btn-primary btn-sm" href="${escAttr(rec.link)}" target="_blank" rel="noopener">${th('actions.open_in', {server: serverLabel()})}</a>` : ''}
+            ${isLib && rec.link ? `<a class="btn btn-primary btn-sm" href="${safeUrl(rec.link)}" target="_blank" rel="noopener">${th('actions.open_in', {server: serverLabel()})}</a>` : ''}
             ${isLib && rec.category !== 'music' ? `<button type="button" class="btn btn-secondary btn-sm" ${act('titleWatchlist', rec.title, rec.category, EL)}>${th('actions.watchlist')}</button>` : ''}
             <button type="button" class="btn btn-secondary btn-sm" data-discuss ${act('onDiscussRec', EL)} data-title="${escAttr(rec.title)}" data-reason="${escAttr(rec.reason||rec.pitch||'')}" data-category="${escAttr(rec.category)}">${th('actions.discuss')}</button>
             ${rec.lane === 'discovery' && state.currentUser?.is_admin && (!_addTargets || _addTargets.has(rec.category))

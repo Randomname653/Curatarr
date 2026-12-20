@@ -30,6 +30,7 @@ from enum import Enum
 from typing import Optional
 
 from src.services.activity import area_of, clean_tags
+from src.services.clock import utc_from_timestamp
 from src.services.i18n import spec as spec_of
 
 logger = logging.getLogger(__name__)
@@ -325,6 +326,8 @@ class TaskMonitor:
     """Singleton task registry. Import and use `task_monitor` everywhere."""
 
     def __init__(self):
+        # Sync routes read it from the threadpool while the loop adds cards:
+        # every walk goes over a list() copy, never the live dict.
         self._tasks: dict[str, Task] = {}
         self._subscribers: list[asyncio.Queue] = []
         self._counter = 0
@@ -360,7 +363,7 @@ class TaskMonitor:
         return _Group()
 
     def children(self, task_id: str) -> list:
-        return sorted((t for t in self._tasks.values() if t.parent_id == task_id),
+        return sorted((t for t in list(self._tasks.values()) if t.parent_id == task_id),
                       key=lambda t: t.started_at or t.created_at)
 
     # ── lifecycle ────────────────────────────────────────────────────────────
@@ -383,7 +386,7 @@ class TaskMonitor:
         # operation" behaviour without letting distinct jobs hijack each other.
         # The category pills are part of the name for this purpose.
         if not task_id:
-            for existing in self._tasks.values():
+            for existing in list(self._tasks.values()):
                 if (existing.category == category and
                         existing.name == name and existing.tags == tags and
                         existing.status in (TaskStatus.RUNNING, TaskStatus.PENDING)):
@@ -400,9 +403,9 @@ class TaskMonitor:
         # Keep only last 100 tasks to prevent unbounded growth
         if len(self._tasks) > 100:
             # Remove oldest finished tasks
-            finished = [k for k, v in self._tasks.items() if v.status in _FINISHED]
+            finished = [k for k, v in list(self._tasks.items()) if v.status in _FINISHED]
             for k in finished[:-50]:
-                del self._tasks[k]
+                self._tasks.pop(k, None)
         self._broadcast()
         return task
 
@@ -515,7 +518,7 @@ class TaskMonitor:
 
     def _record_last_run(self, task: Task, message: str = None):
         self.last_runs[task.category] = {
-            "at": datetime.fromtimestamp(task.finished_at or time.time()).isoformat(),
+            "at": utc_from_timestamp(task.finished_at or time.time()).isoformat(),
             "status": task.status.value,
             "name": task.name,
             "message": message or "",
@@ -623,7 +626,7 @@ class TaskMonitor:
         LIVE_GRACE_S seconds (the row fades out instead of vanishing). A
         finished task never lingers here: its place is the history."""
         now = time.time() if now is None else now
-        out = [t for t in self._tasks.values()
+        out = [t for t in list(self._tasks.values())
                if t.live or (t.finished_at and now - t.finished_at <= LIVE_GRACE_S)]
         out.sort(key=lambda t: (
             0 if t.status == TaskStatus.RUNNING else 1 if t.status == TaskStatus.PENDING else 2,
@@ -631,7 +634,7 @@ class TaskMonitor:
         return [t.to_dict() for t in out]
 
     def get_running(self) -> list:
-        return [t.to_dict() for t in self._tasks.values()
+        return [t.to_dict() for t in list(self._tasks.values())
                 if t.status in (TaskStatus.RUNNING, TaskStatus.PENDING)]
 
     # ── history ──────────────────────────────────────────────────────────────

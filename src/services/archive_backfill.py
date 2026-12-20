@@ -99,7 +99,7 @@ def _live_raw_entries(cache) -> list[dict]:
         """
         SELECT cache_key, response FROM api_cache
         WHERE (cache_key LIKE 'v2:raw:%' OR cache_key LIKE 'raw:%')
-          AND expires_at > datetime('now')
+          AND expires_at > strftime('%Y-%m-%dT%H:%M:%S', 'now')
         """
     )
     seen, out = set(), []
@@ -162,7 +162,7 @@ def _json(path: str) -> str:
 
 
 _POLISHED_SQL = (
-    "cache_key LIKE ? AND expires_at > datetime('now') "
+    "cache_key LIKE ? AND expires_at > strftime('%Y-%m-%dT%H:%M:%S', 'now') "
     f"AND ({_json('$.source')} LIKE '%+llm%' OR {_json('$.source')} = 'llm')")
 
 
@@ -262,7 +262,7 @@ def stale_raw_samples(n: int, cache=None) -> list[dict]:
                 key = q.pop(0)
                 row = cache.conn.execute(
                     "SELECT response FROM api_cache WHERE cache_key = ? "
-                    "AND expires_at > datetime('now')",
+                    "AND expires_at > strftime('%Y-%m-%dT%H:%M:%S', 'now')",
                     (key.replace(":enriched:", ":raw:", 1),)).fetchone()
                 try:
                     raw = json.loads(row[0]) if row else None

@@ -486,9 +486,9 @@ async def _on_chroma(fn, *args):
 def _write_settings(target: ServerKind) -> Optional[str]:
     """Flip MEDIA_SERVER_TYPE in .env; returns the old value."""
     from src.config import settings
-    from src.services.setup_wizard import current_env_config, merge_env_config, write_env
+    from src.services.setup_wizard import update_env
     old = settings.MEDIA_SERVER_TYPE or ""
-    write_env(merge_env_config(current_env_config(), {"media_server_type": "" if target == "plex" else target}))
+    update_env({"media_server_type": "" if target == "plex" else target})
     return old
 
 

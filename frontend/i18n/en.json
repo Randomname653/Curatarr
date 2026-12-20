@@ -4899,5 +4899,22 @@
   "other": "{section}: {n} files"
  },
  "task.wrapup.name": "Wrap-Up: {scope} · {period}",
- "task.wrapup.writing_for": "Writing the wrap-up for {name} ({period})…"
+ "task.wrapup.writing_for": "Writing the wrap-up for {name} ({period})…",
+ "recl.n_partial": "{n} moved in Sonarr but not yet re-filed in Curatarr",
+ "set.int.lighten_title": "Lighten API load",
+ "set.int.lighten_tip": "Downloads about 1.8 GB once a week and keeps the library's artists on this machine. Music enrichment reads them here instead of asking MusicBrainz at one request a second.",
+ "set.int.lighten_hint": "Faster music enrichment: an artist is looked up in milliseconds instead of a second, with tags, ratings, members and links. Switched off again, the file is deleted. The smaller dumps (IMDb ratings, anime ids, Discogs styles) always load on their own.",
+ "ext.musicbrainz-dump.purpose": "Lighten API load: artist lookups answered on this machine (genres, tags, ratings, members, links) instead of one MusicBrainz request a second.",
+ "ext.musicbrainz-dump.sends": "Nothing: the artist dump is downloaded whole, once a week (about 1.8 GB).",
+ "job.mb_dump": "MusicBrainz dump",
+ "task.cust.mbdump_off": "Lighten API load is off; nothing to do",
+ "task.cust.mbdump_current": "The MusicBrainz dump is current; nothing to download",
+ "task.cust.mbdump_failed": "MusicBrainz dump: {error}",
+ "task.cust.mbdump_built": "MusicBrainz dump built: {n} artists kept",
+ "task.mbdump.streaming": "Streaming the MusicBrainz artist dump: {mb} MB/{total} MB · {n} library artists",
+ "err.mbdump.http": "HTTP {code} from the MusicBrainz dump server",
+ "err.mbdump.no_index": "the newest MusicBrainz dump could not be found",
+ "err.mbdump.no_artists": "no artists in the library",
+ "err.mbdump.no_artists_file": "the dump holds no artist file",
+ "err.mbdump.stopped": "The dump stream stopped: {why}"
 }

@@ -154,9 +154,9 @@ def _refuse(cfg):
     raise ValueError("PLEX_TOKEN: line breaks and NUL are not allowed in settings values")
 
 
-_real_setup = (st.write_env, st.resolved_refusal, sw.current_env_config)
+_real_setup = (st.write_env, sw.write_env, st.resolved_refusal, sw.current_env_config)
 st.resolved_refusal = _no_refusal
-st.write_env = _spy_write
+st.write_env = sw.write_env = _spy_write
 _saved_settings = dict(settings.__dict__)
 try:
     req = st.SetupCompleteRequest(plex_url="http://p", plex_token="t")
@@ -167,7 +167,7 @@ try:
           _writes[0][1]["plex_url"] == "http://p" and _writes[0][1]["pitcher_model"] == ""
           and out["status"] == "ok")
 
-    st.write_env = _refuse
+    st.write_env = sw.write_env = _refuse
     try:
         asyncio.run(st.complete_setup(req, _BG(), _gate=None))
         code = None
@@ -176,7 +176,7 @@ try:
     check("complete_setup: a refused value is still a 400", code == (400, True))
 
     _writes.clear()
-    st.write_env = _spy_write
+    st.write_env = sw.write_env = _spy_write
     sw.current_env_config = lambda: {"plex_url": "http://p", "plex_token": "t"}
     out = asyncio.run(st.reconfigure(st.ReconfigureRequest(plex_url="http://q"), _admin=None))
     check("reconfigure: write_env ran off the loop",
@@ -185,7 +185,7 @@ try:
           _writes[0][1]["plex_url"] == "http://q" and out["ok"] is True
           and out["changed"] == ["plex_url"])
 
-    st.write_env = _refuse
+    st.write_env = sw.write_env = _refuse
     try:
         asyncio.run(st.reconfigure(st.ReconfigureRequest(plex_url="http://q"), _admin=None))
         code = None
@@ -193,7 +193,7 @@ try:
         code = e.status_code
     check("reconfigure: a refused value is still a 400", code == 400)
 finally:
-    st.write_env, st.resolved_refusal, sw.current_env_config = _real_setup
+    st.write_env, sw.write_env, st.resolved_refusal, sw.current_env_config = _real_setup
     settings.__dict__.update(_saved_settings)   # reconfigure reloads settings
 
 # ── 4. TokenRefreshMiddleware: the User lookup on the read pool ─────────────

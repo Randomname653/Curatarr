@@ -226,7 +226,7 @@ class MetadataCache:
 
     def _expires_at(self, days: int = 7) -> str:
         """Calculate expiration date."""
-        return (datetime.now() + timedelta(days=days)).isoformat()
+        return (datetime.utcnow() + timedelta(days=days)).isoformat()
 
     def get_cache(self, cache_key: str) -> Optional[Dict[str, Any]]:
         """
@@ -262,7 +262,7 @@ class MetadataCache:
         full v2 quality.
         """
         versioned_key = f"{_CACHE_VERSION}:{cache_key}"
-        now_iso = datetime.now().isoformat()
+        now_iso = datetime.utcnow().isoformat()
         cursor = self.conn.cursor()
         cursor.execute(
             "SELECT * FROM api_cache WHERE cache_key = ? AND expires_at > ?",
@@ -300,7 +300,7 @@ class MetadataCache:
         keys = list(dict.fromkeys(k for k in cache_keys if k))
         if not keys:
             return {}
-        now_iso = datetime.now().isoformat()
+        now_iso = datetime.utcnow().isoformat()
         vpre = f"{_CACHE_VERSION}:"
         found_v1: Dict[str, Dict[str, Any]] = {}
         found_v2: Dict[str, Dict[str, Any]] = {}
@@ -346,7 +346,7 @@ class MetadataCache:
               AND expires_at > ?
             """,
             (f"{_CACHE_VERSION}:{prefix}%", f"{prefix}%",
-             datetime.now().isoformat()),
+             datetime.utcnow().isoformat()),
         )
         out = set()
         vpre = f"{_CACHE_VERSION}:"
@@ -368,7 +368,7 @@ class MetadataCache:
               AND response LIKE ?
             """,
             (f"{_CACHE_VERSION}:raw:{category}:%", f"raw:{category}:%",
-             datetime.now().isoformat(), f"%{marker}%"),
+             datetime.utcnow().isoformat(), f"%{marker}%"),
         )
         n = cur.fetchone()[0]
         cur.close()
@@ -406,7 +406,7 @@ class MetadataCache:
             (
                 versioned_key,
                 json.dumps(response, default=str),
-                datetime.now().isoformat(),
+                datetime.utcnow().isoformat(),
                 self._expires_at(days),
             ),
         )
@@ -452,7 +452,7 @@ class MetadataCache:
                 json.dumps(updates, default=str),
                 self._expires_at(days),
                 versioned_key,
-                datetime.now().isoformat(),
+                datetime.utcnow().isoformat(),
             ),
         )
         self.conn.commit()
@@ -474,7 +474,7 @@ class MetadataCache:
         """
         cur = self.conn.cursor()
         cur.execute("DELETE FROM api_cache WHERE expires_at <= ?",
-                    (datetime.now().isoformat(),))
+                    (datetime.utcnow().isoformat(),))
         removed = cur.rowcount or 0
         self.conn.commit()
         cur.close()

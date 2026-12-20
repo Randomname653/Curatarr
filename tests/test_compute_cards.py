@@ -117,7 +117,7 @@ if node:
         .replace("export function", "function")
     harness = i18n_js() + r"""
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-const escAttr = esc; const act = () => ''; const _errHtml = () => ''; const _errMsg = e => String(e);
+const escAttr = esc; const safeUrl = esc; const act = () => ''; const _errHtml = () => ''; const _errMsg = e => String(e);
 const _fmtRel = () => ''; const btnBusy = () => {}; const btnDone = () => {}; const toast = () => {};
 const loadUnreadMessages = () => {}; const api = () => ({});
 """ + body + """

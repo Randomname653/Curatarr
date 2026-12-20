@@ -29,6 +29,7 @@ from datetime import datetime
 from typing import Optional
 
 from src.database.connection import get_db_session
+from src.services.clock import utc_from_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ def note_arrival(arrivals: dict, added_ts, size_bytes) -> None:
         return
     if ts <= 0:
         return
-    month = datetime.utcfromtimestamp(ts).strftime("%Y-%m")
+    month = utc_from_timestamp(ts).strftime("%Y-%m")
     b = arrivals.setdefault(month, [ts, 0])
     b[0] = min(b[0], ts)
     b[1] += int(size_bytes or 0)
@@ -109,7 +110,7 @@ def persist_ledger(items: dict, complete: set, now: Optional[datetime] = None,
             rk = str(rk)
             arrivals = a.get("arrivals") or {}
             first = min((v[0] for v in arrivals.values()), default=None)
-            added_at = datetime.utcfromtimestamp(first) if first else None
+            added_at = utc_from_timestamp(first) if first else None
             size_mb = round((a.get("size_bytes") or 0) / _MB, 2)
             title = (a.get("title") or "")[:512] or None
             row = known.get(rk)
@@ -154,7 +155,7 @@ def persist_ledger(items: dict, complete: set, now: Optional[datetime] = None,
                         counts["shrunk"] += 1
                 continue
             for month, (ts, nbytes) in arrivals.items():
-                at, mb = datetime.utcfromtimestamp(ts), round(nbytes / _MB, 2)
+                at, mb = utc_from_timestamp(ts), round(nbytes / _MB, 2)
                 ev = added.get((rk, month))
                 if ev is None:
                     ev = LibraryEvent(at=at, kind="added", bucket=month, plex_rating_key=rk,

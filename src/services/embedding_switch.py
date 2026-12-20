@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import threading
 from datetime import datetime, timedelta
 
 from src.services.i18n import keyed, spec
@@ -54,6 +55,7 @@ _probe = {"on": False}
 # Runs that lean on the vector store: the migration waits for them.
 _BUSY = ("curation", "recs")
 _running: dict = {"task": None}
+_start_lock = threading.Lock()   # start() runs on worker threads: one check-and-claim at a time
 # Every open client polls the bell; change() counts the collections.
 _cache = {"at": float("-inf"), "change": None}
 _CACHE_S = 60
@@ -175,7 +177,7 @@ def probe(c: dict) -> dict:
                                if phrases else None),
              "gpu": _probe_gpu(url, timed, docs, phrases, fmt, scale),
              "timed": timed, "host": url, "for": _key(c), "v": PROBE_VERSION,
-             "at": datetime.now().isoformat(timespec="seconds")}
+             "at": datetime.utcnow().isoformat(timespec="seconds")}
     if _running["task"] is not None:
         raise RuntimeError("a switch started while measuring - the timing is not kept")
     gpu = rates["gpu"]
@@ -246,7 +248,7 @@ def _calibration(c: dict, measure: bool = True) -> dict | None:
     import threading
     from src.services.ollama_hosts import ollama_for
     cal = load_state().get("calibration") or {}
-    since = (datetime.now() - timedelta(days=CALIBRATION_DAYS)).isoformat()
+    since = (datetime.utcnow() - timedelta(days=CALIBRATION_DAYS)).isoformat()
     host = ollama_for("embed").rstrip("/")
     # A measurement of an older probe version is measured again: v1 knew
     # nothing about the card, v2 timed the card on a CPU runner (no num_gpu),
@@ -267,7 +269,7 @@ def _calibration(c: dict, measure: bool = True) -> dict | None:
                     state = load_state()
                     state["calibration"] = {"failed": True, "for": _key(c), "host": host,
                                             "v": PROBE_VERSION, "gpu": None,
-                                            "at": datetime.now().isoformat(timespec="seconds")}
+                                            "at": datetime.utcnow().isoformat(timespec="seconds")}
                     save_state(state)
                 except Exception as e2:  # noqa: BLE001 - asked again on the next look
                     logger.warning("[embedding switch] could not record the failed measurement: %s", e2)
@@ -372,7 +374,7 @@ def _done(state: dict) -> list[dict]:
                              "vars": {"new": done["to"], "old": done["from"], "until": done["undo_until"][:10]}},
                     "action": {"key": "embedding_ack", "label": "", "i18n": "bell.ok"},
                     "secondary": {"key": "embedding_undo", "label": "", "i18n": "bell.undo"}})
-    elif datetime.now().isoformat() >= done["undo_until"] and not done.get("cleaned"):
+    elif datetime.utcnow().isoformat() >= done["undo_until"] and not done.get("cleaned"):
         out.append({"id": f"embedding-cleanup:{done['at']}", "kind": "embedding_switch",
                     "severity": "info",
                     "i18n": {"title": "bell.emb_cleanup_title", "text": "bell.emb_cleanup_text",
@@ -436,7 +438,7 @@ def keep_old() -> None:
     """"Keep it" on the clean-up: asked again in another week."""
     state = load_state()
     if state.get("done"):
-        state["done"]["undo_until"] = (datetime.now() + timedelta(days=UNDO_DAYS)).isoformat(
+        state["done"]["undo_until"] = (datetime.utcnow() + timedelta(days=UNDO_DAYS)).isoformat(
             timespec="seconds")
         save_state(state)
 
@@ -447,18 +449,20 @@ def start(gpu: bool = False) -> dict:
     RuntimeError when it runs already or a run that leans on the vector
     store is busy. Blocking."""
     from src.services.task_monitor import task_monitor
-    if _running["task"] is not None:
-        raise keyed(RuntimeError, "err.switch.running")
-    busy = [t["name"] for t in task_monitor.get_running() if t.get("category") in _BUSY]
-    if busy:
-        raise keyed(RuntimeError, "err.switch.job_busy", job=busy[0])
-    c = change(measure=False)
-    if not c:
-        raise keyed(ValueError, "err.switch.no_embedder")
-    _running["task"] = task_monitor.create(
-        name=spec("task.search_model.gpu" if gpu else "task.search_model.name", model=c["desired"]),
-        category="maintenance", total=c["docs"])
-    return c
+    # Runs on a worker thread: a double click must not pass the check twice.
+    with _start_lock:
+        if _running["task"] is not None:
+            raise keyed(RuntimeError, "err.switch.running")
+        busy = [t["name"] for t in task_monitor.get_running() if t.get("category") in _BUSY]
+        if busy:
+            raise keyed(RuntimeError, "err.switch.job_busy", job=busy[0])
+        c = change(measure=False)
+        if not c:
+            raise keyed(ValueError, "err.switch.no_embedder")
+        _running["task"] = task_monitor.create(
+            name=spec("task.search_model.gpu" if gpu else "task.search_model.name", model=c["desired"]),
+            category="maintenance", total=c["docs"])
+        return c
 
 
 async def switch(c: dict, gpu: bool = False) -> dict:
@@ -494,7 +498,7 @@ async def switch(c: dict, gpu: bool = False) -> dict:
     state = await asyncio.to_thread(load_state)
     state["error"] = err
     if not err:
-        now = datetime.now()
+        now = datetime.utcnow()
         state["done"] = {"at": now.isoformat(timespec="seconds"), "from": c["current"],
                          "to": res.get("model", c["desired"]),
                          "undo_until": (now + timedelta(days=UNDO_DAYS)).isoformat(timespec="seconds")}

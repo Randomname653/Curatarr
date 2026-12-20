@@ -15,10 +15,11 @@ from __future__ import annotations
 import html
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import AsyncIterator, Optional, Sequence
 
 import httpx
+from src.services.clock import utc_from_timestamp
 from src.services.media_server.plex_http import plex_headers, walk_pages
 from src.services.media_server.plex_http import total_of
 
@@ -75,7 +76,7 @@ async def account_thumb(user_token: str, *, transport=None) -> Optional[str]:
 
 def _ts(value) -> Optional[datetime]:
     try:
-        return datetime.fromtimestamp(int(value), tz=timezone.utc).replace(tzinfo=None) if value else None
+        return utc_from_timestamp(int(value)) if value else None
     except (TypeError, ValueError, OverflowError):
         return None
 

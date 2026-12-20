@@ -13,17 +13,19 @@ import logging
 import re
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Optional
 from urllib.parse import urlsplit
 
 import httpx
+from src.services.clock import utc_now_aware
 from src.services.media_server.plex_http import plex_headers
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from src.services.i18n import UserError
 from pydantic import BaseModel, Field
 import jwt
 from jwt import PyJWTError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from src.config import settings
@@ -77,8 +79,8 @@ def _create_jwt(user_id: int, is_admin: bool, token_version: int = 0) -> str:
         # rolling-refresh middleware, a session now lives as long as it is
         # USED and dies after a week idle — the right shape for a trusted-
         # LAN household app.
-        "exp": datetime.now(timezone.utc) + timedelta(days=7),
-        "iat": datetime.now(timezone.utc),
+        "exp": utc_now_aware() + timedelta(days=7),
+        "iat": utc_now_aware(),
     }
     return jwt.encode(payload, _signing_key(), algorithm="HS256")
 
@@ -543,7 +545,7 @@ async def login_with_plex_token(auth_token: str, client_id: Optional[str],
                 return None, db.query(User.id).first() is None
             if not user.is_active:
                 raise UserError(403, "err.auth.deactivated")
-            user.last_login = datetime.now(timezone.utc)
+            user.last_login = utc_now_aware()
             user.plex_token = auth_token   # refresh on every login (see below)
             info = _user_info(user)
             db.commit()
@@ -559,7 +561,7 @@ async def login_with_plex_token(auth_token: str, client_id: Optional[str],
                 plex_username=plex_username,
                 is_admin=bool(first_ever) and _no_admin_exists(db),
                 is_active=True,
-                created_at=datetime.now(timezone.utc),
+                created_at=utc_now_aware(),
                 # Store the user's OWN plex.tv token — per-account Plex writes
                 # ("Curatarr Recommended" playlists) are impossible with the
                 # owner token alone. Every login re-stores the newest token,
@@ -567,15 +569,23 @@ async def login_with_plex_token(auth_token: str, client_id: Optional[str],
                 plex_token=auth_token,
             )
             db.add(user)
-            db.commit()
+            try:
+                db.commit()
+            except IntegrityError:
+                # a second sign-in of the same new account (two tabs) inserted first
+                db.rollback()
+                return None
             db.refresh(user)
             return _user_info(user)
 
     info, first_ever = await run_write(_login_existing)
+    created = None
     if info is None:
         if settings.PLEX_LOGIN_REQUIRE_MEMBERSHIP:
             await _assert_plex_membership(plex_id, first_ever)
-        info = await run_write(_create_user, first_ever)
+        created = await run_write(_create_user, first_ever)
+        info = created or (await run_write(_login_existing))[0]
+    if created:
         logger.info("New user: %s (admin=%s)", plex_username, info[1])
         # A secondary user just arrived → set up their data automatically:
         # re-attribute their Plex plays off the admin + build their taste
@@ -689,7 +699,7 @@ async def _finish_jellyfin_login(who, background_tasks: BackgroundTasks) -> dict
                 return None, db.query(User.id).first() is None
             if not user.is_active:
                 raise UserError(403, "err.auth.deactivated")
-            user.last_login = datetime.now(timezone.utc)
+            user.last_login = utc_now_aware()
             info = _info(user)
             db.commit()
             return info, False
@@ -699,7 +709,7 @@ async def _finish_jellyfin_login(who, background_tasks: BackgroundTasks) -> dict
             # Admin decided in the inserting transaction, as for Plex.
             user = User(plex_user_id=who.user_key, plex_username=who.name,
                         is_admin=bool(first_ever) and _no_admin_exists(db), is_active=True,
-                        created_at=datetime.now(timezone.utc))
+                        created_at=utc_now_aware())
             db.add(user)
             db.commit()
             db.refresh(user)

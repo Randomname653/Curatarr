@@ -280,7 +280,10 @@ async def _write_enrichment_db(item: dict, profile, cat: str, *,
         # The metadata cache is its own SQLite file: written from a worker,
         # never from the loop and never on the DB writer thread.
         def _write_cache():
-            _c = _MC()
+            with _MC() as _c:
+                _write_cache_rows(_c)
+
+        def _write_cache_rows(_c):
             # Change-based invalidation anchor: remember which raw payload this
             # polish was built from. Profiles no longer age out by TIME — the
             # pre-filter re-enriches when a future raw refresh changes this hash
@@ -300,7 +303,6 @@ async def _write_enrichment_db(item: dict, profile, cat: str, *,
             for rpid in related_pids:
                 if rpid != item["plex_rating_key"]:
                     _c.set_cache(f"enriched:{cat}:{rpid}", profile, days=cache_days)
-            _c.close()
 
         await asyncio.to_thread(_write_cache)
         # Only mark related episodes as enriched when LLM succeeded

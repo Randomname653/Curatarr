@@ -146,7 +146,7 @@ check("while this machine is being timed the bell stays quiet; the offer comes o
 # A measurement that failed: the offer falls back to the bench rates.
 state = sw.load_state()
 state["calibration"] = {"failed": True, "for": sw._key(c), "host": sw.ollama_for_embed(),
-                        "v": sw.PROBE_VERSION, "gpu": None, "at": datetime.now().isoformat(timespec="seconds")}
+                        "v": sw.PROBE_VERSION, "gpu": None, "at": datetime.utcnow().isoformat(timespec="seconds")}
 sw.save_state(state)
 sw.forget()
 items = sw.bell_items(lang="en")
@@ -283,7 +283,7 @@ check("OK clears the notice; the clean-up waits for the undo week", sw.bell_item
 
 # a week later
 state = sw.load_state()
-state["done"]["undo_until"] = (datetime.now() - timedelta(minutes=1)).isoformat(timespec="seconds")
+state["done"]["undo_until"] = (datetime.utcnow() - timedelta(minutes=1)).isoformat(timespec="seconds")
 sw.save_state(state)
 items = sw.bell_items(lang="en")
 check("after the undo week: remove the old index?", len(items) == 1

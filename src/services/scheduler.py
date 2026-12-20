@@ -27,6 +27,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from src.config import settings
 from src.database.loop_guard import sqlite_connect
+from src.services.clock import household_now
 from src.services.i18n import category as cat_name
 from src.services.i18n import num, spec, word
 
@@ -388,7 +389,7 @@ def start_scheduler():
         # An interval restarts with every app start, and this box restarts
         # more often than daily: overdue -> first check five minutes in.
         # (Only passed when due: next_run_time=None would PAUSE the job.)
-        **({"next_run_time": datetime.now() + timedelta(minutes=5)}
+        **({"next_run_time": household_now() + timedelta(minutes=5)}
            if _job_overdue("model_update_check", 24) else {}),
     )
     # A model-update test cut off by a restart left a pin and maybe new
@@ -397,7 +398,7 @@ def start_scheduler():
     from src.services.model_updates import recover_interrupted
     scheduler.add_job(
         _watched("model_update_recover")(recover_interrupted),
-        DateTrigger(run_date=datetime.now() + timedelta(minutes=2)),
+        DateTrigger(run_date=household_now() + timedelta(minutes=2)),
         id="model_update_recover",
         name="Model update test: roll back an interrupted run",
         replace_existing=True,

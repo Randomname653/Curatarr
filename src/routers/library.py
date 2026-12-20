@@ -24,6 +24,7 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from src.services.clock import utc_from_timestamp
 from src.services.i18n import UserError, error_of, spec, word
 from pydantic import BaseModel, Field, field_validator
 
@@ -320,27 +321,15 @@ async def library_configure(
     if not test_result.get("ok"):
         raise UserError(400, "err.arr.test_failed", error=test_result.get('error', 'unknown'))
 
-    # The live config with secrets unwrapped, from the one place that knows
-    # the .env shape (setup_wizard.current_env_config); a hand-built copy
-    # here once passed raw SecretStr objects and stale model fallbacks.
-    from src.services.setup_wizard import write_env, current_env_config
-    cfg = current_env_config()
-    # Override the changed service
-    cfg[f"{req.service}_url"]     = req.url
-    # A blank key keeps the saved one: the test above already ran with it
-    # (it only lends the saved key to the saved address). Writing the blank
-    # erased the key while the answer said ok.
-    if req.api_key.strip():
-        cfg[f"{req.service}_api_key"] = req.api_key
-
+    # Read, merge, write and reload under the .env lock. A blank key keeps the
+    # saved one (None = leave as is): the test above already ran with it.
+    from src.services.setup_wizard import update_env
+    changes = {f"{req.service}_url": req.url,
+               f"{req.service}_api_key": req.api_key if req.api_key.strip() else None}
     try:
-        # write_env runs icacls twice on Windows: a subprocess, off the loop.
-        await asyncio.to_thread(write_env, cfg)
+        await asyncio.to_thread(update_env, changes)   # icacls on Windows: off the loop
     except ValueError as e:   # a value .env must not hold (line break, mask)
         raise UserError.of(400, e, "err.env.write_failed")
-    # Live-reload the in-process settings so the next request sees the
-    # new values without a full app restart.
-    settings.__init__()
     logger.info("[library] %s reconfigured by admin (URL changed)", req.service)
     return {"ok": True, "service": req.service, "version": test_result.get("version")}
 
@@ -790,7 +779,6 @@ def _plex_music_library() -> "tuple[list, list, dict] | None":
         return None
     if not arts:
         return None
-    from datetime import datetime as _dt
     items_raw = []
     for a in arts:
         added = a.get("added_at")
@@ -801,7 +789,7 @@ def _plex_music_library() -> "tuple[list, list, dict] | None":
             "statistics": {"sizeOnDisk": a.get("size_bytes") or 0,
                            "albumCount": a.get("albums") or 0,
                            "trackFileCount": a.get("tracks") or 0},
-            "added": _dt.utcfromtimestamp(added).isoformat() if added else None,
+            "added": utc_from_timestamp(added).isoformat() if added else None,
             "status": "", "monitored": True, "path": None, "tags": [],
             "_source": "plex",
         })

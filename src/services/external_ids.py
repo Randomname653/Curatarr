@@ -349,7 +349,7 @@ async def harvest(cache=None, *, limit: int = 0, task=None, should_stop=None,
                 SELECT cache_key FROM api_cache
                 WHERE (cache_key LIKE 'v2:raw:%' OR cache_key LIKE 'raw:%')
                   AND expires_at > ?
-                """, (datetime.now().isoformat(),)   # local ISO, as the cache writes it
+                """, (datetime.utcnow().isoformat(),)   # UTC ISO, as the cache writes it
             )]
 
         def _rows(keys):

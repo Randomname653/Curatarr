@@ -9,6 +9,7 @@ import logging
 from datetime import datetime
 
 import httpx
+from src.services.clock import utc_from_timestamp
 from src.services.media_server.plex_http import plex_headers
 from fastapi import APIRouter, BackgroundTasks, Depends
 from src.services.i18n import UserError
@@ -188,7 +189,7 @@ async def discover_libraries(user: User = Depends(require_admin)):
             if not unix:
                 return None
             try:
-                return datetime.utcfromtimestamp(int(unix)).isoformat() + "Z"
+                return utc_from_timestamp(int(unix)).isoformat() + "Z"
             except (ValueError, TypeError, OverflowError, OSError):
                 return None
 

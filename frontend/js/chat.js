@@ -1,7 +1,7 @@
 // ── CHAT ──────────────────────────────────────────────────────────────────────
 import { loadVoiceIntro } from './tone.js';
-import { EL, EVENT, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, esc, escAttr, haptic, proxyImg, renderMarkdown, resultError, toast } from './ui.js';
-import { api } from './api.js';
+import { EL, EVENT, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, esc, escAttr, safeUrl, haptic, proxyImg, renderMarkdown, resultError, toast } from './ui.js';
+import { api, endsSession } from './api.js';
 import { serverLabel, state } from './state.js';
 import { _updateKbBadge } from './kb.js';
 import { playlistCardHtml } from './wrapup.js';
@@ -254,6 +254,7 @@ export async function sendMessage() {
     if (!resp.ok) {
       httpError = true;
       status.stop();
+      if (await endsSession(resp, '/api/chat/message')) return;
       const err = await resp.json().catch(() => ({ detail: resp.statusText }));
       // Pydantic 422 detail is an array of validation error objects — flatten to readable string
       bubble.textContent = Array.isArray(err.detail)
@@ -696,7 +697,7 @@ function _paintTonight() {
     <p class="tonight-headline">${_bold(it.headline)}</p>
     <p class="fs-12 t3 mt-4">${esc(it.why)}</p>
     <div class="flex gap-8 flex-wrap mt-10">
-      ${it.link ? `<a class="btn btn-primary btn-sm" href="${escAttr(it.link)}" target="_blank" rel="noopener">${th('actions.open_in', {server: serverLabel()})}</a>` : ''}
+      ${it.link ? `<a class="btn btn-primary btn-sm" href="${safeUrl(it.link)}" target="_blank" rel="noopener">${th('actions.open_in', {server: serverLabel()})}</a>` : ''}
       ${canList ? `<button type="button" class="btn btn-secondary btn-sm" ${act('tonightWatchlist', EL)}>${th('actions.watchlist')}</button>` : ''}
       ${_tonight.items.length > 1 ? `<button type="button" class="btn btn-ghost btn-sm" id="tonight-next" ${act('tonightNext')}>${th('tonight.something_else')}</button>` : ''}
       ${_tonight.ask ? `<button type="button" class="btn btn-ghost btn-sm" ${act('askTonight')}>${th('tonight.ask')}</button>` : ''}
@@ -853,7 +854,7 @@ function _titleRow(bubble, titles) {
     const video = ['movie', 'show', 'anime'].includes(x.category);
     return `<div class="msg-actions-item" role="group" aria-label="${escAttr(x.title)}">
       <span class="msg-actions-t">${esc(x.title)}${twice.has(x.title) ? ` · ${esc(noun(x.category))}` : ''}</span>
-      ${x.link ? `<a class="btn btn-secondary btn-sm" href="${escAttr(x.link)}" target="_blank" rel="noopener">${th('actions.open_in', {server: serverLabel()})}</a>` : ''}
+      ${x.link ? `<a class="btn btn-secondary btn-sm" href="${safeUrl(x.link)}" target="_blank" rel="noopener">${th('actions.open_in', {server: serverLabel()})}</a>` : ''}
       ${video ? `<button type="button" class="btn btn-ghost btn-sm" ${act('titleWatchlist', x.title, x.category, EL)}>${th('actions.watchlist')}</button>` : ''}
       <button type="button" class="btn btn-ghost btn-sm" title="${escAttr(_keepTip())}" ${x.protected ? 'disabled' : ''} ${act('titleKeep', x.title, x.category, EL)}>${th(x.protected ? 'actions.kept' : 'actions.keep')}</button>
     </div>`;

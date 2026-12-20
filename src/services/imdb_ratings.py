@@ -21,7 +21,7 @@ import io
 import logging
 import sqlite3
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Optional
 
 import httpx
@@ -68,7 +68,7 @@ def _rows() -> int:
 def _fresh() -> bool:
     if not RATINGS_DB_PATH.exists():
         return False
-    age = datetime.utcnow() - datetime.fromtimestamp(RATINGS_DB_PATH.stat().st_mtime)
+    age = timedelta(seconds=time.time() - RATINGS_DB_PATH.stat().st_mtime)
     return age < timedelta(days=MAX_AGE_DAYS) and _rows() >= _MIN_ROWS
 
 

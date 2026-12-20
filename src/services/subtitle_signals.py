@@ -50,9 +50,10 @@ from typing import Optional
 import httpx
 
 logger = logging.getLogger(__name__)
+from src.services.clock import utc_now_aware
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.database.runner import run_read, run_write  # noqa: E402
-from src.services.http_client import USER_AGENT_SHORT, tls_context
+from src.services.http_client import USER_AGENT_SHORT, declared_length, tls_context
 
 # Bump when a formula below changes, so stamped rows re-offer themselves.
 METRICS_VERSION = "1"
@@ -679,8 +680,7 @@ def _os_conf():
 
 
 def _os_budget_key() -> str:
-    from datetime import datetime, timezone
-    return "subs_os_dl_" + datetime.now(timezone.utc).strftime("%Y%m%d")
+    return "subs_os_dl_" + utc_now_aware().strftime("%Y%m%d")
 
 
 def os_spent_today() -> int:
@@ -972,7 +972,7 @@ async def _bounded_text(client, url: str, headers: dict, cap: int = _OS_MAX_BYTE
                     url = str(r.url.join(r.headers.get("location", "")))
                     continue
                 r.raise_for_status()
-                if int(r.headers.get("content-length") or 0) > cap:
+                if declared_length(r.headers) > cap:
                     return ""
                 buf = bytearray()
                 async for chunk in r.aiter_bytes():

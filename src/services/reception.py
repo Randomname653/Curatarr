@@ -683,7 +683,7 @@ async def run_reception_backfill(limit: int = 40, task=None) -> dict:
                   AND NOT (response LIKE '%"reception_checked"%'
                            AND response LIKE '%"relations_checked"%')
                 """,
-                (datetime.now().isoformat(),),
+                (datetime.utcnow().isoformat(),),
             )
             rows = cur.fetchall()
             cur.close()
@@ -763,7 +763,7 @@ async def run_reception_backfill(limit: int = 40, task=None) -> dict:
                 added += 1
         except Exception as e:
             log_topup_failure(logger, "[reception-backfill]", title, e)
-        attempts[id_key] = datetime.now().isoformat(timespec="seconds")
+        attempts[id_key] = datetime.utcnow().isoformat(timespec="seconds")
         # piggyback: studio reputation notes (cache-hit after the first few
         # titles — a few hundred distinct studios cover a whole anime library)
         try:

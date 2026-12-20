@@ -160,7 +160,7 @@ async def _host_resolves_public(host: str, resolver=None) -> bool:
 # ── Disk cache ───────────────────────────────────────────────────────────────
 
 from src.paths import DATA_DIR
-from src.services.http_client import tls_context
+from src.services.http_client import declared_length, tls_context
 _CACHE_DIR = DATA_DIR / "cache" / "images"
 _CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -302,7 +302,7 @@ _CT_FOR_EXT = {
 
 # In-process lock so two simultaneous clicks on the same image don't both
 # do the upstream fetch (one wins, the other waits and reads from cache).
-_inflight: dict[str, asyncio.Lock] = {}
+_inflight: dict[str, list] = {}   # url -> [lock, requests using it]
 
 
 @router.get("/proxy")
@@ -345,105 +345,101 @@ async def proxy_image(
 
     # 3. Single-flight: if another coroutine is already fetching this URL,
     #    wait on its lock and then serve from cache.
-    lock = _inflight.setdefault(src, asyncio.Lock())
-    async with lock:
-        # Recheck after acquiring — the in-flight fetch may have completed
-        # while we were waiting.
-        cached = _find_existing(src)
-        if cached:
-            ct = _CT_FOR_EXT.get(cached.suffix, "application/octet-stream")
-            return FileResponse(cached, media_type=ct, headers=_headers_for(parsed.host))
+    # One entry per URL while any request for it runs: the last one out
+    # removes it, so a waiter never finds a second lock beside the first.
+    entry = _inflight.setdefault(src, [asyncio.Lock(), 0])
+    entry[1] += 1
+    try:
+        async with entry[0]:
+            # Recheck after acquiring — the in-flight fetch may have completed
+            # while we were waiting.
+            cached = _find_existing(src)
+            if cached:
+                ct = _CT_FOR_EXT.get(cached.suffix, "application/octet-stream")
+                return FileResponse(cached, media_type=ct, headers=_headers_for(parsed.host))
 
-        # 4. Fetch upstream — disable auto-redirect so the whitelist is
-        #    enforced on every hop. With ``follow_redirects=True`` a
-        #    whitelisted host could 30x us at a non-whitelisted host and
-        #    httpx would silently make the second connection (audit
-        #    follow-up). Manual loop: max 3 hops, re-validate the host
-        #    on each. ``image.tmdb.org`` serves direct 200s in practice;
-        #    Deezer's CDN occasionally 301s within the dzcdn.net family
-        #    which is fine because the suffix-whitelist still matches.
-        if not await _host_resolves_public(parsed.host or ""):
-            _inflight.pop(src, None)
-            raise UserError(403, "err.img.private_host", host=parsed.host)
-        try:
-            async with httpx.AsyncClient(verify=tls_context(), timeout=_FETCH_TIMEOUT, follow_redirects=False) as client:
-                next_url = str(parsed)
-                r = None
-                # a hop onto a pass-through host (Deezer) must not be stored either
-                through = _pass_through(parsed.host or "")
-                for hop in range(4):   # initial + up to 3 redirects
-                    # Streamed: the cap is enforced WHILE reading. Before, the
-                    # whole body was buffered first and only then measured —
-                    # backwards for an endpoint anyone on the LAN can call.
-                    r = await client.send(client.build_request("GET", next_url), stream=True)
-                    if not r.is_redirect:
-                        break
-                    loc = r.headers.get("location")
-                    await r.aclose()
-                    if not loc:
-                        break
-                    # Resolve relative redirects against the current URL.
-                    target = httpx.URL(next_url).join(loc)
-                    target_host = (target.host or "").lower()
-                    if not _host_allowed(target_host):
-                        logger.info(
-                            "[image_proxy] reject redirect %s -> %s (not whitelisted)",
-                            httpx.URL(next_url).host, target_host,
-                        )
-                        _inflight.pop(src, None)
-                        raise UserError(403, "err.img.redirect_not_listed", host=target_host)
-                    if not await _host_resolves_public(target_host):
-                        _inflight.pop(src, None)
-                        raise UserError(403, "err.img.redirect_private", host=target_host)
-                    next_url = str(target)
-                    through = through or _pass_through(target_host)
-                else:
-                    # Hit the redirect ceiling without ever landing on a 200.
-                    _inflight.pop(src, None)
-                    raise UserError(502, "err.img.redirects")
+            # 4. Fetch upstream — disable auto-redirect so the whitelist is
+            #    enforced on every hop. With ``follow_redirects=True`` a
+            #    whitelisted host could 30x us at a non-whitelisted host and
+            #    httpx would silently make the second connection (audit
+            #    follow-up). Manual loop: max 3 hops, re-validate the host
+            #    on each. ``image.tmdb.org`` serves direct 200s in practice;
+            #    Deezer's CDN occasionally 301s within the dzcdn.net family
+            #    which is fine because the suffix-whitelist still matches.
+            if not await _host_resolves_public(parsed.host or ""):
+                raise UserError(403, "err.img.private_host", host=parsed.host)
+            try:
+                async with httpx.AsyncClient(verify=tls_context(), timeout=_FETCH_TIMEOUT, follow_redirects=False) as client:
+                    next_url = str(parsed)
+                    r = None
+                    # a hop onto a pass-through host (Deezer) must not be stored either
+                    through = _pass_through(parsed.host or "")
+                    for hop in range(4):   # initial + up to 3 redirects
+                        # Streamed: the cap is enforced WHILE reading. Before, the
+                        # whole body was buffered first and only then measured —
+                        # backwards for an endpoint anyone on the LAN can call.
+                        r = await client.send(client.build_request("GET", next_url), stream=True)
+                        if not r.is_redirect:
+                            break
+                        loc = r.headers.get("location")
+                        await r.aclose()
+                        if not loc:
+                            break
+                        # Resolve relative redirects against the current URL.
+                        target = httpx.URL(next_url).join(loc)
+                        target_host = (target.host or "").lower()
+                        if not _host_allowed(target_host):
+                            logger.info(
+                                "[image_proxy] reject redirect %s -> %s (not whitelisted)",
+                                httpx.URL(next_url).host, target_host,
+                            )
+                            raise UserError(403, "err.img.redirect_not_listed", host=target_host)
+                        if not await _host_resolves_public(target_host):
+                            raise UserError(403, "err.img.redirect_private", host=target_host)
+                        next_url = str(target)
+                        through = through or _pass_through(target_host)
+                    else:
+                        # Hit the redirect ceiling without ever landing on a 200.
+                        raise UserError(502, "err.img.redirects")
 
-                try:
-                    if r.status_code != 200:
-                        _inflight.pop(src, None)
-                        raise UserError(502, "err.img.upstream_status", status=r.status_code)
+                    try:
+                        if r.status_code != 200:
+                            raise UserError(502, "err.img.upstream_status", status=r.status_code)
 
-                    ct = (r.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
-                    if ct not in _RASTER_EXT:
-                        _inflight.pop(src, None)
-                        raise UserError(415, "err.img.not_image", type=ct)
+                        ct = (r.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+                        if ct not in _RASTER_EXT:
+                            raise UserError(415, "err.img.not_image", type=ct)
 
-                    if int(r.headers.get("content-length") or 0) > _MAX_BYTES:
-                        _inflight.pop(src, None)
-                        raise UserError(413, "err.img.too_large")
-                    body = await _read_bounded(r, _MAX_BYTES)
-                    if body is None:
-                        _inflight.pop(src, None)
-                        raise UserError(413, "err.img.too_large")
-                finally:
-                    await r.aclose()
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.info("[image_proxy] upstream fetch failed for %s: %s", parsed.host, e)
-            _inflight.pop(src, None)
-            raise UserError(502, "err.img.fetch_failed")
+                        if declared_length(r.headers) > _MAX_BYTES:
+                            raise UserError(413, "err.img.too_large")
+                        body = await _read_bounded(r, _MAX_BYTES)
+                        if body is None:
+                            raise UserError(413, "err.img.too_large")
+                    finally:
+                        await r.aclose()
+            except HTTPException:
+                raise
+            except Exception as e:
+                logger.info("[image_proxy] upstream fetch failed for %s: %s", parsed.host, e)
+                raise UserError(502, "err.img.fetch_failed")
 
-        # 5. Write cache - except for a pass-through host, served from memory
-        if through:
-            _inflight.pop(src, None)
-            return Response(content=body, media_type=ct, headers=_PASS_THROUGH_HEADERS)
-        path = _cache_path(src, ct)
-        try:
-            await asyncio.to_thread(_store_and_sweep, path, body)
-        except Exception as e:
-            # Cache write failed — still serve the body in-memory so the
-            # user sees the image. Subsequent requests will retry the
-            # upstream until the cache write succeeds.
-            logger.warning("[image_proxy] cache write failed for %s: %s", path.name, e)
-            _inflight.pop(src, None)
-            return Response(content=body, media_type=ct,
-                            headers={"Cache-Control": "no-store",
-                                     "Content-Security-Policy": "sandbox"})
+            # 5. Write cache - except for a pass-through host, served from memory
+            if through:
+                return Response(content=body, media_type=ct, headers=_PASS_THROUGH_HEADERS)
+            path = _cache_path(src, ct)
+            try:
+                await asyncio.to_thread(_store_and_sweep, path, body)
+            except Exception as e:
+                # Cache write failed — still serve the body in-memory so the
+                # user sees the image. Subsequent requests will retry the
+                # upstream until the cache write succeeds.
+                logger.warning("[image_proxy] cache write failed for %s: %s", path.name, e)
+                return Response(content=body, media_type=ct,
+                                headers={"Cache-Control": "no-store",
+                                         "Content-Security-Policy": "sandbox"})
 
-    _inflight.pop(src, None)
+    finally:
+        entry[1] -= 1
+        if entry[1] == 0 and _inflight.get(src) is entry:
+            del _inflight[src]
     return FileResponse(path, media_type=ct, headers=_headers_for(parsed.host))

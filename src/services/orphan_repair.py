@@ -23,6 +23,7 @@ from collections import Counter
 from datetime import datetime
 
 import httpx
+from src.services.clock import utc_from_timestamp
 from src.services.i18n import error_of
 from src.services.media_server.plex_http import page_listing, plex_headers
 
@@ -376,7 +377,7 @@ async def apply_orphan_mapping(mappings: list) -> dict:
                         unresolved += 1
                         continue
 
-                    viewed_at = datetime.utcfromtimestamp(int(viewed_at_ts))
+                    viewed_at = utc_from_timestamp(int(viewed_at_ts))
                     acc = str(item.get("accountID") or "")
                     owner = acct_map.get(acc) if acc else None
                     uid = owner.id if owner else admin_user_id

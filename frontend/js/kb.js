@@ -1,6 +1,6 @@
 // ── MAPPING STATS + PROFILE BROWSER ──────────────────────────────────────────
 // Two questions, two result areas — the second answer no longer overwrites the first.
-import { skeletonHtml, CAT_LABELS, EL, SVG_STAR, SVG_WARN, _errHtml, _errMsg, _fmtAbs, _fmtRel, act, btnBusy, btnDone, emptyHtml, esc, escAttr, loc, menuHtml, pagerHtml, setBadge, toast, loadingHtml } from './ui.js';
+import { skeletonHtml, CAT_LABELS, EL, SVG_STAR, SVG_WARN, _errHtml, _errMsg, _fmtAbs, _fmtRel, act, btnBusy, btnDone, emptyHtml, esc, escAttr, loc, menuHtml, pagerHtml, setBadge, toast, loadingHtml , parseTs } from './ui.js';
 import { api } from './api.js';
 import { state } from './state.js';
 import { loadMusicStatus } from './music.js';
@@ -19,7 +19,7 @@ export async function loadMappingStats(btn) {
         ${s.anime != null ? `<span><b>${th('kb.x_of_y', {x: (s.with_anilist || 0).toLocaleString(loc()), y: s.anime.toLocaleString(loc())})}</b> <span class="t2">${th('kb.anime_with_anilist')}</span></span>
         <span><b>${(s.pinned || 0).toLocaleString(loc())}</b> <span class="t2">${th('kb.pinned_crossref', {n: (s.auto_pinned || 0).toLocaleString(loc())})}</span></span>` : ''}
       </div>
-      <div class="fs-11 t3 mt-4">${th('kb.downloaded')} ${s.downloaded_at ? esc(new Date(s.downloaded_at).toLocaleString(loc())) : th('kb.never')} · ${th('kb.refreshes_weekly')}</div>`;
+      <div class="fs-11 t3 mt-4">${th('kb.downloaded')} ${s.downloaded_at ? esc(parseTs(s.downloaded_at).toLocaleString(loc())) : th('kb.never')} · ${th('kb.refreshes_weekly')}</div>`;
   } catch (e) { el.innerHTML = _errHtml(e); }
   btnDone(btn);
 }
@@ -75,7 +75,7 @@ export async function loadProfiles(offset = 0) {
                 <span class="badge ${p.source?.includes('+llm') ? 'success' : p.source?.includes('rule_based') ? 'amber' : 'muted'} badge-sm">${esc(p.source || '?')}</span>
                 <span class="badge muted badge-sm">${esc(srcLabel(p))}</span>
                 ${p.rating ? `<span class="fs-11 t-amber">${SVG_STAR} ${p.rating}</span>` : ''}
-                <span class="fs-11 t3">${p.enriched_at ? new Date(p.enriched_at).toLocaleDateString(loc()) : '?'}</span>
+                <span class="fs-11 t3">${p.enriched_at ? parseTs(p.enriched_at).toLocaleDateString(loc()) : '?'}</span>
               </div>
               ${p.genres?.length ? `<div class="gap-4 row mt-4">${p.genres.slice(0, 5).map(g => `<span class="badge muted badge-sm">${esc(g)}</span>`).join('')}</div>` : ''}
             </div>

@@ -53,6 +53,7 @@ def redeem_ticket(ticket_id: str) -> Optional[tuple[int, int]]:
 def _cleanup_expired():
     """Remove expired tickets from the store."""
     now = time.time()
-    expired = [tid for tid, data in _tickets.items() if now > data["expires"]]
+    # a list() copy: /ticket adds from the threadpool while /stream pops on the loop
+    expired = [tid for tid, data in list(_tickets.items()) if now > data["expires"]]
     for tid in expired:
         _tickets.pop(tid, None)

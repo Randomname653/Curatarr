@@ -173,6 +173,7 @@ async def _fetch_sonarr(client: httpx.AsyncClient, sonarr: str, key: str) -> tup
 # A failed read is never kept; a scan refreshes it, an apply drops it.
 LAYOUT_TTL_S = 600.0
 _layout_memo: dict = {}   # key -> (monotonic time, layout)
+_layout_gen = [0]         # bumped by forget_layout: a fetch from before a move stores nothing
 
 
 def _layout_key(sonarr: str, key: str, saved: Optional[dict]) -> tuple:
@@ -185,6 +186,7 @@ def _remember_layout(k: tuple, shape: dict) -> None:
 
 
 def forget_layout() -> None:
+    _layout_gen[0] += 1
     _layout_memo.clear()
 
 
@@ -202,6 +204,7 @@ async def reclassify_layout() -> dict:
     if hit and time.monotonic() - hit[0] < LAYOUT_TTL_S:
         shape = dict(hit[1])
     else:
+        gen = _layout_gen[0]
         try:
             async with httpx.AsyncClient(verify=tls_context(), timeout=30) as client:
                 series, rootfolders, qps = await _fetch_sonarr(client, sonarr, key)
@@ -209,7 +212,8 @@ async def reclassify_layout() -> dict:
             logger.warning("[lib-sort] Sonarr fetch for the layout failed: %s", e)
             return {"applicable": None, **error_of("err.svc.unreachable", service="Sonarr")}
         shape = layout(series, rootfolders, qps, saved)
-        _remember_layout(k, shape)
+        if gen == _layout_gen[0]:
+            _remember_layout(k, shape)
     out = {**shape, "sonarr": True}
     if not out["has_anime"]:
         try:
@@ -486,20 +490,23 @@ def _recategorize_local(sonarr_id: int, new_cat: str,
     try:
         from src.cache.metadata_cache import MetadataCache
         mc = MetadataCache()
-        prof = mc.get_cache(f"enriched:{old_cat}:{key}")
-        if prof is not None:
-            # get_cache returns the row wrapper — unwrap to the profile itself,
-            # otherwise the new key stores {response: {...}} double-nested and
-            # every reader misses plot_summary/themes at the top level.
-            payload = prof.get("response") if isinstance(prof, dict) and "response" in prof else prof
-            # No time expiry — change-based invalidation (see enrichment.py).
-            mc.set_cache(f"enriched:{new_cat}:{key}", payload, days=3650)
-            # Then drop the old-category copy: left behind, it was an orphan
-            # profile the audit and the KB counted under the wrong category.
-            from src.cache.metadata_cache import _CACHE_VERSION
-            mc.conn.execute("DELETE FROM api_cache WHERE cache_key = ?",
-                            (f"{_CACHE_VERSION}:enriched:{old_cat}:{key}",))
-            mc.conn.commit()
+        try:
+            prof = mc.get_cache(f"enriched:{old_cat}:{key}")
+            if prof is not None:
+                # get_cache returns the row wrapper — unwrap to the profile itself,
+                # otherwise the new key stores {response: {...}} double-nested and
+                # every reader misses plot_summary/themes at the top level.
+                payload = prof.get("response") if isinstance(prof, dict) and "response" in prof else prof
+                # No time expiry — change-based invalidation (see enrichment.py).
+                mc.set_cache(f"enriched:{new_cat}:{key}", payload, days=3650)
+                # Then drop the old-category copy: left behind, it was an orphan
+                # profile the audit and the KB counted under the wrong category.
+                from src.cache.metadata_cache import _CACHE_VERSION
+                mc.conn.execute("DELETE FROM api_cache WHERE cache_key = ?",
+                                (f"{_CACHE_VERSION}:enriched:{old_cat}:{key}",))
+                mc.conn.commit()
+        finally:
+            mc.close()
     except Exception as e:
         logger.warning("[lib-sort] cache re-key failed for %s: %s", key, e)
         errors.append(f"cache: {e}"[:120])
@@ -507,14 +514,18 @@ def _recategorize_local(sonarr_id: int, new_cat: str,
     # ChromaDB: flip the vector's domain/media_type so gated retrieval files it
     # under the new category. Metadata-only — the embedding itself is untouched.
     try:
-        from src.vector_store.chromadb_wrapper import get_chroma_db
-        chroma = get_chroma_db()
-        doc = chroma.get_by_id(key)
-        if doc and doc.get("metadata"):
-            meta = dict(doc["metadata"])
-            meta["domain"] = new_cat
-            meta["media_type"] = new_cat
-            chroma.update_metadata(key, meta)
+        from src.vector_store.chromadb_wrapper import call_chroma, get_chroma_db
+
+        def _flip() -> None:
+            # on the Chroma thread: an idle release swaps the client there
+            chroma = get_chroma_db()
+            doc = chroma.get_by_id(key)
+            if doc and doc.get("metadata"):
+                meta = dict(doc["metadata"])
+                meta["domain"] = new_cat
+                meta["media_type"] = new_cat
+                chroma.update_metadata(key, meta)
+        call_chroma(_flip)
             # Facet re-write happens in the ASYNC caller (apply_reclassify)
             # after the run_write hop: this helper runs on the writer thread
             # where create_task has no loop — an external eval caught the
@@ -616,6 +627,7 @@ async def apply_reclassify(items: list) -> dict:
                 logger.warning("[lib-sort] apply failed for %s: %s", sid, e)
                 results.append({"sonarr_id": sid, "title": title, "ok": False,
                                 "error": str(e)[:200]})
+    forget_layout()   # again: a sidebar read during the moves saw the old layout
     ok = sum(1 for r in results if r.get("ok"))
     partial = sum(1 for r in results if r.get("partial"))
     return {"applied": ok, "failed": len(results) - ok, "partial": partial,
