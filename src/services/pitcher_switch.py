@@ -359,7 +359,7 @@ async def switch(todo: list[dict]) -> dict:
         if done:
             from datetime import datetime
             from src.services.ollama_hosts import judge_waits_for_pc, split
-            result = {"at": datetime.now().isoformat(timespec="seconds"),
+            result = {"at": datetime.utcnow().isoformat(timespec="seconds"),
                       "lines": [_done_line(c) for c in done],
                       "no_wait": split() and not judge_waits_for_pc(),
                       # The old base is no longer used on that host; its file stays.

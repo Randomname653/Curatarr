@@ -189,7 +189,7 @@ def _latest_masters_key() -> Optional[str]:
 def _fresh() -> bool:
     if not STYLES_DB_PATH.exists():
         return False
-    age = datetime.utcnow() - datetime.fromtimestamp(STYLES_DB_PATH.stat().st_mtime)
+    age = timedelta(seconds=time.time() - STYLES_DB_PATH.stat().st_mtime)
     if age >= timedelta(days=MAX_AGE_DAYS):
         return False
     try:

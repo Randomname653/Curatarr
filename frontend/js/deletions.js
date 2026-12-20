@@ -5,7 +5,7 @@
 // Invalidated whenever a targeted single-category analysis runs (because that
 // category's slice would then be out of sync with the stored full list).
 // Moved state._delProposalsAll to state
-import { skeletonHtml, EL, EVENT, SVG_CHECK, SVG_TRASH, SVG_WARN, haptic, _errHtml, _errMsg, resultError, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, safeUrl, loc, menuHtml, setPulse, toast, loadingHtml } from './ui.js';
+import { skeletonHtml, EL, EVENT, SVG_CHECK, SVG_TRASH, SVG_WARN, haptic, _errHtml, _errMsg, resultError, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, safeUrl, loc, menuHtml, setPulse, toast, loadingHtml , parseTs } from './ui.js';
 import { state } from './state.js';
 import { openMatchPicker } from './picker.js';
 import { api } from './api.js';
@@ -37,7 +37,7 @@ function _fmtSize(gb) {
 // confidence values.
 export function _recentActivityBadge(p) {
   if (!p.latest_activity_at) return '';
-  const dt = new Date(p.latest_activity_at);
+  const dt = parseTs(p.latest_activity_at);
   if (isNaN(dt.getTime())) return '';
   const ageMs   = Date.now() - dt.getTime();
   const ageDays = Math.floor(ageMs / 86400000);

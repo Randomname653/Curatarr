@@ -17,6 +17,7 @@ import asyncio
 import contextlib
 import logging
 import sqlite3
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from typing import Optional
@@ -112,7 +113,7 @@ async def _load_or_download() -> AnimeMapping:
 
     # Check if local DB exists and is fresh
     if MAPPING_DB_PATH.exists():
-        age = datetime.utcnow() - datetime.fromtimestamp(MAPPING_DB_PATH.stat().st_mtime)
+        age = timedelta(seconds=time.time() - MAPPING_DB_PATH.stat().st_mtime)
         if age < timedelta(days=MAX_AGE_DAYS):
             mapping = await asyncio.to_thread(_load_from_db)
             if mapping.total_entries > 0:

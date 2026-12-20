@@ -33,7 +33,7 @@ def _fn(src, name):
 node = shutil.which("node")
 if node:
     def run(lang):
-        body = i18n_js(lang) + _fn(UI, "_fmtRel") + """
+        body = i18n_js(lang) + _fn(UI, "parseTs") + _fn(UI, "_fmtRel") + """
 const now = Date.now(), iso = ms => new Date(now + ms).toISOString();
 console.log(JSON.stringify([_fmtRel(iso(-2 * 3600e3)), _fmtRel(iso(3 * 86400e3)), _fmtRel(iso(5e3)),
                             _fmtRel(iso(-10 * 60e3)), _fmtRel(''), _fmtRel('not a date')]));

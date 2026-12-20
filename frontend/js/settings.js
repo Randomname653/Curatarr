@@ -1,5 +1,5 @@
 // ── ADMIN MAINTENANCE ACTIONS ─────────────────────────────────────────────────
-import { EL, _errHtml, _errMsg, _showTestResult, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, haptic, loc, openModal, setLocale, setStatus, toast, trackDirty, loadingHtml } from './ui.js';
+import { EL, _errHtml, _errMsg, _showTestResult, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, haptic, loc, openModal, setLocale, setStatus, toast, trackDirty, loadingHtml , parseTs } from './ui.js';
 import { setLanguage, t, th } from './i18n.js';
 import { CANCELLED, followModelBuild, withProgress } from './task_progress.js';
 // _muEval and _muHistory name a vote tally `t` (tests read it): they say their words through these.
@@ -766,7 +766,7 @@ function _muEval(role, ev, facts_rebuilt, run, err, summary) {
       <div class="section-actions mt-8"><button class="btn btn-secondary btn-sm" ${run ? 'disabled' : ''} ${act('evaluateModelUpdate', role, EL)}>${_th('set.mu.review_again_full')}</button></div></div></div>`;
 }
 
-const _muTime = iso => iso ? new Date(iso).toLocaleTimeString(loc(), {hour: '2-digit', minute: '2-digit'}) : '';
+const _muTime = iso => iso ? parseTs(iso).toLocaleTimeString(loc(), {hour: '2-digit', minute: '2-digit'}) : '';
 
 function _muCompare(role, c, run, err) {
   const s = c.summary;
@@ -851,7 +851,7 @@ function _muHistory(hist) {
   if (!hist?.length) return '';
   const rows = [...hist].reverse().map(h => {
     const t = h.tally?.titles;
-    return `<li>${esc(h.at ? new Date(h.at).toLocaleString(loc()) : '?')} — ${h.recommendation ? esc(h.recommendation) : _th('set.mu.no_review')}`
+    return `<li>${esc(h.at ? parseTs(h.at).toLocaleString(loc()) : '?')} — ${h.recommendation ? esc(h.recommendation) : _th('set.mu.no_review')}`
       + (t ? _th('set.mu.hist_tally', {new: t.new, old: t.old, tie: t.tie}) : '')
       + `<span class="t3"> · ${esc((h.titles || []).join(', '))}</span></li>`;
   }).join('');

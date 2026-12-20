@@ -175,13 +175,13 @@ def scan_cache(cache=None) -> list:
     cache = cache or MetadataCache()
     found: list = []
     try:
-        # The cache's own clock: expires_at is local time in ISO form
-        # (MetadataCache._expires_at). SQLite's datetime('now') is UTC with a
-        # space, and "T" sorts after " ": a row expiring today read as alive.
+        # The cache's own clock: expires_at is naive UTC in ISO form with "T"
+        # (MetadataCache._expires_at); SQLite's datetime('now') has a space,
+        # and "T" sorts after " ": a row expiring today would read as alive.
         cur = cache.conn.execute(
             "SELECT cache_key, response FROM api_cache "
             "WHERE (cache_key LIKE 'v2:raw:%' OR cache_key LIKE 'raw:%') "
-            "AND expires_at > ?", (datetime.now().isoformat(),))
+            "AND expires_at > ?", (datetime.utcnow().isoformat(),))
         for key, resp in cur:
             filed = (key[3:] if key.startswith("v2:") else key).split(":", 2)
             if len(filed) != 3 or filed[1] not in CATEGORIES:

@@ -1,6 +1,6 @@
 // ── Protections (judge auto-saves AND chat-intent grants, both liftable) ─────
 import { api } from './api.js';
-import { CAT_LABELS, EL, SVG_CHECK, _errHtml, _errMsg, act, btnBusy, btnDone, confirmDialog, emptyHtml, esc, safeUrl, loc, toast, loadingHtml, skeletonHtml } from './ui.js';
+import { CAT_LABELS, EL, SVG_CHECK, _errHtml, _errMsg, act, btnBusy, btnDone, confirmDialog, emptyHtml, esc, safeUrl, loc, toast, loadingHtml, skeletonHtml , parseTs } from './ui.js';
 import { startTaskStream, stopTaskStream } from './activity.js';
 import { brandMark } from './brand.js';
 import { t, th, word } from './i18n.js';
@@ -21,7 +21,7 @@ export async function loadJudgeProtections() {
         : (p.verdict === 'KEEP_WITH_FLAG'
             ? `<span class="badge amber badge-sm">${th('cur.badge_keep_downscale')}</span>`
             : `<span class="badge muted badge-sm">${th('cur.badge_protected')}</span>`);
-      const when = p.created_at ? new Date(p.created_at).toLocaleDateString(loc()) : '';
+      const when = p.created_at ? parseTs(p.created_at).toLocaleDateString(loc()) : '';
       return `<div class="panel-item">
         <div class="panel-item-head">
           <div class="panel-item-title">${esc(p.title || '—')} ${badge}
@@ -98,7 +98,7 @@ export async function loadPrinciples() {
         : (p.novelty ? ` <span class="badge muted">${esc(p.novelty)}</span>` : '');
       const reinf = (p.times_reinforced || 0) > 0 ? ` <span class="fs-11 t3">×${p.times_reinforced} ${th('cur.reinforced')}</span>` : '';
       const meta = [p.basis, p.category].filter(Boolean).map(esc).join(' · ');
-      const when = p.created_at ? new Date(p.created_at).toLocaleDateString(loc()) : '';
+      const when = p.created_at ? parseTs(p.created_at).toLocaleDateString(loc()) : '';
       const actions = p.status === 'merged'
         ? ''
         : p.status === 'active'
@@ -246,7 +246,7 @@ export async function loadDownscale() {
       const tech = p.tech
         ? `<span class="badge muted">${esc(p.tech.resolution || '?')} ${esc(p.tech.codec || '')} · ${p.tech.size_gb} GB${p.tech.mb_per_min ? ` · ${p.tech.mb_per_min} MB/min` : ''}</span>`
         : `<span class="badge muted">${th('cur.no_tech')}</span>`;
-      const when = p.created_at ? new Date(p.created_at).toLocaleDateString(loc()) : '';
+      const when = p.created_at ? parseTs(p.created_at).toLocaleDateString(loc()) : '';
       return `<div class="panel-item">
         <div class="panel-item-head">
           <div class="panel-item-title">${esc(p.title || '—')} ${tech}

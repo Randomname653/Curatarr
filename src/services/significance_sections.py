@@ -44,7 +44,7 @@ def _candidates(cache, version: str, limit: int) -> tuple[list, int]:
         "SELECT cache_key, response FROM api_cache "
         "WHERE (cache_key LIKE 'v2:raw:%' OR cache_key LIKE 'raw:%') AND expires_at > ? "
         "AND response LIKE ? AND response NOT LIKE ?",
-        (datetime.now().isoformat(), f"%{version}%", f'%"{MARK}"%'),
+        (datetime.utcnow().isoformat(), f"%{version}%", f'%"{MARK}"%'),
     )
     out, total = [], 0
     for key, resp in cur:

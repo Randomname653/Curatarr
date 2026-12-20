@@ -71,7 +71,7 @@ def load_persisted() -> int:
         rows = mc.get_cache_many(keys)
     finally:
         mc.close()
-    now_mono, now = time.monotonic(), datetime.now()
+    now_mono, now = time.monotonic(), datetime.utcnow()
     n = 0
     for k, row in rows.items():
         resp = row.get("response") or {}

@@ -89,6 +89,6 @@ rrs = (root / "src/services/raw_refresh.py").read_text(encoding="utf-8")
 check("discovery cards get a bounded share of the budget",
       "budget // 3" in rrs)
 check("expired prefetch rows are read STALE by design (cursor-resumable)",
-      "expires_at <= datetime('now')" in rrs and "_CURSOR_KEY" in rrs)
+      "expires_at <= strftime(" in rrs and "_CURSOR_KEY" in rrs)
 
 check.done()

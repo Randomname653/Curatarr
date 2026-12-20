@@ -115,7 +115,7 @@ def store_speed(role: str, model: str, host: str, sec_per_call: float, calls: in
         speeds = {}
     speeds[speed_key(role, model, host)] = {
         "sec_per_call": round(float(sec_per_call), 2), "calls": int(calls),
-        "at": datetime.now().isoformat(timespec="seconds")}
+        "at": datetime.utcnow().isoformat(timespec="seconds")}
     set_state(SPEED_KEY, json.dumps(speeds))
 
 
@@ -403,7 +403,7 @@ def _offer_items(state: dict) -> list[dict]:
     if key in (state.get("kept") or []):
         return []
     until = state.get("later_until")
-    if until and until.get("key") == key and until.get("at", "") > datetime.now().isoformat():
+    if until and until.get("key") == key and until.get("at", "") > datetime.utcnow().isoformat():
         return []
     counts = stale_counts()
     split = len(enrich_hosts()) > 1
@@ -464,7 +464,7 @@ def keep() -> str:
 def later() -> None:
     a = advise()
     if a:
-        at = (datetime.now() + timedelta(days=LATER_DAYS)).isoformat()
+        at = (datetime.utcnow() + timedelta(days=LATER_DAYS)).isoformat()
         _update(later_until={"key": _key(a), "at": at})
     forget()
 
@@ -628,7 +628,7 @@ async def measure(a: dict) -> dict:
         await asyncio.to_thread(store_speed, "summarizer", model, url, per, len(secs))
         result = {"key": _key(a), "host": target["host"], "model": model,
                   "sec_per_call": round(per, 2), "calls": len(secs),
-                  "at": datetime.now().isoformat(timespec="seconds")}
+                  "at": datetime.utcnow().isoformat(timespec="seconds")}
         await asyncio.to_thread(_update, measured=result, error=None)
         task_monitor.done(task, spec("task.measure.done", seconds=f"{per:.1f}", model=model))
         logger.info("[summariser switch] measured %s on %s: %.1f s a summary over %d titles",
@@ -774,7 +774,7 @@ async def switch(a: dict, resummarise_now: bool, user_id: int) -> dict:
                 handed_over = True        # the run releases the lock when it ends
                 _start_resummarise(user_id)
         await asyncio.to_thread(_update, error=None, measured=None, done={
-            "at": datetime.now().isoformat(timespec="seconds"),
+            "at": datetime.utcnow().isoformat(timespec="seconds"),
             "model": ", ".join(dict.fromkeys(c["desired"] for c in a["changes"])),
             "resummarise": how})
         logger.info("[summariser switch] switched %s, re-summarise: %s", _key(a), how)

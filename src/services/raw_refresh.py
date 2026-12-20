@@ -234,7 +234,7 @@ async def run_raw_refresh(task=None, deep: bool = False) -> bool:
             return mc.conn.execute(
                 "SELECT rowid, cache_key, response FROM api_cache "
                 "WHERE (cache_key LIKE '%raw_prefetch:%') "
-                "AND expires_at <= datetime('now') AND rowid > ? "
+                "AND expires_at <= strftime('%Y-%m-%dT%H:%M:%S', 'now') AND rowid > ? "
                 "ORDER BY rowid LIMIT ?", (after, limit),
             ).fetchall()
         finally:

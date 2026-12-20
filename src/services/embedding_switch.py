@@ -177,7 +177,7 @@ def probe(c: dict) -> dict:
                                if phrases else None),
              "gpu": _probe_gpu(url, timed, docs, phrases, fmt, scale),
              "timed": timed, "host": url, "for": _key(c), "v": PROBE_VERSION,
-             "at": datetime.now().isoformat(timespec="seconds")}
+             "at": datetime.utcnow().isoformat(timespec="seconds")}
     if _running["task"] is not None:
         raise RuntimeError("a switch started while measuring - the timing is not kept")
     gpu = rates["gpu"]
@@ -248,7 +248,7 @@ def _calibration(c: dict, measure: bool = True) -> dict | None:
     import threading
     from src.services.ollama_hosts import ollama_for
     cal = load_state().get("calibration") or {}
-    since = (datetime.now() - timedelta(days=CALIBRATION_DAYS)).isoformat()
+    since = (datetime.utcnow() - timedelta(days=CALIBRATION_DAYS)).isoformat()
     host = ollama_for("embed").rstrip("/")
     # A measurement of an older probe version is measured again: v1 knew
     # nothing about the card, v2 timed the card on a CPU runner (no num_gpu),
@@ -269,7 +269,7 @@ def _calibration(c: dict, measure: bool = True) -> dict | None:
                     state = load_state()
                     state["calibration"] = {"failed": True, "for": _key(c), "host": host,
                                             "v": PROBE_VERSION, "gpu": None,
-                                            "at": datetime.now().isoformat(timespec="seconds")}
+                                            "at": datetime.utcnow().isoformat(timespec="seconds")}
                     save_state(state)
                 except Exception as e2:  # noqa: BLE001 - asked again on the next look
                     logger.warning("[embedding switch] could not record the failed measurement: %s", e2)
@@ -374,7 +374,7 @@ def _done(state: dict) -> list[dict]:
                              "vars": {"new": done["to"], "old": done["from"], "until": done["undo_until"][:10]}},
                     "action": {"key": "embedding_ack", "label": "", "i18n": "bell.ok"},
                     "secondary": {"key": "embedding_undo", "label": "", "i18n": "bell.undo"}})
-    elif datetime.now().isoformat() >= done["undo_until"] and not done.get("cleaned"):
+    elif datetime.utcnow().isoformat() >= done["undo_until"] and not done.get("cleaned"):
         out.append({"id": f"embedding-cleanup:{done['at']}", "kind": "embedding_switch",
                     "severity": "info",
                     "i18n": {"title": "bell.emb_cleanup_title", "text": "bell.emb_cleanup_text",
@@ -438,7 +438,7 @@ def keep_old() -> None:
     """"Keep it" on the clean-up: asked again in another week."""
     state = load_state()
     if state.get("done"):
-        state["done"]["undo_until"] = (datetime.now() + timedelta(days=UNDO_DAYS)).isoformat(
+        state["done"]["undo_until"] = (datetime.utcnow() + timedelta(days=UNDO_DAYS)).isoformat(
             timespec="seconds")
         save_state(state)
 
@@ -498,7 +498,7 @@ async def switch(c: dict, gpu: bool = False) -> dict:
     state = await asyncio.to_thread(load_state)
     state["error"] = err
     if not err:
-        now = datetime.now()
+        now = datetime.utcnow()
         state["done"] = {"at": now.isoformat(timespec="seconds"), "from": c["current"],
                          "to": res.get("model", c["desired"]),
                          "undo_until": (now + timedelta(days=UNDO_DAYS)).isoformat(timespec="seconds")}

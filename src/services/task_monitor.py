@@ -517,7 +517,7 @@ class TaskMonitor:
 
     def _record_last_run(self, task: Task, message: str = None):
         self.last_runs[task.category] = {
-            "at": datetime.fromtimestamp(task.finished_at or time.time()).isoformat(),
+            "at": datetime.fromtimestamp(task.finished_at or time.time(), timezone.utc).replace(tzinfo=None).isoformat(),
             "status": task.status.value,
             "name": task.name,
             "message": message or "",

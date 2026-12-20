@@ -48,7 +48,7 @@ def _sonarr_row_stamp(mc) -> Optional[tuple]:
     rows = {r[0]: r for r in mc.conn.execute(
         "SELECT cache_key, expires_at, length(response) FROM api_cache "
         "WHERE cache_key IN (?, ?) AND expires_at > ?",
-        (versioned, key, datetime.now().isoformat())).fetchall()}
+        (versioned, key, datetime.utcnow().isoformat())).fetchall()}
     row = rows.get(versioned) or rows.get(key)
     return (str(mc.cache_path),) + tuple(row) if row else None
 
