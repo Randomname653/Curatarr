@@ -37,7 +37,7 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 | [ListenBrainz](https://listenbrainz.org) | An artist's MusicBrainz id; your ListenBrainz token. | `LISTENBRAINZ_TOKEN` | switch |
 | [Last.fm](https://www.last.fm) | Artist, album and track names - for tracks from an imported listening history too; the API key. Never who listened or when. | `LASTFM_API_KEY` | switch, off by default |
 | [Deezer](https://www.deezer.com) | An artist's name or Deezer id. | none | switch |
-| [Discogs data dump](https://data.discogs.com) | Nothing: the dump is downloaded whole. | none | switch |
+| [Discogs data dump](https://data.discogs.com) | Nothing: the masters and artists dumps are downloaded whole, once a month (about 1.1 GB). | none | switch |
 | [MusicBrainz data dump](https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/) | Nothing: the artist dump is downloaded whole, once a week (about 1.8 GB). | none | `LIGHTEN_API_LOAD`, off by default |
 | [OpenSubtitles](https://www.opensubtitles.com) | The IMDb id with season and episode, the languages; Curatarr's app key and your own OpenSubtitles login. | `OPENSUBTITLES_USERNAME` | switch |
 | [AnimeThemes](https://animethemes.moe) | The anime's AniList id; the video file's name to its CDN. | none | `WRAPUP_OPENINGS`, off by default |
@@ -193,8 +193,8 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 
 ### [Discogs data dump](https://data.discogs.com)
 
-- **For:** Music styles (sub-genres), looked up offline.
-- **Sends:** Nothing: the dump is downloaded whole.
+- **For:** Music styles (sub-genres) and artist profiles (bio, projects, line-up), looked up offline.
+- **Sends:** Nothing: the masters and artists dumps are downloaded whole, once a month (about 1.1 GB).
 - **Key:** none
 - **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Hosts:** `data.discogs.com`

@@ -190,6 +190,7 @@ def build_verified_data(
             "staff":             raw.get("staff"),
             # Music-artist fields (musicbrainz+lastfm).
             "discogs_styles":  _discogs_styles_for(raw),
+            "discogs":         _discogs_profile_for(raw) if _music else None,
             # Wikidata's genres and the Wikipedia intro (services/wikidata_music)
             "wd_genres":       raw.get("wd_genres") if raw.get("media_type") == "music" else None,
             "wiki_intro":      raw.get("wiki_intro") if raw.get("media_type") == "music" else None,
@@ -223,10 +224,20 @@ def _discogs_styles_for(raw: dict) -> Optional[list]:
         return None
     try:
         from src.services.discogs_offline import artist_styles
-        return artist_styles(raw.get("name") or raw.get("title")) or None
+        return artist_styles(raw.get("name") or raw.get("title"), raw.get("discogs_artist_id")) or None
     except Exception as e:
         logger.warning("[enricher] Discogs styles read failed for %r: %s",
                        raw.get("name") or raw.get("title"), e)
+        return None
+
+
+def _discogs_profile_for(raw: dict) -> Optional[dict]:
+    """The artist's Discogs profile (local dump read): bio, projects, groups, members."""
+    try:
+        from src.services.discogs_artists import profile_for
+        return profile_for(raw.get("name") or raw.get("title"), raw.get("discogs_artist_id"))
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+        logger.debug("[verified] Discogs profile lookup failed: %s", e)
         return None
 
 
@@ -416,9 +427,14 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
     add("Disambiguation", data.get("disambiguation"))
     add("Active", data.get("active_years"))
     add("From", data.get("area"))
+    _dg = data.get("discogs") or {}
     if data.get("members"):
         from src.services.music_metadata import format_members
         add("Members", format_members(data["members"], limit=8), cap=400)
+    else:
+        add("Members", _dg.get("members"), cap=400)
+    add("Also in (Discogs)", _dg.get("groups"), cap=300)
+    add("Other names and projects (Discogs)", _dg.get("aliases"), cap=300)
     add("Tags (MusicBrainz)", (data.get("mb_tags") or [])[:10])
     if data.get("mb_rating"):
         try:
@@ -459,6 +475,8 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
     sim = data.get("similar_artists")
     add("Similar artists", sim[:8] if isinstance(sim, list) else sim)
     add("Bio", data.get("bio"), cap=650)
+    if not data.get("bio") and not data.get("wiki_intro"):
+        add("Bio (Discogs)", _dg.get("profile"), cap=650)
     if data.get("wiki_intro") and data.get("wiki_intro") != data.get("bio"):
         add("Wikipedia", data.get("wiki_intro"), cap=650)
     add("Significance", data.get("significance"), cap=600)

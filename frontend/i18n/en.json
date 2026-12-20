@@ -3591,8 +3591,8 @@
  "ext.lastfm.sends": "Artist, album and track names - for tracks from an imported listening history too; the API key. Never who listened or when.",
  "ext.deezer.purpose": "Artist pictures on cards, for artists your library has none for.",
  "ext.deezer.sends": "An artist's name or Deezer id.",
- "ext.discogs.purpose": "Music styles (sub-genres), looked up offline.",
- "ext.discogs.sends": "Nothing: the dump is downloaded whole.",
+ "ext.discogs.purpose": "Music styles (sub-genres) and artist profiles (bio, projects, line-up), looked up offline.",
+ "ext.discogs.sends": "Nothing: the masters and artists dumps are downloaded whole, once a month (about 1.1 GB).",
  "ext.opensubtitles.purpose": "Dialogue lines for the curator when a title has no subtitle file.",
  "ext.opensubtitles.sends": "The IMDb id with season and episode, the languages; Curatarr's app key and your own OpenSubtitles login.",
  "ext.artwork.purpose": "Posters and pictures your Sonarr and Radarr point to, through Curatarr's image proxy.",
@@ -4916,5 +4916,6 @@
  "err.mbdump.no_index": "the newest MusicBrainz dump could not be found",
  "err.mbdump.no_artists": "no artists in the library",
  "err.mbdump.no_artists_file": "the dump holds no artist file",
- "err.mbdump.stopped": "The dump stream stopped: {why}"
+ "err.mbdump.stopped": "The dump stream stopped: {why}",
+ "task.discogs.artists": "Streaming the Discogs artists dump: {mb} MB/{total} MB · {n} library artists"
 }

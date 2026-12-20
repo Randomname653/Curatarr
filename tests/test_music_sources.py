@@ -74,7 +74,7 @@ async def fake_fetch(source, ctx):
 facts_by_mbid: dict = {}
 
 
-async def fake_facts(mbid):
+async def fake_facts(mbid, **_k):
     return facts_by_mbid.get(mbid, {})
 
 me._fetch_source, wm.artist_facts = fake_fetch, fake_facts

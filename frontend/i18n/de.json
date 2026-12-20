@@ -3591,8 +3591,8 @@
  "ext.lastfm.sends": "Namen von Interpreten, Alben und Tracks – auch von Tracks aus einem importierten Hörverlauf; den API-Schlüssel. Nie, wer gehört hat oder wann.",
  "ext.deezer.purpose": "Interpretenbilder auf Karten, für Interpreten, zu denen deine Bibliothek keins hat.",
  "ext.deezer.sends": "Den Namen eines Interpreten oder seine Deezer-ID.",
- "ext.discogs.purpose": "Musikstile (Untergenres), offline nachgeschlagen.",
- "ext.discogs.sends": "Nichts: Der Dump wird komplett heruntergeladen.",
+ "ext.discogs.purpose": "Musikstile (Subgenres) und Interpreten-Profile (Bio, Projekte, Besetzung), offline nachgeschlagen.",
+ "ext.discogs.sends": "Nichts: Die Masters- und Interpreten-Dumps werden einmal im Monat komplett heruntergeladen (etwa 1,1 GB).",
  "ext.opensubtitles.purpose": "Dialogzeilen für den Curator, wenn ein Titel keine Untertiteldatei hat.",
  "ext.opensubtitles.sends": "Die IMDb-ID mit Staffel und Folge, die Sprachen; Curatarrs App-Schlüssel und dein eigenes OpenSubtitles-Login.",
  "ext.artwork.purpose": "Poster und Bilder, auf die dein Sonarr und Radarr verweisen, über Curatarrs Bild-Proxy.",
@@ -4916,5 +4916,6 @@
  "err.mbdump.no_index": "der neueste MusicBrainz-Dump war nicht zu finden",
  "err.mbdump.no_artists": "keine Interpreten in der Bibliothek",
  "err.mbdump.no_artists_file": "der Dump enthält keine Interpreten-Datei",
- "err.mbdump.stopped": "Der Dump-Download brach ab: {why}"
+ "err.mbdump.stopped": "Der Dump-Download brach ab: {why}",
+ "task.discogs.artists": "Lade den Discogs-Interpreten-Dump: {mb} MB/{total} MB · {n} Interpreten der Bibliothek"
 }
