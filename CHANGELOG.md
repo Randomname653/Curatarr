@@ -20,6 +20,10 @@ Condensed release history, newest first.
 - New: "Lighten API load" reads MusicBrainz artists from the weekly dump instead of the API. Fixed:
   times shown 1-2 hours off; double clicks on model switches, two saves of settings at once and a
   few other races; an arr answering 5xx keeps the last list (#191).
+- New: the curator reads much more of the data Curatarr already has: MusicBrainz tags, years, home
+  and line-up, albums and discographies, Discogs profiles, the anime database's score and status,
+  and IMDb crew, cast and ratings per season. Fixed: MusicBrainz ratings shown at half their value
+  (#192).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
