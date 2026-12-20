@@ -50,6 +50,7 @@ from typing import Optional
 import httpx
 
 logger = logging.getLogger(__name__)
+from src.services.clock import utc_now_aware
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.database.runner import run_read, run_write  # noqa: E402
 from src.services.http_client import USER_AGENT_SHORT, declared_length, tls_context
@@ -679,8 +680,7 @@ def _os_conf():
 
 
 def _os_budget_key() -> str:
-    from datetime import datetime, timezone
-    return "subs_os_dl_" + datetime.now(timezone.utc).strftime("%Y%m%d")
+    return "subs_os_dl_" + utc_now_aware().strftime("%Y%m%d")
 
 
 def os_spent_today() -> int:

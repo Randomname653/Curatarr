@@ -26,6 +26,7 @@ from datetime import date
 from typing import Optional
 
 from src.database.runner import run_read
+from src.services.clock import household_now
 from src.services.llm_utils import parse_llm_json, seasonal_context
 
 logger = logging.getLogger(__name__)
@@ -154,7 +155,7 @@ async def design_collections() -> list:
     # The season shelf speaks the household's language: the owner's.
     from src.services.season_calendar import language_name, moment
     from src.services.user_language import user_language
-    today = date.today()
+    today = household_now().date()
     lang = (await run_read(user_language, admin_id)) if admin_id else "en"
     now = moment(today, lang)
 

@@ -30,6 +30,7 @@ from enum import Enum
 from typing import Optional
 
 from src.services.activity import area_of, clean_tags
+from src.services.clock import utc_from_timestamp
 from src.services.i18n import spec as spec_of
 
 logger = logging.getLogger(__name__)
@@ -517,7 +518,7 @@ class TaskMonitor:
 
     def _record_last_run(self, task: Task, message: str = None):
         self.last_runs[task.category] = {
-            "at": datetime.fromtimestamp(task.finished_at or time.time(), timezone.utc).replace(tzinfo=None).isoformat(),
+            "at": utc_from_timestamp(task.finished_at or time.time()).isoformat(),
             "status": task.status.value,
             "name": task.name,
             "message": message or "",

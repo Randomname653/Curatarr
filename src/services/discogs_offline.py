@@ -25,12 +25,13 @@ import sqlite3
 import time
 import zlib
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Optional
 
 import httpx
 
+from src.services.clock import household_now
 from src.services.i18n import error_of, num, spec
 from src.services.http_client import USER_AGENT
 
@@ -166,7 +167,7 @@ def _latest_masters_key() -> Optional[str]:
     (dumps are always data/YYYY/discogs_YYYYMM01_masters.xml.gz), because the
     index endpoint 429s eager IPs for hours and we don't actually need it."""
     try:
-        r = httpx.get(DATA_INDEX, params={"prefix": f"data/{datetime.now().year}/"},
+        r = httpx.get(DATA_INDEX, params={"prefix": f"data/{household_now().year}/"},
                       timeout=30, headers=UA)
         if r.status_code == 200:
             keys = re.findall(r'\?download=([^"]*masters\.xml\.gz)', r.text)
@@ -177,7 +178,7 @@ def _latest_masters_key() -> Optional[str]:
         logger.debug("[discogs] index fetch failed: %s", e)
     except Exception as e:
         logger.warning("[discogs] index fetch failed: %r", e, exc_info=True)
-    now = datetime.now()
+    now = household_now()
     first = now.replace(day=1)
     prev = (first - timedelta(days=1)).replace(day=1)
     # current month's dump when it exists yet, else last month's

@@ -20,6 +20,7 @@ import re
 import time
 from datetime import datetime
 from typing import Optional
+from src.services.clock import household_now
 
 _KEY = "node_schedule:pc"
 _HELP_KEY = "node_schedule:pc:help_until"
@@ -110,13 +111,13 @@ def allowed(now: Optional[datetime] = None, now_s: Optional[float] = None) -> bo
         return True
     if s["help_until"] > (now_s if now_s is not None else time.time()):
         return True
-    return in_window(now or datetime.now(), s["start"], s["end"])
+    return in_window(now or household_now(), s["start"], s["end"])
 
 
 def view(now: Optional[datetime] = None, now_s: Optional[float] = None) -> dict:
     """For the node card: the schedule, whether it allows work now, the
     override's end and this server's clock (the window is in its time)."""
-    now = now or datetime.now()
+    now = now or household_now()
     t = now_s if now_s is not None else time.time()
     s = schedule()
     helping = s["mode"] == "window" and s["help_until"] > t

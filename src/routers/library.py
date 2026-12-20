@@ -24,6 +24,7 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from src.services.clock import utc_from_timestamp
 from src.services.i18n import UserError, error_of, spec, word
 from pydantic import BaseModel, Field, field_validator
 
@@ -778,7 +779,6 @@ def _plex_music_library() -> "tuple[list, list, dict] | None":
         return None
     if not arts:
         return None
-    from datetime import datetime as _dt
     items_raw = []
     for a in arts:
         added = a.get("added_at")
@@ -789,7 +789,7 @@ def _plex_music_library() -> "tuple[list, list, dict] | None":
             "statistics": {"sizeOnDisk": a.get("size_bytes") or 0,
                            "albumCount": a.get("albums") or 0,
                            "trackFileCount": a.get("tracks") or 0},
-            "added": _dt.utcfromtimestamp(added).isoformat() if added else None,
+            "added": utc_from_timestamp(added).isoformat() if added else None,
             "status": "", "monitored": True, "path": None, "tags": [],
             "_source": "plex",
         })

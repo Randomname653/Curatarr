@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from src.services.clock import utc_now_aware
 
 logger = logging.getLogger(__name__)
 
@@ -270,7 +271,7 @@ def scheduled_overview() -> dict:
     from src.services import data_custodian as dc
     from src.services.scheduler import _job_overdue, _last_job_run, scheduler
 
-    now = datetime.now(timezone.utc)
+    now = utc_now_aware()
     running = bool(getattr(scheduler, "running", False))
 
     def _next_fire(job_id: str):
@@ -437,5 +438,5 @@ async def run_now(job_id: str) -> dict:
         raise RunNowError(409, "already_running")
     if job.next_run_time is None:
         raise RunNowError(409, "job_paused")
-    job.modify(next_run_time=datetime.now(timezone.utc))
+    job.modify(next_run_time=utc_now_aware())
     return {"ok": True, "job_id": job_id, "state": "started"}

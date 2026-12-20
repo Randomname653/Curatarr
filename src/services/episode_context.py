@@ -20,6 +20,7 @@ from typing import Optional
 import httpx
 
 from src.config import settings
+from src.services.clock import utc_now_aware
 from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
@@ -115,8 +116,7 @@ async def series_availability(series_title: str) -> Optional[str]:
     eps = await _fetch_episodes(series_title)
     if not eps:
         return None
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc).isoformat()
+    now = utc_now_aware().isoformat()
     regular = [e for e in eps if (e.get("seasonNumber") or 0) >= 1]
     total = len(regular)
     aired = [e for e in regular if (e.get("airDateUtc") or "9999") <= now]
