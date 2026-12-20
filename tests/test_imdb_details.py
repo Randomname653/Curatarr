@@ -55,7 +55,7 @@ FILES = {
     "name.basics": _tsv(["nconst", "primaryName", "birthYear", "deathYear", "primaryProfession", "knownForTitles"], [
         ["nm0000001", "Actor A", "\\N", "\\N", "actress", "tt0000002"],
         ["nm0000002", "Actor B", "\\N", "\\N", "actor", "tt0000002"],
-        ["nm0000003", "Camera C", "\\N", "\\N", "cinematographer", "tt0000002"],
+        ["nm0000003", "Person C", "1950", "2020", "cinematographer", "tt0000002"],
         ["nm0000004", "Composer D", "\\N", "\\N", "composer", "tt0000002"],
         ["nm0000009", "Stranger S", "\\N", "\\N", "actor", "tt0000098"]]),
 }
@@ -93,7 +93,7 @@ check("only the library's titles and their people are kept", got == {"titles": 2
 settings.LIGHTEN_API_LOAD = True
 film = idt.details("tt0000002")
 check("the crew behind the look and sound, the cast with roles once per person; no producers",
-      film["crew"] == {"Cinematography": ["Camera C"], "Music": ["Composer D"]}
+      film["crew"] == {"Cinematography": ["Person C"], "Music": ["Composer D"]}
       and film["roles"] == ["Actor A as Person X / Person X2", "Actor B as Person Y / Person Z"]
       and film["runtime"] == 122, film)
 show = idt.details("tt0000001")
@@ -105,7 +105,7 @@ c.set_cache("raw:movie:101", {"title": "Film R", "imdb_id": "tt0000002"})
 c.set_cache("raw:show:202", {"title": "Show C", "imdb_id": "tt0000001", "media_type": "show"})
 block = vd.format_verified_block(vd.build_verified_data("Film R", "movie", tmdb_id=101, cache=c))
 check("the film's block: look and sound, roles",
-      "Look and sound (IMDb): Cinematography: Camera C; Music: Composer D" in block
+      "Look and sound (IMDb): Cinematography: Person C; Music: Composer D" in block
       and "Roles (IMDb): Actor A as Person X" in block, block)
 film_vd = vd.build_verified_data("Film R", "movie", tmdb_id=101, cache=c)
 check("the judge's block leaves the roles out, the crew in",

@@ -10,7 +10,7 @@ files are streamed, never stored whole, and only the library's titles kept
   title.principals  (~800 MB)  cast with their roles, and the crew behind
                                the look and sound: cinematography, music,
                                editing, production design
-  name.basics       (~310 MB)  those people's names
+  name.basics       (~310 MB)  the names of the people above
 
 With title.ratings (imdb_ratings.py) each season of a series gets its
 average episode rating. Same terms as the ratings file: personal,
