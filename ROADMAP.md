@@ -111,7 +111,7 @@ artists you play most and most recently.
   a new home page, a bench set frozen from your own library, and the
   curator's new voice (the prompts that won the bench, with a sample
   answer per voice in the setup and in [docs/CURATOR_EXAMPLES.md](docs/CURATOR_EXAMPLES.md)).
-- **Since 2.0.0** (in the `:main` image, not released yet): the image for
+- **v2.1.0** ([CHANGELOG](CHANGELOG.md)): the image for
   ARM boxes (linux/arm64), Reconsider (the verdict on a second look comes
   from the data, the curator explains it), chats started from a home-page
   pill teach the curator lasting rules, and Deletions cards that show the
