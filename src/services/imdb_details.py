@@ -70,10 +70,19 @@ def remove() -> bool:
 
 
 def _library() -> set:
-    """The library's IMDb ids (Plex's and the owner's pins), as bytes: the TSV lines are matched raw."""
+    """The library's IMDb ids, as bytes (the TSV lines are matched raw): the
+    cached Radarr and Sonarr lists (Plex reports few), Plex's and the owner's pins."""
+    from src.cache.metadata_cache import MetadataCache
     from src.database.connection import get_db_session
     from src.database.models import MediaIdentity, MediaMatchOverride
     out: set = set()
+    with MetadataCache() as mc:
+        for svc in ("radarr", "sonarr"):
+            hit = mc.get_cache(f"arr_library:{svc}") or {}
+            for item in (hit.get("response") or {}).get("items_raw") or []:
+                tc = str(item.get("imdbId") or "").strip()
+                if tc.startswith("tt"):
+                    out.add(tc.encode())
     with get_db_session() as db:
         for model in (MediaIdentity, MediaMatchOverride):
             for (tc,) in db.query(model.imdb_id).filter(model.imdb_id.like("tt%")).all():

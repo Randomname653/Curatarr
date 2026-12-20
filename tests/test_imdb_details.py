@@ -78,6 +78,12 @@ def _serving(files):
     return stream
 
 
+_mc = MetadataCache()
+_mc.set_cache("arr_library:radarr", {"items_raw": [{"imdbId": "tt0000002"}, {"imdbId": ""}], "at": 0})
+_mc.set_cache("arr_library:sonarr", {"items_raw": [{"imdbId": "tt0000001"}], "at": 0})
+_mc.close()
+check("the library's ids come from the cached Radarr and Sonarr lists",
+      {b"tt0000001", b"tt0000002"} <= idt._library(), idt._library())
 LIB = {b"tt0000001", b"tt0000002"}
 idt.httpx.stream = _serving(FILES)
 got = idt._build(LIB, {}, lambda: False)
