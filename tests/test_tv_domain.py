@@ -44,9 +44,9 @@ check("other domains filter plainly; None stays None",
 
 root = Path(__file__).resolve().parents[1]
 me = (root / "src/services/media_enricher.py").read_text(encoding="utf-8")
-check("BOTH chroma writers derive domain via _domain_for_write "
+check("the one chroma writer derives domain via _domain_for_write "
       "(raw media_type never reaches the quarantine key again)",
-      me.count("_domain_for_write(") >= 3)   # def + two writer sites
+      me.count("get_chroma_db().upsert_documents") == 1)   # store_profile_vector, which calls it
 
 ss = (root / "src/services/semantic_search.py").read_text(encoding="utf-8")
 check("all semantic-search domain filters route through domain_where",

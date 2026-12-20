@@ -2896,14 +2896,22 @@ async def process_and_save(raw: dict) -> Optional[dict]:
     # enriched" exit, and it was never embedded. A failed write now rides in
     # the cached profile as ``vector_pending``; the next run re-embeds it from
     # the cache (an embedding call, no summariser call).
+    await _store_profile(profile, media_type=media_type, cache_key=cache_key,
+                         fallback_title=raw.get("title", ""))
+    return profile
+
+
+async def _store_profile(profile: dict, *, media_type: str, cache_key,
+                         fallback_title: str = "") -> None:
+    """The one write of a polished profile, for the batch and the on-demand
+    path: vector first, then the cache, with ``vector_pending`` set when the
+    vector did not land so the next run re-embeds it from the cache."""
     if not await store_profile_vector(profile, media_type=media_type,
-                                      fallback_title=raw.get("title", "")):
+                                      fallback_title=fallback_title):
         profile["vector_pending"] = True
     if cache_key:
         await asyncio.to_thread(_with_handle, None,
                                 lambda cache: cache.set_cache(cache_key, profile, days=30))
-
-    return profile
 
 
 async def store_profile_vector(profile: dict, *, media_type: str,
@@ -2962,7 +2970,7 @@ async def store_profile_vector(profile: dict, *, media_type: str,
         # facet failure can never break the main index write.
         try:
             from src.services.facet_index import write_facets
-            await write_facets(doc_id, title, media_type,
+            await write_facets(doc_id, title, _dom,
                                chroma_meta["genres"],
                                profile.get("themes"))
         except Exception as _fe:
@@ -3062,6 +3070,12 @@ async def enrich_media_item(
         artist_raw["title"] = artist_raw.get("name", title)
         artist_raw["media_type"] = "music"
         artist_raw["source"] = "musicbrainz+lastfm"
+        # the top-ups (significance, verified data) start from raw:*; a fast
+        # tier so a full batch run still fetches every source
+        if not await asyncio.to_thread(_with_handle, None,
+                                       lambda c: c.get_cache(f"raw:music:{id_key}")):
+            await asyncio.to_thread(_write_raw_cache, "music", id_key,
+                                    {**artist_raw, "cache_tier": "fast"})
 
         # Chat cascade fast path for music too. Music
         # lookups for "Artist E" / "Band H" hit MusicBrainz +
@@ -3094,47 +3108,8 @@ async def enrich_media_item(
         profile["source"] = "musicbrainz+lastfm+llm"
         profile["plex_rating_key"] = plex_rating_key
         profile["prompt_version"] = _PROMPT_VERSION
-        await asyncio.to_thread(_with_handle, None,
-                                lambda c: c.set_cache(cache_key, profile, days=30))
-        # Generate embedding and store in ChromaDB
-        try:
-            from src.embeddings.embedding_generator import EmbeddingGenerator
-            from src.vector_store.chromadb_wrapper import get_chroma_db, run_chroma
-            text_to_embed = profile.get("embedding_text") or (
-                f"{title} — {', '.join(profile.get('genres', [])[:6])}. "
-                f"Tags: {', '.join(profile.get('keywords', [])[:8])}."
-            )
-            gen = EmbeddingGenerator()
-            vec = await gen.generate_embedding(text_to_embed)
-            if vec:
-                doc_id = str(plex_rating_key or title)
-                chroma_meta = {
-                    "title": title,
-                    "media_type": "music",
-                    "domain": "music",      # hard quarantine key for gated retrieval
-                    "genres": ", ".join(profile.get("genres", [])[:6]),
-                    "themes": ", ".join(profile.get("themes", [])[:6]),
-                    "mood": ", ".join(profile.get("mood", [])),
-                    "year": 0,
-                }
-                await run_chroma(
-                    get_chroma_db().upsert_documents,
-                    documents=[text_to_embed],
-                    embeddings=[vec],
-                    metadatas=[chroma_meta],
-                    ids=[doc_id],
-                )
-                try:
-                    from src.services.facet_index import write_facets
-                    await write_facets(doc_id, title, "music",
-                                       chroma_meta["genres"],
-                                       profile.get("themes"))
-                except Exception as _fe:
-                    logger.warning("facet write failed for %r: %s", title, _fe)
-            await gen.close()
-        except Exception as e:
-            logger.warning("Music ChromaDB store failed for '%s': %s", title, e,
-                           exc_info=True)
+        await _store_profile(profile, media_type="music", cache_key=cache_key,
+                             fallback_title=title)
         return profile
 
     raw = None
@@ -3191,10 +3166,7 @@ async def enrich_media_item(
     else:
         # Last resort: title search
         endpoint = "movie" if media_type in ("movie",) else "tv"
-        if is_anime:
-            raw = await search_anilist_by_title(title, year=year)
-        if not raw:
-            raw = await _tmdb_search_and_fetch(title, endpoint, year=year)
+        raw = await _tmdb_search_and_fetch(title, endpoint, year=year)
 
     if not raw:
         return None
@@ -3309,80 +3281,8 @@ async def enrich_media_item(
     profile["plex_rating_key"] = plex_rating_key
     profile["prompt_version"] = _PROMPT_VERSION
 
-# 3. Cache result (30 days)
-    await asyncio.to_thread(_with_handle, None,
-                            lambda c: c.set_cache(cache_key, profile, days=30))
-
-    # ─────────────────────────────────────────────────────────────────────────
-    # 4 & 5. EMBEDDING GENERIEREN UND IN CHROMADB SPEICHERN
-    # ─────────────────────────────────────────────────────────────────────────
-    try:
-        from src.embeddings.embedding_generator import EmbeddingGenerator
-        from src.vector_store.chromadb_wrapper import get_chroma_db, run_chroma
-        
-        text_to_embed = profile.get("embedding_text")
-        
-        if text_to_embed:
-            # Generate the vector with nomic-embed-text
-            generator = EmbeddingGenerator()
-            embedding_vector = await generator.generate_embedding(text_to_embed)
-
-            if embedding_vector:
-                # Build the metadata payload for ChromaDB search
-                _dom = _domain_for_write(profile.get("media_type", "movie"),
-                                         profile.get("genres"))
-                chroma_metadata = {
-                    "title": profile.get("title", ""),
-                    "media_type": _dom,
-                    "domain": _dom,  # hard quarantine key for gated retrieval
-                    "genres": ", ".join(profile.get("genres", [])),
-                    "themes": ", ".join(profile.get("themes", [])),
-                    "mood": ", ".join(profile.get("mood", [])),
-                    "year": profile.get("year") or 0
-                }
-
-                # Pick a stable unique ID for the document
-                doc_id = str(plex_rating_key or tmdb_id or anilist_id or profile["title"])
-
-                # Upsert so a re-enrich replaces the embedding too. The old
-                # add → (except) delete+re-add never re-added: Chroma's `add`
-                # with an existing id does not raise, it keeps the old vector.
-                await run_chroma(
-                    get_chroma_db().upsert_documents,
-                    documents=[text_to_embed],
-                    embeddings=[embedding_vector],
-                    metadatas=[chroma_metadata],
-                    ids=[doc_id]
-                )
-                try:
-                    from src.services.facet_index import write_facets
-                    await write_facets(doc_id, profile.get("title", ""),
-                                       chroma_metadata.get("domain", ""),
-                                       chroma_metadata.get("genres", ""),
-                                       profile.get("themes"))
-                except Exception as _fe:
-                    logger.warning("facet write failed for %r: %s",
-                                   profile.get("title"), _fe)
-                logger.debug("Successfully stored '%s' in ChromaDB.", profile.get("title"))
-
-            try:
-                await generator.close()
-            except Exception as _e:  # noqa: BLE001 - generator close is teardown; vector already stored
-                # generator close is best-effort cleanup;
-                # logging at debug surfaces leak-pattern bugs without
-                # spamming the happy-path log.
-                logger.debug("[enricher] generator close on happy path failed: %s", _e)
-    except Exception as e:
-        logger.error("Failed to store '%s' in ChromaDB: %s", profile.get("title", "?"), e)
-        # Best-effort: ensure we don't leak the embedding generator on failure.
-        try:
-            await generator.close()
-        except Exception as _e:  # noqa: BLE001 - teardown close after the store error is logged
-            # close-on-error is itself error-prone (HTTP client
-            # already-closed, transport gone). Log at debug — a generator
-            # leak is benign at process scope but worth seeing if it spikes.
-            logger.debug("[enricher] generator close on error failed: %s", _e)
-
+    await _store_profile(profile, media_type=profile.get("media_type") or media_type,
+                         cache_key=cache_key, fallback_title=title)
     return profile
 
 
