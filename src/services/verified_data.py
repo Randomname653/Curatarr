@@ -101,6 +101,10 @@ def build_verified_data(
             return None
 
         _music = media_type == "music" or raw.get("media_type") == "music"
+        _year = pick(enriched.get("year"), raw.get("year"))
+        _ao = (_anime_offline(raw, anilist_id, pick(enriched.get("title"), raw.get("title"), title),
+                              int(_year) if str(_year or "").isdigit() else None)
+               if media_type == "anime" else None) or {}
 
         def _longer_text(*vals):
             best = ""
@@ -145,9 +149,13 @@ def build_verified_data(
             "imdb_score":     _imdb(pick(raw.get("imdb_id"), enriched.get("imdb_id"))),
             "country":        raw.get("country"),
             "seasons":        raw.get("seasons"),
-            "episodes_total": raw.get("episodes_total"),
-            "runtime_min":    raw.get("runtime_min"),
-            "studios":        raw.get("studios"),
+            "episodes_total": pick(raw.get("episodes_total"), _ao.get("episodes")),
+            "runtime_min":    pick(raw.get("runtime_min"), _ao.get("runtime_min")),
+            "studios":        pick(raw.get("studios"), _ao.get("studios")),
+            # The anime database's median score across its sites, format and airing status.
+            "anime_score":    _ao.get("score"),
+            "anime_format":   _ao.get("format"),
+            "airing_status":  _ao.get("status"),
             "studio_note":    _studio_note_for(cache, raw.get("studios")),
             "director_note":  _director_note_for(cache, pick(enriched.get("director"),
                                                              raw.get("director"))),
@@ -250,6 +258,24 @@ def _studio_note_for(cache, studios) -> Optional[str]:
     return None
 
 
+def _anime_offline(raw: dict, anilist_id, title, year) -> Optional[dict]:
+    """The anime database's own facts for an anime: the score across its
+    sites, studios, format, airing status, episode length. None when unknown."""
+    try:
+        from src.services.anime_offline import lookup
+        hit = lookup(anilist_id=anilist_id or raw.get("anilist_id"), mal_id=raw.get("mal_id"),
+                     title=title, year=year if isinstance(year, int) else None)
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+        logger.debug("[verified] anime snapshot lookup failed: %s", e)
+        return None
+    if not hit:
+        return None
+    return {"score": hit.get("score_median"), "studios": hit.get("studios") or None,
+            "format": hit.get("type"), "status": hit.get("status"),
+            "episodes": hit.get("episodes"),
+            "runtime_min": round(hit["duration_s"] / 60) if hit.get("duration_s") else None}
+
+
 def _imdb(imdb_id) -> Optional[dict]:
     """{"rating", "votes"} from the local IMDb dataset, None when unknown."""
     try:
@@ -330,6 +356,15 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
         except (TypeError, ValueError):
             pass
     add("Studio", data.get("studios"))
+    if data.get("anime_format") not in (None, "", "TV", "UNKNOWN"):
+        add("Anime format", data["anime_format"])
+    if data.get("airing_status") in ("ONGOING", "UPCOMING"):
+        add("Status", data["airing_status"].lower())
+    if data.get("anime_score"):
+        try:
+            add("Anime sites' score", f"{float(data['anime_score']):.1f}/10 (median across the anime sites)")
+        except (TypeError, ValueError):
+            pass
     add("Studio note", data.get("studio_note"), cap=350)
     add("Notable", data.get("extra_context"))
     # rating can be a CONTENT rating string for anime ("PG-13 - Teens 13 or
