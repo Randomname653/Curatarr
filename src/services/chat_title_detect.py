@@ -176,7 +176,12 @@ async def _detect_media_in_query(query: str) -> tuple[str | None, int | None]:
             except _json.JSONDecodeError:
                 # a model without JSON mode answers in plain text
                 if 0 < len(content) < 80 and not content.startswith("{"):
-                    title = content.strip().strip("\"'")
+                    # a title shares a word with the message; a refusal sentence does not
+                    from src.services.chat_entity import _norm_for_match
+                    cand = content.strip().strip("\"'")
+                    asked = {w for w in _norm_for_match(normalized_query).split() if len(w) >= 3}
+                    if asked & set(_norm_for_match(cand).split()):
+                        title = cand
 
     if not title:
         title = _extract_title_via_regex(normalized_query)

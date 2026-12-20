@@ -107,11 +107,10 @@ def _profile_matches_query(query: str, profile_name: str, domain: str) -> bool:
     need half of them, which lets TMDB return localised titles or sequel
     variants.
     """
-    import re
 
     def _tokens(s: str) -> set[str]:
-        s = (s or "").lower()
-        s = re.sub(r"[^a-z0-9]+", " ", s)
+        from src.services.chat_entity import _norm_for_match
+        s = _norm_for_match(s)   # any script, accents dropped
         return {t for t in s.split() if t and t not in {"the", "a", "an", "of"}}
 
     q = _tokens(query)

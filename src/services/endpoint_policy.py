@@ -144,7 +144,9 @@ async def resolved_refusal(url: str) -> Optional[str]:
         try:
             ip = ipaddress.ip_address(info[4][0].split("%", 1)[0])
         except ValueError:
-            continue
+            # an address we cannot read is one we cannot vouch for: refuse
+            from src.services.i18n import said_text
+            return said_text("err.setup.resolve_failed", host=host, error="ValueError")
         why = _refusal_for_ip(ip)
         if why:
             from src.services.i18n import said_text

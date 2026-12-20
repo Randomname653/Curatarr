@@ -262,7 +262,7 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
         con = sqlite_connect(str(STYLES_DB_PATH))
         row = con.execute(
             "SELECT styles, year FROM master_styles WHERE artist_norm=? "
-            "AND title LIKE ? LIMIT 1",
+            "AND title = ? COLLATE NOCASE LIMIT 1",   # a % or _ in a title is no wildcard
             (_norm(artist.get("artistName")), alb.get("title"))).fetchone()
         con.close()
         return row

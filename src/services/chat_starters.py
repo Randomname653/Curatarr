@@ -136,7 +136,7 @@ def _pause(video: list[dict], title: str, now: datetime) -> str:
     last = max((x["viewed_at"] for x in mine if x["viewed_at"]), default=None)
     if last is None:
         return ""
-    since = (now - last).days
+    since = max(0, (now - last).days)   # a clock ahead of the server: never "-2 days ago"
     # One play, the first episode: a start. "normal: 1 day" let the model
     # spin it into "one episode before you left it hanging".
     if (len(mine) == 1 and mine[0].get("episode") == 1

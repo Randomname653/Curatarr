@@ -1075,7 +1075,9 @@ async def edition_releases(series_id: int, _user: User = Depends(require_admin))
         async with client:
             rels = await check_releases(client, series_id)
     except Exception as e:
-        raise UserError(502, "err.arr.sonarr_search_failed", error=e)
+        # the page gets the class only: the message can name the LAN host and port
+        logger.warning("[library] edition search failed: %s", e)
+        raise UserError(502, "err.arr.sonarr_search_failed", error=type(e).__name__)
     return {"series_id": series_id, "releases": rels, "total": len(rels)}
 
 
@@ -1438,7 +1440,8 @@ async def library_add(
         logger.info("[library] %s add of %r: HTTP %s %s", req.service, req.title, e.status, e.body[:300])
         raise refusal
     except Exception as e:
-        raise UserError(502, "err.arr.add_failed", service=req.service, error=e)
+        logger.warning("[library] %s add of %r failed: %s", req.service, req.title, e)
+        raise UserError(502, "err.arr.add_failed", service=req.service, error=type(e).__name__)
 
     logger.info(
         "[library] added %s/%s id=%s tag=%s",

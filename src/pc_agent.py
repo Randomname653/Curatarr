@@ -347,7 +347,8 @@ class Agent:
         if not self._update_lock.acquire(blocking=False):
             return 409, refuse({"ok": False}, "update.why.busy")
         try:
-            res = self._apply_update(target=target) if target else self._apply_update()
+            # an empty string is a target too (self_update refuses it), never "no target"
+            res = self._apply_update(target=target) if target is not None else self._apply_update()
         except Exception as e:  # noqa: BLE001 - reported to the caller
             res = refuse({"ok": False, "updated": False}, "update.why.failed", error=str(e)[:160])
         finally:

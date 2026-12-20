@@ -113,6 +113,8 @@ check("the LLM sees the typo-normalised message",
       detect("grey harbour 201ß", json.dumps({"title": "Grey Harbour"})) == ("Grey Harbour", 2010)
       and LLM["calls"] == ["grey harbour 2010"])
 check("a plain-text LLM answer is accepted", detect("lantern?", "Lantern Row") == ("Lantern Row", None))
+check("a plain-text refusal is no title",
+      detect("what should i watch tonight", "Sorry, no title found.")[0] != "Sorry, no title found.")
 check("a bare JSON string is the title", detect("lantern?", '"Lantern Row"') == ("Lantern Row", None))
 check("an empty JSON string falls through", detect("lantern?", '""') == (None, None))
 check("an empty LLM answer falls back to the regex",

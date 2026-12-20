@@ -143,7 +143,8 @@ async def bake_digest(url: str, model: str) -> str:
         r.raise_for_status()
         for m in r.json().get("models") or []:
             name = m.get("name") or m.get("model") or ""
-            if name == model or name == f"{model}:latest" or name.split(":")[0] == model:
+            from src.services.llm_priority import _is_model
+            if _is_model(model, name):
                 return str(m.get("digest") or "")[:16]
     except Exception as e:  # noqa: BLE001 - a missing digest only shortens what the cache can prove
         logger.info("[verdict cache] no digest for %s: %s", model, e)
