@@ -191,6 +191,7 @@ def build_verified_data(
             # Music-artist fields (musicbrainz+lastfm).
             "discogs_styles":  _discogs_styles_for(raw),
             "discogs":         _discogs_profile_for(raw) if _music else None,
+            "discography":     _discography_for(raw) if _music else None,
             # Wikidata's genres and the Wikipedia intro (services/wikidata_music)
             "wd_genres":       raw.get("wd_genres") if raw.get("media_type") == "music" else None,
             "wiki_intro":      raw.get("wiki_intro") if raw.get("media_type") == "music" else None,
@@ -238,6 +239,16 @@ def _discogs_profile_for(raw: dict) -> Optional[dict]:
         return profile_for(raw.get("name") or raw.get("title"), raw.get("discogs_artist_id"))
     except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
         logger.debug("[verified] Discogs profile lookup failed: %s", e)
+        return None
+
+
+def _discography_for(raw: dict) -> Optional[list]:
+    """The artist's studio albums from the MusicBrainz dump, when it is on."""
+    try:
+        from src.services.mb_offline import discography
+        return discography(raw.get("mbid")) or None
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+        logger.debug("[verified] discography lookup failed: %s", e)
         return None
 
 
@@ -444,6 +455,7 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
             add("MusicBrainz rating", _mb)
         except (TypeError, ValueError):
             pass
+    add("Studio albums (MusicBrainz)", data.get("discography"), cap=500)
     add("Styles (Discogs)", data.get("discogs_styles"))
     add("Genres (Wikidata)", data.get("wd_genres"))
     if data.get("listeners"):

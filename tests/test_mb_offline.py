@@ -48,11 +48,24 @@ DOCS = [
 ]
 
 
-def _dump(docs, cut: int = 0) -> bytes:
+RG = [
+    {"id": "rg-1", "title": "Album Z", "primary-type": "Album", "secondary-types": [],
+     "first-release-date": "1999-05-01", "genres": [{"name": "post-rock", "count": 4}],
+     "tags": [{"name": "instrumental", "count": 2}, {"name": "x", "count": 0}],
+     "rating": {"value": 4.5, "votes-count": 6},
+     "artist-credit": [{"artist": {"id": B, "name": "Band B"}}],
+     "relations": [{"url": {"resource": "https://www.discogs.com/master/777"}}]},
+    {"id": "rg-2", "title": "Live Y", "primary-type": "Album", "secondary-types": ["Live"],
+     "first-release-date": "2003", "artist-credit": [{"artist": {"id": B}}]},
+    {"id": "rg-3", "title": "Other", "primary-type": "Album", "artist-credit": [{"artist": {"id": C}}]},
+]
+
+
+def _dump(docs, cut: int = 0, member: str = "mbdump/artist") -> bytes:
     body = "".join(json.dumps(d) + "\n" for d in docs).encode()
     raw = io.BytesIO()
     with tarfile.open(fileobj=raw, mode="w") as tar:
-        for name, data in (("TIMESTAMP", b"x"), ("mbdump/artist", body)):
+        for name, data in (("TIMESTAMP", b"x"), (member, body)):
             info = tarfile.TarInfo(name)
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
@@ -70,10 +83,12 @@ class _Resp:
             yield self._data[i:i + 64]
 
 
-def _serving(data):
+def _serving(data, albums=None):
+    albums = albums if albums is not None else _dump(RG, member="mbdump/release-group")
+
     @contextmanager
-    def stream(*a, **k):
-        yield _Resp(data)
+    def stream(method, url, **k):
+        yield _Resp(albums if url.endswith("release-group.tar.xz") else data)
     return stream
 
 
@@ -83,8 +98,8 @@ LIB = ({mm._fold("Artist A"), mm._fold("Band B")}, set())
 mo.httpx.stream = _serving(_dump(DOCS))
 progress = {"seen": 0, "kept": 0, "total": None}
 got = mo._build("https://example.invalid/artist.tar.xz", *LIB, progress, lambda: False)
-check("the library's artists are kept, a stranger is not",
-      got == {"kept": 2, "seen": 3} and mo.DB_PATH.exists(), got)
+check("the library's artists are kept, a stranger is not, and their albums",
+      got == {"kept": 2, "albums": 2} and mo.DB_PATH.exists(), got)
 
 settings.LIGHTEN_API_LOAD = True
 a = mo.by_mbid(A)
@@ -95,12 +110,21 @@ check("tags, genres, rating, area, life span and links are kept; work relations 
 check("a name finds its artist by name, accents folded, and by alias",
       [d["id"] for d in mo.by_name("Artist A")] == [A] and [d["id"] for d in mo.by_name("A. Artist")] == [A])
 check("an artist outside the dump is no answer", mo.by_name("Nobody N") == [] and mo.by_mbid(C) is None)
+z = mo.albums_of(B, "album z")
+check("an album by title: genres, tags with a count, rating, its Discogs master",
+      len(z) == 1 and z[0]["genres"][0]["name"] == "post-rock" and [t["name"] for t in z[0]["tags"]] == ["instrumental"]
+      and z[0]["rating"]["value"] == 4.5 and z[0]["discogs_master"] == "777", z)
+check("the discography lists studio albums only, with year and genre",
+      mo.discography(B) == ["Album Z (1999; post-rock)"], mo.discography(B))
+from src.services.album_dossier import mb_album_line  # noqa: E402
+check("the album dossier line", mb_album_line(z[0]) == "MusicBrainz: genres post-rock; tags instrumental; "
+      "rating 4.5/5 (6 votes); first released 1999-05-01", mb_album_line(z[0]))
 
 # ── a broken stream keeps the old file ──────────────────────────────────────
 before = mo.DB_PATH.stat().st_mtime_ns
-mo.httpx.stream = _serving(_dump(DOCS, cut=300))
+mo.httpx.stream = _serving(_dump(DOCS), albums=_dump(RG, cut=300, member="mbdump/release-group"))
 got = mo._build("https://example.invalid/artist.tar.xz", *LIB, {"seen": 0, "kept": 0, "total": None}, lambda: False)
-check("a cut stream is an error and the built file stays",
+check("a cut album stream is an error and the built file stays",
       "error" in got and mo.DB_PATH.stat().st_mtime_ns == before and mo.by_mbid(A), got)
 mo.httpx.stream = _serving(_dump(DOCS))
 got = mo._build("https://example.invalid/artist.tar.xz", *LIB, {"seen": 0, "kept": 0, "total": None}, lambda: True)

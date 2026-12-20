@@ -38,7 +38,7 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 | [Last.fm](https://www.last.fm) | Artist, album and track names - for tracks from an imported listening history too; the API key. Never who listened or when. | `LASTFM_API_KEY` | switch, off by default |
 | [Deezer](https://www.deezer.com) | An artist's name or Deezer id. | none | switch |
 | [Discogs data dump](https://data.discogs.com) | Nothing: the masters and artists dumps are downloaded whole, once a month (about 1.1 GB). | none | switch |
-| [MusicBrainz data dump](https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/) | Nothing: the artist dump is downloaded whole, once a week (about 1.8 GB). | none | `LIGHTEN_API_LOAD`, off by default |
+| [MusicBrainz data dump](https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/) | Nothing: the artist and album dumps are downloaded whole, once a week (about 3.1 GB). | none | `LIGHTEN_API_LOAD`, off by default |
 | [OpenSubtitles](https://www.opensubtitles.com) | The IMDb id with season and episode, the languages; Curatarr's app key and your own OpenSubtitles login. | `OPENSUBTITLES_USERNAME` | switch |
 | [AnimeThemes](https://animethemes.moe) | The anime's AniList id; the video file's name to its CDN. | none | `WRAPUP_OPENINGS`, off by default |
 | [fanart.tv](https://fanart.tv) | The artist's MusicBrainz id, a series' TheTVDB id or a film's TMDB id; your fanart.tv key (personal or project), in a header. | `FANART_API_KEY` | switch |
@@ -202,11 +202,11 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 
 ### [MusicBrainz data dump](https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/)
 
-- **For:** Lighten API load: artist lookups answered on this machine (genres, tags, ratings, members, links) instead of one MusicBrainz request a second.
-- **Sends:** Nothing: the artist dump is downloaded whole, once a week (about 1.8 GB).
+- **For:** Lighten API load: artists and their albums looked up on this machine (genres, tags, ratings, members, discography, links) instead of one MusicBrainz request a second.
+- **Sends:** Nothing: the artist and album dumps are downloaded whole, once a week (about 3.1 GB).
 - **Key:** none
 - **Off:** `LIGHTEN_API_LOAD=false`
-- **Kept:** Rebuilt weekly with only the library's artists; deleted when switched off.
+- **Kept:** Rebuilt weekly with only the library's artists and their albums; deleted when switched off.
 - **Hosts:** `data.metabrainz.org`
 - **Attribution:** Core data CC0; tags and ratings CC BY-NC-SA 3.0, credit MusicBrainz.
 - **Terms:** https://musicbrainz.org/doc/About/Data_License

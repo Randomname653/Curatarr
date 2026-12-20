@@ -383,7 +383,7 @@ async def _run_mb_dump(deep: bool = False, task=None) -> bool:
         return True
     if "error" in r:
         raise TaskFailed(spec("task.cust.mbdump_failed", error=r.get("error_i18n") or r.get("error")))
-    _report(task, spec("task.cust.mbdump_built", n=num(r.get("kept", 0))), noop=False)
+    _report(task, spec("task.cust.mbdump_built", n=num(r.get("kept", 0)), albums=num(r.get("albums", 0))), noop=False)
     return True
 
 

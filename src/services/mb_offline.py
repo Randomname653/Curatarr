@@ -22,6 +22,7 @@ import io
 import json
 import logging
 import os
+import re
 import tarfile
 import time
 from typing import Optional
@@ -192,9 +193,27 @@ def _scan(lines, names: set, ids: set, con, progress: dict) -> int:
     return kept
 
 
+def _stream(url: str, member: str, on_lines, progress: dict, stop, max_bytes=None) -> int:
+    """Stream one dump file and hand its JSON lines to ``on_lines``; its count.
+    Raises on a cut or stopped stream; LookupError when the member is missing."""
+    with httpx.stream("GET", url, headers={"User-Agent": USER_AGENT}, timeout=120,
+                      verify=tls_context(), follow_redirects=True) as resp:
+        if resp.status_code != 200:
+            raise PermissionError(resp.status_code)
+        progress["total"] = int(resp.headers.get("content-length") or 0) or None
+        body = _Body(resp.iter_bytes(1 << 20),
+                     lambda: stop() or bool(max_bytes and body.read_bytes >= max_bytes))
+        progress["body"] = body
+        with tarfile.open(fileobj=io.BufferedReader(body, 1 << 20), mode="r|xz") as tar:
+            for m in tar:
+                if m.name.endswith(member):
+                    return on_lines(tar.extractfile(m))
+    raise LookupError(member)
+
+
 def _build(url: str, names: set, ids: set, progress: dict, stop, max_bytes=None) -> dict:
-    """Stream the dump into a new file and move it over the old one.
-    Blocking, for a worker thread."""
+    """Stream the artist dump, then the release groups of the artists kept,
+    into a new file and move it over the old one. Blocking, for a worker thread."""
     part = DB_PATH.with_suffix(".db.part")
     part.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(FileNotFoundError):
@@ -202,34 +221,69 @@ def _build(url: str, names: set, ids: set, progress: dict, stop, max_bytes=None)
     con = sqlite_connect(part)
     try:
         con.executescript("CREATE TABLE artist (mbid TEXT PRIMARY KEY, doc TEXT);"
-                          "CREATE TABLE name (fold TEXT, mbid TEXT, PRIMARY KEY (fold, mbid));")
-        with httpx.stream("GET", url, headers={"User-Agent": USER_AGENT}, timeout=120,
-                          verify=tls_context(), follow_redirects=True) as resp:
-            if resp.status_code != 200:
-                return error_of("err.mbdump.http", code=resp.status_code)
-            progress["total"] = int(resp.headers.get("content-length") or 0) or None
-            body = _Body(resp.iter_bytes(1 << 20),
-                         lambda: stop() or bool(max_bytes and body.read_bytes >= max_bytes))
-            progress["body"] = body
-            with tarfile.open(fileobj=io.BufferedReader(body, 1 << 20), mode="r|xz") as tar:
-                for m in tar:
-                    if m.name.endswith("mbdump/artist"):
-                        kept = _scan(tar.extractfile(m), names, ids, con, progress)
-                        break
-                else:
-                    return error_of("err.mbdump.no_artists_file")
+                          "CREATE TABLE name (fold TEXT, mbid TEXT, PRIMARY KEY (fold, mbid));"
+                          "CREATE TABLE album (rgid TEXT PRIMARY KEY, doc TEXT);"
+                          "CREATE TABLE album_artist (mbid TEXT, rgid TEXT, fold TEXT,"
+                          " PRIMARY KEY (mbid, rgid));")
+        progress["file"] = "artist"
+        kept = _stream(url, "mbdump/artist", lambda f: _scan(f, names, ids, con, progress),
+                       progress, stop, max_bytes)
+        artists = {r[0] for r in con.execute("SELECT mbid FROM artist")}
+        progress.update(file="release-group", seen=0, kept=0)
+        albums = _stream(url.replace("/artist.tar.xz", "/release-group.tar.xz"), "mbdump/release-group",
+                         lambda f: _scan_albums(f, artists, con, progress), progress, stop, max_bytes)
         con.commit()
-    except (InterruptedError, EOFError, tarfile.TarError, OSError, ValueError, httpx.HTTPError) as e:
+    except (PermissionError, LookupError, InterruptedError, EOFError, tarfile.TarError,
+            OSError, ValueError, httpx.HTTPError) as e:
         con.close()
         with contextlib.suppress(FileNotFoundError):
             part.unlink()
+        if isinstance(e, PermissionError) and e.args and isinstance(e.args[0], int):
+            return error_of("err.mbdump.http", code=e.args[0])
+        if isinstance(e, LookupError):
+            return error_of("err.mbdump.no_artists_file")
         why = "stopped" if isinstance(e, InterruptedError) else type(e).__name__
         return error_of("err.mbdump.stopped", why=why)
     finally:
         with contextlib.suppress(Exception):
             con.close()
     os.replace(part, DB_PATH)
-    return {"kept": kept, "seen": progress["seen"]}
+    return {"kept": kept, "albums": albums}
+
+
+def slim_album(doc: dict) -> dict:
+    """What the curator reads of a release group: title, year, type, genres,
+    tags, rating, its Discogs master and Wikidata ids."""
+    out = {k: doc.get(k) for k in ("id", "title", "primary-type", "secondary-types",
+                                   "first-release-date", "genres", "tags", "rating")}
+    out["genres"] = [{"name": g["name"], "count": g.get("count", 0)} for g in doc.get("genres") or []]
+    out["tags"] = [{"name": t["name"], "count": t.get("count", 0)}
+                   for t in doc.get("tags") or [] if t.get("count", 0) > 0]
+    for rel in doc.get("relations") or []:
+        url = (rel.get("url") or {}).get("resource") or ""
+        m = re.search(r"discogs\.com/master/(\d+)", url) or re.search(r"wikidata\.org/wiki/(Q\d+)", url)
+        if m:
+            out["discogs_master" if "discogs" in url else "wikidata"] = m.group(1)
+    return out
+
+
+def _scan_albums(lines, artists: set, con, progress: dict) -> int:
+    """Keep the release groups credited to a kept artist; how many."""
+    from src.services.music_metadata import _fold as fold
+    kept = 0
+    for ln in lines:
+        progress["seen"] += 1
+        doc = json.loads(ln)
+        mine = {(c.get("artist") or {}).get("id") for c in doc.get("artist-credit") or []} & artists
+        if not mine:
+            continue
+        a = slim_album(doc)
+        con.execute("INSERT OR REPLACE INTO album VALUES (?,?)", (a["id"], json.dumps(a)))
+        con.executemany("INSERT OR IGNORE INTO album_artist VALUES (?,?,?)",
+                        [(m, a["id"], fold(a.get("title") or "")) for m in mine])
+        kept += 1
+        progress["kept"] = kept
+    return kept
 
 
 def _gaming() -> bool:
@@ -271,7 +325,8 @@ def _report(task, progress: dict) -> None:
         from src.services.task_monitor import task_monitor
         read, total = progress["body"].read_bytes >> 20, (progress["total"] or 0) >> 20
         task_monitor.update(task, processed=read, total=total,
-                            message=spec("task.mbdump.streaming", mb=num(read), total=num(total),
+                            message=spec("task.mbdump.streaming_albums" if progress.get("file") == "release-group"
+                                         else "task.mbdump.streaming", mb=num(read), total=num(total),
                                          n=num(progress["kept"])))
     except Exception:  # noqa: BLE001 - progress card only; the stream is unaffected
         pass
@@ -315,6 +370,35 @@ def by_name(name: str) -> Optional[list]:
         logger.warning("[mb-dump] lookup failed: %s", e)
         return None
     return [json.loads(r[0]) for r in rows]
+
+
+def albums_of(mbid: str, title: str = "") -> list:
+    """An artist's release groups from the dump ([] when off, unbuilt or
+    unknown); with ``title`` only the ones going by that title."""
+    if not available() or not mbid:
+        return []
+    try:
+        with _connect() as con:
+            sql = "SELECT a.doc FROM album_artist x JOIN album a ON a.rgid = x.rgid WHERE x.mbid = ?"
+            args = [mbid] + ([_fold(title)] if title else [])
+            rows = con.execute(sql + (" AND x.fold = ?" if title else ""), args).fetchall()
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed answer
+        logger.debug("[mb-dump] album lookup failed: %s", e)
+        return []
+    return [json.loads(r[0]) for r in rows]
+
+
+def discography(mbid: str, limit: int = 10) -> list:
+    """An artist's studio albums, oldest first, as "Title (1994; shoegaze)"."""
+    out = []
+    for a in albums_of(mbid):
+        if a.get("primary-type") != "Album" or a.get("secondary-types"):
+            continue
+        year = (a.get("first-release-date") or "")[:4]
+        top = sorted(a.get("genres") or a.get("tags") or [], key=lambda g: -g.get("count", 0))[:2]
+        what = "; ".join(filter(None, [year, " / ".join(g["name"] for g in top)]))
+        out.append((year or "9999", f"{a.get('title')} ({what})" if what else a.get("title")))
+    return [s for _y, s in sorted(out)][:limit]
 
 
 def status() -> dict:
