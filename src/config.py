@@ -452,6 +452,9 @@ class Settings(BaseSettings):
     # docs say nothing on it; docs/EXTERNAL_SERVICES.md).
     WRAPUP_OPENINGS: bool = False
     WRAPUP_CHARACTERS: bool = True
+    # "Lighten API load" (services/mb_offline): the MusicBrainz artist dump,
+    # ~1.8 GB streamed once a week, answers artist lookups on this machine.
+    LIGHTEN_API_LOAD: bool = False
     # fanart.tv (services/fanart_tv): an artist's wide background and logo on
     # the Wrap-Up's music slides. A personal or a project key; sent with the
     # artist's MusicBrainz id. Without one nothing is asked.

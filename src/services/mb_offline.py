@@ -1,0 +1,328 @@
+"""
+Curatarr — MusicBrainz artists from the weekly JSON dump ("Lighten API load").
+
+MusicBrainz answers one request a second. With the switch on, the artist
+dump (data.metabrainz.org, ~1.8 GB xz, 18 GB of JSON lines) is streamed
+once a week, never stored whole: every artist whose name, sort name or
+alias is one of the library's artists (or whose id Lidarr holds) is kept in
+a small SQLite with what the live lookup reads (type, country, genres and
+tags with their counts, rating, aliases, members) and what it does not
+(life span, area, gender, links to Wikidata/Discogs/...). music_metadata
+asks it before the API; an artist it does not hold is asked live as before.
+
+A broken or paused stream never replaces a complete file: the new one is
+written beside it and moved over at the end. Switched off, the file goes.
+Core data CC0; tags and ratings CC BY-NC-SA 3.0 (external_services).
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import io
+import json
+import logging
+import os
+import tarfile
+import time
+from typing import Optional
+
+import httpx
+
+from src.database.loop_guard import sqlite_connect
+from src.paths import ROOT as _REPO_ROOT
+from src.services.http_client import USER_AGENT, tls_context
+from src.services.i18n import error_of, num, spec
+
+logger = logging.getLogger(__name__)
+
+DUMP_BASE = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps"
+DB_PATH = _REPO_ROOT / "data" / "cache" / "musicbrainz_artists.db"
+MAX_AGE_DAYS = 7
+_MEMBER = "member of band"
+_KEEP = ("id", "name", "sort-name", "type", "country", "disambiguation", "gender",
+         "life-span", "genres", "tags", "rating")
+
+
+def enabled() -> bool:
+    from src.config import settings
+    return bool(getattr(settings, "LIGHTEN_API_LOAD", False))
+
+
+def _fold(text: str) -> str:
+    from src.services.music_metadata import _fold as fold
+    return fold(text)
+
+
+def available() -> bool:
+    """Switched on and built: lookups may answer from it."""
+    return enabled() and DB_PATH.exists()
+
+
+def _fresh() -> bool:
+    if not DB_PATH.exists():
+        return False
+    return time.time() - DB_PATH.stat().st_mtime < MAX_AGE_DAYS * 86400
+
+
+def remove() -> bool:
+    """Switched off: the file goes. True when there was one."""
+    gone = False
+    for p in (DB_PATH, DB_PATH.with_suffix(".db.part")):
+        with contextlib.suppress(FileNotFoundError):
+            p.unlink()
+            gone = True
+    return gone
+
+
+# ── what to keep ─────────────────────────────────────────────────────────────
+
+def _library() -> tuple[set, set]:
+    """(folded names and the names inside them, MBIDs) of the library's
+    artists: Lidarr, Plex and the listening history."""
+    from src.services.music_metadata import mb_name_variants
+    names: set = set()
+    ids: set = set()
+
+    def _add(name, mbid=None):
+        for v in mb_name_variants(name or ""):
+            f = _fold(v)
+            if f:
+                names.add(f)
+        if mbid:
+            ids.add(str(mbid))
+
+    try:
+        from src.services.lidarr_discography import cached_lidarr_artists
+        for a in cached_lidarr_artists() or []:
+            _add(a.get("artistName"), a.get("foreignArtistId"))
+    except Exception as e:  # noqa: BLE001 - one source missing still leaves the others
+        logger.warning("[mb-dump] Lidarr artists not read: %s", e)
+    try:
+        from src.services.lyrics import plex_artists
+        for a in plex_artists():
+            _add(a.get("name"), a.get("mbid"))
+    except Exception as e:  # noqa: BLE001 - one source missing still leaves the others
+        logger.warning("[mb-dump] Plex artists not read: %s", e)
+    try:
+        from sqlalchemy import distinct
+
+        from src.database.connection import get_db_session
+        from src.database.models import WatchHistoryEntry as W
+        with get_db_session() as db:
+            for (n,) in db.query(distinct(W.series_title)).filter(W.media_type == "music").all():
+                _add(n)
+    except Exception as e:  # noqa: BLE001 - one source missing still leaves the others
+        logger.warning("[mb-dump] history artists not read: %s", e)
+    return names, ids
+
+
+def _names_of(doc: dict) -> list:
+    return [n for n in [doc.get("name"), doc.get("sort-name")]
+            + [a.get("name") for a in doc.get("aliases") or []] if n]
+
+
+def slim(doc: dict) -> dict:
+    """What is kept of one artist: the fields the live lookup reads, its
+    aliases, its members and the bands it was in, its links elsewhere."""
+    out = {k: doc.get(k) for k in _KEEP if doc.get(k) not in (None, "", [])}
+    out["aliases"] = [{"name": a["name"]} for a in doc.get("aliases") or [] if a.get("name")]
+    if (doc.get("area") or {}).get("name"):
+        out["area"] = doc["area"]["name"]
+    rels, urls = [], {}
+    for r in doc.get("relations") or []:
+        if r.get("type") == _MEMBER and r.get("target-type") == "artist":
+            rels.append({k: r.get(k) for k in ("type", "direction", "attributes", "begin", "end",
+                                               "ended", "target-type", "artist")})
+        elif r.get("target-type") == "url" and (r.get("url") or {}).get("resource"):
+            urls.setdefault(r.get("type") or "link", []).append(r["url"]["resource"])
+    out["relations"] = rels
+    if urls:
+        out["urls"] = urls
+    return out
+
+
+# ── the stream ───────────────────────────────────────────────────────────────
+
+class _Body(io.RawIOBase):
+    """A streamed HTTP body as a file for tarfile, counting what was read."""
+
+    def __init__(self, chunks, stop):
+        self._it, self._buf, self.read_bytes, self._stop = chunks, b"", 0, stop
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, b) -> int:
+        while not self._buf:
+            if self._stop():
+                raise InterruptedError("stopped")
+            try:
+                self._buf = next(self._it)
+            except StopIteration:
+                return 0
+            self.read_bytes += len(self._buf)
+        n = min(len(b), len(self._buf))
+        b[:n], self._buf = self._buf[:n], self._buf[n:]
+        return n
+
+
+def _latest() -> Optional[str]:
+    r = httpx.get(f"{DUMP_BASE}/LATEST", headers={"User-Agent": USER_AGENT},
+                  timeout=30, verify=tls_context())
+    tag = r.text.strip() if r.status_code == 200 else ""
+    return tag if tag and "/" not in tag and len(tag) < 40 else None
+
+
+def _scan(lines, names: set, ids: set, con, progress: dict) -> int:
+    """Keep the matching artists of the JSON lines in ``con``; how many."""
+    from src.services.music_metadata import _fold as fold
+    kept = 0
+    for ln in lines:
+        progress["seen"] += 1
+        doc = json.loads(ln)
+        mine = doc.get("id") in ids or any(fold(n) in names for n in _names_of(doc))
+        if not mine:
+            continue
+        s = slim(doc)
+        con.execute("INSERT OR REPLACE INTO artist VALUES (?,?)", (s["id"], json.dumps(s)))
+        con.executemany("INSERT OR IGNORE INTO name VALUES (?,?)",
+                        {(f, s["id"]) for f in map(fold, _names_of(s)) if f})
+        kept += 1
+        progress["kept"] = kept
+    return kept
+
+
+def _build(url: str, names: set, ids: set, progress: dict, stop, max_bytes=None) -> dict:
+    """Stream the dump into a new file and move it over the old one.
+    Blocking, for a worker thread."""
+    part = DB_PATH.with_suffix(".db.part")
+    part.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(FileNotFoundError):
+        part.unlink()
+    con = sqlite_connect(part)
+    try:
+        con.executescript("CREATE TABLE artist (mbid TEXT PRIMARY KEY, doc TEXT);"
+                          "CREATE TABLE name (fold TEXT, mbid TEXT, PRIMARY KEY (fold, mbid));")
+        with httpx.stream("GET", url, headers={"User-Agent": USER_AGENT}, timeout=120,
+                          verify=tls_context(), follow_redirects=True) as resp:
+            if resp.status_code != 200:
+                return error_of("err.mbdump.http", code=resp.status_code)
+            progress["total"] = int(resp.headers.get("content-length") or 0) or None
+            body = _Body(resp.iter_bytes(1 << 20),
+                         lambda: stop() or bool(max_bytes and body.read_bytes >= max_bytes))
+            progress["body"] = body
+            with tarfile.open(fileobj=io.BufferedReader(body, 1 << 20), mode="r|xz") as tar:
+                for m in tar:
+                    if m.name.endswith("mbdump/artist"):
+                        kept = _scan(tar.extractfile(m), names, ids, con, progress)
+                        break
+                else:
+                    return error_of("err.mbdump.no_artists_file")
+        con.commit()
+    except (InterruptedError, EOFError, tarfile.TarError, OSError, ValueError, httpx.HTTPError) as e:
+        con.close()
+        with contextlib.suppress(FileNotFoundError):
+            part.unlink()
+        why = "stopped" if isinstance(e, InterruptedError) else type(e).__name__
+        return error_of("err.mbdump.stopped", why=why)
+    finally:
+        with contextlib.suppress(Exception):
+            con.close()
+    os.replace(part, DB_PATH)
+    return {"kept": kept, "seen": progress["seen"]}
+
+
+def _gaming() -> bool:
+    from src.services.discogs_offline import _gaming as gaming
+    return gaming()
+
+
+async def refresh(task=None, force: bool = False, max_bytes: int = None) -> dict:
+    """The weekly build, or the file's removal when the switch is off."""
+    if not enabled():
+        return {"skipped": "off", "removed": await asyncio.to_thread(remove)}
+    if not force and max_bytes is None and await asyncio.to_thread(_fresh):
+        return {"skipped": "fresh"}
+    tag = await asyncio.to_thread(_latest)
+    if not tag:
+        return error_of("err.mbdump.no_index")
+    names, ids = await asyncio.to_thread(_library)
+    if not names and not ids:
+        return error_of("err.mbdump.no_artists")
+    url = f"{DUMP_BASE}/{tag}/artist.tar.xz"
+    logger.info("[mb-dump] streaming %s for %d library names", url, len(names))
+    progress: dict = {"seen": 0, "kept": 0, "total": None}
+    t0 = time.time()
+    job = asyncio.ensure_future(asyncio.to_thread(
+        _build, url, names, ids, progress, _gaming, max_bytes))
+    while not job.done():
+        await asyncio.wait({job}, timeout=5)
+        _report(task, progress)
+    result = job.result()
+    result["seconds"] = round(time.time() - t0)
+    logger.info("[mb-dump] %s", result)
+    return result
+
+
+def _report(task, progress: dict) -> None:
+    if task is None or "body" not in progress:
+        return
+    try:
+        from src.services.task_monitor import task_monitor
+        read, total = progress["body"].read_bytes >> 20, (progress["total"] or 0) >> 20
+        task_monitor.update(task, processed=read, total=total,
+                            message=spec("task.mbdump.streaming", mb=num(read), total=num(total),
+                                         n=num(progress["kept"])))
+    except Exception:  # noqa: BLE001 - progress card only; the stream is unaffected
+        pass
+
+
+# ── lookups (blocking: call from a worker thread) ────────────────────────────
+
+def _connect():
+    return contextlib.closing(sqlite_connect(DB_PATH))
+
+
+def by_mbid(mbid: str) -> Optional[dict]:
+    """The artist ``mbid`` as the dump has it, None when it is not kept."""
+    if not available() or not mbid:
+        return None
+    try:
+        with _connect() as con:
+            row = con.execute("SELECT doc FROM artist WHERE mbid = ?", (mbid,)).fetchone()
+    except Exception as e:  # noqa: BLE001 - the live API answers instead
+        logger.warning("[mb-dump] lookup failed: %s", e)
+        return None
+    return json.loads(row[0]) if row else None
+
+
+def by_name(name: str) -> Optional[list]:
+    """Every kept artist going by one of ``name``'s variants (name, sort
+    name or alias); None when the dump cannot answer (off, not built)."""
+    if not available():
+        return None
+    from src.services.music_metadata import mb_name_variants
+    folds = sorted({_fold(v) for v in mb_name_variants(name)} - {""})
+    if not folds:
+        return []
+    try:
+        with _connect() as con:
+            marks = ",".join("?" * len(folds))
+            rows = con.execute(
+                f"SELECT DISTINCT a.doc FROM name n JOIN artist a ON a.mbid = n.mbid "  # nosec B608 - only '?' placeholders are interpolated
+                f"WHERE n.fold IN ({marks})", folds).fetchall()
+    except Exception as e:  # noqa: BLE001 - the live API answers instead
+        logger.warning("[mb-dump] lookup failed: %s", e)
+        return None
+    return [json.loads(r[0]) for r in rows]
+
+
+def status() -> dict:
+    """For the Settings card: on, built when, how many artists."""
+    out: dict = {"on": enabled(), "built": None, "artists": 0}
+    if DB_PATH.exists():
+        from src.services.clock import utc_from_timestamp
+        out["built"] = utc_from_timestamp(DB_PATH.stat().st_mtime).isoformat(timespec="seconds")
+        with contextlib.suppress(Exception), _connect() as con:
+            out["artists"] = con.execute("SELECT COUNT(*) FROM artist").fetchone()[0]
+    return out

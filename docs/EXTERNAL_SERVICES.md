@@ -38,6 +38,7 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 | [Last.fm](https://www.last.fm) | Artist, album and track names - for tracks from an imported listening history too; the API key. Never who listened or when. | `LASTFM_API_KEY` | switch, off by default |
 | [Deezer](https://www.deezer.com) | An artist's name or Deezer id. | none | switch |
 | [Discogs data dump](https://data.discogs.com) | Nothing: the dump is downloaded whole. | none | switch |
+| [MusicBrainz data dump](https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/) | Nothing: the artist dump is downloaded whole, once a week (about 1.8 GB). | none | `LIGHTEN_API_LOAD`, off by default |
 | [OpenSubtitles](https://www.opensubtitles.com) | The IMDb id with season and episode, the languages; Curatarr's app key and your own OpenSubtitles login. | `OPENSUBTITLES_USERNAME` | switch |
 | [AnimeThemes](https://animethemes.moe) | The anime's AniList id; the video file's name to its CDN. | none | `WRAPUP_OPENINGS`, off by default |
 | [fanart.tv](https://fanart.tv) | The artist's MusicBrainz id, a series' TheTVDB id or a film's TMDB id; your fanart.tv key (personal or project), in a header. | `FANART_API_KEY` | switch |
@@ -199,6 +200,18 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 - **Hosts:** `data.discogs.com`
 - **Attribution:** The data dumps are CC0.
 
+### [MusicBrainz data dump](https://data.metabrainz.org/pub/musicbrainz/data/json-dumps/)
+
+- **For:** Lighten API load: artist lookups answered on this machine (genres, tags, ratings, members, links) instead of one MusicBrainz request a second.
+- **Sends:** Nothing: the artist dump is downloaded whole, once a week (about 1.8 GB).
+- **Key:** none
+- **Off:** `LIGHTEN_API_LOAD=false`
+- **Kept:** Rebuilt weekly with only the library's artists; deleted when switched off.
+- **Hosts:** `data.metabrainz.org`
+- **Attribution:** Core data CC0; tags and ratings CC BY-NC-SA 3.0, credit MusicBrainz.
+- **Terms:** https://musicbrainz.org/doc/About/Data_License
+- **Support the project:** https://metabrainz.org/donate
+
 > *TL;DR: artist and album names or ids. Last.fm stays off until you pay for it.*
 
 ---
@@ -312,6 +325,7 @@ GitHub (see [PRIVACY.md](PRIVACY.md)).
 - `cloudfront.net`
 - `coverartarchive.org`
 - `data.discogs.com`
+- `data.metabrainz.org`
 - `datasets.imdbws.com`
 - `discover.provider.plex.tv`
 - `dzcdn.net`

@@ -374,6 +374,7 @@ class SetupCompleteRequest(BaseModel):
     # The Wrap-Up story's outside sources (services/wrapup_openings).
     wrapup_openings: bool = False
     wrapup_characters: bool = True
+    lighten_api_load: bool = False
     # Outside services switched off in the wizard's list (services/external_services).
     disabled_services: str = "lastfm"
     fanart_api_key: str = ""
@@ -437,6 +438,7 @@ class ReconfigureRequest(BaseModel):
     llm_cpu_threads: Optional[int] = None
     wrapup_openings: Optional[bool] = None
     wrapup_characters: Optional[bool] = None
+    lighten_api_load: Optional[bool] = None
     disabled_services: Optional[str] = None
     fanart_api_key: Optional[str] = None
     llm_cpu_min_free_mb: Optional[int] = None
@@ -830,6 +832,11 @@ async def reconfigure(req: ReconfigureRequest, _admin=Depends(require_admin)):
                 raise UserError(422, "err.setup.jf_field_empty", field=key)
     await _refuse_resolved(changes)
     before, merged = await asyncio.to_thread(_update_env_or_400, changes)   # file I/O + icacls
+    if "lighten_api_load" in changes:
+        # Build (or remove) the MusicBrainz dump on the next custodian tick.
+        from src.database.runner import run_write
+        from src.services.app_state import set_state
+        await run_write(set_state, "job_last_run:mb_dump", "")
     if any(k.startswith("opensubtitles_") for k in changes):
         # A day's pause from refused credentials ends with new ones.
         from src.services.subtitle_signals import reset_opensubtitles

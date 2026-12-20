@@ -4900,5 +4900,21 @@
  },
  "task.wrapup.name": "Wrap-Up: {scope} · {period}",
  "task.wrapup.writing_for": "Schreibe den Wrap-Up für {name} ({period})…",
- "recl.n_partial": "{n} in Sonarr verschoben, in Curatarr noch nicht umsortiert"
+ "recl.n_partial": "{n} in Sonarr verschoben, in Curatarr noch nicht umsortiert",
+ "set.int.lighten_title": "APIs entlasten",
+ "set.int.lighten_tip": "Lädt einmal pro Woche etwa 1,8 GB und behält die Interpreten der Bibliothek auf diesem Rechner. Die Musik-Anreicherung liest sie dann hier, statt MusicBrainz mit einer Anfrage pro Sekunde zu fragen.",
+ "set.int.lighten_hint": "Schnellere Musik-Anreicherung: Ein Interpret ist in Millisekunden nachgeschlagen statt in einer Sekunde, mit Tags, Bewertungen, Mitgliedern und Links. Wieder ausgeschaltet, wird die Datei gelöscht. Die kleineren Dumps (IMDb-Bewertungen, Anime-IDs, Discogs-Stile) laden immer von selbst.",
+ "ext.musicbrainz-dump.purpose": "APIs entlasten: Interpreten werden auf diesem Rechner nachgeschlagen (Genres, Tags, Bewertungen, Mitglieder, Links) statt mit einer MusicBrainz-Anfrage pro Sekunde.",
+ "ext.musicbrainz-dump.sends": "Nichts: Der Interpreten-Dump wird einmal pro Woche komplett heruntergeladen (etwa 1,8 GB).",
+ "job.mb_dump": "MusicBrainz-Dump",
+ "task.cust.mbdump_off": "APIs entlasten ist aus; nichts zu tun",
+ "task.cust.mbdump_current": "Der MusicBrainz-Dump ist aktuell; nichts herunterzuladen",
+ "task.cust.mbdump_failed": "MusicBrainz-Dump: {error}",
+ "task.cust.mbdump_built": "MusicBrainz-Dump gebaut: {n} Interpreten behalten",
+ "task.mbdump.streaming": "Lade den MusicBrainz-Interpreten-Dump: {mb} MB/{total} MB · {n} Interpreten der Bibliothek",
+ "err.mbdump.http": "HTTP {code} vom MusicBrainz-Dump-Server",
+ "err.mbdump.no_index": "der neueste MusicBrainz-Dump war nicht zu finden",
+ "err.mbdump.no_artists": "keine Interpreten in der Bibliothek",
+ "err.mbdump.no_artists_file": "der Dump enthält keine Interpreten-Datei",
+ "err.mbdump.stopped": "Der Dump-Download brach ab: {why}"
 }

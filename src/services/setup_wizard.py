@@ -395,6 +395,7 @@ def current_env_config() -> dict:
         "llm_cpu_lane":          bool(getattr(s, "LLM_CPU_LANE", True)),
         "wrapup_openings":       bool(getattr(s, "WRAPUP_OPENINGS", False)),
         "wrapup_characters":     bool(getattr(s, "WRAPUP_CHARACTERS", True)),
+        "lighten_api_load":      bool(getattr(s, "LIGHTEN_API_LOAD", False)),
         "disabled_services":     str(getattr(s, "DISABLED_SERVICES", "lastfm") or ""),
         "fanart_api_key":        getattr(s, "FANART_API_KEY", None) or "",
         "llm_cpu_threads":       int(getattr(s, "LLM_CPU_THREADS", 6)),
@@ -622,6 +623,7 @@ def _write_env(config: dict) -> None:
         f"LLM_CPU_LANE={'true' if config.get('llm_cpu_lane', getattr(_live_settings(), 'LLM_CPU_LANE', True)) else 'false'}",
         f"WRAPUP_OPENINGS={'true' if config.get('wrapup_openings', getattr(_live_settings(), 'WRAPUP_OPENINGS', False)) else 'false'}",
         f"WRAPUP_CHARACTERS={'true' if config.get('wrapup_characters', getattr(_live_settings(), 'WRAPUP_CHARACTERS', True)) else 'false'}",
+        f"LIGHTEN_API_LOAD={'true' if config.get('lighten_api_load', getattr(_live_settings(), 'LIGHTEN_API_LOAD', False)) else 'false'}",
         # Outside services switched off (services/external_services): only
         # known ids reach the file, whatever the request carried.
         f"DISABLED_SERVICES={_disabled_line(config.get('disabled_services', getattr(_live_settings(), 'DISABLED_SERVICES', 'lastfm')))}",
@@ -1260,6 +1262,13 @@ SETUP_FIELDS = [
         "id": "wrapup_characters",
         "required": False,
         "default": True,
+        "type": "toggle",
+        "category": "metadata",
+    },
+    {
+        "id": "lighten_api_load",
+        "required": False,
+        "default": False,
         "type": "toggle",
         "category": "metadata",
     },
