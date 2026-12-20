@@ -11,6 +11,9 @@ Condensed release history, newest first.
   counts as a finished watch; German texts name the German buttons (#187).
 - Fixed: a title enriched from the chat or Reconsider gets its vector retried when embedding fails,
   like the nightly run (#188).
+- Fixed: "Summary" re-enrich really re-summarises; the deletion debate knows Radarr films for the
+  franchise check; a principle without a verdict is no longer stored as new; plus small fixes from a
+  code audit (#189).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
