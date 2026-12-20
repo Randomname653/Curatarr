@@ -17,6 +17,9 @@ Condensed release history, newest first.
 - Fixed: model checks no longer mistake one size of a model for another; titles in other scripts
   match the library; same-named albums no longer share a cache row; plus small fixes and hardening
   from a code audit (#190).
+- New: "Lighten API load" reads MusicBrainz artists from the weekly dump instead of the API. Fixed:
+  times shown 1-2 hours off; double clicks on model switches, two saves of settings at once and a
+  few other races; an arr answering 5xx keeps the last list (#191).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
