@@ -73,10 +73,10 @@ class Settings(BaseSettings):
         if v.startswith("sqlite:///"):
             p = v[len("sqlite:///"):]
             if not Path(p).is_absolute():
-                return f"sqlite:///{(ROOT / p.lstrip('./')).as_posix()}"
+                return f"sqlite:///{(ROOT / p.removeprefix('./')).as_posix()}"
             return v
         if v and not Path(v).is_absolute():
-            return str(ROOT / v.lstrip("./"))
+            return str(ROOT / v.removeprefix("./"))
         return v
 
     # ── Plex ─────────────────────────────────────────────────────────────────

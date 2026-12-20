@@ -397,15 +397,18 @@ async def capture_principles_from_thread(user_id: int, thread_id: str,
     # 3 — store per verdict (DUPLICATE dropped+reinforced; the rest → shadow)
     stored = []
     for i, c in enumerate(candidates, 1):
-        r = by_n.get(i, {})
-        verdict = (r.get("verdict") or "NEW").upper()   # unclassified → treat as NEW
+        r = by_n.get(i)
+        verdict = str((r or {}).get("verdict") or "").upper()
+        if verdict not in ("NEW", "REFINEMENT", "CONTRADICTION", "DUPLICATE"):
+            # no or an unknown verdict for this one: same as no map, fail closed
+            logger.warning("[principles] thread %s: candidate %d has no novelty verdict "
+                           "- skipped this run", thread_id, i)
+            continue
         related = _related_ref(r.get("related_id"), r.get("related"), known_ids)
         if verdict == "DUPLICATE":
             await run_write(_reinforce_duplicate, user_id, r.get("related") or "",
                             _related_id(related))
             continue
-        if verdict not in ("NEW", "REFINEMENT", "CONTRADICTION"):
-            verdict = "NEW"
         text = c["principle"].strip()
         emb = await _embed(text)
         # Shadow by default; once the owner trusts the loop (PRINCIPLE_AUTO_ACTIVATE)

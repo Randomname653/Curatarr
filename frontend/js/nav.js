@@ -117,7 +117,10 @@ registerTabRoute('recs', {open: openRecLane, current: () => state.currentRecsLan
 
 export function routeFromHash(o = {}) {
   if (!state.currentUser) return;            // the login screen owns the page
-  let [view, tab] = decodeURIComponent(location.hash.replace(/^#\/?/, '')).split('/');
+  const raw = location.hash.replace(/^#\/?/, '');
+  let hash = raw;
+  try { hash = decodeURIComponent(raw); } catch { /* a broken %-sequence: read it as typed */ }
+  let [view, tab] = hash.split('/');
   if (VIEW_ALIASES[view]) { view = VIEW_ALIASES[view]; history.replaceState(null, '', '#' + view); }
   const name = view && document.getElementById(view + '-view') ? view : 'chat';
   const current = document.querySelector('.view.active')?.id;

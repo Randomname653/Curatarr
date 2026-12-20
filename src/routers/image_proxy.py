@@ -369,6 +369,8 @@ async def proxy_image(
             async with httpx.AsyncClient(verify=tls_context(), timeout=_FETCH_TIMEOUT, follow_redirects=False) as client:
                 next_url = str(parsed)
                 r = None
+                # a hop onto a pass-through host (Deezer) must not be stored either
+                through = _pass_through(parsed.host or "")
                 for hop in range(4):   # initial + up to 3 redirects
                     # Streamed: the cap is enforced WHILE reading. Before, the
                     # whole body was buffered first and only then measured —
@@ -394,6 +396,7 @@ async def proxy_image(
                         _inflight.pop(src, None)
                         raise UserError(403, "err.img.redirect_private", host=target_host)
                     next_url = str(target)
+                    through = through or _pass_through(target_host)
                 else:
                     # Hit the redirect ceiling without ever landing on a 200.
                     _inflight.pop(src, None)
@@ -426,7 +429,7 @@ async def proxy_image(
             raise UserError(502, "err.img.fetch_failed")
 
         # 5. Write cache - except for a pass-through host, served from memory
-        if _pass_through(parsed.host or ""):
+        if through:
             _inflight.pop(src, None)
             return Response(content=body, media_type=ct, headers=_PASS_THROUGH_HEADERS)
         path = _cache_path(src, ct)

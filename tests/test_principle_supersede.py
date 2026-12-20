@@ -177,4 +177,22 @@ with _session() as db:
 check("activating from the panel adopts the rule", out["new_status"] == "active")
 check("…and supersedes the rule it contradicts", get(panel_base).status == "superseded")
 
+# ── a candidate the novelty check left out is not stored as NEW ──────────────
+
+
+async def _partial(system, user, schema, num_predict=800, host=None):
+    if system == cp._EXTRACT_SYS:
+        return {"principles": [
+            {"principle": "Quiet endings weigh more than loud ones.", "basis": "user_established"},
+            {"principle": "Long anthologies may lose single episodes.", "basis": "converged"}]}
+    return {"results": [{"n": 1, "verdict": "NEW", "related": "-"}]}
+
+
+cp._curator_json = _partial
+settings.PRINCIPLE_AUTO_ACTIVATE = True
+partial = asyncio.run(cp.capture_principles_from_thread(1, "t-partial", "movie"))
+settings.PRINCIPLE_AUTO_ACTIVATE = False
+check("a candidate without a verdict is skipped, not stored (or activated) as NEW",
+      len(partial) == 1 and partial[0]["novelty"] == "new", partial)
+
 check.done()

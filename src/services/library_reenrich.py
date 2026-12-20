@@ -105,7 +105,7 @@ async def reenrich_arr_item(service: str, arr_id: int, mode: str, client,
         from src.cache.metadata_cache import MetadataCache, _CACHE_VERSION
         cache = MetadataCache()
         try:
-            if mode in ("metadata", "both"):
+            if mode in ("metadata", "both", "summary"):   # summary re-polishes, so the vector changes too
                 cache_key = f"enriched:{media_type}:{ext_id}"
                 doc_id = f"{service}:{arr_id}"
                 try:
@@ -114,12 +114,14 @@ async def reenrich_arr_item(service: str, arr_id: int, mode: str, client,
                     # bump cannot silently break re-enrich invalidation.
                     cache.conn.execute("DELETE FROM api_cache WHERE cache_key = ?",
                                        (f"{_CACHE_VERSION}:{cache_key}",))
-                    # Also bust EVERY doc-id-keyed entry (enriched / raw /
+                    # Also bust the doc-id-keyed entries (enriched / raw /
                     # raw_prefetch under e.g. "sonarr:123") — those are what the
                     # deletion discussion + pitch actually read, and a wrong-entity
-                    # resolution would poison exactly those.
+                    # resolution would poison exactly those. Summary mode keeps
+                    # the fetched data and drops only the polished profile.
+                    pattern = f"%:{doc_id}" if mode in ("metadata", "both") else f"%enriched:%:{doc_id}"
                     cache.conn.execute("DELETE FROM api_cache WHERE cache_key LIKE ?",
-                                       (f"%:{doc_id}",))
+                                       (pattern,))
 
                     # Bust the per-item embedding cache too. The taste-vector
                     # recompute decides whether to re-embed by comparing the
@@ -189,7 +191,7 @@ async def reenrich_arr_item(service: str, arr_id: int, mode: str, client,
             # NOT evicted (unlike curator priority) — this re-enrich needs
             # it itself.
             async with priority_enrichment():
-                await enrich_media_item(**kwargs)
+                await enrich_media_item(**kwargs, force=True)
             logger.info("[library] re-enrich done: %s/%s mode=%s",
                         service, title, mode)
         except Exception as e:

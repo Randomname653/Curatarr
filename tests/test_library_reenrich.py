@@ -150,17 +150,21 @@ check("logged the clear with the emb count",
       "[library] re-enrich: cleared cache enriched:movie:603 (+1 emb rows)" in logs.lines)
 _drain()
 check("radarr kwargs", enrich_calls == [{"title": "Fake Film", "media_type": "movie", "year": 1999,
-                                         "plex_rating_key": "radarr:7", "tmdb_id": 603}])
+                                         "plex_rating_key": "radarr:7", "tmdb_id": 603,
+                                         "force": True}])
 check("done logged", "[library] re-enrich done: radarr/Fake Film mode=metadata" in logs.lines)
 
-# ── summary mode drops nothing ────────────────────────────────────────────
+# ── summary mode: the polished profile and its embeddings go, the fetch stays
 print("radarr summary")
 _seed(KEYS)
 res = _call("radarr", 7, "summary")
 check("summary: response mode", res["mode"] == "summary" and res["queued"] is True)
-check("summary: every cache row kept", all(_has(k) for k in KEYS))
+check("summary: the profile and the title's embeddings are dropped",
+      not any(_has(k) for k in ("enriched:movie:603", "emb:m1:pk-movie", "emb_ts:pk-movie")))
+check("summary: the fetched data stays (raw, prefetch) and other items too",
+      all(_has(k) for k in ("raw:movie:radarr:7", "raw_prefetch:radarr:7", *KEYS[5:])))
 _drain()
-check("summary: the pipeline still runs", len(enrich_calls) == 1)
+check("summary: the pipeline runs past the cache", enrich_calls and enrich_calls[0].get("force") is True)
 
 # ── sonarr: anime by genre, tvdb fallback id ──────────────────────────────
 print("sonarr anime")
@@ -176,7 +180,7 @@ check("no title match: no embedding count",
 _drain()
 check("sonarr kwargs", enrich_calls == [{"title": "Fake Anime", "media_type": "anime", "year": 2004,
                                          "plex_rating_key": "sonarr:3", "tmdb_id": None,
-                                         "tvdb_id": 4242}])
+                                         "tvdb_id": 4242, "force": True}])
 
 # ── lidarr with an arr: mbid pinned ───────────────────────────────────────
 print("lidarr")
@@ -185,7 +189,8 @@ check("lidarr response", res["service"] == "lidarr" and res["title"] == "Fake Ba
 check("lidarr track name", [n for n, _ in queued] == ["library_reenrich:lidarr:9"])
 _drain()
 check("lidarr kwargs", enrich_calls == [{"title": "Fake Band", "media_type": "music", "year": None,
-                                         "plex_rating_key": "lidarr:9", "mbid": "mb-1"}])
+                                         "plex_rating_key": "lidarr:9", "mbid": "mb-1",
+                                         "force": True}])
 
 # ── an enricher failure is logged, not raised ─────────────────────────────
 print("failure")

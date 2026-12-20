@@ -3004,6 +3004,7 @@ async def enrich_media_item(
     sonarr_series_type: Optional[str] = None,  # "anime"/"standard"/"daily" from Sonarr
     year: Optional[int] = None,                 # disambiguation hint for title search
     skip_llm_summary: bool = False,             # chat-cascade fast path
+    force: bool = False,                        # a user's re-enrich: never answer from the cache
 ) -> Optional[dict]:
     """
     Full pipeline for a single media item.
@@ -3035,7 +3036,8 @@ async def enrich_media_item(
 
     id_key = anilist_id or anidb_id or tmdb_id or tvdb_id or title[:40]
     cache_key = f"enriched:{media_type}:{id_key}"
-    cached = await asyncio.to_thread(_with_handle, None, lambda c: c.get_cache(cache_key))
+    cached = None if force else await asyncio.to_thread(
+        _with_handle, None, lambda c: c.get_cache(cache_key))
     if cached:
         cached_profile = cached.get("response", {})
         cached_source = cached_profile.get("source", "")

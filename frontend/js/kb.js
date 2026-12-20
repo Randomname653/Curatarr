@@ -420,10 +420,11 @@ export async function loadKbItems(cat, states, offset = 0) {
   const el = document.getElementById('kb-drilldown');
   if (!el) return;
   const fresh = !_kbDrill || _kbDrill.cat !== cat || _kbDrill.states !== states;
-  _kbDrill = {cat, states, offset};
+  const mine = _kbDrill = {cat, states, offset};   // a newer click wins
   if (fresh) el.innerHTML = skeletonHtml(t('common.loading'), {kind: 'rows'});
   try {
     const r = await api(`/api/enrichment/items?category=${encodeURIComponent(cat)}&state=${encodeURIComponent(states)}&offset=${offset}&limit=${KB_PAGE}`);
+    if (_kbDrill !== mine) return;
     const defs = Object.keys(r.definitions || {});
     el.innerHTML = `<section class="section">
       <div class="section-head">
@@ -437,7 +438,7 @@ export async function loadKbItems(cat, states, offset = 0) {
       </div>
     </section>`;
     if (fresh) el.scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest'});
-  } catch (e) { el.innerHTML = _errHtml(e); }
+  } catch (e) { if (_kbDrill === mine) el.innerHTML = _errHtml(e); }
 }
 export function closeKbDrilldown() {
   _kbDrill = null;
@@ -450,12 +451,13 @@ export function closeKbDrilldown() {
 export async function loadKbAttention(offset = 0, reason = null) {
   const el = document.getElementById('kb-attention');
   if (!el) return;
-  _kbAtt = {offset, reason: reason || null};
+  const mine = _kbAtt = {offset, reason: reason || null};   // a newer click wins
   if (!el.dataset.loaded) el.innerHTML = skeletonHtml(t('common.loading'), {kind: 'rows'});
   try {
     const q = new URLSearchParams({offset: String(offset), limit: String(KB_ATT_PAGE)});
     if (reason) q.set('reason', reason);
     const r = await api(`/api/enrichment/unmatched?${q.toString()}`);
+    if (_kbAtt !== mine) return;
     el.dataset.loaded = '1';
     const chip = (key, label, n) => `<button type="button" class="chip${(reason || '') === key ? ' active' : ''}" ${act('loadKbAttention', 0, key || null)} title="${escAttr(key ? _attWhy(key) : t('kb.everything_human'))}">${esc(label)} <span class="t3">${Number(n || 0).toLocaleString(loc())}</span></button>`;
     const chips = [chip('', t('common.all'), r.total_all ?? r.total)]
@@ -476,7 +478,7 @@ export async function loadKbAttention(offset = 0, reason = null) {
         ${pagerHtml({offset, limit: KB_ATT_PAGE, total: r.total, page: o => act('loadKbAttention', o, reason || null)})}
       </div>
     </section>`;
-  } catch (e) { el.innerHTML = _errHtml(e); }
+  } catch (e) { if (_kbAtt === mine) el.innerHTML = _errHtml(e); }
 }
 
 // Owner actions on a row: the button shows busy, the outcome is a toast, and
