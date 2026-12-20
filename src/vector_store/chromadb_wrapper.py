@@ -694,11 +694,13 @@ class ChromaDBWrapper:
         score is taken against (the space is anisotropic: uncentred, every
         phrase sits near every other). Paged, so it never holds the corpus.
 
-        Kept until the domain's facet rows change in number: reading a large
+        Kept until the domain's facet rows change (count, rowids, model stamp:
+        a swap of phrases or an embedding switch keeps the count): reading a large
         set of phrase vectors held the one Chroma thread for many seconds on a slow host, and a
         chat search waiting behind it took far longer."""
-        (count,) = self._map_rows(
-            "SELECT count(*) FROM facet_map WHERE domain = ? AND facet = 'theme'", (domain,))[0]
+        count = tuple(self._map_rows(
+            "SELECT count(*), total(rowid), max(emb_model) FROM facet_map "
+            "WHERE domain = ? AND facet = 'theme'", (domain,))[0])
         hit = self._theme_mean_cache.get(domain)
         if hit is not None and hit[0] == count:
             return hit[1]

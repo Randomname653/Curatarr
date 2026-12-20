@@ -636,7 +636,10 @@ def main() -> None:
     if mutex is None or _port_in_use(settings.PORT):
         # Another tray instance or a dev console already serves — focus that.
         logger.info("Curatarr already running — opening browser instead.")
-        webbrowser.open(f"http://localhost:{settings.PORT}")
+        # agent-only: Curatarr runs on the other server, not here
+        nas = (settings.PC_AGENT_NOTIFY_URL or "").strip().rstrip("/")
+        agent_only = getattr(settings, "PC_AGENT_ONLY", False)
+        webbrowser.open(nas if agent_only and nas else f"http://localhost:{settings.PORT}")
         if mutex:
             ctypes.windll.kernel32.CloseHandle(mutex)
         sys.exit(0)

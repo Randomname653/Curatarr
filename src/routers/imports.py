@@ -185,6 +185,8 @@ async def netflix_upload(files: list[UploadFile] = File(...),
 @router.delete("/netflix/files")
 def netflix_clear(_admin=Depends(require_admin)):
     from src.services import netflix_import
+    if _nf_running:   # the running import still reads these files
+        raise UserError(409, "err.imports.running")
     return {"removed": netflix_import.clear_pending()}
 
 

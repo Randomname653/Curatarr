@@ -223,8 +223,10 @@ async def merge_into_live(doc_id: str, live_id: str) -> bool:
         meta = dict(doc.get("metadata") or {})
         meta[MERGED_INTO] = live_id
         meta["merged_at"] = datetime.utcnow().isoformat(timespec="seconds")
-        await run_chroma(chroma.update_metadata, doc_id, meta)
+        # facets first: a failed mark leaves the twin for the next run, never
+        # a hidden doc whose facets still answer searches
         await run_chroma(chroma.facets_delete_by_parent, doc_id)
+        await run_chroma(chroma.update_metadata, doc_id, meta)
         logger.info("[repair] merged %s into its live twin %s", doc_id, live_id)
         return True
     except Exception as e:

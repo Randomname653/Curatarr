@@ -674,7 +674,7 @@ def detect_user_language(user_id: int, db, thread_id: str = None,
             return None
         # German signals: umlauts/ß characters + common whole-word tokens.
         # Whole-word matching avoids matching "der" inside "wonder", etc.
-        padded = f" {text} "
+        padded = f" {re.sub(r'[^\w]+', ' ', text)} "   # "ich," counts as "ich"
         de_chars = sum(text.count(c) for c in "äöüß")
         de_words = sum(1 for w in _DE_TOKENS if f" {w} " in padded)
         en_words = sum(1 for w in _EN_TOKENS if f" {w} " in padded)

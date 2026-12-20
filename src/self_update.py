@@ -80,7 +80,8 @@ def check(*, fetch: bool = True, root: Path = ROOT, run: Callable = subprocess.r
         return out
     out["head"] = head.splitlines()[-1].strip()
     rc, branch = g("rev-parse", "--abbrev-ref", "HEAD")
-    out["branch"] = branch.strip() if rc == 0 else None
+    name = branch.strip() if rc == 0 else ""
+    out["branch"] = name if name and name != "HEAD" else None   # detached HEAD says "HEAD"
     rc, porcelain = g("status", "--porcelain", "--untracked-files=no")
     out["dirty"] = rc != 0 or bool(porcelain.strip())
     if fetch:

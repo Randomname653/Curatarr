@@ -168,7 +168,10 @@ async def test_connection(
     # Last.fm / Spotify go to fixed public hostnames by design — no
     # warning makes sense there.
     if req.service in ("plex", "jellyfin", "ollama", "radarr", "sonarr", "lidarr", "shoko"):
-        url = req.url or (settings.effective_ollama if req.service == "ollama" else "")
+        # a blank field tests the saved address: classify that one
+        saved = {"plex": settings.effective_plex_url, "ollama": settings.effective_ollama,
+                 "jellyfin": str(settings.JELLYFIN_URL or "")}
+        url = req.url or saved.get(req.service) or _stored(f"{req.service.upper()}_URL")
         warn = endpoint_privacy_note(url)
         if warn and isinstance(result, dict):
             result["privacy_warning"] = warn

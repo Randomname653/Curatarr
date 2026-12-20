@@ -24,8 +24,12 @@ _LIB_TITLE_EMPTY_TTL_S = 60.0
 
 
 def _norm_for_match(s: str) -> str:
-    s = _re.sub(r"[‐‑‒–—−]", "-", (s or "").lower())
-    return _re.sub(r"[^a-z0-9]+", " ", s).strip()
+    """Lower case, accents dropped, punctuation to spaces; letters of any
+    script stay, so a Japanese or Cyrillic title can match too."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", (s or "").lower())
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return _re.sub(r"[\W_]+", " ", s).strip()
 
 
 def _library_title_index() -> list:

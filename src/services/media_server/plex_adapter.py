@@ -12,6 +12,7 @@ of ``items()`` will prune on what is missing (design §6.2).
 """
 from __future__ import annotations
 
+import html
 import logging
 import re
 from datetime import datetime, timezone
@@ -301,7 +302,8 @@ class PlexAdapter:
                           is_admin=True, email=owner.get("email"))]
         if friends.status_code == 200:
             for tag in re.findall(r"<User\b[^>]*>", friends.text):
-                attrs = dict(re.findall(r'(\w+)="([^"]*)"', tag))
+                # XML attributes: "&amp;" in a name is "&"
+                attrs = {k: html.unescape(v) for k, v in re.findall(r'(\w+)="([^"]*)"', tag)}
                 if attrs.get("id"):
                     out.append(ServerUser(key=attrs["id"], name=attrs.get("username") or attrs.get("title") or "",
                                           email=attrs.get("email") or None))

@@ -464,9 +464,11 @@ async def run_embedding_migration(task, model: str, gpu: bool = False) -> dict:
     from src.services.embed_service import embed_documents
     new_db: dict = {}
     old_db: dict = {}
+    seen_text: dict = {}   # the text each new vector was made from
     for model_cls, text_attr, label in _db_spaces():
         rows = await run_read(_load_rows, model_cls, text_attr)
         old_db[label] = {rid: emb for rid, _t, emb in rows}
+        seen_text[label] = {rid: t for rid, t, _e in rows}
         got: dict = {}
         for i in range(0, len(rows), 32):
             if task.status.value == "skipped":
@@ -504,7 +506,9 @@ async def run_embedding_migration(task, model: str, gpu: bool = False) -> dict:
     late = 0
     for model_cls, text_attr, label in _db_spaces():
         rows = await run_read(_load_rows, model_cls, text_attr)
-        todo = [(rid, t) for rid, t, _e in rows if rid not in new_db[label]]
+        # new rows, and rows whose text was edited after their embed
+        todo = [(rid, t) for rid, t, _e in rows
+                if rid not in new_db[label] or seen_text[label].get(rid) != t]
         if todo:
             vecs = await embed_documents([t for _, t in todo], profile=target)
             fix = {rid: v for (rid, _t), v in zip(todo, vecs) if v}

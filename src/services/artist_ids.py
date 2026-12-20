@@ -84,16 +84,17 @@ def _played(user_id: int) -> list:
 
 
 def _rewrite(user_id: int, name: str, old: Optional[str], new: Optional[str],
-             old_genres: str, new_genres: str) -> int:
+             old_genres: Optional[str], new_genres: Optional[str]) -> int:
     """Every play of ``name`` gets ``new`` (None: no id); the plays whose
     genres are the old id's MusicBrainz genres get the new one's ("" lets
-    Last.fm fill them). Returns the plays changed. Blocking (writer)."""
+    Last.fm fill them; None: MusicBrainz did not answer, genres stay).
+    Returns the plays changed. Blocking (writer)."""
     from src.database.connection import get_db_session
     from src.database.models import WatchHistoryEntry as W
     with get_db_session() as db:
         q = db.query(W).filter(W.user_id == user_id, W.media_type == "music", W.series_title == name)
         n = q.update({"artist_mbid": new}, synchronize_session=False)
-        if old_genres:
+        if old_genres and new_genres is not None:
             (db.query(W).filter(W.user_id == user_id, W.media_type == "music", W.series_title == name,
                                 W.genres == old_genres)
              .update({"genres": new_genres}, synchronize_session=False))
@@ -101,13 +102,13 @@ def _rewrite(user_id: int, name: str, old: Optional[str], new: Optional[str],
     return n
 
 
-async def _genres(name: str, mbid: Optional[str]) -> str:
+async def _genres(name: str, mbid: Optional[str]) -> Optional[str]:
     from src.services.music_matcher import _mb_genres
     from src.services.music_metadata import TRANSIENT, fetch_musicbrainz_artist
     if not mbid:
         return ""
     p = await fetch_musicbrainz_artist(name, mbid=mbid)
-    return "" if p is TRANSIENT else _mb_genres(p)
+    return None if p is TRANSIENT else _mb_genres(p)   # None: not known this time
 
 
 def _checked_key(name: str, mbid: Optional[str]) -> str:

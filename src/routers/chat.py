@@ -1903,12 +1903,12 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 # Ollama tells nothing while it loads, so the load runs as an
                 # empty request with the reply's own options, then the read.
                 _load_s = None
-                if _progress is not None:
+                if _progress is not None and _chat_lane.url == ollama_url:   # re-routed: the retry loads it
                     from src.services.llm_priority import loaded_models
                     _resident = await loaded_models(_chat_lane.url)
-                    _base = curator_model.split(":")[0]
+                    from src.services.llm_priority import _is_model
                     if _resident is not None and not any(
-                            (m.get("name") or m.get("model") or "").split(":")[0] == _base
+                            _is_model(curator_model, m.get("name") or m.get("model") or "")
                             for m in _resident):
                         yield _pf("load", "run", _say("chat.status.loading_model"))
                         _load_t0 = loop.time()

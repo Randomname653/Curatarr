@@ -507,7 +507,9 @@ async def fetch_musicbrainz_album(mbid: str, album_name: str, artist_name: str) 
     Returns tags, release year, label, track count.
     Rate-limited via _mb_request (1 req/sec globally).
     """
-    cache_key = f"mb:album:{mbid or album_name[:40].lower()}"
+    # without an mbid the artist belongs in the key: many artists have a "Live"
+    cache_key = (f"mb:album:{mbid}" if mbid else
+                 f"mb:album:{(artist_name or '')[:60].lower()}:{album_name[:60].lower()}")
     cached = await asyncio.to_thread(_cache_get, cache_key)
     if cached:
         return cached["response"]

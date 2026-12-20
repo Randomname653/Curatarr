@@ -266,13 +266,12 @@ async def lifespan(app: FastAPI):
         from src.database.connection import get_db_session
         from src.database.models import User
         with get_db_session() as db:
-            # ⚡ Bolt: Fast existence check avoiding full table counts
             has_users = db.query(User.id).first() is not None
         if not has_users:
             logger.info("No users yet — first login via Plex will create the admin account.")
-
-        if settings.SYNC_ON_STARTUP:
-            track_task(_startup_sync_if_needed(), name="startup_sync_if_needed")
+    # outside the try: a failed notice must not skip the startup sync
+    if settings.SYNC_ON_STARTUP:
+        track_task(_startup_sync_if_needed(), name="startup_sync_if_needed")
 
     loop_guard.serving(True)
     yield
@@ -760,7 +759,7 @@ async def serve_frontend():
 async def catch_all(full_path: str, request: Request = None):
     # audit 11g: unknown /api/... paths returned index.html with 200 —
     # a typo in an API call got HTML instead of a 404.
-    if full_path.startswith("api"):
+    if full_path == "api" or full_path.startswith("api/"):
         raise UserError(404, "err.api.unknown_path")
     """Serve frontend for all non-API routes (SPA routing).
 

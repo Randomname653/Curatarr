@@ -56,6 +56,15 @@ _pe_event: asyncio.Event | None = None
 _pe_active = 0
 
 
+
+def _is_model(want: str, have: str) -> bool:
+    """Same Ollama model: name and tag equal, a missing tag is ":latest".
+    A bare substring took "gemma4:12b" for "gemma4:31b"."""
+    def full(n: str) -> str:
+        n = (n or "").strip()
+        return n if ":" in n.rsplit("/", 1)[-1] else n + ":latest"
+    return bool((want or "").strip()) and full(want) == full(have)
+
 def _get_pe_event() -> asyncio.Event:
     """Lazy accessor for the priority-enrichment gate (Pass 60)."""
     global _pe_event
@@ -432,14 +441,14 @@ async def _evict_model(model_name: str, timeout: float = 8.0, url: str | None = 
 
     # Poll /api/ps until the model is gone. Match by base name (without
     # the ":tag" suffix) because Ollama may report "x:latest" or "x".
-    base_name = model_name.split(":")[0]
+    base_name = model_name
     loop = asyncio.get_event_loop()
     deadline = loop.time() + timeout
     while loop.time() < deadline:
         loaded = await loaded_models(url)
         # None = /api/ps unreadable: unknown is not "gone" — keep polling.
         if loaded is not None and not any(
-                base_name in m.get("name", "") for m in loaded):
+                _is_model(base_name, m.get("name", "")) for m in loaded):
             logger.info("Confirmed evicted from VRAM: %s", model_name)
             return True
         await asyncio.sleep(0.3)
@@ -467,13 +476,13 @@ async def check_curator_vram_health(curator_model: str, url: str | None = None) 
     emit an SSE warning frame to the frontend.
     """
     loaded = await loaded_models(url) or []   # unreadable → reported as not_loaded
-    base_name = (curator_model or "").split(":")[0]
+    base_name = (curator_model or "")
     if not base_name:
         return {"loaded": False, "ratio": 0.0, "cpu_pct": 0,
                 "severity": "not_loaded", "message": None}
 
     for m in loaded:
-        if base_name in m.get("name", ""):
+        if _is_model(base_name, m.get("name", "")):
             total = m.get("size", 0) or 1
             vram = m.get("size_vram", 0) or 0
             ratio = vram / total if total else 0.0
@@ -641,8 +650,8 @@ async def evict_others(target_model: str, url: str | None = None) -> None:
         return
     evicted = False
     for model in candidates:
-        base_name = model.split(":")[0]
-        if any(base_name in m.get("name", "") for m in loaded):
+        base_name = model
+        if any(_is_model(base_name, m.get("name", "")) for m in loaded):
             logger.info("Gate holder needs %s — evicting resident %s",
                         target_model, model)
             await _evict_model(model, url=url)
@@ -657,12 +666,12 @@ async def evict_if_resident(model_name: str, url: str | None = None) -> None:
     model is not in VRAM — see evict_others for why the guard matters."""
     if not model_name:
         return
-    base_name = model_name.split(":")[0]
+    base_name = model_name
     loaded = await loaded_models(url)
     if loaded is None:
         logger.warning("evict %s skipped — VRAM residency unknown", model_name)
         return
-    if any(base_name in m.get("name", "") for m in loaded):
+    if any(_is_model(base_name, m.get("name", "")) for m in loaded):
         await _evict_model(model_name, url=url)
 
 
@@ -694,7 +703,7 @@ async def resolve_pitcher_model(url: str = None) -> str:
             names = [m.get("name", "") or m.get("model", "")
                      for m in r.json().get("models", [])]
             for n in names:
-                if pitcher == n or pitcher in n or n in pitcher:
+                if _is_model(pitcher, n):
                     return pitcher
     except httpx.HTTPError as e:
         logger.debug("pitcher install probe failed: %s", e)
@@ -791,8 +800,8 @@ async def _scheduled_curator_evict(ln: "_Lane") -> None:
         return
     targets = [curator, (settings.PITCHER_MODEL or "").strip()]
     for model in [t for t in targets if t]:
-        base_name = model.split(":")[0]
-        if any(base_name in m.get("name", "") for m in loaded):
+        base_name = model
+        if any(_is_model(base_name, m.get("name", "")) for m in loaded):
             logger.info("%s idle for %ds — evicting from VRAM", model, delay)
             await _evict_model(model, url=ln.url)
         else:
@@ -932,9 +941,9 @@ async def curator_resident(url: str | None = None) -> bool:
     model = settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL
     if not model:
         return False
-    base_name = model.split(":")[0]
+    base_name = model
     loaded = await loaded_models(url)
-    return bool(loaded) and any(base_name in m.get("name", "") for m in loaded)
+    return bool(loaded) and any(_is_model(base_name, m.get("name", "")) for m in loaded)
 
 
 async def make_room_for_summarizer(quiet_s: float = 45.0) -> None:
