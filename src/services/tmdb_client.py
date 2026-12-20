@@ -292,7 +292,7 @@ async def fetch_tmdb_full(tmdb_id: int, media_type: str = "movie") -> dict:
 
     # Year
     date_str = details.get("release_date") or details.get("first_air_date") or ""
-    year = int(date_str[:4]) if date_str else None
+    year = int(date_str[:4]) if date_str[:4].isdigit() else None
 
     # Rating
     vote_avg = details.get("vote_average")

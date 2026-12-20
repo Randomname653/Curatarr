@@ -209,6 +209,24 @@ check("the film's flat fields", {k: film[k] for k in (
     "vote_count": 1200, "runtime_min": 128, "seasons": None, "episodes_total": None,
     "imdb_id": "tt0000777", "original_language": "en", "tagline": "A tagline.",
     "country": "Country A", "source": "tmdb"})
+# A date TMDB leaves unreadable costs the title its year, not its profile.
+ODD = dict(FILM, release_date="TBA", title="Film H")
+ODD2 = dict(FILM, release_date="2x20-01-01", title="Film I")
+
+
+async def odd_get(client, path, params=None):
+    return {"/movie/801": dict(ODD), "/movie/802": dict(ODD2)}.get(path, {})
+
+tc._tmdb_get = odd_get
+try:
+    odd, odd2 = run(tc.fetch_tmdb_full(801, "movie")), run(tc.fetch_tmdb_full(802, "movie"))
+except ValueError:
+    odd = odd2 = None
+finally:
+    tc._tmdb_get = real_get
+check("an unreadable release date leaves the year empty and keeps the profile",
+      bool(odd and odd2) and odd["year"] is None and odd2["year"] is None
+      and odd["title"] == "Film H")
 check("the top eight billed cast", film["cast"] == [f"Person C{i}" for i in range(8)])
 check("the source author by job priority, not crew order",
       (film["source_author"], film["source_kind"]) == ("Person F", "Novel"))
