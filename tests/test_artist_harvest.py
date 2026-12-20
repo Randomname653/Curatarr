@@ -39,7 +39,20 @@ check("the rating prints on MusicBrainz's own scale with its votes",
 check("active years, home, line-up and tags each get a line",
       all(s in block for s in ("Active: 1994-2009", "From: City C", "Members: Person A",
                                "Tags (MusicBrainz): post-rock, instrumental")), block)
+c.set_cache("raw:music:Artist F", {"media_type": "music", "name": "Artist F",
+                                   "mb_rating": 5, "mb_rating_votes": 1})
+c.set_cache("raw:music:Artist D", {"media_type": "music", "name": "Artist D", "rating": 2.5,
+                                   "mbid": "dddddddd-0000-0000-0000-000000000000"})
+from src.services import mb_offline  # noqa: E402
+dump = {"dddddddd-0000-0000-0000-000000000000": {"rating": {"value": 4.5, "votes-count": 12}}}
+real_by_mbid, mb_offline.by_mbid = mb_offline.by_mbid, lambda m: dump.get(m)
 old = vd.format_verified_block(vd.build_verified_data("Artist P", "music", cache=c))
-check("an older entry's 0-5 rating is no longer read as x/10",
-      "MusicBrainz rating: 3.5/5" in old and "/10" not in old, old)
+check("an older entry's rating without a vote count is left out, never read as x/10",
+      "MusicBrainz rating" not in old and "Rating:" not in old and "/10" not in old, old)
+few = vd.format_verified_block(vd.build_verified_data("Artist F", "music", cache=c))
+check("a rating from one vote is left out", "MusicBrainz rating" not in few, few)
+dumped = vd.format_verified_block(vd.build_verified_data("Artist D", "music", cache=c))
+check("an older entry takes rating and votes from the dump",
+      "MusicBrainz rating: 4.5/5 (12 votes)" in dumped, dumped)
+mb_offline.by_mbid = real_by_mbid
 c.close()

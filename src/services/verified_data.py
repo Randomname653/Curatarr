@@ -209,8 +209,8 @@ def build_verified_data(
             "disambiguation":  raw.get("disambiguation"),
             "artist_type":     raw.get("type") if _music else None,
             # MusicBrainz, harvested: its 0-5 rating with votes, years, home, line-up, tags.
-            "mb_rating":       pick(raw.get("mb_rating"), raw.get("rating")) if _music else None,
-            "mb_rating_votes": raw.get("mb_rating_votes") if _music else None,
+            **(dict(zip(("mb_rating", "mb_rating_votes"), _mb_rating(raw))) if _music
+               else {"mb_rating": None, "mb_rating_votes": None}),
             "active_years":    raw.get("active_years") if _music else None,
             "area":            raw.get("area") if _music else None,
             "members":         raw.get("members") if _music else None,
@@ -248,6 +248,26 @@ def _discogs_profile_for(raw: dict) -> Optional[dict]:
     except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
         logger.debug("[verified] Discogs profile lookup failed: %s", e)
         return None
+
+
+# A MusicBrainz rating from fewer voters says nothing about the artist.
+MB_MIN_VOTES = 3
+
+
+def _mb_rating(raw: dict) -> tuple:
+    """(0-5 rating, votes) for an artist. A cached rating without its vote
+    count takes both from the MusicBrainz dump when it is on; with no count
+    at all there is no rating, since one vote would read like acclaim."""
+    value, votes = raw.get("mb_rating"), raw.get("mb_rating_votes")
+    if votes is None:
+        try:
+            from src.services.mb_offline import by_mbid
+            r = (by_mbid(raw.get("mbid")) or {}).get("rating") or {}
+            value, votes = r.get("value"), r.get("votes-count")
+        except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+            logger.debug("[verified] dump rating lookup failed: %s", e)
+            return None, None
+    return (value, votes) if value is not None and votes is not None else (None, None)
 
 
 def _discography_for(raw: dict) -> Optional[list]:
@@ -473,14 +493,11 @@ def format_verified_block(data: Optional[dict], *, header: str = None, judge: bo
     add("Also in (Discogs)", _dg.get("groups"), cap=300)
     add("Other names and projects (Discogs)", _dg.get("aliases"), cap=300)
     add("Tags (MusicBrainz)", (data.get("mb_tags") or [])[:10])
-    if data.get("mb_rating"):
-        try:
-            _mb = f"{float(data['mb_rating']):g}/5"
-            if int(data.get("mb_rating_votes") or 0) > 0:
-                _mb += f" ({int(data['mb_rating_votes'])} votes)"
-            add("MusicBrainz rating", _mb)
-        except (TypeError, ValueError):
-            pass
+    try:
+        if data.get("mb_rating") and int(data.get("mb_rating_votes") or 0) >= MB_MIN_VOTES:
+            add("MusicBrainz rating", f"{float(data['mb_rating']):g}/5 ({int(data['mb_rating_votes'])} votes)")
+    except (TypeError, ValueError):
+        pass
     add("Studio albums (MusicBrainz)", data.get("discography"), cap=500)
     add("Styles (Discogs)", data.get("discogs_styles"))
     add("Genres (Wikidata)", data.get("wd_genres"))
