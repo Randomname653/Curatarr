@@ -24,8 +24,8 @@ about you in it beyond your IP address:
 
 - the update check (GitHub),
 - the two anime id lists (GitHub) and the Discogs masters and artists dumps,
-- with "Lighten API load" on, the MusicBrainz artist and album dumps once a week
-  (data.metabrainz.org); off, it is never fetched and the local copy is deleted,
+- with "Lighten API load" on, the MusicBrainz artist and album dumps and four
+  IMDb files once a week (data.metabrainz.org, datasets.imdbws.com); off, it is never fetched and the local copy is deleted,
 - whether your models have new weights (the Ollama registry, by model name),
 - the service logos in the setup wizard, from each service's own site,
 - on a PC that lends its card, an hourly `git fetch` of its checkout

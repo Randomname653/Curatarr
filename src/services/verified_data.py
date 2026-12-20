@@ -102,6 +102,8 @@ def build_verified_data(
 
         _music = media_type == "music" or raw.get("media_type") == "music"
         _year = pick(enriched.get("year"), raw.get("year"))
+        _imdb_id = pick(raw.get("imdb_id"), enriched.get("imdb_id"))
+        _id = (_imdb_details(_imdb_id) if not _music else None) or {}
         _ao = (_anime_offline(raw, anilist_id, pick(enriched.get("title"), raw.get("title"), title),
                               int(_year) if str(_year or "").isdigit() else None)
                if media_type == "anime" else None) or {}
@@ -150,7 +152,13 @@ def build_verified_data(
             "country":        raw.get("country"),
             "seasons":        raw.get("seasons"),
             "episodes_total": pick(raw.get("episodes_total"), _ao.get("episodes")),
-            "runtime_min":    pick(raw.get("runtime_min"), _ao.get("runtime_min")),
+            "runtime_min":    pick(raw.get("runtime_min"), _ao.get("runtime_min"), _id.get("runtime")),
+            # IMDb's datasets ("Lighten API load"): years on air, the crew behind
+            # the look and sound, the cast with their roles, each season's rating.
+            "imdb_years":     _id.get("years"),
+            "imdb_crew":      _id.get("crew"),
+            "imdb_roles":     _id.get("roles"),
+            "imdb_seasons":   _id.get("seasons"),
             "studios":        pick(raw.get("studios"), _ao.get("studios")),
             # The anime database's median score across its sites, format and airing status.
             "anime_score":    _ao.get("score"),
@@ -298,6 +306,15 @@ def _anime_offline(raw: dict, anilist_id, title, year) -> Optional[dict]:
             "runtime_min": round(hit["duration_s"] / 60) if hit.get("duration_s") else None}
 
 
+def _imdb_details(imdb_id) -> Optional[dict]:
+    try:
+        from src.services.imdb_details import details
+        return details(imdb_id)
+    except Exception as e:  # noqa: BLE001 - a missing line, not a failed profile
+        logger.debug("[verified] IMDb details lookup failed: %s", e)
+        return None
+
+
 def _imdb(imdb_id) -> Optional[dict]:
     """{"rating", "votes"} from the local IMDb dataset, None when unknown."""
     try:
@@ -378,6 +395,14 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
         except (TypeError, ValueError):
             pass
     add("Studio", data.get("studios"))
+    if data.get("media_type") in ("show", "anime"):
+        add("On air", data.get("imdb_years"))
+    _crew = {k: v for k, v in (data.get("imdb_crew") or {}).items() if k not in ("Director", "Writing")}
+    add("Look and sound (IMDb)", "; ".join(f"{k}: {', '.join(v[:2])}" for k, v in _crew.items()), cap=400)
+    add("Roles (IMDb)", (data.get("imdb_roles") or [])[:6], cap=400)
+    _seasons = data.get("imdb_seasons") or []
+    if len(_seasons) > 1:
+        add("IMDb by season", ", ".join(f"S{n} {r:.1f}" for n, r, _v in _seasons[:12]))
     if data.get("anime_format") not in (None, "", "TV", "UNKNOWN"):
         add("Anime format", data["anime_format"])
     if data.get("airing_status") in ("ONGOING", "UPCOMING"):

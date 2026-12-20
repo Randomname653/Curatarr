@@ -29,6 +29,7 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 | [OMDb](https://www.omdbapi.com) | The IMDb id; the API key. | `OMDB_API_KEY` | switch |
 | [IMDb datasets](https://developer.imdb.com/non-commercial-datasets/) | Nothing: the ratings file is downloaded whole. | none | switch |
 | [Wikipedia & Wikidata](https://www.wikipedia.org) | A title with its year as a search, the IMDb id, or an artist's MusicBrainz id. | none | switch |
+| [IMDb datasets (details)](https://developer.imdb.com/non-commercial-datasets/) | Nothing: four IMDb files are downloaded whole, once a week (about 1.5 GB). | none | `LIGHTEN_API_LOAD`, off by default |
 | [TheTVDB & fanart.tv artwork](https://fanart.tv) | Nothing but the image's address, which Sonarr or Radarr gave. | none | switch |
 | [AniList](https://anilist.co) | An anime's title as a search, otherwise its AniList id. | none | switch |
 | [MyAnimeList](https://myanimelist.net) | An anime's title as a search, otherwise its MAL id; your own client id. | `MAL_CLIENT_ID` | switch |
@@ -97,6 +98,17 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 - **Attribution:** Wikipedia text is CC BY-SA 4.0 (credit with a link to the article); Wikidata is CC0.
 - **Terms:** https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content
 - **Support the project:** https://donate.wikimedia.org/
+
+### [IMDb datasets (details)](https://developer.imdb.com/non-commercial-datasets/)
+
+- **For:** Lighten API load: IMDb's own files for the library's titles: the crew behind the look and sound, the cast with their roles, years on air, each season's rating.
+- **Sends:** Nothing: four IMDb files are downloaded whole, once a week (about 1.5 GB).
+- **Key:** none
+- **Off:** `LIGHTEN_API_LOAD=false`
+- **Kept:** Rebuilt weekly with only the library's titles; deleted when switched off.
+- **Hosts:** `datasets.imdbws.com`
+- **Attribution:** Information courtesy of IMDb (https://www.imdb.com). Used with permission, for personal and non-commercial use.
+- **Terms:** https://developer.imdb.com/non-commercial-datasets/
 
 ### [TheTVDB & fanart.tv artwork](https://fanart.tv)
 

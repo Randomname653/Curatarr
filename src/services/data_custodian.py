@@ -387,6 +387,21 @@ async def _run_mb_dump(deep: bool = False, task=None) -> bool:
     return True
 
 
+async def _run_imdb_details(deep: bool = False, task=None) -> bool:
+    """"Lighten API load": the weekly IMDb details (crew, roles, seasons), or
+    their file removed once the switch is off."""
+    from src.services.imdb_details import refresh
+    r = await refresh(task=task)
+    if r.get("skipped"):
+        _report(task, spec("task.cust.mbdump_off" if r["skipped"] == "off" else "task.cust.imdbdump_current"),
+                noop=True)
+        return True
+    if "error" in r:
+        raise TaskFailed(spec("task.cust.imdbdump_failed", error=r.get("error_i18n") or r.get("error")))
+    _report(task, spec("task.cust.imdbdump_built", n=num(r.get("titles", 0))), noop=False)
+    return True
+
+
 async def _run_memory_catchup(deep: bool = False) -> bool:
     from src.services.episodic_memory import extract_catchup
     r = await extract_catchup()
@@ -1112,6 +1127,7 @@ def _registry() -> list[Task]:
         Task("discogs_styles",   "Discogs styles dump",  24.0,  _run_discogs_styles,
              takes_deep=True, takes_task=True),
         Task("mb_dump",          "MusicBrainz dump",     24.0,  _run_mb_dump, takes_task=True),
+        Task("imdb_details",     "IMDb details",         24.0,  _run_imdb_details, takes_task=True),
         Task("wikidata_artists", "Top artists from Wikidata", 24.0, _run_wikidata_artists,
              takes_task=True),
         Task("custodian_taste",  "Taste vectors",        24.0,  _run_taste_if_due,

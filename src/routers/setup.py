@@ -837,6 +837,7 @@ async def reconfigure(req: ReconfigureRequest, _admin=Depends(require_admin)):
         from src.database.runner import run_write
         from src.services.app_state import set_state
         await run_write(set_state, "job_last_run:mb_dump", "")
+        await run_write(set_state, "job_last_run:imdb_details", "")
     if any(k.startswith("opensubtitles_") for k in changes):
         # A day's pause from refused credentials ends with new ones.
         from src.services.subtitle_signals import reset_opensubtitles

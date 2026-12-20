@@ -4902,8 +4902,8 @@
  "task.wrapup.writing_for": "Schreibe den Wrap-Up für {name} ({period})…",
  "recl.n_partial": "{n} in Sonarr verschoben, in Curatarr noch nicht umsortiert",
  "set.int.lighten_title": "APIs entlasten",
- "set.int.lighten_tip": "Lädt einmal pro Woche etwa 3,1 GB und behält die Interpreten der Bibliothek und ihre Alben auf diesem Rechner. Die Musik-Anreicherung liest sie dann hier, statt MusicBrainz mit einer Anfrage pro Sekunde zu fragen.",
- "set.int.lighten_hint": "Schnellere Musik-Anreicherung: Ein Interpret ist in Millisekunden nachgeschlagen statt in einer Sekunde, mit Tags, Bewertungen, Mitgliedern, Links und der Diskografie mit den Genres jedes Albums. Wieder ausgeschaltet, wird die Datei gelöscht. Die kleineren Dumps (IMDb-Bewertungen, Anime-IDs, Discogs-Stile) laden immer von selbst.",
+ "set.int.lighten_tip": "Lädt einmal pro Woche etwa 4,6 GB (MusicBrainz-Interpreten und -Alben, vier IMDb-Dateien) und behält nur den Teil der Bibliothek auf diesem Rechner. Die Anreicherung liest ihn dann hier, statt MusicBrainz mit einer Anfrage pro Sekunde zu fragen.",
+ "set.int.lighten_hint": "Schnellere Musik-Anreicherung: Ein Interpret ist in Millisekunden nachgeschlagen statt in einer Sekunde, mit Tags, Bewertungen, Mitgliedern, Links und der Diskografie mit den Genres jedes Albums. Filme und Serien bekommen die Crew hinter Bild und Ton, die Besetzung mit Rollen und die IMDb-Bewertung jeder Staffel. Wieder ausgeschaltet, werden die Dateien gelöscht. Die kleineren Dumps (IMDb-Bewertungen, Anime-IDs, Discogs) laden immer von selbst.",
  "ext.musicbrainz-dump.purpose": "APIs entlasten: Interpreten und ihre Alben werden auf diesem Rechner nachgeschlagen (Genres, Tags, Bewertungen, Mitglieder, Diskografie, Links) statt mit einer MusicBrainz-Anfrage pro Sekunde.",
  "ext.musicbrainz-dump.sends": "Nichts: Die Interpreten- und Album-Dumps werden einmal pro Woche komplett heruntergeladen (etwa 3,1 GB).",
  "job.mb_dump": "MusicBrainz-Dump",
@@ -4918,5 +4918,14 @@
  "err.mbdump.no_artists_file": "der Dump enthält keine Interpreten-Datei",
  "err.mbdump.stopped": "Der Dump-Download brach ab: {why}",
  "task.discogs.artists": "Lade den Discogs-Interpreten-Dump: {mb} MB/{total} MB · {n} Interpreten der Bibliothek",
- "task.mbdump.streaming_albums": "Lade den MusicBrainz-Album-Dump: {mb} MB/{total} MB · {n} Alben der Interpreten der Bibliothek"
+ "task.mbdump.streaming_albums": "Lade den MusicBrainz-Album-Dump: {mb} MB/{total} MB · {n} Alben der Interpreten der Bibliothek",
+ "ext.imdb-details.purpose": "APIs entlasten: IMDbs eigene Dateien für die Titel der Bibliothek: die Crew hinter Bild und Ton, die Besetzung mit ihren Rollen, die Laufzeit einer Serie, die Bewertung jeder Staffel.",
+ "ext.imdb-details.sends": "Nichts: Vier IMDb-Dateien werden einmal pro Woche komplett heruntergeladen (etwa 1,5 GB).",
+ "job.imdb_details": "IMDb-Details",
+ "task.cust.imdbdump_current": "Die IMDb-Details sind aktuell; nichts herunterzuladen",
+ "task.cust.imdbdump_failed": "IMDb-Details: {error}",
+ "task.cust.imdbdump_built": "IMDb-Details für {n} Titel gebaut",
+ "task.imdbdump.streaming": "Lade IMDbs {file}: {mb} MB/{total} MB",
+ "err.imdbdump.http": "HTTP {code} vom IMDb-Datensatz-Server",
+ "err.imdbdump.no_titles": "noch keine IMDb-IDs in der Bibliothek"
 }

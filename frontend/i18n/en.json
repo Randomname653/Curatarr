@@ -4902,8 +4902,8 @@
  "task.wrapup.writing_for": "Writing the wrap-up for {name} ({period})…",
  "recl.n_partial": "{n} moved in Sonarr but not yet re-filed in Curatarr",
  "set.int.lighten_title": "Lighten API load",
- "set.int.lighten_tip": "Downloads about 3.1 GB once a week and keeps the library's artists and their albums on this machine. Music enrichment reads them here instead of asking MusicBrainz at one request a second.",
- "set.int.lighten_hint": "Faster music enrichment: an artist is looked up in milliseconds instead of a second, with tags, ratings, members, links and the discography with each album's genres. Switched off again, the file is deleted. The smaller dumps (IMDb ratings, anime ids, Discogs styles) always load on their own.",
+ "set.int.lighten_tip": "Downloads about 4.6 GB once a week (MusicBrainz artists and albums, four IMDb files) and keeps only the library's part on this machine. Enrichment reads it here instead of asking MusicBrainz at one request a second.",
+ "set.int.lighten_hint": "Faster music enrichment: an artist is looked up in milliseconds instead of a second, with tags, ratings, members, links and the discography with each album's genres. Films and series get the crew behind their look and sound, the cast with roles and each season's IMDb rating. Switched off again, the files are deleted. The smaller dumps (IMDb ratings, anime ids, Discogs) always load on their own.",
  "ext.musicbrainz-dump.purpose": "Lighten API load: artists and their albums looked up on this machine (genres, tags, ratings, members, discography, links) instead of one MusicBrainz request a second.",
  "ext.musicbrainz-dump.sends": "Nothing: the artist and album dumps are downloaded whole, once a week (about 3.1 GB).",
  "job.mb_dump": "MusicBrainz dump",
@@ -4918,5 +4918,14 @@
  "err.mbdump.no_artists_file": "the dump holds no artist file",
  "err.mbdump.stopped": "The dump stream stopped: {why}",
  "task.discogs.artists": "Streaming the Discogs artists dump: {mb} MB/{total} MB · {n} library artists",
- "task.mbdump.streaming_albums": "Streaming the MusicBrainz album dump: {mb} MB/{total} MB · {n} albums of library artists"
+ "task.mbdump.streaming_albums": "Streaming the MusicBrainz album dump: {mb} MB/{total} MB · {n} albums of library artists",
+ "ext.imdb-details.purpose": "Lighten API load: IMDb's own files for the library's titles: the crew behind the look and sound, the cast with their roles, years on air, each season's rating.",
+ "ext.imdb-details.sends": "Nothing: four IMDb files are downloaded whole, once a week (about 1.5 GB).",
+ "job.imdb_details": "IMDb details",
+ "task.cust.imdbdump_current": "The IMDb details are current; nothing to download",
+ "task.cust.imdbdump_failed": "IMDb details: {error}",
+ "task.cust.imdbdump_built": "IMDb details built for {n} titles",
+ "task.imdbdump.streaming": "Streaming IMDb's {file}: {mb} MB/{total} MB",
+ "err.imdbdump.http": "HTTP {code} from IMDb's dataset server",
+ "err.imdbdump.no_titles": "no IMDb ids in the library yet"
 }
