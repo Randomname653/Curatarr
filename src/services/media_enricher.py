@@ -1020,13 +1020,22 @@ def _merge_source_into_raw(raw: dict, source: str, data: Optional[dict],
         }
         norm = {k: v for k, v in norm.items() if v not in (None, "", [])}
     elif source == "mb" and media_type == "music":
+        from src.services.music_metadata import link_id
         norm = {
             "mbid":    data.get("mbid"),
             "type":    data.get("type", ""),
             "country": data.get("country", ""),
             "genres":  data.get("genres", []),
             "tags":    data.get("tags", []),
-            "rating":  data.get("rating"),
+            # MusicBrainz rates 0-5; verified_data prints it on that scale.
+            "mb_rating": data.get("rating"),
+            "mb_rating_votes": data.get("rating_votes"),
+            "active_years": data.get("active_years"),
+            "area":    data.get("area"),
+            "members": data.get("members"),
+            # Ids out of MusicBrainz's links: Wikidata skips its search, Discogs joins the dump.
+            "wd_qid":  link_id(data.get("links"), "wikidata"),
+            "discogs_artist_id": link_id(data.get("links"), "discogs"),
             # THE anti-wrong-entity field ("UK rock band" vs the folk
             # same-named act) — it has to reach the profile.
             "disambiguation": data.get("disambiguation", ""),

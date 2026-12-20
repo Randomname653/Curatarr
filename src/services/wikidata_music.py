@@ -58,7 +58,7 @@ def _store(mbid: str, facts: dict) -> None:
         c.set_cache(_cache_key(mbid), facts, days=CACHE_DAYS if facts else MISS_DAYS)
 
 
-async def artist_facts(mbid: str, *, timeout: float = 20.0) -> Optional[dict]:
+async def artist_facts(mbid: str, *, qid: str = "", timeout: float = 20.0) -> Optional[dict]:
     """{"genres", "intro", "wikipedia", "qid"} for one MusicBrainz artist id.
     ``{}`` when Wikidata knows no entity with that id (definitive), None
     when an answer did not come (transient: nothing is stored)."""
@@ -77,7 +77,7 @@ async def artist_facts(mbid: str, *, timeout: float = 20.0) -> Optional[dict]:
     try:
         async with httpx.AsyncClient(verify=tls_context(), timeout=timeout,
                                      headers={"User-Agent": USER_AGENT}) as client:
-            facts = await _fetch(client, mbid)
+            facts = await _fetch(client, mbid, qid)
     except Exception as e:  # noqa: BLE001 - an outage, not an answer
         log_topup_failure(logger, "[wikidata-music]", mbid, e)
         return None
@@ -87,16 +87,18 @@ async def artist_facts(mbid: str, *, timeout: float = 20.0) -> Optional[dict]:
     return facts
 
 
-async def _fetch(client, mbid: str) -> Optional[dict]:
-    body = _api_json(await client.get(WD_API, params={
-        "action": "query", "list": "search", "srsearch": f"haswbstatement:P434={mbid}",
-        "srnamespace": 0, "srlimit": 1, "format": "json", "maxlag": 5}))
-    if body is None:
-        return None
-    hits = body.get("query", {}).get("search", [])
-    qid = (hits[0].get("title") or "") if hits else ""
-    if not qid.startswith("Q"):
-        return {}
+async def _fetch(client, mbid: str, qid: str = "") -> Optional[dict]:
+    # MusicBrainz's own Wikidata link saves the search; P434 below still checks it.
+    if not re.fullmatch(r"Q\d+", qid or ""):
+        body = _api_json(await client.get(WD_API, params={
+            "action": "query", "list": "search", "srsearch": f"haswbstatement:P434={mbid}",
+            "srnamespace": 0, "srlimit": 1, "format": "json", "maxlag": 5}))
+        if body is None:
+            return None
+        hits = body.get("query", {}).get("search", [])
+        qid = (hits[0].get("title") or "") if hits else ""
+        if not qid.startswith("Q"):
+            return {}
     body = _api_json(await client.get(WD_API, params={
         "action": "wbgetentities", "ids": qid, "props": "claims|sitelinks",
         "sitefilter": "enwiki", "format": "json", "maxlag": 5}))
@@ -213,7 +215,8 @@ async def topup_artist(title: str, plex_rating_key: Optional[str], cache=None) -
     mbid = next((r.get("mbid") for _k, r in targets if r.get("mbid")), None)
     if not mbid:
         return None                       # the upgrade pass may still bring one
-    facts = await artist_facts(mbid)
+    qid = next((r.get("wd_qid") for _k, r in targets if r.get("wd_qid")), "")
+    facts = await artist_facts(mbid, qid=qid)
     if facts is None:
         return None
 

@@ -7,7 +7,7 @@ once a week, never stored whole: every artist whose name, sort name or
 alias is one of the library's artists (or whose id Lidarr holds) is kept in
 a small SQLite with what the live lookup reads (type, country, genres and
 tags with their counts, rating, aliases, members) and what it does not
-(life span, area, gender, links to Wikidata/Discogs/...). music_metadata
+(life span, area, links to Wikidata/Discogs/...). music_metadata
 asks it before the API; an artist it does not hold is asked live as before.
 
 A broken or paused stream never replaces a complete file: the new one is
@@ -39,7 +39,7 @@ DUMP_BASE = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps"
 DB_PATH = _REPO_ROOT / "data" / "cache" / "musicbrainz_artists.db"
 MAX_AGE_DAYS = 7
 _MEMBER = "member of band"
-_KEEP = ("id", "name", "sort-name", "type", "country", "disambiguation", "gender",
+_KEEP = ("id", "name", "sort-name", "type", "country", "disambiguation",
          "life-span", "genres", "tags", "rating")
 
 

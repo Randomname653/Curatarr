@@ -100,6 +100,8 @@ def build_verified_data(
                     return v
             return None
 
+        _music = media_type == "music" or raw.get("media_type") == "music"
+
         def _longer_text(*vals):
             best = ""
             for v in vals:
@@ -127,7 +129,9 @@ def build_verified_data(
             "source_author":  raw.get("source_author"),
             "source_kind":    raw.get("source_kind"),
             "cast":           pick(enriched.get("cast_top3"), raw.get("cast")),
-            "rating":         pick(rating_number(raw.get("rating")), rating_number(enriched.get("rating"))),
+            # Music has no 0-10 score: its rating is MusicBrainz's 0-5 (mb_rating below).
+            "rating":         None if _music else pick(rating_number(raw.get("rating")),
+                                                       rating_number(enriched.get("rating"))),
             # Vote MASS next to the score (TMDB vote_count / OMDb imdbVotes):
             # 7.4/10 means something different at 50 votes and at 500k. scored_by is
             # MAL's equivalent (rides the Jikan passthrough); AniList
@@ -185,7 +189,14 @@ def build_verified_data(
             "listeners":       raw.get("listeners"),
             "playcount":       raw.get("playcount"),
             "disambiguation":  raw.get("disambiguation"),
-            "artist_type":     raw.get("type") if raw.get("media_type") == "music" else None,
+            "artist_type":     raw.get("type") if _music else None,
+            # MusicBrainz, harvested: its 0-5 rating with votes, years, home, line-up, tags.
+            "mb_rating":       pick(raw.get("mb_rating"), raw.get("rating")) if _music else None,
+            "mb_rating_votes": raw.get("mb_rating_votes") if _music else None,
+            "active_years":    raw.get("active_years") if _music else None,
+            "area":            raw.get("area") if _music else None,
+            "members":         raw.get("members") if _music else None,
+            "mb_tags":         raw.get("tags") if _music else None,
             "similar_artists": raw.get("similar_artists"),
             # ListenBrainz global popularity digest (music only, own field —
             # never merged into the Last.fm listeners count); lb_checked
@@ -368,6 +379,20 @@ def format_verified_block(data: Optional[dict], *, header: str = None) -> str:
     # MB's disambiguation is the anti-wrong-entity anchor ("UK rock band"
     # vs a same-named folk act) — grounds which entity is being judged.
     add("Disambiguation", data.get("disambiguation"))
+    add("Active", data.get("active_years"))
+    add("From", data.get("area"))
+    if data.get("members"):
+        from src.services.music_metadata import format_members
+        add("Members", format_members(data["members"], limit=8), cap=400)
+    add("Tags (MusicBrainz)", (data.get("mb_tags") or [])[:10])
+    if data.get("mb_rating"):
+        try:
+            _mb = f"{float(data['mb_rating']):g}/5"
+            if int(data.get("mb_rating_votes") or 0) > 0:
+                _mb += f" ({int(data['mb_rating_votes'])} votes)"
+            add("MusicBrainz rating", _mb)
+        except (TypeError, ValueError):
+            pass
     add("Styles (Discogs)", data.get("discogs_styles"))
     add("Genres (Wikidata)", data.get("wd_genres"))
     if data.get("listeners"):
