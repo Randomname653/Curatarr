@@ -24,6 +24,8 @@ Condensed release history, newest first.
   and line-up, albums and discographies, Discogs profiles, the anime database's score and status,
   and IMDb crew, cast and ratings per season. Fixed: MusicBrainz ratings shown at half their value
   (#192).
+- **Fixed:** a title whose TMDB release date is unreadable keeps its profile, only the year stays
+  empty (#193).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
