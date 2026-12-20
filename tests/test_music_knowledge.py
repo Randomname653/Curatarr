@@ -121,3 +121,9 @@ check("the thin block keeps members and years on its own",
 lean = _build_hidden_context("Band B", thin, domain="music", full_follows=True)
 check("with the full block after it, they are not said twice",
       "Active years" not in lean and "Band members" not in lean and "\n\n-" not in lean, lean)
+
+# ── sales and fan-vote prizes are counted, never named
+check("an MTV or Billboard award counts as a minor prize",
+      wmf.awards_line({"awards": [{"name": "MTV Video Music Award for Video V", "year": "2005"},
+                                  {"name": "Billboard Music Award for Artist A", "year": "2006"}]}, [])
+      == "2 recorded awards (none major)")

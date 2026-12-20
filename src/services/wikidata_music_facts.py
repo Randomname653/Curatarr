@@ -29,18 +29,16 @@ CACHE_DAYS = 30
 QID = re.compile(r"Q\d{1,12}")
 MAX_LIST = 6
 
-# Prizes that speak to a musician's or a record's stature. Wikidata also
-# lists local and genre prizes by the hundred; they count, unnamed.
+# Prizes juries or peers award, the ones that speak to a musician's or a
+# record's stature. Sales, chart and fan-vote awards (MTV, Billboard, American
+# Music Awards, Echo) and local prizes count, unnamed.
 MAJOR = (
-    "grammy", "mercury prize", "brit award", "juno award", "polaris music prize",
+    "grammy", "latin grammy", "mercury prize", "brit award", "juno award", "polaris music prize",
     "rock and roll hall of fame", "songwriters hall of fame", "polar music prize",
-    "ivor novello", "echo award", "echo music prize", "choice music prize",
-    "kennedy center honor", "pulitzer prize for music", "academy award for best original song",
-    "golden globe award for best original song", "american music award",
-    "billboard music award", "mtv video music award", "mtv europe music award",
-    "nordic music prize", "australian music prize", "aria music award",
-    "japan record award", "gaon", "latin grammy", "country music association award",
-    "academy of country music award", "blues music award", "ivors",
+    "ivor novello", "choice music prize", "nordic music prize", "australian music prize",
+    "aria music award", "japan record award", "kennedy center honor", "pulitzer prize for music",
+    "academy award for best original song", "golden globe award for best original song",
+    "country music association award", "academy of country music award", "blues music award",
 )
 
 _QUERY = """SELECT ?item ?kind ?valLabel ?year WHERE {
