@@ -48,7 +48,7 @@ JOB_AREA = {
     "custodian_omdb": "enrichment", "custodian_signif": "enrichment", "signif_sections": "enrichment",
     "custodian_recept": "enrichment", "custodian_wikidata": "enrichment",
     "source_upgrade": "enrichment", "raw_refresh": "enrichment", "tmdb_freshness": "enrichment",
-    "discogs_styles": "enrichment", "wikidata_artists": "enrichment", "credits_index": "enrichment",
+    "discogs_styles": "enrichment", "wikidata_artists": "enrichment", "wikidata_music": "enrichment", "credits_index": "enrichment",
     "anime_crossref": "enrichment", "custodian_audit": "enrichment",
     "music_tags": "enrichment", "lyrics_profile": "enrichment",
     "facet_backfill": "enrichment", "facet_phrases": "enrichment",

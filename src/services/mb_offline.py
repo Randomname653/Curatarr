@@ -40,6 +40,11 @@ DUMP_BASE = "https://data.metabrainz.org/pub/musicbrainz/data/json-dumps"
 DB_PATH = _REPO_ROOT / "data" / "cache" / "musicbrainz_artists.db"
 MAX_AGE_DAYS = 7
 _MEMBER = "member of band"
+# Other artist-to-artist links worth a line: who it worked with, founded,
+# split into, or performs as.
+_RELATED = {"collaboration", "founder", "subgroup", "is person"}
+# A list an album is on counts; one it was only nominated for does not.
+_NOMINEES = re.compile(r"nominee|nominat|shortlist|longlist", re.I)
 _KEEP = ("id", "name", "sort-name", "type", "country", "disambiguation",
          "life-span", "genres", "tags", "rating")
 
@@ -131,7 +136,10 @@ def slim(doc: dict) -> dict:
         out["area"] = doc["area"]["name"]
     rels, urls = [], {}
     for r in doc.get("relations") or []:
-        if r.get("type") == _MEMBER and r.get("target-type") == "artist":
+        if r.get("type") in _RELATED and r.get("target-type") == "artist":
+            rels.append({"type": r["type"], "direction": r.get("direction"),
+                         "artist": {"name": (r.get("artist") or {}).get("name")}})
+        elif r.get("type") == _MEMBER and r.get("target-type") == "artist":
             rels.append({k: r.get(k) for k in ("type", "direction", "attributes", "begin", "end",
                                                "ended", "target-type", "artist")})
         elif r.get("target-type") == "url" and (r.get("url") or {}).get("resource"):
@@ -264,17 +272,23 @@ def _placeholder(doc: dict) -> bool:
 
 def slim_album(doc: dict) -> dict:
     """What the curator reads of a release group: title, year, type, genres,
-    tags, rating, its Discogs master and Wikidata ids."""
+    tags, rating, its Discogs master and Wikidata ids, the lists it is on."""
     out = {k: doc.get(k) for k in ("id", "title", "primary-type", "secondary-types",
                                    "first-release-date", "genres", "tags", "rating")}
     out["genres"] = [{"name": g["name"], "count": g.get("count", 0)} for g in doc.get("genres") or []]
     out["tags"] = [{"name": t["name"], "count": t.get("count", 0)}
                    for t in doc.get("tags") or [] if t.get("count", 0) > 0]
+    lists = []
     for rel in doc.get("relations") or []:
+        series = (rel.get("series") or {}).get("name") or ""
+        if rel.get("type") == "part of" and series and not _NOMINEES.search(series):
+            lists.append(series)
         url = (rel.get("url") or {}).get("resource") or ""
         m = re.search(r"discogs\.com/master/(\d+)", url) or re.search(r"wikidata\.org/wiki/(Q\d+)", url)
         if m:
             out["discogs_master" if "discogs" in url else "wikidata"] = m.group(1)
+    if lists:
+        out["lists"] = lists
     return out
 
 
@@ -412,6 +426,19 @@ def discography(mbid: str, limit: int = 10) -> list:
         what = "; ".join(filter(None, [year, " / ".join(g["name"] for g in top)]))
         out.append((year or "9999", f"{a.get('title')} ({what})" if what else a.get("title")))
     return [s for _y, s in sorted(out)][:limit]
+
+
+def studio_albums(mbid: str) -> list:
+    """An artist's studio albums from the dump, oldest first."""
+    out = [a for a in albums_of(mbid) if a.get("primary-type") == "Album" and not a.get("secondary-types")]
+    return sorted(out, key=lambda a: a.get("first-release-date") or "9999")
+
+
+def album_lists(mbid: str, limit: int = 8) -> list:
+    """The critics' lists and certifications an artist's albums are on, as
+    "List (Album)", most listed album first."""
+    albums = sorted((a for a in albums_of(mbid) if a.get("lists")), key=lambda a: -len(a["lists"]))
+    return [f"{name} ({a.get('title')})" for a in albums for name in a["lists"]][:limit]
 
 
 def status() -> dict:

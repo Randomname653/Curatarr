@@ -1033,6 +1033,7 @@ def _merge_source_into_raw(raw: dict, source: str, data: Optional[dict],
             "active_years": data.get("active_years"),
             "area":    data.get("area"),
             "members": data.get("members"),
+            "related": data.get("related"),
             # Ids out of MusicBrainz's links: Wikidata skips its search, Discogs joins the dump.
             "wd_qid":  link_id(data.get("links"), "wikidata"),
             "discogs_artist_id": link_id(data.get("links"), "discogs"),

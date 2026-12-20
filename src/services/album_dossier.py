@@ -110,10 +110,18 @@ def mb_album_line(rg: dict) -> str:
         if names:
             bits.append(f"{key} " + ", ".join(names))
     r = rg.get("rating") or {}
-    if r.get("value"):
-        bits.append(f"rating {float(r['value']):g}/5 ({int(r.get('votes-count') or 0)} votes)")
+    from src.services.verified_data import MB_MIN_VOTES
+    if r.get("value") and int(r.get("votes-count") or 0) >= MB_MIN_VOTES:
+        bits.append(f"rating {float(r['value']):g}/5 ({int(r['votes-count'])} votes)")
     if rg.get("first-release-date"):
         bits.append(f"first released {rg['first-release-date']}")
+    if rg.get("lists"):
+        bits.append("on the lists " + ", ".join(rg["lists"][:6]))
+    if rg.get("wikidata"):
+        from src.services.wikidata_music_facts import awards_line, facts_for
+        won = awards_line(None, [(rg.get("title"), facts_for(rg["wikidata"]))])
+        if won:
+            bits.append(won)
     return "MusicBrainz: " + "; ".join(bits) if bits else ""
 
 
@@ -272,7 +280,7 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
         try:
             from src.services.mb_offline import albums_of
             hit = await asyncio.to_thread(albums_of, mbid, alb.get("title") or album_title)
-            line = mb_album_line(hit[0]) if hit else ""
+            line = await asyncio.to_thread(mb_album_line, hit[0]) if hit else ""
             if line:
                 lines.append(line)
         except Exception as e:  # noqa: BLE001 - a missing line, not a failed dossier

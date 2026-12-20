@@ -34,19 +34,18 @@ whether collections belong on the home screen.
 
 > *TL;DR: playlists and collections tried out in daily use.*
 
-## Researching
-
 **Deeper music knowledge, and a chat that uses what it knows**
 
-The curator should know as much about music as it knows about films and
-shows. Album ids now come with the MusicBrainz dump, so links between
-records (cover of, part of) no longer queue behind the 1.1 s API limit;
-music awards (Grammys) from Wikidata belong here too. The chat already gets
-the new facts (crew, seasons, albums, line-ups) but hardly uses them. I'm
-working out what it should do with them, and benching any prompt change
-before it ships.
+The curator now learns which prizes an artist or album won (Wikidata, wins
+only, nominations are too many to mean much), which critics' lists and
+certifications an album is on, and who an artist founded, split into or
+worked with (both from the MusicBrainz dump). A won major prize counts as
+strong acclaim in Reconsider. The chat gets one new rule: name the verified
+lines when a question touches them. Being benched before it ships.
 
-> *TL;DR: more music facts, and a chat that actually talks about them.*
+> *TL;DR: music awards, critics' lists and related artists, and a chat that talks about them.*
+
+## Researching
 
 **Comparing against your closest titles, not one average**
 

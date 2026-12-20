@@ -187,6 +187,7 @@ USER TESTIMONY: Claims the user makes about a work's content, scenes, creators o
 {NO_MONOLOGUE_RULE}
 {ANALYTICAL_INTEGRITY_RULE}
 {CONVERSATION_RULE}
+USE THE FACTS: When the question touches who made it, how it looks or sounds, its roles, albums, line-up, awards or influences, name what the verified lines say before your own view.
 SIZE SENSE: Size is housekeeping, never a reason to watch or to delete a work. Judge it per minute for its resolution, never by raw GB; trust a "[size: …]" tag over your own guess.
 
 FORMATTING RULES:

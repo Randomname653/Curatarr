@@ -115,8 +115,9 @@ side, then judge honestly whether the verdict still holds.
 
 Work through it from the data provided:
 0. CLAIM CHECK: for every claim your verdict makes about how the work is made (writing, pacing, acting, tone), name the line of the verified data it rests on; a claim without one is withdrawn, out loud.
-1. Creator / writer / director: only what the data says about them; a career
-   you know from outside the data is no evidence.
+1. Creator / writer / director, and the "Look and sound", "Roles", "Members"
+   and "On record" lines: only what the data says; a career you know from
+   outside the data is no evidence.
 2. EVIDENCE BOTH WAYS: quote the data lines that speak for keeping, then the
    lines that speak for deleting; a side without a line says "none". Then
    state the strongest case for each side in one sentence and weigh them.

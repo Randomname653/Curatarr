@@ -444,7 +444,8 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
     area = data.get("area")
     extra = {"active_years": active_years(data.get("life-span")),
              "area": area.get("name") if isinstance(area, dict) else area,
-             "links": data.get("urls") or _url_rels(data.get("relations"))}
+             "links": data.get("urls") or _url_rels(data.get("relations")),
+             "related": related_artists(data.get("relations") or [])}
     result.update({k: v for k, v in extra.items() if v})
     if not mbid_given:
         result["qv"] = _MB_QUERY_VERSION
@@ -459,6 +460,27 @@ async def fetch_musicbrainz_artist(artist_name: str, mbid: Optional[str] = None,
 # with roles and years) in the artist lookup we already make.
 
 _MEMBER_SKIP_ATTRS = {"original", "additional", "guest", "minor"}
+
+
+# MusicBrainz's link phrases, by (type, direction) from the artist's side.
+_RELATED_PHRASE = {
+    ("collaboration", "forward"): "collaborated on {}", ("collaboration", "backward"): "collaborators: {}",
+    ("founder", "forward"): "founded {}", ("founder", "backward"): "founded by {}",
+    ("subgroup", "forward"): "subgroup {}", ("subgroup", "backward"): "subgroup of {}",
+    ("is person", "forward"): "performs as {}", ("is person", "backward"): "the person behind it: {}",
+}
+
+
+def related_artists(relations: list, limit: int = 8) -> list:
+    """Other artists it worked with, founded, split into or performs as, one
+    phrase each ("founded Band B"); members are their own line."""
+    out = []
+    for r in relations or []:
+        phrase = _RELATED_PHRASE.get((r.get("type"), r.get("direction")))
+        name = (r.get("artist") or {}).get("name")
+        if phrase and name and phrase.format(name) not in out:
+            out.append(phrase.format(name))
+    return out[:limit]
 
 
 def members_from_relations(relations: list) -> list:
@@ -917,6 +939,7 @@ async def enrich_artist(artist_name: str, skip_mb: bool = False, mbid: Optional[
         "active_years": (mb or {}).get("active_years") or "",
         "area": (mb or {}).get("area") or "",
         "links": (mb or {}).get("links") or {},
+        "related": (mb or {}).get("related") or [],
         # SoulSync extras — mood for prompts, deezer_id lets the poster
         # path skip the MB→Deezer bridge. NOT part of embedding_text: the
         # text template stays byte-stable so the index doesn't drift.

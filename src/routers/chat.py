@@ -1416,13 +1416,13 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                     cached_data = cached[1] if len(cached) > 1 else None
                     if cached_data:
                         _dom = cached[2] if len(cached) > 2 else "movie"
-                        hidden_metadata_context = _build_hidden_context(
-                            active_title, cached_data, domain=_dom
-                        )
                         # reuse path carried only the thin live fetch — attach
                         # the full dossier from the warm cache too
-                        hidden_metadata_context += await asyncio.to_thread(
+                        _full = await asyncio.to_thread(
                             _verified_block_for, active_title, _dom, cached_data)
+                        hidden_metadata_context = _build_hidden_context(
+                            active_title, cached_data, domain=_dom, full_follows=bool(_full)
+                        ) + _full
                     logger.debug("[chat] Reusing cached title for thread %s: %s",
                                  thread_id, active_title)
                     pre_stream_status.append(_say("chat.status.reusing", title=active_title))
@@ -1538,11 +1538,11 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             cached_data = cached[1] if len(cached) > 1 else None
             cached_domain = cached[2] if len(cached) > 2 else "movie"
             if cached_data:
-                hidden_metadata_context = _build_hidden_context(
-                    active_title, cached_data, domain=cached_domain
-                )
-                hidden_metadata_context += await asyncio.to_thread(
+                _full = await asyncio.to_thread(
                     _verified_block_for, active_title, cached_domain, cached_data)
+                hidden_metadata_context = _build_hidden_context(
+                    active_title, cached_data, domain=cached_domain, full_follows=bool(_full)
+                ) + _full
             else:
                 hidden_metadata_context = _build_no_metadata_anchor(active_title)
             logger.debug("[chat] Reusing cached context for thread %s: %s",
