@@ -7,8 +7,9 @@ the titles in the four corners, the Curatarr mark in an amber ring where they
 meet, a dark gradient at the bottom with "CURATARR" and the shelf's name in
 Barlow Condensed (OFL, assets/fonts), and a 16 px white frame. 1000x1500 JPEG.
 
-The pictures are the titles' clean TMDB posters (rec_art, through the image
-proxy's cache), not the server's own thumbs, which may carry overlays. A poster
+The pictures are the titles' posters without words where TMDB or fanart.tv
+has one, else their usual TMDB posters (rec_art, through the image proxy's
+cache); never the server's own thumbs, which may carry overlays. A poster
 is uploaded only when its name or its first four titles changed (signature).
 """
 from __future__ import annotations
@@ -168,12 +169,13 @@ def render(name: str, images: Sequence[bytes]) -> bytes:
 # ── pictures ─────────────────────────────────────────────────────────────────
 
 async def _picture(title: str, category: str) -> Optional[tuple]:
-    """(url, bytes) of one title's TMDB poster, through the image proxy's
-    cache; None when there is none."""
+    """(url, bytes) of one title's poster through the image proxy's cache: a
+    wordless one when TMDB or fanart.tv has it, else the usual TMDB poster;
+    None when there is none."""
     from src.routers.image_proxy import proxy_image
-    from src.services.rec_art import fetch_rec_art
+    from src.services.rec_art import fetch_rec_art, textless_poster
     try:
-        url, _ = await fetch_rec_art(title, category)
+        url = await textless_poster(title, category) or (await fetch_rec_art(title, category))[0]
         if not url:
             return None
         resp = await proxy_image(src=url)

@@ -93,4 +93,45 @@ d = map_designs([{"title": "Cold Comforts", "items": list(pool)}], pool, {}, "10
 check("a shelf carries its titles and category for the poster",
       d[0]["titles"] == list(pool) and d[0]["category"] == "movie")
 
+
+# ── posters without words ───────────────────────────────────────────────────
+from src.config import settings  # noqa: E402
+from src.services import fanart_tv, media_enricher, rec_art  # noqa: E402
+
+FA = "https://assets.fanart.tv/fanart/movies/{}/movieposter/p{}.jpg"
+picked = fanart_tv.pick_title({"movieposter": [
+    {"url": FA.format(5, 1), "lang": "en", "likes": "9"},
+    {"url": FA.format(5, 2), "lang": "00", "likes": "1"}]}, "movies")
+check("fanart.tv: only a poster marked without words ('00')", picked.get("poster") == FA.format(5, 2))
+
+IMAGES = {}
+
+
+async def tmdb_get(client, path, params=None):
+    if path.startswith("/search/"):
+        return {"results": [{"id": 5}]} if params["query"] != "Film None" else {"results": []}
+    if path.endswith("/images"):
+        return IMAGES
+    if path.endswith("/external_ids"):
+        return {"tvdb_id": 77}
+    return None
+
+
+async def fanart_title(kind, id_, client=None):
+    return {"poster": FA.format(id_, 3)} if kind == "movies" else {}
+
+media_enricher._tmdb_get, fanart_tv.title = tmdb_get, fanart_title
+settings.TMDB_API_KEY = "test-key"
+IMAGES.update(posters=[{"file_path": "/text.jpg", "iso_639_1": "en", "vote_average": 9},
+                       {"file_path": "/low.jpg", "iso_639_1": None, "vote_average": 4},
+                       {"file_path": "/best.jpg", "iso_639_1": None, "vote_average": 6}])
+check("TMDB's best-voted poster without a language", asyncio.run(rec_art.textless_poster("Film A", "movie"))
+      == "https://image.tmdb.org/t/p/w500/best.jpg")
+IMAGES.update(posters=[{"file_path": "/text.jpg", "iso_639_1": "en"}])
+check("none on TMDB: fanart.tv's", asyncio.run(rec_art.textless_poster("Film B", "movie")) == FA.format(5, 3))
+check("none anywhere: None, the usual poster is used",
+      asyncio.run(rec_art.textless_poster("Show C", "show")) is None
+      and asyncio.run(rec_art.textless_poster("Film None", "movie")) is None)
+check("music has none", asyncio.run(rec_art.textless_poster("Artist A", "music")) is None)
+
 check.done()
