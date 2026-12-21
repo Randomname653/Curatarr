@@ -355,6 +355,20 @@ async def _run_wikidata_artists(deep: bool = False, task=None) -> bool:
     return True
 
 
+async def _run_wikidata_music(deep: bool = False, task=None) -> bool:
+    """Wikidata's awards, notable works, labels and influences for the
+    library's artists and albums (services/wikidata_music_facts). No model."""
+    from src.config import settings
+    if not settings.service_on("wikipedia"):
+        _report(task, spec("task.cust.wiki_off"), noop=True)
+        return True
+    from src.services.wikidata_music_facts import refresh
+    r = await refresh(task=task)
+    _report(task, spec("task.cust.music_awards", stored=num(r["stored"]), left=num(r["left"])),
+            noop=not r["stored"])
+    return r["left"] == 0
+
+
 async def _run_discogs_styles(deep: bool = False, task=None) -> bool:
     """Monthly CC0 masters-dump refresh (~590 MB stream, CPU-only). The
     module itself skips when the local DB is <30 days old, so the 24h task
@@ -1129,6 +1143,8 @@ def _registry() -> list[Task]:
         Task("mb_dump",          "MusicBrainz dump",     24.0,  _run_mb_dump, takes_task=True),
         Task("imdb_details",     "IMDb details",         24.0,  _run_imdb_details, takes_task=True),
         Task("wikidata_artists", "Top artists from Wikidata", 24.0, _run_wikidata_artists,
+             takes_task=True),
+        Task("wikidata_music", "Music awards from Wikidata", 24.0, _run_wikidata_music,
              takes_task=True),
         Task("custodian_taste",  "Taste vectors",        24.0,  _run_taste_if_due,
              needs_llm=True, takes_deep=True, reports_own=True, llm_role="summarizer"),

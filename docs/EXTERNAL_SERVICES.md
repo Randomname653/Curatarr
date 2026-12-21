@@ -28,7 +28,7 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 | [TMDB](https://www.themoviedb.org) | A title and its year when searching, otherwise the TMDB/TVDB/IMDb id; the API key. | `TMDB_API_KEY` | switch |
 | [OMDb](https://www.omdbapi.com) | The IMDb id; the API key. | `OMDB_API_KEY` | switch |
 | [IMDb datasets](https://developer.imdb.com/non-commercial-datasets/) | Nothing: the ratings file is downloaded whole. | none | switch |
-| [Wikipedia & Wikidata](https://www.wikipedia.org) | A title with its year as a search, the IMDb id, or an artist's MusicBrainz id. | none | switch |
+| [Wikipedia & Wikidata](https://www.wikipedia.org) | A title with its year as a search, the IMDb id, an artist's MusicBrainz id, or the Wikidata ids of artists and albums. | none | switch |
 | [IMDb datasets (details)](https://developer.imdb.com/non-commercial-datasets/) | Nothing: four IMDb files are downloaded whole, once a week (about 1.5 GB). | none | `LIGHTEN_API_LOAD`, off by default |
 | [TheTVDB & fanart.tv artwork](https://fanart.tv) | Nothing but the image's address, which Sonarr or Radarr gave. | none | switch |
 | [AniList](https://anilist.co) | An anime's title as a search, otherwise its AniList id. | none | switch |
@@ -90,8 +90,8 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 
 ### [Wikipedia & Wikidata](https://www.wikipedia.org)
 
-- **For:** What a title is known for (the curator's significance evidence); ids and studios; an artist's genres and the Wikipedia intro.
-- **Sends:** A title with its year as a search, the IMDb id, or an artist's MusicBrainz id.
+- **For:** What a title is known for (the curator's significance evidence); ids and studios; an artist's genres and the Wikipedia intro; the awards, notable works, labels and influences of artists and albums.
+- **Sends:** A title with its year as a search, the IMDb id, an artist's MusicBrainz id, or the Wikidata ids of artists and albums.
 - **Key:** none
 - **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)
 - **Hosts:** `en.wikipedia.org`, `www.wikidata.org`, `query-next.wikidata.org`

@@ -57,8 +57,10 @@ SERVICES: list = [
     {"id": "wikipedia", "name": "Wikipedia & Wikidata", "site": "https://www.wikipedia.org", "logo": "wikipedia",
      "group": "metadata", "area": "movies",
      "purpose": "What a title is known for (the curator's significance evidence); ids and studios; "
-                "an artist's genres and the Wikipedia intro.",
-     "sends": "A title with its year as a search, the IMDb id, or an artist's MusicBrainz id.",
+                "an artist's genres and the Wikipedia intro; the awards, notable works, labels and "
+                "influences of artists and albums.",
+     "sends": "A title with its year as a search, the IMDb id, an artist's MusicBrainz id, "
+              "or the Wikidata ids of artists and albums.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",
      "guard": ["wikipedia.org", "wikidata.org"],
      "hosts": ["en.wikipedia.org", "www.wikidata.org", "query-next.wikidata.org"],

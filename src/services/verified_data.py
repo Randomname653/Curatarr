@@ -200,6 +200,7 @@ def build_verified_data(
             "discogs_styles":  _discogs_styles_for(raw),
             "discogs":         _discogs_profile_for(raw) if _music else None,
             "discography":     _discography_for(raw) if _music else None,
+            **(_music_more(raw, cache) if _music else {}),
             # Wikidata's genres and the Wikipedia intro (services/wikidata_music)
             "wd_genres":       raw.get("wd_genres") if raw.get("media_type") == "music" else None,
             "wiki_intro":      raw.get("wiki_intro") if raw.get("media_type") == "music" else None,
@@ -268,6 +269,27 @@ def _mb_rating(raw: dict) -> tuple:
             logger.debug("[verified] dump rating lookup failed: %s", e)
             return None, None
     return (value, votes) if value is not None and votes is not None else (None, None)
+
+
+def _music_more(raw: dict, cache) -> dict:
+    """An artist's links to other artists, its albums' critics' lists, and its
+    awards, notable works, labels and influences from Wikidata."""
+    out: dict = {"related": raw.get("related") or None}
+    try:
+        from src.services import mb_offline
+        if raw.get("mbid"):
+            if not out["related"]:
+                from src.services.music_metadata import related_artists
+                out["related"] = related_artists((mb_offline.by_mbid(raw["mbid"]) or {}).get("relations"))
+            out["album_lists"] = mb_offline.album_lists(raw["mbid"])
+    except Exception as e:  # noqa: BLE001 - missing lines, not a failed profile
+        logger.debug("[verified] dump relations lookup failed: %s", e)
+    try:
+        from src.services.wikidata_music_facts import for_artist
+        out["wd_music"] = for_artist(raw, cache)
+    except Exception as e:  # noqa: BLE001 - missing lines, not a failed profile
+        logger.debug("[verified] Wikidata music lookup failed: %s", e)
+    return out
 
 
 def _discography_for(raw: dict) -> Optional[list]:
@@ -499,6 +521,13 @@ def format_verified_block(data: Optional[dict], *, header: str = None, judge: bo
     except (TypeError, ValueError):
         pass
     add("Studio albums (MusicBrainz)", data.get("discography"), cap=500)
+    _wdm = data.get("wd_music") or {}
+    add("On record", _wdm.get("on_record"), cap=400)
+    add("Critics' lists (MusicBrainz)", data.get("album_lists"), cap=500)
+    add("Notable works (Wikidata)", _wdm.get("works"), cap=300)
+    add("Labels (Wikidata)", _wdm.get("labels"), cap=200)
+    add("Influenced by (Wikidata)", _wdm.get("influences"), cap=300)
+    add("Related artists (MusicBrainz)", data.get("related"), cap=400)
     add("Styles (Discogs)", data.get("discogs_styles"))
     add("Genres (Wikidata)", data.get("wd_genres"))
     if data.get("listeners"):
