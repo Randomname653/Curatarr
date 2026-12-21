@@ -6,7 +6,7 @@
 # Web framework
 fastapi==0.165.2
 uvicorn[standard]==0.55.0
-python-multipart==0.0.34
+python-multipart==0.0.37
 
 # Database
 sqlalchemy==2.1.10
@@ -36,7 +36,7 @@ numpy==2.5.5
 python-json-logger==4.2.0
 
 # Scheduler
-apscheduler==3.11.3
+apscheduler==3.11.4
 
 # Tray launcher (curatarr_tray.pyw — background app, no console)
 pystray==0.19.5
