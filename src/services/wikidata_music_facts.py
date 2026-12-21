@@ -33,7 +33,7 @@ MAX_LIST = 6
 # record's stature. Sales, chart and fan-vote awards (MTV, Billboard, American
 # Music Awards, Echo) and local prizes count, unnamed.
 MAJOR = (
-    "grammy", "latin grammy", "mercury prize", "brit award", "juno award", "polaris music prize",
+    "grammy", "latin grammy", "mercury prize", "brit award", "juno award",
     "rock and roll hall of fame", "songwriters hall of fame", "polar music prize",
     "ivor novello", "choice music prize", "nordic music prize", "australian music prize",
     "aria music award", "japan record award", "kennedy center honor", "pulitzer prize for music",
