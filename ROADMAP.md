@@ -37,15 +37,26 @@ whether collections belong on the home screen.
 **Deeper music knowledge, and a chat that uses what it knows**
 
 The curator now learns which prizes an artist or album won (Wikidata, wins
-only, nominations are too many to mean much), which critics' lists and
-certifications an album is on, and who an artist founded, split into or
-worked with (both from the MusicBrainz dump). A won major prize counts as
-strong acclaim in Reconsider. The chat gets one new rule: name the verified
-lines when a question touches them. Being benched before it ships.
+only, nominations are too many to mean much), which critics' lists an album
+is on, and who an artist founded, split into or worked with (both from the
+MusicBrainz dump). A won major prize counts as strong acclaim in Reconsider.
+The chat gets one new rule: name the verified lines when a question touches
+them. Benched against the current code: no verdict changed in the judge or in
+Reconsider, and the chat now names prizes with their category and year. The
+bench also showed most MusicBrainz "lists" were compilation lines, charts and
+sales certifications; only lists that rank or award are kept now.
 
 > *TL;DR: music awards, critics' lists and related artists, and a chat that talks about them.*
 
 ## Researching
+
+**Music questions in the chat land on the artist**
+
+Asked about a band by name, the chat sometimes picks a film or short of the
+same name instead, because without Lidarr it looks for films, series and
+anime before music, and a plain "did Artist X win anything?" is not always
+read as naming a title at all. When the household has music, a question
+about a musician should find the musician first.
 
 **Comparing against your closest titles, not one average**
 
