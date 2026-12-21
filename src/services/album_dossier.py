@@ -115,8 +115,10 @@ def mb_album_line(rg: dict) -> str:
         bits.append(f"rating {float(r['value']):g}/5 ({int(r['votes-count'])} votes)")
     if rg.get("first-release-date"):
         bits.append(f"first released {rg['first-release-date']}")
-    if rg.get("lists"):
-        bits.append("on the lists " + ", ".join(rg["lists"][:6]))
+    from src.services.mb_offline import is_list
+    lists = [n for n in rg.get("lists") or [] if is_list(n)]
+    if lists:
+        bits.append("on the lists " + ", ".join(lists[:6]))
     if rg.get("wikidata"):
         from src.services.wikidata_music_facts import awards_line, facts_for
         won = awards_line(None, [(rg.get("title"), facts_for(rg["wikidata"]))])

@@ -35,9 +35,16 @@ rg = mb_offline.slim_album({"id": "r", "title": "Album T", "primary-type": "Albu
     {"type": "part of", "target-type": "series", "series": {"name": "List L: 500 Greatest Albums"}},
     {"type": "part of", "target-type": "series", "series": {"name": "Prize P: Album of the Year nominees"}},
     {"type": "part of", "target-type": "series", "series": {"name": "Prize Q Shortlist"}},
+    {"type": "part of", "target-type": "series", "series": {"name": "Label K: The Essential"}},
+    {"type": "part of", "target-type": "series", "series": {"name": "Chart C: Year-End Albums 1999"}},
+    {"type": "part of", "target-type": "series", "series": {"name": "Body B Certified Gold Albums"}},
+    {"type": "part of", "target-type": "series", "series": {"name": "Prize R: Album of the Year"}},
     {"url": {"resource": "https://www.wikidata.org/wiki/Q77"}, "type": "wikidata", "target-type": "url"}]})
-check("an album keeps the lists it is on, not the ones it was only nominated for",
-      rg.get("lists") == ["List L: 500 Greatest Albums"] and rg.get("wikidata") == "Q77", rg)
+check("an album keeps the lists and prizes it is on; not nominations, compilation lines, "
+      "charts or certifications",
+      rg.get("lists") == ["List L: 500 Greatest Albums", "Prize R: Album of the Year"]
+      and rg.get("wikidata") == "Q77", rg)
+check("a worst-of list is still a list", mb_offline.is_list("Critic W: 10 Worst Albums of 2001"))
 
 # ── Wikidata: the answer parsed, the prizes filtered
 rows = [

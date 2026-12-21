@@ -126,12 +126,13 @@ check("the album dossier line", mb_album_line(z[0]) == "MusicBrainz: genres post
       "rating 4.5/5 (6 votes); first released 1999-05-01", mb_album_line(z[0]))
 
 # ── a file built by older code is rebuilt, not kept for its week
+import contextlib  # noqa: E402
 import sqlite3  # noqa: E402
 check("a fresh build counts as fresh", mo._fresh())
-with sqlite3.connect(mo.DB_PATH) as _con:
+with contextlib.closing(sqlite3.connect(mo.DB_PATH)) as _con:
     _con.execute("PRAGMA user_version = 1")
 check("a file from an older schema is due again", not mo._fresh())
-with sqlite3.connect(mo.DB_PATH) as _con:
+with contextlib.closing(sqlite3.connect(mo.DB_PATH)) as _con:
     _con.execute(f"PRAGMA user_version = {mo.SCHEMA}")
 
 # ── a broken stream keeps the old file ──────────────────────────────────────

@@ -48,6 +48,17 @@ _MEMBER = "member of band"
 _RELATED = {"collaboration", "founder", "subgroup", "is person"}
 # A list an album is on counts; one it was only nominated for does not.
 _NOMINEES = re.compile(r"nominee|nominat|shortlist|longlist", re.I)
+# A series counts as a list when it ranks or awards: compilation lines, label series, sessions,
+# charts and sales certifications are series too, and say nothing about acclaim.
+_RANKED = re.compile(r"\b(?:best|besten?|greatest|worst|top \d+|of all time|of the year|must hear|"
+                     r"you should|\d+ albums)\b|\b(?:award|prize|prix|grammy|hall of fame)\b", re.I)
+_NOT_LISTS = re.compile(r"chart|certif", re.I)
+
+
+def is_list(series: str) -> bool:
+    """True for a critics' list or a prize an album won, not a nomination or a compilation line."""
+    return bool(series and _RANKED.search(series) and not _NOMINEES.search(series)
+                and not _NOT_LISTS.search(series))
 _KEEP = ("id", "name", "sort-name", "type", "country", "disambiguation",
          "life-span", "genres", "tags", "rating")
 
@@ -292,7 +303,7 @@ def slim_album(doc: dict) -> dict:
     lists = []
     for rel in doc.get("relations") or []:
         series = (rel.get("series") or {}).get("name") or ""
-        if rel.get("type") == "part of" and series and not _NOMINEES.search(series):
+        if rel.get("type") == "part of" and is_list(series):
             lists.append(series)
         url = (rel.get("url") or {}).get("resource") or ""
         m = re.search(r"discogs\.com/master/(\d+)", url) or re.search(r"wikidata\.org/wiki/(Q\d+)", url)
@@ -446,10 +457,11 @@ def studio_albums(mbid: str) -> list:
 
 
 def album_lists(mbid: str, limit: int = 8) -> list:
-    """The critics' lists and certifications an artist's albums are on, as
-    "List (Album)", most listed album first."""
-    albums = sorted((a for a in albums_of(mbid) if a.get("lists")), key=lambda a: -len(a["lists"]))
-    return [f"{name} ({a.get('title')})" for a in albums for name in a["lists"]][:limit]
+    """The critics' lists and prizes an artist's albums are on, as "List (Album)",
+    most listed album first. Filtered on read too: a dump built before the filter keeps them all."""
+    listed = [(a, [n for n in a.get("lists") or [] if is_list(n)]) for a in albums_of(mbid)]
+    listed = sorted((x for x in listed if x[1]), key=lambda x: -len(x[1]))
+    return [f"{name} ({a.get('title')})" for a, names in listed for name in names][:limit]
 
 
 def status() -> dict:
