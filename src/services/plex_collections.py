@@ -29,9 +29,7 @@ COLLECTION_PREFIX = "Curatarr · "
 
 
 def sort_title(slot: int, title: str) -> str:
-    """Where a shelf sorts among a library's collections: right after
-    Kometa's "!015_!Personal Collections" separator and before the rest of
-    that block; without Kometa the "!" puts the shelves first."""
+    """A shelf's sort title: near the top of a library's collections, in slot order."""
     name = title[len(COLLECTION_PREFIX):] if title.startswith(COLLECTION_PREFIX) else title
     return f"!015_{slot + 1:02d}_Curatarr {name}"
 

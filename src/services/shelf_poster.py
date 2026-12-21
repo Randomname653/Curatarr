@@ -2,7 +2,7 @@
 Curatarr — posters for Curatarr's shelves (collections) and playlists in Plex
 and Jellyfin, which otherwise show the server's plain 2x2 composite.
 
-The look follows the Kometa-style posters they usually sit next to: four of
+The look: four of
 the titles in the four corners, the Curatarr mark in an amber ring where they
 meet, a dark gradient at the bottom with "CURATARR" and the shelf's name in
 Barlow Condensed (OFL, assets/fonts), and a 16 px white frame. 1000x1500 JPEG.

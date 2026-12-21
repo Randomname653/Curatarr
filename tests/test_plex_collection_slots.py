@@ -154,7 +154,7 @@ check("surplus shelves go: the second movie shelf, and the emptied category's fr
 shows = [x for x in fake.log if x[0] == "show"]
 check("all: on the owner's home, every other account's home and Recommended",
       len(shows) == 3 and all(x[3] == {"own_home": True, "shared_home": True, "recommended": True} for x in shows))
-check("each library's shelves sort in their slot order, right after Kometa's separator",
+check("each library's shelves sort in their slot order, near the top",
       fake.sorts == ["!015_01_Curatarr A", "!015_01_Curatarr B", "!015_02_Curatarr C"]
       and "!015_!Personal Collections" < fake.sorts[0] < "!015_Newly Released")
 check("the snapshot names what was written",
