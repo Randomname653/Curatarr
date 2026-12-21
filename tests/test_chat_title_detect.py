@@ -42,6 +42,11 @@ for q in ("tell me about duskwood", "what about it", "kennst du das", "is that a
     check(f"title hint: {q!r}", td._looks_like_title_introduction(q) is True)
 check("a capitalised phrase at the very start is not a hint",
       td._looks_like_title_introduction("Grey Harbour was fine") is False)
+for q in ("Did Marker Person QZ ever tour?", "Mit wem hat Gruppe QX zusammengearbeitet?",
+          "Hat Gruppe QX einen Musikpreis gewonnen?", "who has gruppe qx worked with"):
+    check(f"a question about a musician is a hint: {q!r}", td._looks_like_title_introduction(q) is True)
+check("a word opening the message is not half of a phrase",
+      td._looks_like_title_introduction("Okay Thanks") is False)
 
 # ── year hint ────────────────────────────────────────────────────────────────
 check("year in range", td._extract_year_hint("Film QZ from 2019") == 2019)
