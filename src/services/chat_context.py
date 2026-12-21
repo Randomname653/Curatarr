@@ -18,7 +18,8 @@ logger = logging.getLogger(__name__)
 _DOMAIN_SIGNALS: dict[str, list[str]] = {
     "music":  ["music", "song", "album", "artist", "track", "listen", "band",
                "playlist", "metal", "rock", "pop", "jazz", "hip hop", "rap",
-               "classical", "concert", "lidarr", "last.fm", "spotify"],
+               "classical", "concert", "lidarr", "last.fm", "spotify",
+               "musik", "sänger", "rapper", "konzert", "platte"],
     "movie":  ["movie", "film", "cinema", "director", "actor", "radarr",
                "imdb", "box office", "sequel", "prequel", "blockbuster"],
     "anime":  ["anime", "manga", "shonen", "shojo", "isekai", "mecha",

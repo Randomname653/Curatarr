@@ -79,6 +79,94 @@ def _library_title_index() -> list:
     return _LIB_TITLE_INDEX["items"] or items
 
 
+_MUSIC_NAMES: dict = {"ts": 0.0, "names": {}}
+_MUSIC_MAX_WORDS = 6
+
+
+def music_artist_names() -> dict:
+    """{normalised name: name} of the household's music artists: Lidarr's when
+    it is configured, else the Plex music index. Rebuilt at most every 10 minutes."""
+    import time as _time
+    ttl = _LIB_TITLE_TTL_S if _MUSIC_NAMES["names"] else _LIB_TITLE_EMPTY_TTL_S
+    if _time.time() - _MUSIC_NAMES["ts"] < ttl:
+        return _MUSIC_NAMES["names"]
+    names = {n: t for n, t, cat in _library_title_index() if cat == "music"}
+    if not names:
+        try:
+            from src.services.lyrics import plex_artists
+            for a in plex_artists():
+                n, name = _norm_for_match(a.get("name") or ""), a.get("name") or ""
+                # all lower case ("thrown") or digits only: in a message that is a word, not a name
+                if len(n) >= 4 and not n.replace(" ", "").isdigit() and name != name.lower():
+                    names.setdefault(n, a["name"])
+        except Exception as e:  # noqa: BLE001 - no music index is no music names
+            logger.debug("[chat] plex artist index unreadable: %s", e)
+    _MUSIC_NAMES.update(ts=_time.time(), names=names)
+    return names
+
+
+def is_music_artist(title: str) -> bool:
+    """True when ``title`` is an artist in the household's music library."""
+    return _norm_for_match(title) in music_artist_names()
+
+
+# words that make a one-word artist name in the same message a music question
+_MUSIC_CONTEXT = _re.compile(
+    r"\b(music|musik|songs?|lieder|album|alben|albums|tracks?|band|artist|künstler\w*|"
+    r"s[äa]nger\w*|singer|rapper|concerts?|konzerte?|awards?|prizes?|\w*preise?|grammys?|"
+    r"worked with|collaborat\w*|zusammengearbeitet)\b", _re.I)
+
+
+def prefer_artist(detected: str | None, artist: str | None, message: str = "") -> str | None:
+    """The household artist named in the message (``music_artist_in``) as the
+    title when the model found none or only part of it. Without Lidarr the
+    library scan holds no music, and "did Artist X win anything?" has no title
+    pattern. A one-word name ("Window", "Lantern") counts only next to a music
+    word, as small models often answer no title at all for one."""
+    if not artist:
+        return detected
+    if " " in artist.strip() and (not detected or detected.lower() in artist.lower()):
+        return artist
+    if not detected and _MUSIC_CONTEXT.search(message or ""):
+        return artist
+    return detected
+
+
+def anchor_domain(lib_match: tuple[str, str] | None, title: str | None) -> str | None:
+    """The domain the cascade starts with: the library title's own category (a
+    library anime fetched as a TMDB show lost its anime data), music for an
+    artist of the household (a same-named film would win), else None."""
+    if not title:
+        return None
+    if lib_match:
+        return lib_match[1] if lib_match[0].lower() == title.lower() else None
+    return "music" if is_music_artist(title) else None
+
+
+def music_artist_in(message: str) -> str | None:
+    """The longest library artist the message names in the artist's own
+    spelling (case included), or None. A lower-case common word that happens
+    to be a band name ("love", "home") is not a mention, nor is a one-word
+    name opening the message, where any word is capitalised."""
+    names = music_artist_names()
+    if not names:
+        return None
+    tokens = _norm_for_match(message).split()
+    best = None
+    for size in range(min(_MUSIC_MAX_WORDS, len(tokens)), 0, -1):
+        for i in range(len(tokens) - size + 1):
+            name = names.get(" ".join(tokens[i:i + size]))
+            if not name:
+                continue
+            m = _re.search(rf"(?<!\w){_re.escape(name)}(?!\w)", message)
+            if m and (size > 1 or message[:m.start()].strip()):
+                if best is None or len(name) > len(best):
+                    best = name
+        if best:
+            return best
+    return None
+
+
 # words that mark a media reference sitting NEXT to a one-word title
 _MEDIA_ADJ_WORDS = {
     "movie", "film", "films", "anime", "show", "series", "season", "episode",
@@ -219,6 +307,21 @@ _ENTITY_SYSTEM = (
     "proper noun exactly (\"Film B\", not "
     "\"Jesus\"). If no specific media title is named, return an empty title. "
     "Answer with JSON only.")
+# Small models (profile "small") often answered no title for a name in plain
+# sight; worked examples fix that. Large models picked side names from them, so
+# only small ones get them.
+_ENTITY_EXAMPLES = (
+    'Examples: "Did Artist A ever win a Grammy?" -> {"title": "Artist A"}. '
+    '"Mit wem hat Band B zusammengearbeitet?" -> {"title": "Band B"}. '
+    '"Is Film C worth watching?" -> {"title": "Film C"}. '
+    '"What should I watch tonight?" -> {"title": ""}.')
+
+
+def entity_system(profile: str | None) -> str:
+    """The extraction's system message for a host of ``profile``."""
+    return _ENTITY_SYSTEM + ("\n" + _ENTITY_EXAMPLES if profile == "small" else "")
+
+
 _ENTITY_SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}},
                   "required": ["title"]}
 # A cold curator load fits in here; past it the regex fallback answers.
@@ -244,7 +347,7 @@ async def _extract_entity_llm(normalized_query: str) -> str:
                 r = await client.post(
                     f"{host.url}/api/chat",
                     json=curator_payload(
-                        [{"role": "system", "content": _ENTITY_SYSTEM},
+                        [{"role": "system", "content": entity_system(getattr(host, "profile", None))},
                          {"role": "user", "content": normalized_query}],
                         temperature=0.0, num_predict=80, fmt=_ENTITY_SCHEMA, host=host),
                 )

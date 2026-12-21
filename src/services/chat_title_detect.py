@@ -46,6 +46,8 @@ _TITLE_HINT_PATTERNS = [
         r"\bsuche nach\b",
         r"\blooking for\b",
         r"\b(film|movie|show|serie|series|anime|track|song|album|band|artist)\b",
+        # a question about a musician's prizes or partners names one, even without a keyword
+        r"\b(worked with|collaborat\w*|zusammengearbeitet|awards?|prizes?|\w*preise?)\b",
         r'"[A-Z][^"]{2,}"',           # quoted phrase starting capitalized
         r"'[A-Z][^']{2,}'",           # same with single quotes
     )
@@ -66,6 +68,8 @@ def _looks_like_title_introduction(query: str) -> bool:
     # A multi-word capitalised phrase counts unless it opens the message,
     # where capitals are just the start of a sentence.
     m = _CAPITAL_PHRASE_RE.search(query)
+    if m and m.start() == 0 and not query.isupper():   # "Did Artist Name …": after the first word
+        m = _CAPITAL_PHRASE_RE.search(query, m.start() + len(m.group(1).split()[0]) + 1)
     if m and m.start() > 0:
         return True
     return False

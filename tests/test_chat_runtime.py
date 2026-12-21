@@ -1129,6 +1129,63 @@ def test_one_failing_post_turn_step_does_not_skip_the_others():
         bg.track_task, em.schedule_thread_extraction = orig
     assert names == ["check_protection_intent_bg", "check_verification_response"], names
 
+
+def _cascade_for(text, artist, *, detected=None):
+    """The domains a turn tries for ``text`` when the household has ``artist``."""
+    import src.routers.chat as chat
+    import src.services.chat_entity as ce
+    seen = []
+
+    async def cascade(title, year, domains):
+        seen.append((title, list(domains)))
+        return None, None
+
+    async def detect(q):
+        return detected, None
+
+    saved = (chat._enrich_with_cascade, chat._detect_media_in_query, chat.music_artist_in,
+             ce.is_music_artist)
+    chat._enrich_with_cascade, chat._detect_media_in_query = cascade, detect
+    chat.music_artist_in = lambda m: artist if artist and artist in m else None
+    ce.is_music_artist = lambda t: bool(artist) and t.lower() == artist.lower()
+    chat._clear_thread_active_titles(_UID)      # each case is a fresh thread
+    try:
+        with _stream_rig(_OK) as rig:
+            _frames(rig, text)
+    finally:
+        (chat._enrich_with_cascade, chat._detect_media_in_query, chat.music_artist_in,
+         ce.is_music_artist) = saved
+    return seen
+
+
+def test_a_household_artist_is_looked_up_as_music_first():
+    seen = _cascade_for("Mit wem hat Gruppe QX zusammengearbeitet?", "Gruppe QX")
+    assert seen and seen[0][0] == "Gruppe QX" and seen[0][1][0] == "music", seen
+
+
+def test_the_extracted_name_is_kept_when_it_names_another_title():
+    seen = _cascade_for("Did Gruppe QX score Film QZ?", "Gruppe QX", detected="Film QZ")
+    assert seen and seen[0][0] == "Film QZ" and seen[0][1][0] == "movie", seen
+
+
+def test_a_one_word_artist_is_left_to_the_model():
+    seen = _cascade_for("What is in the Window view?", "Window")
+    assert not seen, seen
+    seen = _cascade_for("Did Window ever tour?", "Window", detected="Window")
+    assert seen and seen[0][1][0] == "music", seen
+
+
+def test_a_one_word_artist_next_to_a_music_word_needs_no_model():
+    seen = _cascade_for("Who has Window worked with?", "Window")
+    assert seen and seen[0] == ("Window", ["music", "movie", "show", "anime"]), seen
+    seen = _cascade_for("Hat Window je einen Musikpreis gewonnen?", "Window")
+    assert seen and seen[0][0] == "Window", seen
+
+
+def test_without_a_household_artist_the_order_stays():
+    seen = _cascade_for("Mit wem hat Gruppe QX zusammengearbeitet?", None, detected="Gruppe QX")
+    assert seen and seen[0][1][0] == "movie", seen
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

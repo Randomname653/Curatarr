@@ -41,7 +41,7 @@ from src.services.plex_sync import get_user_taste_context
 from src.services.enrichment_state import log_topup_failure
 from src.services.chat_entity import (
     _extract_entity_llm,  # noqa: F401 - the hwbench freeze calls it through the router
-    _library_title_index, _match_library_title,
+    _library_title_index, _match_library_title, anchor_domain, music_artist_in, prefer_artist,
     _norm_for_match,  # noqa: F401 - episodic_memory imports it from here
 )
 from src.services.chat_title_detect import (
@@ -1332,11 +1332,13 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         # verbatim in the message while the detector never ran. The gate now
         # only saves the LLM/regex cost, never the deterministic pass.
         _lib0 = await asyncio.to_thread(_match_library_title, _normalize_typos(message.message))
-        title_hint = bool(_lib0) or _looks_like_title_introduction(message.message)
+        _artist0 = None if _lib0 else await asyncio.to_thread(music_artist_in, message.message)
+        title_hint = bool(_lib0 or _artist0) or _looks_like_title_introduction(message.message)
 
         if title_hint:
             pre_stream_status.append(_say("chat.status.identifying"))
             detected_title, year_hint = await _detect_media_in_query(message.message)
+            detected_title = prefer_artist(detected_title, _artist0, message.message)
             # Anaphora on OUR OWN recommendation: "tell me more about that"
             # after the curator just pitched a title. Before running
             # anchorless, scan the last assistant reply for the entity
@@ -1403,10 +1405,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             # The library scan KNOWS the category (sonarr root / radarr /
             # lidarr) — feed it to the cascade so a library anime never gets
             # fetched as a TMDB show again (an anime matched domain=show
-            # and lost its whole anime raw-doc: studio, format, AniDB tags…).
-            if (_lib0 and detected_title and not forced_domain
-                    and _lib0[0].lower() == detected_title.lower()):
-                forced_domain = _lib0[1]
+            # and lost its whole anime raw-doc). A household artist starts at music.
+            forced_domain = forced_domain or await asyncio.to_thread(anchor_domain, _lib0, detected_title)
 
             if detected_title:
                 # If the detected title matches the cached one, no need to re-fetch
