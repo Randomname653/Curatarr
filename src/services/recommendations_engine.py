@@ -2011,6 +2011,29 @@ async def _music_play_maps(
     return plays_by_name, plays_by_mbid, _artist_variants
 
 
+def _cosine_calibration(category: str, prelim: list[dict],
+                        cal_anchors: Optional[tuple]) -> tuple[float, float]:
+    """The cosine anchors taste-mismatch is stretched between. Embedding
+    cosines are anisotropic and cluster in a narrow band, so a raw
+    (1 - cosine) hardly varies; mapping p10..p90 onto [0, 1] spreads the
+    mismatch over the full range. Stored anchors from the last taste rebuild
+    were taken over the whole category corpus, so the same item scores the
+    same across runs; without them the batch's own cosines set the band."""
+    _cos_vals = [p["cosine"] for p in prelim if p["cosine"] is not None]
+    if cal_anchors:
+        _lo, _hi = cal_anchors
+        _anchor_src = "global"
+    else:
+        _lo, _hi = _cosine_anchors(_cos_vals)
+        _anchor_src = "batch"
+    logger.info(
+        "[deletions] %s: %d/%d candidates have embeddings; cosine anchors "
+        "p10=%.3f p90=%.3f (%s)",
+        category, len(_cos_vals), len(prelim), _lo, _hi, _anchor_src,
+    )
+    return _lo, _hi
+
+
 async def _score_candidates(ctx: dict, category: str, prelim: list[dict],
                             lo: float, hi: float, tech_idx: dict,
                             drop_anchors: Optional[tuple],
@@ -2609,27 +2632,7 @@ async def generate_deletion_proposals(
     prelim = await _prelim_candidates(_ctx, category, arr_items, followed,
                                       user_cmps, drop_cmp, _cmp_vec, _step)
 
-    # ── Calibrate taste-mismatch against THIS batch's cosine distribution ────
-    # Embedding cosines are anisotropic — they cluster in a narrow band, so a
-    # raw (1 - cosine) hardly varies. Stretch the batch's p10..p90 band onto
-    # [0, 1] so the mismatch — and the resulting confidence — spreads across the
-    # full range and reflects real RELATIVE taste-fit. Items with no embedding
-    # get a neutral 0.5. Scoring (size + rating swings) is unchanged from here.
-    _cos_vals = [p["cosine"] for p in prelim if p["cosine"] is not None]
-    if cal_anchors:
-        # Anchors from the last taste rebuild: computed once against the
-        # WHOLE category corpus, so the same item scores the same across
-        # runs regardless of batch composition.
-        _lo, _hi = cal_anchors
-        _anchor_src = "global"
-    else:
-        _lo, _hi = _cosine_anchors(_cos_vals)
-        _anchor_src = "batch"
-    logger.info(
-        "[deletions] %s: %d/%d candidates have embeddings; cosine anchors "
-        "p10=%.3f p90=%.3f (%s)",
-        category, len(_cos_vals), len(prelim), _lo, _hi, _anchor_src,
-    )
+    _lo, _hi = _cosine_calibration(category, prelim, cal_anchors)
     # Tech-profile index for outlier-based size scoring — loaded once (a DB query
     # per candidate would be thousands). Empty when the tech sync hasn't run yet,
     # in which case size_pts falls back to today's blanket log1p below.
