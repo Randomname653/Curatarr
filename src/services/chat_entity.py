@@ -63,7 +63,7 @@ def _library_title_index() -> list:
                     if svc == "sonarr" and "anime" in (it.get("rootFolderPath") or "").lower():
                         cat = "anime"
                     n = _norm_for_match(name)
-                    if len(n) >= 4:
+                    if len(n) >= 4 or (cat == "music" and _caps_short_name(name, n)):
                         items.append((n, name, cat))
         finally:
             mc.close()
@@ -77,6 +77,12 @@ def _library_title_index() -> list:
         # next rebuild waits out a TTL instead of running on every turn.
         _LIB_TITLE_INDEX["ts"] = _time.time()
     return _LIB_TITLE_INDEX["items"] or items
+
+
+def _caps_short_name(name: str, norm: str) -> bool:
+    """A 2-3 letter artist written all in capitals ("ALI", "ELO"): matched
+    case-exact, so the plain word ("Ali", "air") is no mention."""
+    return 2 <= len(norm) < 4 and name.isupper() and norm.isalpha()
 
 
 _MUSIC_NAMES: dict = {"ts": 0.0, "names": {}}
@@ -97,7 +103,8 @@ def music_artist_names() -> dict:
             for a in plex_artists():
                 n, name = _norm_for_match(a.get("name") or ""), a.get("name") or ""
                 # all lower case ("thrown") or digits only: in a message that is a word, not a name
-                if len(n) >= 4 and not n.replace(" ", "").isdigit() and name != name.lower():
+                if ((len(n) >= 4 or _caps_short_name(name, n))
+                        and not n.replace(" ", "").isdigit() and name != name.lower()):
                     names.setdefault(n, a["name"])
         except Exception as e:  # noqa: BLE001 - no music index is no music names
             logger.debug("[chat] plex artist index unreadable: %s", e)
@@ -156,7 +163,7 @@ def music_artist_in(message: str) -> str | None:
     for size in range(min(_MUSIC_MAX_WORDS, len(tokens)), 0, -1):
         for i in range(len(tokens) - size + 1):
             name = names.get(" ".join(tokens[i:i + size]))
-            if not name:
+            if not name or (len(name) < 4 and message.isupper()):
                 continue
             m = _re.search(rf"(?<!\w){_re.escape(name)}(?!\w)", message)
             if m and (size > 1 or message[:m.start()].strip()):

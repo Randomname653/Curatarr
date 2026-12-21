@@ -24,6 +24,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 from collections import OrderedDict
 
 from src.database.runner import run_read
@@ -189,13 +190,16 @@ async def semantic_hits(query: str, n_results: int = 5, domain: str = None,
         from src.vector_store.chromadb_wrapper import get_chroma_db, run_chroma, domain_where as _domain_where
         # QUERY side of the Nomic prefix schema — the one place the missing
         # prefixes measurably hurt retrieval (asymmetric search).
+        t0 = time.monotonic()
         embedding = await embed_query(query)
         if not embedding:
             return []
+        t1 = time.monotonic()
         chroma = get_chroma_db()
         results = await run_chroma(chroma.query, query_embeddings=[embedding],
                                    n_results=n_results,
                                    where=_domain_where(domain))
+        t2 = time.monotonic()
     except Exception as e:
         # Embedder / Chroma outage: chat answers without library context.
         _log_search_failure("semantic search", e)
@@ -204,11 +208,17 @@ async def semantic_hits(query: str, n_results: int = 5, domain: str = None,
     # to empty chat's library context at DEBUG, indistinguishable from an
     # outage. Still [] (chat must answer), but visible.
     try:
-        return await run_read(_hits_from_results, results,
+        hits = await run_read(_hits_from_results, results,
                               user_id=user_id, domain=domain)
     except Exception as e:
         logger.warning("semantic search: building hits failed: %s", e, exc_info=True)
         return []
+    # which part a slow chat search waited on
+    t3 = time.monotonic()
+    if t3 - t0 >= 5:
+        logger.info("[search] slow semantic search %.1f s: embed %.1f, chroma %.1f, hits %.1f",
+                    t3 - t0, t1 - t0, t2 - t1, t3 - t2)
+    return hits
 
 
 def _hits_from_results(results: dict, user_id: int = None,

@@ -769,6 +769,39 @@ def recommendation_score_factors(*, lane: str, confidence=None, fit: dict | None
     return {"kind": "recommendation", "lane": lane, "factors": out}
 
 
+async def _with_user_values(user_id: int, cat: str, drafts: list) -> list:
+    """The pitch lines with the user's matching values (⭐) appended, all
+    candidates embedded in one batch: 30 single queries queued a chat behind
+    them. ``drafts``: (line, profile) per candidate; returns (line, values)."""
+    from src.services.episodic_memory import retrieve_considerations_many
+    try:
+        cons_all = await retrieve_considerations_many(
+            user_id, [prof for _, prof in drafts], media_category=cat,
+            top_k=2, reference=False)
+    except Exception as e:
+        from src.services.enrichment_state import log_topup_failure
+        log_topup_failure(logger, "[recs] pitch considerations", cat, e)
+        cons_all = [[] for _ in drafts]
+    out = []
+    for (line, _), cons in zip(drafts, cons_all):
+        # Precision guard for the VISIBLE ⭐ surfacing (stricter than the
+        # deletion side's silent, capped score nudge — a wrong tag the
+        # user reads is worse than a missed one). retrieve_considerations
+        # is recall-leaning and anisotropic embeddings let a strong, broad
+        # NULL-category memory match cross-domain on pure embedding alone
+        # (e.g. a music memory firing on a film title). Such bleed has an
+        # EMPTY lexical overlap; genuine generalisations keep a lexical
+        # anchor ("franchise", "anime", a title token) or an exact-category
+        # match. Require one of those before showing the user a ⭐.
+        cons = [c for c in cons
+                if c.get("overlap") or c.get("media_category") == cat]
+        if cons:
+            line += " | ⭐ USER VALUES: " + "; ".join(
+                str(c.get("content") or "")[:80] for c in cons[:2])
+        out.append((line, [str(c.get("content") or "") for c in cons[:2]]))
+    return out
+
+
 async def generate_recommendations(
     user_id: int,
     category: Optional[str] = None,
@@ -907,7 +940,6 @@ async def generate_recommendations(
             # first run, so a recommendation pass warms the library's significance
             # over time instead of pitching from a thin profile.
             from src.services.media_enricher import ensure_verified_data
-            from src.services.episodic_memory import retrieve_considerations
             import asyncio as _asyncio
 
             async def _cand_line(i):
@@ -944,8 +976,7 @@ async def generate_recommendations(
                 # applies to THIS candidate? If so surface it so the curator can
                 # give taste-fitting, user-valued items clear preference. Profile
                 # built from the verified themes/plot when present (richer match)
-                # else title+genres. Embeds one short string — marginal next to
-                # the verified-data fetch already happening in this gather.
+                # else title+genres. All candidates are embedded in one batch below.
                 prof_parts = [str(i.get("title") or ""), str(i.get("genres") or "")]
                 if vd:
                     _th = vd.get("themes") or []
@@ -954,32 +985,11 @@ async def generate_recommendations(
                     _pl = vd.get("plot") or ""
                     if _pl:
                         prof_parts.append(str(_pl)[:200])
-                prof = " — ".join(p for p in prof_parts if p.strip())
-                try:
-                    cons = await retrieve_considerations(
-                        user_id, prof, media_category=cat, top_k=2)
-                except Exception as e:
-                    from src.services.enrichment_state import log_topup_failure
-                    log_topup_failure(logger, "[recs] pitch considerations", i.get("title"), e)
-                    cons = []
-                # Precision guard for the VISIBLE ⭐ surfacing (stricter than the
-                # deletion side's silent, capped score nudge — a wrong tag the
-                # user reads is worse than a missed one). retrieve_considerations
-                # is recall-leaning and anisotropic embeddings let a strong, broad
-                # NULL-category memory match cross-domain on pure embedding alone
-                # (e.g. a music memory firing on a film title). Such bleed has an
-                # EMPTY lexical overlap; genuine generalisations keep a lexical
-                # anchor ("franchise", "anime", a title token) or an exact-category
-                # match. Require one of those before showing the user a ⭐.
-                cons = [c for c in cons
-                        if c.get("overlap") or c.get("media_category") == cat]
-                if cons:
-                    line += " | ⭐ USER VALUES: " + "; ".join(
-                        str(c.get("content") or "")[:80] for c in cons[:2])
-                return line, [str(c.get("content") or "") for c in cons[:2]]
+                return line, " — ".join(p for p in prof_parts if p.strip())
 
             offered = unwatched[:30]
-            lines = await _asyncio.gather(*[_cand_line(i) for i in offered])
+            drafts = await _asyncio.gather(*[_cand_line(i) for i in offered])
+            lines = await _with_user_values(user_id, cat, drafts)
             items_text = "\n".join(line for line, _ in lines)
             # The pick is matched back to its candidate for "Why?": the fit
             # score_arr_items ranked it on and the values shown beside it.
