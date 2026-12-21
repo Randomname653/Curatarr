@@ -98,7 +98,10 @@ async def run_player_backfill(task=None) -> bool:
             for h in items:
                 if h.get("viewedAt") is None or h.get("deviceID") is None:
                     continue
-                vts, dev = int(h["viewedAt"]), int(h["deviceID"])
+                try:
+                    vts, dev = int(h["viewedAt"]), int(h["deviceID"])
+                except (TypeError, ValueError):
+                    continue         # one unreadable item must not stop the once-backfill for good
                 # Most track events have no ratingKey any
                 # more (the track was re-added): they still name the second,
                 # the title and the device.
