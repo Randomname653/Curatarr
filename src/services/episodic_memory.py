@@ -913,9 +913,14 @@ async def retrieve_considerations_many(
     item_profiles: list,
     media_category: str = None,
     top_k: int = 3,
+    reference: bool = True,
 ) -> list:
     """retrieve_considerations for many candidates at once: one list per
     profile, in order, scored exactly as the single call scores them.
+
+    ``reference=False``: the batch is not the category's title reference (a
+    recommendation pitch, not the deletion scan), so the stored column stats
+    and the principles' reference stay as they are.
 
     The deletion scan used to call the single version once per candidate
     (60 at JUDGE_CAP): 60 serial /api/embed round-trips and 60 full reads +
@@ -931,6 +936,13 @@ async def retrieve_considerations_many(
     if not any(embs):
         return out
     loaded = await run_read(_load_consideration_rows, user_id, media_category)
+    if not reference:
+        loaded["columns"] = await _column_stats(user_id, media_category, loaded)
+        scored = await asyncio.to_thread(_score_considerations_many, embs,
+                                         [profiles[i] for i in want], loaded, top_k)
+        for i, cons in zip(want, scored):
+            out[i] = cons
+        return out
     # This batch IS a reference of the category's titles: each keep-memory's
     # spread over it is what the hub test compares against, here and in the
     # single calls until the next scan (_column_stats).

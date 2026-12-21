@@ -114,6 +114,10 @@ async def _cons(user_id, profile, media_category=None, top_k=2):
     return []
 
 
+async def _cons_many(user_id, profiles, media_category=None, top_k=2, reference=True):
+    return [await _cons(user_id, p, media_category, top_k) for p in profiles]
+
+
 async def _trending(cat):
     return ["Hot New Film (2026)"]
 
@@ -135,6 +139,7 @@ async def _owned(category=None):
 
 me.ensure_verified_data = _vd
 epm.retrieve_considerations = _cons
+epm.retrieve_considerations_many = _cons_many
 eng._call_llm = _llm
 eng._get_trending = _trending
 lm.owned_index = _owned

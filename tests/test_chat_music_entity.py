@@ -16,7 +16,7 @@ from src.services import chat_entity as ce
 from src.services import lyrics
 
 PLEX = [{"name": "Band QX"}, {"name": "Love"}, {"name": "Artist Z"}, {"name": "Artist Z Trio"},
-        {"name": "Abc"}, {"name": ""}, {"name": "1991"}, {"name": "thrown"}]
+        {"name": "Abc"}, {"name": "QXZ"}, {"name": ""}, {"name": "1991"}, {"name": "thrown"}]
 reads = []
 
 
@@ -39,6 +39,7 @@ names = ce.music_artist_names()
 check("without Lidarr the Plex music index names the artists",
       names.get("band qx") == "Band QX" and "abc" not in names and "" not in names
       and "1991" not in names and "thrown" not in names, names)
+check("a short name written in capitals is kept", names.get("qxz") == "QXZ", names)
 ce.music_artist_names()
 check("the names are kept for a while, not read per message", len(reads) == 1, reads)
 
@@ -55,6 +56,9 @@ check.table("artist named in a message", [
     ("the same word in lower case is no mention", "I love this one", None),
     ("a one-word name opening the message is sentence case", "Love it, thanks", None),
     ("a name in lower case is no mention", "did band qx win anything", None),
+    ("a short name in capitals", "Did QXZ ever win a music award?", "QXZ"),
+    ("the short name in normal case is a word", "Did Qxz ever win a music award?", None),
+    ("an all-caps message names no short artist", "DID QXZ EVER WIN AN AWARD?", None),
     ("nothing named", "What should I watch tonight?", None),
 ], ce.music_artist_in)
 check.table("which title the turn takes", [

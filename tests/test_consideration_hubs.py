@@ -125,6 +125,15 @@ check("without a reference the hub stands out for most titles",
       before >= 30, f"{before}/40")
 check("...and the real memory matches its title", REAL in single(TITLES[3]))
 
+# a recommendation pitch's batch is no reference: single-call answers, nothing stored
+pitch = run(em.retrieve_considerations_many(1, TITLES, media_category="anime", top_k=3,
+                                            reference=False))
+check("a pitch batch answers like the single calls", [single(t) for t in TITLES]
+      == [{c["id"] for c in m} for m in pitch])
+check("...and stores no reference", conn.get_db_session().__enter__().execute(
+    sql("select count(*) from app_state where key='consideration_columns:1:anime'")
+).scalar() == 0)
+
 # the deletion scan's batch: the reference
 many = run(em.retrieve_considerations_many(1, TITLES, media_category="anime", top_k=3))
 after = sum(HUB in {c["id"] for c in m} for m in many)
