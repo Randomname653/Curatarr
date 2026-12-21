@@ -95,8 +95,9 @@ def music_artist_names() -> dict:
         try:
             from src.services.lyrics import plex_artists
             for a in plex_artists():
-                n = _norm_for_match(a.get("name") or "")
-                if len(n) >= 4 and not n.replace(" ", "").isdigit():
+                n, name = _norm_for_match(a.get("name") or ""), a.get("name") or ""
+                # all lower case ("thrown") or digits only: in a message that is a word, not a name
+                if len(n) >= 4 and not n.replace(" ", "").isdigit() and name != name.lower():
                     names.setdefault(n, a["name"])
         except Exception as e:  # noqa: BLE001 - no music index is no music names
             logger.debug("[chat] plex artist index unreadable: %s", e)

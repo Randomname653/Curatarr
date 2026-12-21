@@ -68,7 +68,7 @@ def _looks_like_title_introduction(query: str) -> bool:
     # A multi-word capitalised phrase counts unless it opens the message,
     # where capitals are just the start of a sentence.
     m = _CAPITAL_PHRASE_RE.search(query)
-    if m and m.start() == 0:      # "Did Artist Name …": the phrase after the first word
+    if m and m.start() == 0 and not query.isupper():   # "Did Artist Name …": after the first word
         m = _CAPITAL_PHRASE_RE.search(query, m.start() + len(m.group(1).split()[0]) + 1)
     if m and m.start() > 0:
         return True

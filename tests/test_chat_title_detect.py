@@ -47,6 +47,8 @@ for q in ("Did Marker Person QZ ever tour?", "Mit wem hat Gruppe QX zusammengear
     check(f"a question about a musician is a hint: {q!r}", td._looks_like_title_introduction(q) is True)
 check("a word opening the message is not half of a phrase",
       td._looks_like_title_introduction("Okay Thanks") is False)
+check("a shouted message is no title phrase",
+      td._looks_like_title_introduction("THAT SOUNDS VERY GOOD INDEED") is False)
 
 # ── year hint ────────────────────────────────────────────────────────────────
 check("year in range", td._extract_year_hint("Film QZ from 2019") == 2019)

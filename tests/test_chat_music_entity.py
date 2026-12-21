@@ -16,7 +16,7 @@ from src.services import chat_entity as ce
 from src.services import lyrics
 
 PLEX = [{"name": "Band QX"}, {"name": "Love"}, {"name": "Artist Z"}, {"name": "Artist Z Trio"},
-        {"name": "Abc"}, {"name": ""}, {"name": "1991"}]
+        {"name": "Abc"}, {"name": ""}, {"name": "1991"}, {"name": "thrown"}]
 reads = []
 
 
@@ -38,7 +38,7 @@ fresh([("film qz", "Film QZ", "movie")])
 names = ce.music_artist_names()
 check("without Lidarr the Plex music index names the artists",
       names.get("band qx") == "Band QX" and "abc" not in names and "" not in names
-      and "1991" not in names, names)
+      and "1991" not in names and "thrown" not in names, names)
 ce.music_artist_names()
 check("the names are kept for a while, not read per message", len(reads) == 1, reads)
 
