@@ -55,8 +55,11 @@ same name, and a plain "did Artist X win anything?" was not always read as
 naming a title at all. Now the chat knows the household's artists (Lidarr's,
 or the Plex music index without it): a name written as the artist writes it
 counts as a title, and an artist of the household is looked up as music
-first. A one-word name that is also a common word ("Window", "Lantern") is
-left to the model. German music words (Musik, Sänger, Konzert) count too.
+first. A one-word name counts when a music word stands next to it (album,
+award, Preis, worked with); alone ("Window", "Lantern") it is left to the
+model. German music words (Musik, Sänger, Konzert) count too. Small chat
+models (profile "small") get worked examples for naming the title: without
+them the 4 GB model answered no title for most musicians.
 
 > *TL;DR: asking about a musician finds the musician, not a film of the same name.*
 

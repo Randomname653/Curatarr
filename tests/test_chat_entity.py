@@ -177,6 +177,15 @@ try:
     answer[0] = RuntimeError("connection refused")
     check("a transport error answers nothing", asyncio.run(ce._extract_entity_llm("x")) == "")
 
+    answer[0] = Resp(200, {"message": {"content": '{"title": "Duskwood"}'}})
+    HOST = OllamaHost(url="http://curator:11434", profile="small", num_ctx=8192)
+    asyncio.run(ce._extract_entity_llm("did artist a win"))
+    system = sent[-1][1]["messages"][0]["content"]
+    check("a small host's model gets the worked examples",
+          system.startswith(ce._ENTITY_SYSTEM) and "Examples:" in system)
+    check("a large host's model gets none", "Examples:" not in ce.entity_system("large")
+          and ce.entity_system(None) == ce._ENTITY_SYSTEM)
+
     busy[0] = True
     n = len(sent)
     check("a busy GPU slot answers nothing at once, without queueing for it",

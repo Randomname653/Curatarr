@@ -307,6 +307,21 @@ _ENTITY_SYSTEM = (
     "proper noun exactly (\"Film B\", not "
     "\"Jesus\"). If no specific media title is named, return an empty title. "
     "Answer with JSON only.")
+# Small models (profile "small") often answered no title for a name in plain
+# sight; worked examples fix that. Large models picked side names from them, so
+# only small ones get them.
+_ENTITY_EXAMPLES = (
+    'Examples: "Did Artist A ever win a Grammy?" -> {"title": "Artist A"}. '
+    '"Mit wem hat Band B zusammengearbeitet?" -> {"title": "Band B"}. '
+    '"Is Film C worth watching?" -> {"title": "Film C"}. '
+    '"What should I watch tonight?" -> {"title": ""}.')
+
+
+def entity_system(profile: str | None) -> str:
+    """The extraction's system message for a host of ``profile``."""
+    return _ENTITY_SYSTEM + ("\n" + _ENTITY_EXAMPLES if profile == "small" else "")
+
+
 _ENTITY_SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}},
                   "required": ["title"]}
 # A cold curator load fits in here; past it the regex fallback answers.
@@ -332,7 +347,7 @@ async def _extract_entity_llm(normalized_query: str) -> str:
                 r = await client.post(
                     f"{host.url}/api/chat",
                     json=curator_payload(
-                        [{"role": "system", "content": _ENTITY_SYSTEM},
+                        [{"role": "system", "content": entity_system(getattr(host, "profile", None))},
                          {"role": "user", "content": normalized_query}],
                         temperature=0.0, num_predict=80, fmt=_ENTITY_SCHEMA, host=host),
                 )
