@@ -57,6 +57,15 @@ check.table("artist named in a message", [
     ("a name in lower case is no mention", "did band qx win anything", None),
     ("nothing named", "What should I watch tonight?", None),
 ], ce.music_artist_in)
+check.table("which title the turn takes", [
+    ("a longer name over a model miss", (None, "Artist Z Trio", "Was Artist Z Trio good?"), "Artist Z Trio"),
+    ("a longer name over a part of it", ("Artist Z", "Artist Z Trio", ""), "Artist Z Trio"),
+    ("the model's other title stays", ("Film QZ", "Artist Z Trio", ""), "Film QZ"),
+    ("a one-word name next to a music word", (None, "Love", "Did Love win a prize?"), "Love"),
+    ("a one-word name next to a German music word", (None, "Love", "Welches Album von Love?"), "Love"),
+    ("a one-word name alone is left to the model", (None, "Love", "What do you think of Love?"), None),
+    ("no artist, the model's answer", ("Film QZ", None, "a prize"), "Film QZ"),
+], lambda a: ce.prefer_artist(*a))
 check("an artist of the household is music", ce.is_music_artist("band qx")
       and not ce.is_music_artist("Film QZ"))
 

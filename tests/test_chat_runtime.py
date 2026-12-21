@@ -1148,6 +1148,7 @@ def _cascade_for(text, artist, *, detected=None):
     chat._enrich_with_cascade, chat._detect_media_in_query = cascade, detect
     chat.music_artist_in = lambda m: artist if artist and artist in m else None
     ce.is_music_artist = lambda t: bool(artist) and t.lower() == artist.lower()
+    chat._clear_thread_active_titles(_UID)      # each case is a fresh thread
     try:
         with _stream_rig(_OK) as rig:
             _frames(rig, text)
@@ -1172,6 +1173,13 @@ def test_a_one_word_artist_is_left_to_the_model():
     assert not seen, seen
     seen = _cascade_for("Did Window ever tour?", "Window", detected="Window")
     assert seen and seen[0][1][0] == "music", seen
+
+
+def test_a_one_word_artist_next_to_a_music_word_needs_no_model():
+    seen = _cascade_for("Who has Window worked with?", "Window")
+    assert seen and seen[0] == ("Window", ["music", "movie", "show", "anime"]), seen
+    seen = _cascade_for("Hat Window je einen Musikpreis gewonnen?", "Window")
+    assert seen and seen[0][0] == "Window", seen
 
 
 def test_without_a_household_artist_the_order_stays():

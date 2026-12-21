@@ -110,12 +110,24 @@ def is_music_artist(title: str) -> bool:
     return _norm_for_match(title) in music_artist_names()
 
 
-def prefer_artist(detected: str | None, artist: str | None) -> str | None:
+# words that make a one-word artist name in the same message a music question
+_MUSIC_CONTEXT = _re.compile(
+    r"\b(music|musik|songs?|lieder|album|alben|albums|tracks?|band|artist|künstler\w*|"
+    r"s[äa]nger\w*|singer|rapper|concerts?|konzerte?|awards?|prizes?|\w*preise?|grammys?|"
+    r"worked with|collaborat\w*|zusammengearbeitet)\b", _re.I)
+
+
+def prefer_artist(detected: str | None, artist: str | None, message: str = "") -> str | None:
     """The household artist named in the message (``music_artist_in``) as the
     title when the model found none or only part of it. Without Lidarr the
     library scan holds no music, and "did Artist X win anything?" has no title
-    pattern. A one-word name ("Window", "Lantern") is left to the model."""
-    if artist and " " in artist.strip() and (not detected or detected.lower() in artist.lower()):
+    pattern. A one-word name ("Window", "Lantern") counts only next to a music
+    word, as small models often answer no title at all for one."""
+    if not artist:
+        return detected
+    if " " in artist.strip() and (not detected or detected.lower() in artist.lower()):
+        return artist
+    if not detected and _MUSIC_CONTEXT.search(message or ""):
         return artist
     return detected
 

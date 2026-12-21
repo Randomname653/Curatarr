@@ -1338,7 +1338,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         if title_hint:
             pre_stream_status.append(_say("chat.status.identifying"))
             detected_title, year_hint = await _detect_media_in_query(message.message)
-            detected_title = prefer_artist(detected_title, _artist0)
+            detected_title = prefer_artist(detected_title, _artist0, message.message)
             # Anaphora on OUR OWN recommendation: "tell me more about that"
             # after the curator just pitched a title. Before running
             # anchorless, scan the last assistant reply for the entity
