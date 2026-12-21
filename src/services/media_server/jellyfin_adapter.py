@@ -662,7 +662,8 @@ class JellyfinAdapter:
                 if normalize_jellyfin_id(i.get("Id")) and str(i.get("Name") or "").startswith(prefix)]
 
     async def upsert_collection(self, library: Optional[Library], title: str,
-                                keys: Sequence[str], *, summary: Optional[str] = None) -> str:
+                                keys: Sequence[str], *, summary: Optional[str] = None,
+                                sort_name: Optional[str] = None) -> str:
         """The collection ``title`` holding exactly ``keys`` (created, or
         edited in place), with ``summary`` as its overview when given.
         ``library`` is ignored: collections span libraries."""
@@ -675,10 +676,14 @@ class JellyfinAdapter:
             cid = normalize_jellyfin_id((body or {}).get("Id")) or ""
             if cid and summary is not None:
                 await self.set_overview(cid, summary)
+            if cid and sort_name:
+                await self.set_sort_name(cid, sort_name)
             return cid
         cid = found[0]["key"]
         if summary is not None:
             await self.set_overview(cid, summary)
+        if sort_name:
+            await self.set_sort_name(cid, sort_name)
         async with self._client() as c:
             # A collection's members are listed only in a user's view:
             # without userId Jellyfin answers an empty list, so nothing was
@@ -714,10 +719,17 @@ class JellyfinAdapter:
             await self._send(c, "POST", "/Library/Refresh", ok=(200, 204))
 
     async def set_overview(self, key: str, overview: str) -> None:
-        """An item's description. Jellyfin edits an item by taking back its
-        whole record (POST /Items/{id}), so the record is read first and
-        only the overview changes; it is locked so a metadata refresh keeps
-        it."""
+        """An item's description, locked so a metadata refresh keeps it."""
+        await self._edit_field(key, "Overview", overview, lock="Overview")
+
+    async def set_sort_name(self, key: str, sort_name: str) -> None:
+        """The name an item sorts by (a shelf's place among the collections)."""
+        await self._edit_field(key, "ForcedSortName", sort_name, lock="SortName")
+
+    async def _edit_field(self, key: str, field: str, value: str, *, lock: str) -> None:
+        """Jellyfin edits an item by taking back its whole record (POST
+        /Items/{id}), so the record is read first and only ``field`` changes;
+        ``lock`` is added to its locked fields."""
         k = normalize_jellyfin_id(key)
         if not k:
             raise JellyfinError(f"not a Jellyfin item id: {key!r}")
@@ -725,12 +737,28 @@ class JellyfinAdapter:
         viewer = next((u for u in users if u.is_admin), users[0] if users else None)
         async with self._client() as c:
             item = await self._get(c, f"/Items/{k}", params={"userId": viewer.key} if viewer else None)
-            if (item or {}).get("Overview") == overview:
+            if (item or {}).get(field) == value:
                 return
             locked = list((item or {}).get("LockedFields") or [])
-            body = {**(item or {}), "Overview": overview,
-                    "LockedFields": locked if "Overview" in locked else locked + ["Overview"]}
+            body = {**(item or {}), field: value,
+                    "LockedFields": locked if lock in locked else locked + [lock]}
             await self._send(c, "POST", f"/Items/{k}", json=body, ok=(200, 204))
+
+    async def set_primary_image(self, key: str, jpeg: bytes) -> None:
+        """An item's poster (a shelf or playlist): base64 body, as Jellyfin wants it."""
+        import base64
+        k = normalize_jellyfin_id(key)
+        if not k:
+            raise JellyfinError(f"not a Jellyfin item id: {key!r}")
+        headers = {**self._headers(), "Content-Type": "image/jpeg"}
+        async with self._client() as c:
+            try:
+                r = await c.post(f"{self._base}/Items/{k}/Images/Primary", headers=headers,
+                                 content=base64.b64encode(jpeg))
+            except httpx.HTTPError as e:
+                raise JellyfinError(f"Jellyfin image upload: {type(e).__name__}") from e
+        if r.status_code not in (200, 204):
+            raise JellyfinError(f"Jellyfin image upload: HTTP {r.status_code}")
 
     async def remove_collection(self, key: str) -> None:
         """Deletes the collection object only; its titles stay."""

@@ -39,7 +39,7 @@ MAX_ITEMS = 12
 
 
 def map_designs(themes: list, by_title: dict, by_norm: dict,
-                section_key: str, plex_type: int) -> list:
+                section_key: str, plex_type: int, category: str = "") -> list:
     """Pure mapping step: LLM theme JSON -> pushable designs.
 
     Titles resolve exact-first then normalized; unknown titles are dropped
@@ -55,13 +55,14 @@ def map_designs(themes: list, by_title: dict, by_norm: dict,
         items = t.get("items") or []
         if not name or not isinstance(items, list):
             continue
-        keys, seen = [], set()
+        keys, names, seen = [], [], set()
         for title in items[:MAX_ITEMS * 2]:
             item = by_title.get(title) or by_norm.get(normalize_title(str(title)))
             key = item and str(item.get("plex_rating_key") or "")
             if key and key not in seen:
                 seen.add(key)
                 keys.append(key)
+                names.append(str(item.get("title") or title))
         if len(keys) < MIN_ITEMS:
             logger.info("[collections] theme %r dropped — only %d/%d titles "
                         "resolved", name, len(keys), len(items))
@@ -74,6 +75,8 @@ def map_designs(themes: list, by_title: dict, by_norm: dict,
             "plex_type": plex_type,
             "title": _plain(f"{COLLECTION_PREFIX}{name}")[:120],
             "keys": keys[:MAX_ITEMS],
+            "titles": names[:MAX_ITEMS],   # for the shelf's poster
+            "category": category,
             "description": _plain(t.get("description"))[:300],
         })
     return designs
@@ -197,5 +200,5 @@ async def design_collections() -> list:
         by_title = {c["title"]: c for c in pool}
         by_norm = {normalize_title(c["title"]): c for c in pool}
         designs.extend(map_designs(themes if isinstance(themes, list) else [],
-                                   by_title, by_norm, section, PLEX_TYPE[cat]))
+                                   by_title, by_norm, section, PLEX_TYPE[cat], cat))
     return designs

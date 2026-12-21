@@ -63,7 +63,8 @@ check("the library's Curatarr shelves, oldest first, Kometa's left out",
 
 calls.clear()
 key = asyncio.run(plex.write_collection(movies, "Curatarr · Film KM", ["2", "3"],
-                                        summary="Wet streets.", reuse_key="650"))
+                                        summary="Wet streets.", reuse_key="650",
+                                        sort_title="!015_01_Curatarr Film KM"))
 deletes = [c[1] for c in calls if c[0] == "DELETE"]
 adds = [c for c in calls if c[0] == "PUT" and c[1] == "/library/collections/650/items"]
 edit = [c for c in calls if c[0] == "PUT" and c[1] == "/library/sections/10/all"]
@@ -74,7 +75,8 @@ check("a reused shelf drops what fell out and adds what is new, nothing else",
 check("...and is renamed and described, locked against a metadata refresh",
       len(edit) == 1 and edit[0][2]["type"] == "18" and edit[0][2]["id"] == "650"
       and edit[0][2]["title.value"] == "Curatarr · Film KM" and edit[0][2]["summary.value"] == "Wet streets."
-      and edit[0][2]["title.locked"] == "1")
+      and edit[0][2]["title.locked"] == "1"
+      and edit[0][2]["titleSort.value"] == "!015_01_Curatarr Film KM" and edit[0][2]["titleSort.locked"] == "1")
 
 calls.clear()
 key = asyncio.run(plex.write_collection(Library(key="11", title="TV", kind="show"), "Curatarr · B", ["7"]))
@@ -103,6 +105,11 @@ asyncio.run(plex.remove_collection("700"))
 check("removing deletes the collection object only",
       [(c[0], c[1]) for c in calls] == [("DELETE", "/library/collections/700")])
 
+calls.clear()
+asyncio.run(plex.upload_poster("650", b"jpeg-bytes"))
+check("a shelf's poster is posted onto the collection",
+      [(c[0], c[1]) for c in calls] == [("POST", "/library/metadata/650/posters")])
+
 
 class Fake:
     def __init__(self, slots, fail=()):
@@ -111,10 +118,11 @@ class Fake:
     async def collections(self, prefix="", *, library_key):
         return list(self.slots.get(library_key, []))
 
-    async def write_collection(self, lib, title, keys, *, summary="", reuse_key=None):
+    async def write_collection(self, lib, title, keys, *, summary="", reuse_key=None, sort_title=None):
         if title in self.fail:
             raise httpx.ConnectError("plex down")
         self.log.append(("write", lib.key, lib.kind, title, reuse_key, summary))
+        self.sorts = [*getattr(self, "sorts", []), sort_title]
         return reuse_key or f"new-{title[-1]}"
 
     async def show_collection(self, sec, key, **flags):
@@ -146,6 +154,9 @@ check("surplus shelves go: the second movie shelf, and the emptied category's fr
 shows = [x for x in fake.log if x[0] == "show"]
 check("all: on the owner's home, every other account's home and Recommended",
       len(shows) == 3 and all(x[3] == {"own_home": True, "shared_home": True, "recommended": True} for x in shows))
+check("each library's shelves sort in their slot order, right after Kometa's separator",
+      fake.sorts == ["!015_01_Curatarr A", "!015_01_Curatarr B", "!015_02_Curatarr C"]
+      and "!015_!Personal Collections" < fake.sorts[0] < "!015_Newly Released")
 check("the snapshot names what was written",
       [d["rating_key"] for d in json.loads(state["curatarr_collections"])["designs"]] == ["650", "800", "new-C"])
 

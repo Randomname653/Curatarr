@@ -88,6 +88,7 @@ async def _resolve(adapter, title: str, category: str, key: Optional[str], secti
 async def push_user_playlists(user, *, adapter=None) -> dict:
     """The "Curatarr Recommended · Movies / Shows / Anime" playlists."""
     from src.database.runner import run_read, run_write
+    from src.services.plex_playlists import push_poster
     from src.services.plex_playlists import (PLAYLIST_TITLES, _library_recs, _load_snapshot,
                                              _save_snapshot, _section_keys)
     from src.services.playlist_names import name as playlist_name, names as playlist_names
@@ -106,7 +107,7 @@ async def push_user_playlists(user, *, adapter=None) -> dict:
                 else await run_read(_library_recs, user.id, category, 10))
         if not rows or not _due(snap.get(category), rows):
             continue
-        keys, titles = [], []
+        keys, titles, items = [], [], []
         for r in rows:
             cat = r.get("category") or category
             sections = await run_read(_section_keys, cat)
@@ -116,11 +117,17 @@ async def push_user_playlists(user, *, adapter=None) -> dict:
             if key:
                 keys.append(key)
                 titles.append(r["title"])
+                items.append((r["title"], cat))
         if not keys:
             logger.info("[playlists] %s/%s: nothing resolvable in Jellyfin - skipped", who.name, category)
             continue
         pid = await adapter.upsert_playlist(who, title, keys, "Video", aliases=playlist_names(category))
-        snap[category] = {"pushed_at": datetime.utcnow().isoformat(), "playlist_key": pid, "titles": titles}
+        prev = snap.get(category) or {}
+        poster = await push_poster(None, pid, title, items,
+                                   prev.get("poster") if str(prev.get("playlist_key")) == str(pid) else None,
+                                   upload=lambda _t, k, j: adapter.set_primary_image(k, j))
+        snap[category] = {"pushed_at": datetime.utcnow().isoformat(), "playlist_key": pid,
+                          "titles": titles, "poster": poster}
         pushed.append(category)
         logger.info("[playlists] %s: pushed '%s' (%d items, Jellyfin)", who.name, title, len(keys))
     await run_write(_save_snapshot, user.id, snap)
@@ -235,26 +242,36 @@ async def push_collections(designs: list, *, adapter=None) -> dict:
     (the titles in them stay). Same snapshot as the Plex push."""
     from src.database.runner import run_write
     from src.services.app_state import set_state
-    from src.services.plex_collections import COLLECTION_PREFIX
+    from src.services.app_state import get_state
+    from src.services.plex_collections import COLLECTION_PREFIX, poster_items, sort_title
+    from src.services.plex_playlists import push_poster
     adapter = _adapter(adapter)
     from src.database.runner import run_read
     note = JELLYFIN_SHELF_NOTES.get(await run_read(_owner_language), JELLYFIN_SHELF_NOTE)
+    try:
+        prev = json.loads(await run_read(get_state, "curatarr_collections") or "{}")
+        posters = {str(d.get("rating_key")): d.get("poster") for d in prev.get("designs", [])}
+    except (ValueError, TypeError, AttributeError):
+        posters = {}
     created = failed = deleted = 0
     results, keep = [], set()
-    for d in designs:
+    for i, d in enumerate(designs):
         try:
             line = (d.get("description") or "").strip()
             cid = await adapter.upsert_collection(
                 None, d["title"], d["keys"],
-                summary=f"{line}\n\n{note}" if line else note)
+                summary=f"{line}\n\n{note}" if line else note,
+                sort_name=sort_title(i, d["title"]))
         except Exception as e:  # noqa: BLE001 - one shelf's failure must not cost the others; logged
             failed += 1
             logger.warning("[collections] %r not written to Jellyfin: %s", d.get("title"), e)
             continue
         created += 1
         keep.add(d["title"])
+        poster = await push_poster(None, cid, d["title"], poster_items(d), posters.get(str(cid)),
+                                   upload=lambda _t, k, j: adapter.set_primary_image(k, j))
         results.append({"title": d["title"], "section_key": str(d.get("section_key")),
-                        "count": len(d["keys"]), "rating_key": cid})
+                        "count": len(d["keys"]), "rating_key": cid, "poster": poster})
     for coll in await adapter.collections(COLLECTION_PREFIX):
         if coll["title"] not in keep:
             await adapter.remove_collection(coll["key"])

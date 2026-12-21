@@ -377,7 +377,8 @@ class PlexAdapter:
         return sorted(out, key=lambda x: int(x["key"]) if x["key"].isdigit() else 0)
 
     async def write_collection(self, library: Library, title: str, keys: Sequence[str], *,
-                               summary: str = "", reuse_key: Optional[str] = None) -> str:
+                               summary: str = "", reuse_key: Optional[str] = None,
+                               sort_title: Optional[str] = None) -> str:
         """The collection ``title`` in ``library`` holding exactly ``keys``.
         With ``reuse_key`` that collection object is renamed and edited in
         place, so its place and visibility on the home screens stay; else a
@@ -410,10 +411,26 @@ class PlexAdapter:
                     raise PlexError(f"collection {title!r}: Plex returned no key")
             # Title and summary through the library's edit endpoint (type 18 =
             # collection); locked, so a metadata refresh does not undo them.
-            await self._send(c, "PUT", f"/library/sections/{library.key}/all", params={
-                "type": "18", "id": key, "title.value": title, "title.locked": "1",
-                "summary.value": summary or "", "summary.locked": "1"})
+            edit = {"type": "18", "id": key, "title.value": title, "title.locked": "1",
+                    "summary.value": summary or "", "summary.locked": "1"}
+            if sort_title:
+                edit.update({"titleSort.value": sort_title, "titleSort.locked": "1"})
+            await self._send(c, "PUT", f"/library/sections/{library.key}/all", params=edit)
         return key
+
+    async def upload_poster(self, key: str, jpeg: bytes) -> None:
+        """An item's own poster (a collection or playlist); it becomes the selected one."""
+        if not is_plex_key(key):
+            raise PlexError(f"not a Plex key: {key!r}")
+        headers = {**self._headers(), "Content-Type": "image/jpeg"}
+        async with self._client(_SLOW) as c:
+            try:
+                r = await c.post(f"{self._base}/library/metadata/{key}/posters",
+                                 headers=headers, content=jpeg)
+            except httpx.HTTPError as e:
+                raise PlexError(f"Plex poster upload: {type(e).__name__}") from e
+        if r.status_code not in (200, 201, 204):
+            raise PlexError(f"Plex poster upload: HTTP {r.status_code}")
 
     async def remove_collection(self, key: str) -> None:
         """Deletes the collection object only; its titles stay."""

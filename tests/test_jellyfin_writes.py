@@ -159,8 +159,12 @@ check("the first shelf: Jellyfin's Collections library has no view yet, so one l
       SRV.refreshes == 1 and SRV.collections_ready)
 check("its overview: the designer's line, then where Jellyfin shows it (no home row), locked",
       shelf.get("overview") == "Cities after dark.\n\n" + jw.JELLYFIN_SHELF_NOTE
-      and "home screen" in jw.JELLYFIN_SHELF_NOTE and shelf.get("locked") == ["Overview"])
+      and "home screen" in jw.JELLYFIN_SHELF_NOTE and shelf.get("locked") == ["Overview", "SortName"])
+check("...and it sorts first among the collections, locked", shelf.get("sort") == "!015_01_Curatarr Film KJ")
 cid = next(k for k, v in SRV.collections.items() if v["name"] == "Curatarr · Film KJ")
+run(A.set_primary_image(cid, b"\xff\xd8jpeg"))
+check("a shelf's poster goes up as base64 JPEG, the way Jellyfin takes it",
+      SRV.collections[cid].get("image") == ("image/jpeg", __import__("base64").b64encode(b"\xff\xd8jpeg")))
 run(jw.push_collections([{**designs[0], "keys": [HOME]}], adapter=A))
 check("the next rotation edits it in place, and starts no second scan",
       SRV.collections[cid]["items"] == [HOME] and SRV.refreshes == 1)
