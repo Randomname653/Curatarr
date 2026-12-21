@@ -37,6 +37,8 @@ Condensed release history, newest first.
   chat models recognise the title far more often (#200).
 - Bump the github-actions group with 5 updates (#201).
 - Fixed: exact token counts keep working with tokenizers 1.0 (#202).
+- Weekly dependency refresh: the locks move to the newest versions within each pin's major (0.x:
+  minor); the launchers raise them at the next start (#199).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
