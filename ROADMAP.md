@@ -48,15 +48,19 @@ sales certifications; only lists that rank or award are kept now.
 
 > *TL;DR: music awards, critics' lists and related artists, and a chat that talks about them.*
 
-## Researching
-
 **Music questions in the chat land on the artist**
 
-Asked about a band by name, the chat sometimes picks a film or short of the
-same name instead, because without Lidarr it looks for films, series and
-anime before music, and a plain "did Artist X win anything?" is not always
-read as naming a title at all. When the household has music, a question
-about a musician should find the musician first.
+Asked about a band by name, the chat sometimes picked a film or short of the
+same name, and a plain "did Artist X win anything?" was not always read as
+naming a title at all. Now the chat knows the household's artists (Lidarr's,
+or the Plex music index without it): a name written as the artist writes it
+counts as a title, and an artist of the household is looked up as music
+first. A one-word name that is also a common word ("Window", "Lantern") is
+left to the model. German music words (Musik, Sänger, Konzert) count too.
+
+> *TL;DR: asking about a musician finds the musician, not a film of the same name.*
+
+## Researching
 
 **Comparing against your closest titles, not one average**
 

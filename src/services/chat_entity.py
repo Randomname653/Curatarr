@@ -79,6 +79,81 @@ def _library_title_index() -> list:
     return _LIB_TITLE_INDEX["items"] or items
 
 
+_MUSIC_NAMES: dict = {"ts": 0.0, "names": {}}
+_MUSIC_MAX_WORDS = 6
+
+
+def music_artist_names() -> dict:
+    """{normalised name: name} of the household's music artists: Lidarr's when
+    it is configured, else the Plex music index. Rebuilt at most every 10 minutes."""
+    import time as _time
+    ttl = _LIB_TITLE_TTL_S if _MUSIC_NAMES["names"] else _LIB_TITLE_EMPTY_TTL_S
+    if _time.time() - _MUSIC_NAMES["ts"] < ttl:
+        return _MUSIC_NAMES["names"]
+    names = {n: t for n, t, cat in _library_title_index() if cat == "music"}
+    if not names:
+        try:
+            from src.services.lyrics import plex_artists
+            for a in plex_artists():
+                n = _norm_for_match(a.get("name") or "")
+                if len(n) >= 4 and not n.replace(" ", "").isdigit():
+                    names.setdefault(n, a["name"])
+        except Exception as e:  # noqa: BLE001 - no music index is no music names
+            logger.debug("[chat] plex artist index unreadable: %s", e)
+    _MUSIC_NAMES.update(ts=_time.time(), names=names)
+    return names
+
+
+def is_music_artist(title: str) -> bool:
+    """True when ``title`` is an artist in the household's music library."""
+    return _norm_for_match(title) in music_artist_names()
+
+
+def prefer_artist(detected: str | None, artist: str | None) -> str | None:
+    """The household artist named in the message (``music_artist_in``) as the
+    title when the model found none or only part of it. Without Lidarr the
+    library scan holds no music, and "did Artist X win anything?" has no title
+    pattern. A one-word name ("Window", "Lantern") is left to the model."""
+    if artist and " " in artist.strip() and (not detected or detected.lower() in artist.lower()):
+        return artist
+    return detected
+
+
+def anchor_domain(lib_match: tuple[str, str] | None, title: str | None) -> str | None:
+    """The domain the cascade starts with: the library title's own category (a
+    library anime fetched as a TMDB show lost its anime data), music for an
+    artist of the household (a same-named film would win), else None."""
+    if not title:
+        return None
+    if lib_match:
+        return lib_match[1] if lib_match[0].lower() == title.lower() else None
+    return "music" if is_music_artist(title) else None
+
+
+def music_artist_in(message: str) -> str | None:
+    """The longest library artist the message names in the artist's own
+    spelling (case included), or None. A lower-case common word that happens
+    to be a band name ("love", "home") is not a mention, nor is a one-word
+    name opening the message, where any word is capitalised."""
+    names = music_artist_names()
+    if not names:
+        return None
+    tokens = _norm_for_match(message).split()
+    best = None
+    for size in range(min(_MUSIC_MAX_WORDS, len(tokens)), 0, -1):
+        for i in range(len(tokens) - size + 1):
+            name = names.get(" ".join(tokens[i:i + size]))
+            if not name:
+                continue
+            m = _re.search(rf"(?<!\w){_re.escape(name)}(?!\w)", message)
+            if m and (size > 1 or message[:m.start()].strip()):
+                if best is None or len(name) > len(best):
+                    best = name
+        if best:
+            return best
+    return None
+
+
 # words that mark a media reference sitting NEXT to a one-word title
 _MEDIA_ADJ_WORDS = {
     "movie", "film", "films", "anime", "show", "series", "season", "episode",
