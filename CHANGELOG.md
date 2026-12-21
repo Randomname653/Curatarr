@@ -28,6 +28,8 @@ Condensed release history, newest first.
   empty (#193).
 - ROADMAP.md lists the work since 2.0.0 under v2.1.0 (#194).
 - Move the deletion run's comparison space out of generate_deletion_proposals (#195).
+- New: the curator knows which prizes a musician won, the critics' lists an album is on, and who an
+  artist worked with, and the chat names them when asked (#196).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
