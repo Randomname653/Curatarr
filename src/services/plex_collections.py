@@ -28,6 +28,18 @@ logger = logging.getLogger(__name__)
 COLLECTION_PREFIX = "Curatarr · "
 
 
+def sort_title(slot: int, title: str) -> str:
+    """A shelf's sort title: near the top of a library's collections, in slot order."""
+    name = title[len(COLLECTION_PREFIX):] if title.startswith(COLLECTION_PREFIX) else title
+    return f"!015_{slot + 1:02d}_Curatarr {name}"
+
+
+def poster_items(design: dict) -> list:
+    """(title, category) of a design's titles, for its poster."""
+    cat = design.get("category") or ("show" if int(design.get("plex_type") or 1) == 2 else "movie")
+    return [(t, cat) for t in design.get("titles") or []]
+
+
 async def push_collections(designs: list[dict], *, adapter=None) -> dict:
     """The designer's shelves into Plex, each library's shelves edited in
     place.
@@ -48,16 +60,19 @@ async def push_collections(designs: list[dict], *, adapter=None) -> dict:
     from src.services.app_state import get_state, set_state
     from src.services.media_server import active_kind, get_adapter
     from src.services.media_server.base import Library
+    from src.services.plex_playlists import _owner_token, push_poster
     if active_kind() == "jellyfin":
         from src.services.media_server import jellyfin_writes
         return await jellyfin_writes.push_collections(designs)
     adapter = adapter or get_adapter()
 
     sections = {str(d["section_key"]) for d in designs}
+    posters: dict = {}
     try:
         prev = json.loads(await run_read(get_state, "curatarr_collections") or "{}")
         sections |= {str(d.get("section_key")) for d in prev.get("designs", [])
                      if d.get("section_key")}
+        posters = {str(d.get("rating_key")): d.get("poster") for d in prev.get("designs", [])}
     except (ValueError, TypeError, AttributeError):
         pass   # no usable snapshot: the sections passed in only
     except Exception as e:
@@ -83,7 +98,8 @@ async def push_collections(designs: list[dict], *, adapter=None) -> dict:
             reuse = slots[i]["key"] if i < len(slots) else None
             try:
                 key = await adapter.write_collection(lib, d["title"], d["keys"],
-                                                     summary=d.get("description") or "", reuse_key=reuse)
+                                                     summary=d.get("description") or "", reuse_key=reuse,
+                                                     sort_title=sort_title(i, d["title"]))
             except Exception as e:  # noqa: BLE001 - one shelf's failure must not cost the others; counted
                 failed += 1
                 logger.warning("[collections] %r not written: %s", d.get("title"), e)
@@ -96,8 +112,10 @@ async def push_collections(designs: list[dict], *, adapter=None) -> dict:
                 await adapter.show_collection(sec, key, **flags)
             except Exception as e:  # noqa: BLE001 - the shelf exists; only its home row is missing; logged
                 logger.warning("[collections] %r written, its home-screen row not set: %s", d.get("title"), e)
+            poster = await push_poster(_owner_token(), key, d["title"], poster_items(d),
+                                       posters.get(str(key)))
             results.append({"title": d["title"], "section_key": sec,
-                            "count": len(d["keys"]), "rating_key": key})
+                            "count": len(d["keys"]), "rating_key": key, "poster": poster})
             logger.info("[collections] %s %r (%d items)", "edited" if reuse else "created",
                         d["title"], len(d["keys"]))
         if len([r for r in results if r["section_key"] == sec]) == len(mine):

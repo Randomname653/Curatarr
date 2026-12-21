@@ -30,9 +30,11 @@ The "Curatarr Recommended" playlists and the collections arrive on the
 server and follow the recommendations (weekly, the playlists earlier when
 the sync finds a member's picks all sampled). What I'm still finding out is
 how they feel to use: where they should show up in Plex and Jellyfin, and
-whether collections belong on the home screen.
+whether collections belong on the home screen. They now have their own
+posters (four of the titles, the Curatarr mark, the shelf's name), and the
+collections sort near the top instead of at the end of the list.
 
-> *TL;DR: playlists and collections tried out in daily use.*
+> *TL;DR: playlists and collections tried out in daily use, now with posters and in their place.*
 
 **Deeper music knowledge, and a chat that uses what it knows**
 

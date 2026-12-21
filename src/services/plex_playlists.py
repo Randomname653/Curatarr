@@ -176,6 +176,33 @@ async def rename_playlist(token: str, rating_key: str, title: str) -> None:
         raise RuntimeError(f"playlist rename HTTP {r.status_code}")
 
 
+async def upload_poster(token: str, rating_key: str, jpeg: bytes) -> None:
+    """A collection's or playlist's own poster. A playlist takes its owner's
+    token, a collection the server owner's."""
+    from src.services.media_server.plex_adapter import PlexAdapter
+    await PlexAdapter(_base(), token).upload_poster(rating_key, jpeg)
+
+
+async def push_poster(token: str, rating_key, title: str, items: list,
+                      prev_sig: Optional[str], upload=None) -> Optional[str]:
+    """Builds and uploads the poster when it would look different from the
+    last one (``prev_sig``); returns the signature now on the server, or
+    ``prev_sig`` when nothing was uploaded. ``items``: (title, category)."""
+    from src.services import shelf_poster
+    sig = shelf_poster.signature(title, [t for t, _ in items])
+    if not rating_key or sig == prev_sig:
+        return prev_sig
+    try:
+        jpeg = await shelf_poster.build(title, items)
+        if jpeg is None:
+            return prev_sig
+        await (upload or upload_poster)(token, str(rating_key), jpeg)
+        return sig
+    except Exception as e:  # noqa: BLE001 - the shelf stands without its poster; tried again next push; logged
+        logger.warning("[poster] %r: poster not set: %s", title, e)
+        return prev_sig
+
+
 async def delete_playlist(token: str, rating_key: str) -> bool:
     """True when the playlist is gone (a 404 counts). A refused delete is
     logged: the push goes on, and the old copy shows up next to the new one."""
@@ -498,6 +525,7 @@ async def push_user_playlists(user) -> dict:
 
         keys: list[str] = []
         titles: list[str] = []
+        items: list[tuple] = []
         for r in rows:
             if not r["key"]:
                 continue   # resolver couldn't place it — logged at cache time
@@ -530,6 +558,7 @@ async def push_user_playlists(user) -> dict:
                     continue
             keys.append(key)
             titles.append(r["title"])
+            items.append((r["title"], cat))
         if not keys:
             logger.info("[playlists] %s/%s: no resolvable items — skipped.",
                         user.plex_username, category)
@@ -575,9 +604,12 @@ async def push_user_playlists(user) -> dict:
             logger.info("[playlists] %s/%s: %s/%d items visible to this "
                         "account (restricted sharing?)",
                         user.plex_username, category, leaf, len(keys))
+        pkey = (meta or {}).get("ratingKey")
+        same = str(pkey) == str(prev.get("playlist_key"))
+        poster = await push_poster(token, pkey, title, items,
+                                   prev.get("poster") if same else None)
         snap[category] = {"pushed_at": datetime.utcnow().isoformat(),
-                          "playlist_key": (meta or {}).get("ratingKey"),
-                          "titles": titles}
+                          "playlist_key": pkey, "titles": titles, "poster": poster}
         pushed.append(category)
         logger.info("[playlists] %s: pushed '%s' (%d items)",
                     user.plex_username, title, len(keys))

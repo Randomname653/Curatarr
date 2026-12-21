@@ -228,7 +228,7 @@ class JellyfinWriteServer:
             self.calls.append((m, path, dict(q)))
             if f'Token="{self.api_key}"' not in request.headers.get("Authorization", ""):
                 return httpx.Response(401)
-            body = json.loads(request.content) if request.content else {}
+            body = (json.loads(request.content) if request.content and request.headers.get("content-type") != "image/jpeg" else {})
 
             def items(xs):
                 return httpx.Response(200, json={"Items": xs, "TotalRecordCount": len(xs), "StartIndex": 0})
@@ -337,15 +337,21 @@ class JellyfinWriteServer:
                 return httpx.Response(200, json=folders + [{
                     "Name": "Collections", "CollectionType": "boxsets", "Locations": ["/config/data/collections"],
                     "ItemId": "c0" * 16 if self.collections_ready else None}])
+            if m == "POST" and path.endswith("/Images/Primary") and path.split("/")[2] in self.collections:
+                self.collections[path.split("/")[2]]["image"] = (request.headers.get("content-type"),
+                                                                 request.content)
+                return httpx.Response(204)
             if path.startswith("/Items/") and path.split("/")[2] in self.collections and m in ("GET", "POST"):
                 coll = self.collections[path.split("/")[2]]
                 if m == "POST":           # Jellyfin takes the whole record back
                     if body.get("Id") != path.split("/")[2] or "Name" not in body:
                         return httpx.Response(400)
                     coll["overview"], coll["locked"] = body.get("Overview"), body.get("LockedFields") or []
+                    coll["sort"] = body.get("ForcedSortName")
                     return httpx.Response(204)
                 return httpx.Response(200, json={"Id": path.split("/")[2], "Name": coll["name"], "Type": "BoxSet",
                                                  "Overview": coll.get("overview"),
+                                                 "ForcedSortName": coll.get("sort"),
                                                  "LockedFields": coll.get("locked") or []})
             if m == "POST" and path.startswith("/UserPlayedItems/"):
                 self.played.add(path.split("/")[2])

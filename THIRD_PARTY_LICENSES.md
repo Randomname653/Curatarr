@@ -20,6 +20,13 @@ with the AGPL-3.0.
   Every service, what it gets and how to switch it off:
   [docs/EXTERNAL_SERVICES.md](docs/EXTERNAL_SERVICES.md).
 
+## Barlow Condensed (SIL Open Font License 1.1)
+
+`assets/fonts/BarlowCondensed-Medium.ttf`, the type on the posters of
+Curatarr's shelves and playlists (`src/services/shelf_poster.py`).
+Copyright 2017 The Barlow Project Authors; the licence is in
+[assets/fonts/OFL-BarlowCondensed.txt](assets/fonts/OFL-BarlowCondensed.txt).
+
 ## SoulSync (MIT)
 
 Portions of Curatarr are ported from or derived from

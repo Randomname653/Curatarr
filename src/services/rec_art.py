@@ -114,6 +114,49 @@ async def fetch_rec_art(title: str, category: str, year=None) -> tuple:
     return await _fetch_tmdb(t, category, year=year or y)
 
 
+async def textless_poster(title: str, category: str) -> Optional[str]:
+    """A poster without words for a film or series (the shelf posters):
+    TMDB's language-less posters first, then fanart.tv's ("00"); None when
+    neither has one. Found by title, as the shelves know only titles."""
+    if category not in ("movie", "show", "anime") or not settings.tmdb_key:
+        return None
+    cache_key = f"textless:{title}:{category}"
+    hit = _TMDB_CACHE.get(cache_key)
+    if hit and (time.monotonic() - hit[2]) < _TMDB_CACHE_TTL:
+        return hit[0]
+    media_type = "movie" if category == "movie" else "tv"
+    t, year = poster_query(title, category)
+    from src.services import fanart_tv
+    from src.services.media_enricher import TMDBTransientError, _tmdb_get
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
+            params = {"query": t, "page": 1}
+            if year:
+                params["year" if media_type == "movie" else "first_air_date_year"] = year
+            res = ((await _tmdb_get(client, f"/search/{media_type}", params)) or {}).get("results") or []
+            tid = res[0].get("id") if res else None
+            if not tid:
+                return None
+            imgs = await _tmdb_get(client, f"/{media_type}/{tid}/images",
+                                   {"include_image_language": "null"})
+            plain = [p for p in (imgs or {}).get("posters") or []
+                     if not p.get("iso_639_1") and p.get("file_path")]
+            plain.sort(key=lambda p: (-(p.get("vote_average") or 0), -(p.get("vote_count") or 0)))
+            url = f"https://image.tmdb.org/t/p/w500{plain[0]['file_path']}" if plain else None
+            if url is None and media_type == "movie":
+                url = (await fanart_tv.title("movies", tid)).get("poster")
+            elif url is None:
+                ext = await _tmdb_get(client, f"/tv/{tid}/external_ids")
+                url = (await fanart_tv.title("tv", (ext or {}).get("tvdb_id"))).get("poster")
+    except TMDBTransientError:
+        return None                    # asked again next time
+    except Exception as e:
+        log_topup_failure(logger, "[recs] textless poster", title, e)
+        return None
+    await _keep(cache_key, url, None)
+    return url
+
+
 async def _fetch_poster(title: str, category: str) -> Optional[str]:
     """Fetch poster URL from TMDB (w500). Returns URL or None."""
     poster, _ = await fetch_rec_art(title, category)

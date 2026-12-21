@@ -29,7 +29,7 @@ MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 # The only images taken: these kinds, on fanart.tv's CDN.
 IMAGE = re.compile(r"https://assets[.]fanart[.]tv/fanart/(?:music/[0-9a-f-]{36}|tv/[0-9]+|movies/[0-9]+)/"
                    r"(?:artistbackground|hdmusiclogo|hdtvlogo|clearlogo|hdmovielogo|characterart|"
-                   r"showbackground|moviebackground)/[A-Za-z0-9_.()%-]+[.](?:jpg|jpeg|png)")
+                   r"showbackground|moviebackground|tvposter|movieposter)/[A-Za-z0-9_.()%-]+[.](?:jpg|jpeg|png)")
 _LANGS = ("en", "00", "")          # a logo in English or without words first
 _TTL_S, _MISS_TTL_S = 7 * 24 * 3600, 6 * 3600
 _cache: dict = {}
@@ -87,7 +87,7 @@ def pick(body: dict) -> dict:
 
 
 def pick_title(body: dict, kind: str) -> dict:
-    """{"bg"?, "bg_credit"?, "logo"?, "cutouts"?} from fanart.tv's answer for
+    """{"bg"?, "bg_credit"?, "logo"?, "cutouts"?, "poster"?} from fanart.tv's answer for
     a series (kind "tv") or a film ("movies"). Pure."""
     body = body or {}
     out: dict = {}
@@ -105,6 +105,12 @@ def pick_title(body: dict, kind: str) -> dict:
         cut = _ranked(body.get("characterart"))[:4]
         if cut:
             out["cutouts"] = cut
+    # a poster without words ("00"), for Curatarr's shelf posters
+    rows = [r for r in body.get("tvposter" if kind == "tv" else "movieposter") or []
+            if str((r or {}).get("lang") or "") == "00"]
+    poster = _best(rows)
+    if poster:
+        out["poster"] = poster
     return out
 
 
