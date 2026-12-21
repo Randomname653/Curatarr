@@ -58,9 +58,11 @@ def _latin(token: str) -> bool:
 
 
 def build(model_info: dict):
-    """A ``tokenizers.Tokenizer`` from Ollama's model_info, or None when this
-    family is not rebuilt here."""
+    """A tokenizer with ``encode`` from Ollama's model_info, or None when this
+    family is not rebuilt here. Runs on tokenizers 0.23 and 1.x: 1.x moved the
+    byte-level step into the BPE model and encodes only after ``compile()``."""
     from tokenizers import Regex, Tokenizer, models, normalizers, pre_tokenizers
+    v1 = hasattr(Tokenizer, "compile")
     kind = model_info.get("tokenizer.ggml.model")
     pre = model_info.get("tokenizer.ggml.pre")
     tokens = model_info.get("tokenizer.ggml.tokens") or []
@@ -76,6 +78,12 @@ def build(model_info: dict):
         pairs = [(a, b) for a, b in pairs if a in keep and b in keep and a + b in keep]
         tok = Tokenizer(models.BPE(vocab=vocab, merges=pairs, byte_fallback=True))
         tok.normalizer = normalizers.Replace(" ", "▁")
+    elif kind == "gpt2" and pre in _GPT2_PRE and v1:
+        # the split patterns are written for Oniguruma, 1.x defaults to fancy_regex
+        tok = Tokenizer(models.BPE(vocab={t: i for i, t in enumerate(tokens)}, merges=pairs,
+                                   byte_level=True))
+        tok.pre_tokenizer = pre_tokenizers.Split(Regex(_GPT2_PRE[pre], syntax="oniguruma"),
+                                                 behavior="isolated")
     elif kind == "gpt2" and pre in _GPT2_PRE:
         tok = Tokenizer(models.BPE(vocab={t: i for i, t in enumerate(tokens)}, merges=pairs))
         tok.pre_tokenizer = pre_tokenizers.Sequence([
@@ -85,7 +93,7 @@ def build(model_info: dict):
         return None
     # control (3) and user-defined (4) tokens are matched whole, as llama.cpp does
     tok.add_special_tokens([t for t, ty in zip(tokens, types) if ty in (3, 4)])
-    return tok
+    return tok.compile() if v1 else tok
 
 
 def _vocab_key(model_info: dict) -> str:
