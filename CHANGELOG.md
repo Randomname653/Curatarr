@@ -44,6 +44,8 @@ Condensed release history, newest first.
 - New: Curatarr's collections and playlists get their own posters (four of their titles, the
   Curatarr mark, the name) in Plex and Jellyfin, and the collections sort right after Kometa's
   "Personal Collections" separator instead of at the end (#204).
+- **Fixed:** one unreadable Plex history event no longer sends every play of that sync to the admin
+  account (#205).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
