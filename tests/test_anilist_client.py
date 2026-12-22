@@ -181,6 +181,46 @@ try:
     check("an outage by title is TRANSIENT", run(ac.search_anilist_by_title("Anime Z")) is TRANSIENT)
     reset()
 
+    # ── nulls inside an answer ──────────────────────────────────────────────
+    # A null link costs that entry, not the title: a parser that raises reads
+    # as an outage, and the title fails the same way on every run.
+    full = dict(cand(7, 2005, english="Anime N"),
+                tags=[{"name": "Unranked", "rank": None}, {"name": "Ranked", "rank": 80}],
+                staff={"edges": [{"role": "Director", "node": {"name": {"full": "Director A"}}}]},
+                studios={"nodes": [{"name": "Studio A"}]},
+                recommendations={"nodes": [{"mediaRecommendation": {"title": {"romaji": "Anime R"}}}]})
+
+    def both(**nulls):
+        """What the by-id fetch and the title search read, or the crash."""
+        media = {**full, "tags": full["tags"][1:], **nulls}
+        answer.update(status=200, json={"data": {"Media": media, "Page": {"media": [media]}}}, headers={})
+        out = []
+        for ask in (lambda: ac.fetch_anilist_full(7), lambda: ac.search_anilist_by_title("Anime N")):
+            try:
+                got = run(ask())
+                out.append((got["tags"], got["director"], got["studios"], got["similar_titles"], got["genres"]))
+            except Exception as e:  # noqa: BLE001 - the crash is the finding
+                out.append(repr(e))
+        return out[0] if out[0] == out[1] else out
+
+    second = {"role": "Director", "node": {"name": {"full": "Director B"}}}
+    whole = (["Ranked"], "Director A", ["Studio A"], ["Anime R"], ["Action"])
+    check.table("a null in the answer costs that field only, by id and by title", [
+        ("nothing null", {}, whole),
+        ("staff", {"staff": None}, (whole[0], None, *whole[2:])),
+        ("a staff edge", {"staff": {"edges": [None, second]}}, (whole[0], "Director B", *whole[2:])),
+        ("a director without a person", {"staff": {"edges": [{"role": "Director", "node": None}, second]}},
+         (whole[0], "Director B", *whole[2:])),
+        ("a director without a name", {"staff": {"edges": [{"role": "Director", "node": {"name": None}}]}},
+         (whole[0], None, *whole[2:])),
+        ("studios", {"studios": None}, (*whole[:2], [], *whole[3:])),
+        ("a studio", {"studios": {"nodes": [None, {"name": "Studio B"}]}}, (*whole[:2], ["Studio B"], *whole[3:])),
+        ("recommendations", {"recommendations": None}, (*whole[:3], [], whole[4])),
+        ("a recommendation", {"recommendations": {"nodes": [None]}}, (*whole[:3], [], whole[4])),
+        ("a tag's rank", {"tags": full["tags"]}, (["Ranked", "Unranked"], *whole[1:])),
+        ("genres", {"genres": None}, (*whole[:4], [])),
+    ], lambda nulls: both(**nulls))
+
     # ── the owner's candidates ──────────────────────────────────────────────
     many = [dict(cand(10 + i, 2000 + i, english=f"Pick {i}" if i else None, romaji=f"Romaji {i}"),
                  description="d" * 300) for i in range(8)]
