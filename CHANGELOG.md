@@ -46,6 +46,7 @@ Condensed release history, newest first.
   "Personal Collections" separator instead of at the end (#204).
 - **Fixed:** one unreadable Plex history event no longer sends every play of that sync to the admin
   account (#205).
+- **Fixed:** an anime keeps its AniList data when one field of the answer is empty (#206).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
