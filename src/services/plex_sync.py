@@ -1770,8 +1770,13 @@ async def _fetch_plex_history_lookup(
                 acc_id = h.get("accountID")
                 if not rk or vts is None or acc_id is None:
                     continue
-                vts = int(vts)
-                acc_id = int(acc_id)
+                try:
+                    vts = int(vts)
+                    acc_id = int(acc_id)
+                except (TypeError, ValueError):
+                    # One unreadable event must not cost the walk the rest:
+                    # every play would fall back to the admin account.
+                    continue
                 exact[(rk, vts)] = acc_id
                 by_rk.setdefault(rk, []).append((vts, acc_id))
                 if capture is not None and h.get("deviceID") is not None:
