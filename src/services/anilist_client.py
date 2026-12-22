@@ -148,6 +148,32 @@ query ($id: Int) {
 """
 
 
+def _credits(media: dict) -> tuple:
+    """(tags, director, similar titles, studios) of one Media answer.
+
+    AniList sends null for any of these, whole or inside a list
+    (``mediaRecommendation: null`` on sparse entries), and a .get default
+    only covers a missing key. A null costs its own entry: raising here
+    reads as an outage, and the title loses AniList on every run."""
+    def items(field: str, inner: str) -> list:
+        return [x for x in (media.get(field) or {}).get(inner) or [] if x]
+
+    # Tags: filter spoilers, keep top 15 by rank
+    ranked = sorted([t for t in (media.get("tags") or []) if t and not t.get("isMediaSpoiler")],
+                    key=lambda t: t.get("rank") or 0, reverse=True)
+    tags = [t["name"] for t in ranked if t.get("name")][:15]
+    directors = [((e.get("node") or {}).get("name") or {}).get("full")
+                 for e in items("staff", "edges") if "Director" in (e.get("role") or "")]
+    similar = []
+    for node in items("recommendations", "nodes")[:8]:
+        t = (node.get("mediaRecommendation") or {}).get("title") or {}
+        name = t.get("english") or t.get("romaji", "")
+        if name:
+            similar.append(name)
+    studios = [s["name"] for s in items("studios", "nodes") if s.get("name")]
+    return tags, next((d for d in directors if d), None), similar, studios
+
+
 async def fetch_anilist_full(anilist_id: int) -> dict:
     """Fetch rich AniList data including tags, demographics, staff."""
     if _anilist_resting():
@@ -183,33 +209,7 @@ async def fetch_anilist_full(anilist_id: int) -> dict:
     _mt = media.get("title") or {}
     title = _mt.get("english") or _mt.get("romaji", "")
 
-    # Tags: filter spoilers, keep top 15 by rank
-    tags = [
-        t["name"] for t in sorted(
-            [t for t in (media.get("tags") or []) if not t.get("isMediaSpoiler")],
-            key=lambda t: t.get("rank", 0), reverse=True
-        )[:15]
-    ]
-
-    # Staff: director/series director
-    director = None
-    for edge in (media.get("staff", {}).get("edges") or []):
-        if "Director" in (edge.get("role") or ""):
-            director = edge["node"]["name"]["full"]
-            break
-
-    # Recommendations
-    similar = []
-    for node in (media.get("recommendations", {}).get("nodes") or [])[:8]:
-        # ``or {}`` (not a .get default) — AniList may send
-        # mediaRecommendation: null or title: null on sparse entries.
-        rec = node.get("mediaRecommendation") or {}
-        t = rec.get("title") or {}
-        name = t.get("english") or t.get("romaji", "")
-        if name:
-            similar.append(name)
-
-    studios = [s["name"] for s in (media.get("studios", {}).get("nodes") or [])]
+    tags, director, similar, studios = _credits(media)
 
     return {
         "anilist_id": anilist_id,
@@ -217,7 +217,7 @@ async def fetch_anilist_full(anilist_id: int) -> dict:
         "title": title,
         "year": (media.get("startDate") or {}).get("year"),
         "overview": (media.get("description") or "").replace("<br>", "\n")[:1000],
-        "genres": media.get("genres", []),
+        "genres": media.get("genres") or [],
         "tags": tags,
         "director": director,
         "studios": studios,
@@ -336,27 +336,7 @@ async def search_anilist_by_title(title: str, year: Optional[int] = None,
             title, len(media_list),
         )
         return None
-    tags = [
-        t["name"] for t in sorted(
-            [t for t in (media.get("tags") or []) if not t.get("isMediaSpoiler")],
-            key=lambda t: t.get("rank", 0), reverse=True
-        )[:15]
-    ]
-    director = None
-    for edge in (media.get("staff", {}).get("edges") or []):
-        if "Director" in (edge.get("role") or ""):
-            director = edge["node"]["name"]["full"]
-            break
-    similar = []
-    for node in (media.get("recommendations", {}).get("nodes") or [])[:8]:
-        # ``or {}`` (not a .get default) — AniList may send
-        # mediaRecommendation: null or title: null on sparse entries.
-        rec = node.get("mediaRecommendation") or {}
-        t = rec.get("title") or {}
-        name = t.get("english") or t.get("romaji", "")
-        if name:
-            similar.append(name)
-    studios = [s["name"] for s in (media.get("studios", {}).get("nodes") or [])]
+    tags, director, similar, studios = _credits(media)
 
     return {
         "anilist_id": media["id"],
@@ -364,7 +344,7 @@ async def search_anilist_by_title(title: str, year: Optional[int] = None,
         "title": found_title,
         "year": (media.get("startDate") or {}).get("year"),
         "overview": (media.get("description") or "").replace("<br>", "\n")[:1000],
-        "genres": media.get("genres", []),
+        "genres": media.get("genres") or [],
         "tags": tags,
         "director": director,
         "studios": studios,
