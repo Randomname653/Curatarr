@@ -103,6 +103,7 @@ Sorted the way the sidebar is. *(admin)* marks what only the admin sees.
 | Task | Why you'd want it | Where |
 |---|---|---|
 | Go through deletion proposals | Free up space without deleting what someone still loves | **Deletions**: **Keep**, **Discuss** or **Delete** on the card, the rest under **More**. The reason you type into Keep or Delete is what Curatarr learns from. Keep pauses a title for 90 days. Tick **Protect permanently** in its dialog to stop it for good (you can lift that under Curation) |
+| Say an artist can go, or only one song *(Plex stars)* | One bad song shouldn't put an artist you like up for deletion | In Plex, one star on the **artist** always puts the artist forward. One star on songs only does when at least two different songs have it, nothing of the artist is rated higher and you played it fewer than ten times |
 | Delete several at once | A long list you agree with, without clicking through every card | Deletions → tick the cards → **Delete selected** in the bar at the bottom. One reason for all of them, if you like |
 | Titles that came back after a delete | An import list, a request or SoulSync brought back something you had deleted | Deletions → **Back after deletion** (only there when there are some): **Delete again**, **Dismiss** (back into the normal analysis) or **Keep** |
 | Fix a title matched to the wrong work | Two works share a name and the profile describes the wrong one, so its verdict is off too | Proposal card → **More** → **Fix match** |

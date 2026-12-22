@@ -1,4 +1,4 @@
-"""An artist the owner rated one star or less reaches the deletion judge
+"""An artist the owner rated down reaches the deletion judge
 (an artist with a one-star track used to be held out by the 90-day
 recent-play veto, never reach the judge on a low score, or be kept - and
 protected for good - for significance despite "1/5 stars").
@@ -6,6 +6,8 @@ protected for good - for significance despite "1/5 stars").
 * the 90-day recent-play veto does not hold a one-star artist back;
 * a JUDGE protection gives way to it, a manual one never does;
 * it is shortlisted whatever its score and judged first;
+* a star on a song is about that song: it takes one star on the artist
+  itself, or on two different songs of an artist played under ten times;
 * the highest rating counts: a better-rated track keeps the old behaviour;
 * a judge keep on anything but the household pillar becomes the owner's
   call ("owner_rating" guard), never a protection.
@@ -36,11 +38,22 @@ from src.database.models import (Base, EncryptedTasteVector, PlexRating, Protect
 from _checks import memory_engine, with_users
 
 # ── the pure parts ──────────────────────────────────────────────────────────
-R = {"low": 2.0, "half": 1.0, "mixed": 4.0, "liked": 8.0}
-check("one star or less is low; music only; two stars and up is not",
-      eng.owner_low_rated("music", "Low", R) and eng.owner_low_rated("music", "HALF", R)
+R = ds.owner_low_artists([
+    ("Low", "track", "a", 2.0), ("Low", "track", "b", 1.0),
+    ("Whole", "artist", "Whole", 2.0),
+    ("One", "track", "a", 2.0), ("Twice", "track", "a", 2.0), ("Twice", "track", "A ", 2.0),
+    ("Heard", "track", "a", 2.0), ("Heard", "track", "b", 2.0),
+    ("Heard Whole", "artist", "Heard Whole", 2.0),
+    ("Mixed", "track", "a", 2.0), ("Mixed", "track", "b", 2.0), ("Mixed", "track", "c", 4.0),
+    ("Whole Mixed", "artist", "Whole Mixed", 2.0), ("Whole Mixed", "track", "a", 6.0),
+    (None, "track", "a", 2.0), ("Unset", "artist", "Unset", 0)],
+    {"low": 9, "heard": 10, "heard whole": 500})
+check("two different low songs with few plays, or a star on the artist itself",
+      R == {"low", "whole", "heard whole"}, R)
+check("rated down counts for music only, whatever the case",
+      eng.owner_low_rated("music", "Low", R) and eng.owner_low_rated("music", "WHOLE", R)
       and not eng.owner_low_rated("music", "Mixed", R)
-      and not eng.owner_low_rated("music", "Liked", R)
+      and not eng.owner_low_rated("music", "One", R)
       and not eng.owner_low_rated("movie", "Low", R)
       and not eng.owner_low_rated("music", "Unrated", R)
       and not eng.owner_low_rated("music", None, R))
@@ -159,11 +172,26 @@ with _session() as db:
                                 encrypted_blob=json.dumps({"embedding": TASTE, "cal_p10": 0.0,
                                                            "cal_p90": 0.9, "version": 0})))
     for i, (artist, rating) in enumerate([
-            ("Played Low", 2.0), ("Quiet Low", 2.0), ("Judge Kept Low", 2.0),
-            ("Manual Kept Low", 2.0), ("Mixed", 2.0), ("Mixed", 6.0), ("Played Fine", 6.0)]):
+            ("Played Low", 2.0), ("Played Low", 2.0), ("Judge Kept Low", 2.0),
+            ("Judge Kept Low", 1.0), ("Manual Kept Low", 2.0), ("Manual Kept Low", 2.0),
+            ("Mixed", 2.0), ("Mixed", 6.0), ("Played Fine", 6.0), ("One Song Low", 2.0),
+            ("Same Song Low", 2.0), ("Same Song Low", 2.0), ("Heard Often Low", 2.0),
+            ("Heard Often Low", 2.0)]):
         db.add(PlexRating(user_id=1, plex_item_id=f"t{i}", media_type="track",
                           rating=rating, artist_name=artist))
-    for artist in ("Played Low", "Played Fine", "Mixed"):
+    db.add(PlexRating(user_id=1, plex_item_id="ar", media_type="artist", rating=2.0,
+                      artist_name="Quiet Low"))
+    # The two rated items of this artist are one song on two releases.
+    for key in ("t10", "t11"):
+        db.add(WatchHistoryEntry(user_id=1, plex_user_id="1", plex_item_id=key,
+                                 media_type="music", title="Song A", series_title="Same Song Low",
+                                 viewed_at=now - timedelta(days=5), completed=True))
+    for n in range(10):
+        db.add(WatchHistoryEntry(user_id=1, plex_user_id="1", plex_item_id=f"h{n}",
+                                 media_type="music", title=f"song {n}",
+                                 series_title="Heard Often Low",
+                                 viewed_at=now - timedelta(days=4 + n), completed=True))
+    for artist in ("Played Low", "Played Fine", "Mixed", "One Song Low"):
         db.add(WatchHistoryEntry(user_id=1, plex_user_id="1", plex_item_id=f"p-{artist}",
                                  media_type="music", title="a song",
                                  series_title=artist, viewed_at=now - timedelta(days=3),
@@ -186,7 +214,8 @@ def artist(title, vec=NEAR):
 considered.clear()
 asyncio.run(eng.generate_deletion_proposals(
     1, [artist(t) for t in ("Played Low", "Quiet Low", "Judge Kept Low", "Manual Kept Low",
-                            "Mixed", "Played Fine", "Judge Kept Fine", "Far Unrated")[:-1]]
+                            "Mixed", "Played Fine", "Judge Kept Fine", "One Song Low",
+                            "Same Song Low", "Heard Often Low")]
     + [artist("Far Unrated", unit(1))], category="music"))
 order = [c["item"]["title"] for c in considered]
 got = {c["item"]["title"]: c for c in considered}
@@ -197,6 +226,9 @@ check("a judge protection gives way to the one-star rating", "Judge Kept Low" in
 check("a manual protection never does", "Manual Kept Low" not in got, order)
 check("the highest rating counts: a two-star track keeps the recent-play veto",
       "Mixed" not in got, order)
+check("one low song, once or on two releases, keeps the recent-play veto",
+      not {"One Song Low", "Same Song Low"} & set(got), order)
+check("...and so do two low songs of an artist played ten times", "Heard Often Low" not in got, order)
 check("an artist without a one-star rating keeps the old rules",
       "Played Fine" not in got and "Judge Kept Fine" not in got, order)
 check("a far unrated artist is still shortlisted on taste", "Far Unrated" in got, order)

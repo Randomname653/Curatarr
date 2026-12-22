@@ -345,6 +345,7 @@ EXTRA.update({
                               "judge kept low": 2.0, "manual kept low": 2.0,
                               "heard low": 1.0, "mid rated": 6.0,
                               "just below loved": 7.9},
+    "owner_low_artists": {"judge kept low", "manual kept low", "heard low"},
 })
 log = run(MUSIC, "music")
 check("music: the scored artists",

@@ -39,6 +39,7 @@ from src.services.i18n import num, spec, joined, word, category as cat_label
 # run below, routers and tests.
 from src.services.deletion_scoring import (  # noqa: F401
     OWNER_LOW_RATING, _judge_order, owner_rating_floor, owner_low_rated,
+    owner_low_artists, _load_owner_low_artists,
     TARGET_CUTS, JUDGE_CAP, JUDGE_PER_CUT, REUSE_FACTOR, POOL_MAX_AGE_DAYS,
     RUN_JUDGE_MAX, pool_size, _run_caps, _pooled, _PROFILE_RANK, _outranked,
     _pool_plan, HOUSEHOLD_TASTE_MAX_DAMPING, HOUSEHOLD_TASTE_FULL_ITEMS,
@@ -1470,8 +1471,8 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
                 ProtectedMedia.category.is_(None)),
         ).all()
         protected = {p.identifier for p in _prot_rows}
-        # The judge's own protections apart: an owner rating of one star
-        # or less outranks them (OWNER_LOW_RATING); a manual one never.
+        # The judge's own protections apart: an artist the owner rated down
+        # outranks them (owner_low_artists); a manual one never.
         judge_protected = {p.identifier for p in _prot_rows if p.source == "judge"}
 
         # Keep-cooldown: a title the owner kept (proposal 'rejected') stays
@@ -1577,6 +1578,7 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
     # movies and shows with platform ratings. Per artist (lowercase), since
     # Lidarr proposals are artist-scoped: one 4-star track protects the artist.
     user_rating_by_artist: dict[str, float] = {}
+    low_artists: set[str] = set()
     if category == "music":
         try:
             from src.database.models import PlexRating
@@ -1607,6 +1609,7 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
                     "[deletions] loaded %d artist ratings (%d at ≥4 stars → hard-protected)",
                     len(user_rating_by_artist), hard_protected_count,
                 )
+            low_artists = _load_owner_low_artists(user_id, user_rating_by_artist, REAL_LISTEN_MS)
         except Exception as e:
             guard_failures.append(spec("task.del.guard.artist_ratings"))
             logger.warning("[deletions] artist-rating preload failed: %s", e,
@@ -1639,6 +1642,7 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
         "curator_positioned": curator_positioned,
         "recent_watched": recent_watched,
         "user_rating_by_artist": user_rating_by_artist,
+        "owner_low_artists": low_artists,
     }
 
 
@@ -1854,10 +1858,10 @@ async def _prelim_candidates(ctx: dict, category: str, arr_items: list, followed
                 await asyncio.sleep(0)
         title = item.get("title")
         tmdb_id = str(item.get("tmdb_id")) if item.get("tmdb_id") is not None else ""
-        owner_low = owner_low_rated(category, title, user_rating_by_artist)
+        owner_low = owner_low_rated(category, title, ctx["owner_low_artists"])
 
         _hits = {x for x in (title, tmdb_id) if x and x in protected}
-        # A judge protection gives way to the owner's own one-star rating; a
+        # A judge protection gives way to an artist the owner rated down; a
         # manual one never does.
         if _hits and not (owner_low and _hits <= judge_protected):
             continue
@@ -1879,7 +1883,7 @@ async def _prelim_candidates(ctx: dict, category: str, arr_items: list, followed
             continue
 
         # Consumed in the last 90 days: the strongest sign a title matters,
-        # which the score cannot see. The owner's one-star rating is the
+        # which the score cannot see. An artist the owner rated down is the
         # stronger statement (hearing an artist is how it gets rated).
         if title and title in recent_watched and not owner_low:
             continue
@@ -2050,14 +2054,13 @@ async def _score_candidates(ctx: dict, category: str, prelim: list[dict],
                             plays_by_name: dict, plays_by_mbid: dict,
                             variants_fn: Optional[Callable[[str], list[str]]]) -> list[dict]:
     """The shortlist: every candidate scoring above SHORTLIST_SCORE, or rated
-    one star by the owner, with its score terms kept apart for the card's
+    down by the owner, with its score terms kept apart for the card's
     "Why?". ``lo``/``hi`` are the cosine anchors, ``tech_idx`` the tech
     profiles, the play maps are empty outside music. Unsorted."""
     from src.services.size_norms import size_outlier
     ts_genres = ctx["ts_genres"]
     disliked_lc = ctx["disliked_lc"]
     feedback_sentiment_lc = ctx["feedback_sentiment_lc"]
-    user_rating_by_artist = ctx["user_rating_by_artist"]
     scored_candidates: list[dict] = []
     _play_protected: list = []
     _taste_src_counts = {"embedding": 0, "genre": 0, "none": 0}
@@ -2146,13 +2149,13 @@ async def _score_candidates(ctx: dict, category: str, prelim: list[dict],
             if _sfit >= HOUSEHOLD_TASTE_STRONG_FIT:
                 p["item"]["_household_taste"] = {"name": _sn, "fit": round(_sfit, 2)}
         del_score = mismatch * 80 + size_pts - rating_swing - user_rating_swing + feedback_swing + drop_penalty - play_prot - hh_pts
-        _owner_low = owner_low_rated(category, p["item"].get("title"), user_rating_by_artist)
+        _owner_low = owner_low_rated(category, p["item"].get("title"), ctx["owner_low_artists"])
         if del_score > SHORTLIST_SCORE or _owner_low:
             scored_candidates.append({
                 "item": p["item"],
                 "score": del_score,
-                # The owner's one-star rating: shortlisted whatever the
-                # score, judged first (OWNER_LOW_RATING).
+                # Rated down by the owner: shortlisted whatever the
+                # score, judged first (owner_low_artists).
                 "owner_low": _owner_low,
                 # The same terms, kept apart for the card's "Why?" (the
                 # keep-rules term is added below, once it is known).

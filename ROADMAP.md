@@ -142,6 +142,8 @@ artists you play most and most recently.
   tags, years, home and line-up, albums and discographies, Discogs profiles,
   the anime database's score and status, and the crew, cast and per-season
   ratings from IMDb. Music ratings are no longer shown at half their value.
+  One star on a song no longer puts its artist up for deletion; one star
+  on the artist does.
 
 > *TL;DR: the details are in the changelog.*
 
