@@ -2551,6 +2551,101 @@ async def _judge_setup(category: str, _msg: Callable[["str | dict"], None]
     return judge_host, _fallback, pitch_model, pitch_digest
 
 
+async def _prejudge_warmup(category: str, scored_candidates: list[dict], judge_cap: int,
+                           _msg: Callable[["str | dict"], None]) -> None:
+    """Fetch what the judge reads for the titles about to be judged:
+    significance, reception, dialogue metrics, Wikidata.
+
+    Runs before the curator gate is taken: a summarizer call inside it would
+    evict the resident judge, so there the evidence is only read from cache.
+    Never raises; a title whose top-up fails is judged, or deferred by the
+    evidence gates, on what is on file."""
+    from collections import Counter
+    try:
+        from src.services.enrichment_state import log_topup_failure
+        from src.services.media_enricher import topup_significance
+        from src.services.reception import topup_reception
+        from src.services.wikidata import topup_wikidata
+        from src.services.subtitle_signals import topup_subtitle_metrics
+        _warm_slice = scored_candidates[:judge_cap]
+        _wc: CounterT[str] = Counter()
+
+        def _ids_of(_it):
+            return dict(tmdb_id=_it.get("tmdb_id"), tvdb_id=_it.get("tvdb_id"),
+                        plex_rating_key=_it.get("plex_rating_key"),
+                        year=_it.get("year"))
+
+        async def _warm_significance():
+            # Serial on purpose: the summarizer loads once and distills
+            # the batch title by title.
+            for _c in _warm_slice:
+                _it = _c["item"]
+                try:
+                    if await asyncio.wait_for(topup_significance(
+                            _it.get("title"), category, **_ids_of(_it)),
+                            timeout=20.0):
+                        _wc["sig"] += 1
+                except Exception as _e:
+                    # A miss stays unchecked and the judge defers the title.
+                    log_topup_failure(logger, "[deletions] warm-up significance",
+                                      _it.get("title"), _e)
+
+        # Plain HTTP / Plex reads without the GPU, each patching only its own
+        # cache fields (write_fields): safe next to the summarizer pass and
+        # for a few titles at a time.
+        _net_sem = asyncio.Semaphore(4)
+
+        async def _warm_net(_it):
+            async with _net_sem:
+                _ids = _ids_of(_it)
+                try:
+                    if await asyncio.wait_for(topup_reception(
+                            _it.get("title"), category, **_ids), timeout=20.0):
+                        _wc["rec"] += 1
+                except Exception as _e:
+                    log_topup_failure(logger, "[deletions] warm-up reception",
+                                      _it.get("title"), _e)
+                # Only here can dialogue metrics be fetched: build_evidence
+                # runs inside the gate and reads what is on disk.
+                try:
+                    if await asyncio.wait_for(topup_subtitle_metrics(
+                            _it.get("title"), category,
+                            tmdb_id=_it.get("tmdb_id"),
+                            tvdb_id=_it.get("tvdb_id")), timeout=25.0):
+                        _wc["sub"] += 1
+                except Exception as _e:
+                    log_topup_failure(logger, "[deletions] warm-up dialogue",
+                                      _it.get("title"), _e)
+                try:
+                    if await asyncio.wait_for(topup_wikidata(
+                            _it.get("title"), category,
+                            tmdb_id=_it.get("tmdb_id"), tvdb_id=_it.get("tvdb_id"),
+                            plex_rating_key=_it.get("plex_rating_key")),
+                            timeout=25.0):
+                        _wc["wd"] += 1
+                except Exception as _e:
+                    log_topup_failure(logger, "[deletions] warm-up wikidata",
+                                      _it.get("title"), _e)
+
+        await asyncio.gather(_warm_significance(),
+                             *(_warm_net(_c["item"]) for _c in _warm_slice))
+        _warmed, _warmed_rec, _warmed_wd, _warmed_sub = (
+            _wc["sig"], _wc["rec"], _wc["wd"], _wc["sub"])
+        if _warmed or _warmed_rec or _warmed_wd or _warmed_sub:
+            _msg(spec("task.del.warmed", cat=cat_label(category), sig=_warmed, rec=_warmed_rec,
+                      wd=_warmed_wd, sub=_warmed_sub))
+            logger.info("[deletions] %s: pre-judge warm-up added %d article(s), "
+                        "%d reception record(s), %d wikidata record(s), "
+                        "%d dialogue profile(s)",
+                        category, _warmed, _warmed_rec, _warmed_wd,
+                        _warmed_sub)
+    except Exception as _e:
+        # Judging goes on with what is cached; the evidence gates defer
+        # anything the warm-up was meant to fill.
+        logger.warning("[deletions] pre-judge warm-up failed: %s", _e,
+                       exc_info=True)
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -2774,108 +2869,7 @@ async def generate_deletion_proposals(
         household_floored = stature_floored = owner_floored = 0
         stopped: "str | dict" = ""
         _msg(spec("task.del.scored_pillars", cat=cat_label(category), n=num(len(scored_candidates))))
-        # PRE-JUDGE SIGNIFICANCE WARM-UP: the judge's own JIT is summarizer-
-        # gated (it holds the curator gate, and a summarizer call there
-        # evicts the resident model), so it only ever SEES cached Wikipedia
-        # significance — and the backfill walker is slow for music/movies.
-        # Result: an artist was judged "functionally invisible" with its
-        # article sitting unfetched. Warm exactly the
-        # candidates about to be judged, BEFORE the gate is taken: the
-        # summarizer loads once, distills the batch, then hands the GPU to
-        # the curator. Cached/checked titles cost one cache read.
-        # Reception is warmed in the same pass. It used to be left to the
-        # background walker, so a title could be judged with no community
-        # reception on file at all — and the Level-2 discussion, which DOES
-        # top it up, then argued from better data than the verdict it was
-        # arguing about. Reception costs no summarizer time (plain HTTP), so
-        # there is no GPU reason to skip it here either.
-        try:
-            from src.services.enrichment_state import log_topup_failure
-            from src.services.media_enricher import topup_significance
-            from src.services.reception import topup_reception
-            from src.services.wikidata import topup_wikidata
-            from src.services.subtitle_signals import topup_subtitle_metrics
-            _warm_slice = scored_candidates[:judge_cap]
-            _wc: CounterT[str] = Counter()
-
-            def _ids_of(_it):
-                return dict(tmdb_id=_it.get("tmdb_id"), tvdb_id=_it.get("tvdb_id"),
-                            plex_rating_key=_it.get("plex_rating_key"),
-                            year=_it.get("year"))
-
-            async def _warm_significance():
-                # Serial on purpose: the summarizer loads once and distills
-                # the batch title by title.
-                for _c in _warm_slice:
-                    _it = _c["item"]
-                    try:
-                        if await asyncio.wait_for(topup_significance(
-                                _it.get("title"), category, **_ids_of(_it)),
-                                timeout=20.0):
-                            _wc["sig"] += 1
-                    except Exception as _e:
-                        # A miss stays unchecked and the judge defers the title.
-                        log_topup_failure(logger, "[deletions] warm-up significance",
-                                          _it.get("title"), _e)
-
-            # Reception, dialogue metrics and Wikidata are plain HTTP / Plex
-            # reads with no GPU in them, and each patches only its own cache
-            # fields (write_fields) — so they run alongside the summarizer
-            # pass and a few titles at a time instead of one after another
-            # (60 titles x three round-trips of up to 20-25 s each, serially).
-            _net_sem = asyncio.Semaphore(4)
-
-            async def _warm_net(_it):
-                async with _net_sem:
-                    _ids = _ids_of(_it)
-                    try:
-                        if await asyncio.wait_for(topup_reception(
-                                _it.get("title"), category, **_ids), timeout=20.0):
-                            _wc["rec"] += 1
-                    except Exception as _e:
-                        log_topup_failure(logger, "[deletions] warm-up reception",
-                                          _it.get("title"), _e)
-                    # Dialogue metrics: one Plex read per candidate, no LLM, no
-                    # GPU. Cheap enough to sit here, and this is the only place
-                    # that can fetch them — build_evidence runs inside the gate
-                    # and may only read what is already on disk.
-                    try:
-                        if await asyncio.wait_for(topup_subtitle_metrics(
-                                _it.get("title"), category,
-                                tmdb_id=_it.get("tmdb_id"),
-                                tvdb_id=_it.get("tvdb_id")), timeout=25.0):
-                            _wc["sub"] += 1
-                    except Exception as _e:
-                        log_topup_failure(logger, "[deletions] warm-up dialogue",
-                                          _it.get("title"), _e)
-                    try:
-                        if await asyncio.wait_for(topup_wikidata(
-                                _it.get("title"), category,
-                                tmdb_id=_it.get("tmdb_id"), tvdb_id=_it.get("tvdb_id"),
-                                plex_rating_key=_it.get("plex_rating_key")),
-                                timeout=25.0):
-                            _wc["wd"] += 1
-                    except Exception as _e:
-                        log_topup_failure(logger, "[deletions] warm-up wikidata",
-                                          _it.get("title"), _e)
-
-            await asyncio.gather(_warm_significance(),
-                                 *(_warm_net(_c["item"]) for _c in _warm_slice))
-            _warmed, _warmed_rec, _warmed_wd, _warmed_sub = (
-                _wc["sig"], _wc["rec"], _wc["wd"], _wc["sub"])
-            if _warmed or _warmed_rec or _warmed_wd or _warmed_sub:
-                _msg(spec("task.del.warmed", cat=cat_label(category), sig=_warmed, rec=_warmed_rec,
-                          wd=_warmed_wd, sub=_warmed_sub))
-                logger.info("[deletions] %s: pre-judge warm-up added %d article(s), "
-                            "%d reception record(s), %d wikidata record(s), "
-                            "%d dialogue profile(s)",
-                            category, _warmed, _warmed_rec, _warmed_wd,
-                            _warmed_sub)
-        except Exception as _e:
-            # Judging goes on with what is cached; the evidence gates defer
-            # anything the warm-up was meant to fill.
-            logger.warning("[deletions] pre-judge warm-up failed: %s", _e,
-                           exc_info=True)
+        await _prejudge_warmup(category, scored_candidates, judge_cap, _msg)
         _gate_label = f"deletion scan: {category}"
         # Two-bake split: the run's model is NOT the one chat answers on, so
         # every yield to a chat swaps ~20 GB each way. Re-acquiring the
