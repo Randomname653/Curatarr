@@ -1,6 +1,6 @@
 # Roadmap
 
-_Last updated: 2026-12-18. I go over this page with every release._
+_Last updated: 2026-12-23. I go over this page with every release._
 
 This is my working plan, not a promise. Things move around as I learn from
 using it every day. What already shipped is in [CHANGELOG.md](CHANGELOG.md).
@@ -64,6 +64,24 @@ models (profile "small") get worked examples for naming the title: without
 them the 4 GB model answered no title for most musicians.
 
 > *TL;DR: asking about a musician finds the musician, not a film of the same name.*
+
+**What will you start, and what will you play again?**
+
+Today Curatarr asks whether a title sounds like your taste. I'm benching a
+second question: how likely are you to start it, or to come back to it?
+That is learned from what other people with a similar history went on to
+play. On other people's histories it clearly beats guessing by popularity,
+for movies, series, anime and music. On my own music it did better than
+today's order for the years I streamed, but not for the last year, played
+mostly from my own library: there, nothing predicts well what gets played
+again, today's order included. So the order in Deletions stays as it is.
+
+What's left to find out is whether it picks better recommendations, which
+is closer to what it measures. For music the data could ship (ListenBrainz
+is public domain). For movies, series and anime I haven't found a source
+yet that I'm allowed to ship.
+
+> *TL;DR: benching a "how likely will you play this" score. Not used for deletions, maybe for recommendations.*
 
 ## Researching
 
