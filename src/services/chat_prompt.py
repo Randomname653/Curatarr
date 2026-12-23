@@ -247,9 +247,13 @@ def build_prompt_parts(*, voice: str, user_lang: str, taste_context: str = "",
 
 def with_context(context: str, user_text: str) -> str:
     """The user turn of the "cache" layout: the turn's context, marked as
-    Curatarr's, then the user's own words."""
+    Curatarr's, then the user's own words. The context holds third-party
+    text: a marker inside it loses its brackets, so it cannot end the
+    context early and pass as the user."""
     if not context.strip():
         return user_text
+    for marker in (CONTEXT_OPEN, CONTEXT_CLOSE):
+        context = context.replace(marker, marker[1:-1])
     return f"{CONTEXT_OPEN}\n{context.strip()}\n{CONTEXT_CLOSE}\n\n{user_text}"
 
 

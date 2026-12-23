@@ -273,8 +273,10 @@ protect that dataset like `.env` itself.
   constant time). Without a token the agent doesn't start.
 - It reports process names and GPU memory, no paths, command lines or user
   data.
-- It takes one action: `POST /update` fast-forwards the PC's own checkout to
-  its own origin's `main` and restarts the tray. The caller chooses nothing.
+- It takes one action: `POST /update` moves the PC's own checkout to its own
+  origin's `main` and restarts the tray. The caller may name a commit of that
+  `main`, newer or older than the PC's, so the PC matches the server's build.
+  It cannot choose another repository, branch or command.
 - On the server, the agent's goodbye (`POST /api/hosts/pc/goodbye`) takes the
   same token instead of a login. Every other node route is admin-only.
 - The token crosses the LAN in clear text. Open the agent's port on the PC

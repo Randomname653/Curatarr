@@ -2,8 +2,8 @@
 
 Extracted from chat's ``_get_rag_context`` so the SAME retrieval serves
 both the hidden chat-RAG injection and the user-facing
-``GET /api/library/semantic-search`` endpoint. The chat path stays
-byte-identical via ``format_rag_context()``.
+``GET /api/library/semantic-search`` endpoint. The chat path keeps its
+line format via ``format_rag_context()``.
 
 The endpoint runs ``curated_search()`` on top: query parse (LLM) →
 anchor-aware dual-probe retrieval → **deterministic constraint-evidence
@@ -29,6 +29,7 @@ from collections import OrderedDict
 
 from src.database.runner import run_read
 from src.services.watch_status import watched_lookup, watch_tag
+from src.services.llm_utils import scrub_untrusted
 from src.services.pc_guard import ollama_client
 from src.services.ollama_hosts import ollama_for
 
@@ -281,14 +282,19 @@ def _decorate_hits(new_hits: list, user_id: int = None,
 
 
 def format_rag_context(hits: list) -> str:
-    """The exact line format the chat prompt has always injected."""
+    """The exact line format the chat prompt has always injected: one line
+    per hit. Titles, tags and texts come from media servers and metadata
+    sites, so each is scrubbed and kept on that line."""
+    def one_line(value) -> str:
+        return " ".join(scrub_untrusted(value).split())
+
     lines = []
     for h in hits:
         stag = h.get("size_tag") or ""
-        themes = h.get("themes") or ""
-        lines.append(f"- {h['title']} [{h['watch_tag']}]{(' ' + stag) if stag else ''} "
-                     f"({h.get('genres', '')}{', '+themes if themes else ''}): "
-                     f"{(h.get('doc') or '')[:200]}")
+        themes = one_line(h.get("themes"))
+        lines.append(f"- {one_line(h['title'])} [{h['watch_tag']}]{(' ' + stag) if stag else ''} "
+                     f"({one_line(h.get('genres'))}{', '+themes if themes else ''}): "
+                     f"{one_line(h.get('doc'))[:200]}")
     return "\n".join(lines)
 
 

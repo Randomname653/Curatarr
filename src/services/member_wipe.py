@@ -44,6 +44,7 @@ _STATE_PREFIXES = (
     "principle_columns",
     "consideration_columns",
     "music_match_cursor",
+    "taste_play_marks",
     "mem_extract_cursor",
     # Jellyfin history cursors: left behind, the next poll of an account
     # switched on again reads only the last day, and the plugin backfill

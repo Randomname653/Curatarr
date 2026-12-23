@@ -262,7 +262,8 @@ historical bugs.
 1. **Main DB**: `data/curatarr.db` (SQLite WAL). All tables above.
    Connection pragmas: `journal_mode=WAL`, `synchronous=NORMAL`,
    `busy_timeout=15000` (`connection.BUSY_TIMEOUT_S`), `temp_store=MEMORY`,
-   `foreign_keys=ON` (`_repair_foreign_keys` cleans orphans at boot first).
+   `foreign_keys=ON` (`_repair_foreign_keys` cleans orphans at boot first),
+   `secure_delete=ON` (deleted text is overwritten on every SQLite build).
    Pool: 10 + 18 overflow (10 plus the 8-thread read pool), `pool_timeout=10`. `get_db_session()` context
    manager commits on exit. The event loop never waits on SQLite:
    coroutines run DB work through `run_read` (worker pool) or `run_write`
