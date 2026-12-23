@@ -103,7 +103,7 @@ Sorted the way the sidebar is. *(admin)* marks what only the admin sees.
 | Task | Why you'd want it | Where |
 |---|---|---|
 | Go through deletion proposals | Free up space without deleting what someone still loves | **Deletions**: **Keep**, **Discuss** or **Delete** on the card, the rest under **More**. The reason you type into Keep or Delete is what Curatarr learns from. Keep pauses a title for 90 days. Tick **Protect permanently** in its dialog to stop it for good (you can lift that under Curation) |
-| Say an artist can go, or only one song *(Plex stars)* | One bad song shouldn't put an artist you like up for deletion | In Plex, one star on the **artist** always puts the artist forward. One star on songs only does when at least two different songs have it, nothing of the artist is rated higher and you played it fewer than ten times |
+| Say an artist can go, or only one song *(Plex stars)* | One bad song shouldn't put an artist you like up for deletion | In Plex, one star on the **artist** puts the artist forward, however often you played them. One star on songs only does when at least two different songs have it and you played the artist fewer than ten times. Either way it only counts while nothing of the artist is rated higher |
 | Delete several at once | A long list you agree with, without clicking through every card | Deletions → tick the cards → **Delete selected** in the bar at the bottom. One reason for all of them, if you like |
 | Titles that came back after a delete | An import list, a request or SoulSync brought back something you had deleted | Deletions → **Back after deletion** (only there when there are some): **Delete again**, **Dismiss** (back into the normal analysis) or **Keep** |
 | Fix a title matched to the wrong work | Two works share a name and the profile describes the wrong one, so its verdict is off too | Proposal card → **More** → **Fix match** |
@@ -246,12 +246,14 @@ elsewhere), or call its Python directly, for example
 | `python run_pipeline_spotify.py` | Start the music pipeline by hand |
 | `python scripts/music_enricher.py` | Clear a big music backlog in a separate process |
 | `python scripts/mbid_speedrunner.py` | Look up MusicBrainz ids in bulk |
-| `python scripts/facts_speedrunner.py` | Clear the archive-metadata backlog in one go (`--skip-significance` leaves the GPU alone) |
+| `python scripts/facts_speedrunner.py` | Clear the archive-metadata backlog in one go (`--only wikidata` or `--only omdb` leaves the GPU alone; `--skip-significance` doesn't, reception still needs the summarizer) |
 | `python -m src.services.shoko_sync --plan` | What the next Shoko sync would report, play by play, without writing anything |
 | `python scripts/dedupe_watch_history.py` | Report plays that record one viewing twice (`--apply` removes them) |
 | `python scripts/rebind_server.py --to jellyfin` | Move the install from Plex to Jellyfin (or back with `--to plex`) and keep history, profiles, vectors and open proposals. A dry run by default. `--write` needs Curatarr stopped, backs up the database and prints the `--undo` command. Both servers have to be set in `.env` ([JELLYFIN_DESIGN.md](JELLYFIN_DESIGN.md) §8) |
 
-The standalone helpers skip the daily batch limits and use the same locks as
-the app, so they can't get in each other's way.
+`music_enricher.py`, `mbid_speedrunner.py` and `facts_speedrunner.py` skip the
+daily batch limits. The first two take the same lock as the app's music
+pipeline, so only one of them runs at a time. `run_pipeline_spotify.py` takes
+no lock: don't start it while the app's own music pipeline is running.
 
 > *TL;DR: the app does all of this on its own. These are for the impatient.*
