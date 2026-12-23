@@ -347,14 +347,26 @@ async def _sync_plex_history_impl(job_id: Optional[int] = None, force: bool = Fa
     # call raising used to leave it RUNNING forever — and create() then
     # handed that same stuck card to every later sync of the same name.
     try:
-        return await _run_plex_sync(_sync_task, plex_url, plex_token,
-                                    last_sync, lib_configs, recompute_taste)
+        result = await _run_plex_sync(_sync_task, plex_url, plex_token,
+                                      last_sync, lib_configs, recompute_taste)
+        await _add_missed_views(plex_url, plex_token, lib_configs)
+        return result
     except Exception as e:
         task_monitor.error(_sync_task, spec("task.plex.failed", error=f"{type(e).__name__}: {e}"))
         raise
     finally:
         if _sync_task.status == TaskStatus.RUNNING:   # cancelled mid-run
             task_monitor.error(_sync_task, spec("task.plex.unfinished"))
+
+
+async def _add_missed_views(plex_url: str, plex_token: str, lib_configs: dict) -> None:
+    """The views the incremental filter hides (plex_catchup). A failure there
+    leaves the finished sync as it is."""
+    from src.services.media_server.plex_catchup import catch_up
+    try:
+        await catch_up(plex_url, plex_token, lib_configs)
+    except Exception as e:  # noqa: BLE001 - tried again with the next sync
+        logger.warning("Plex catch-up failed: %r", e)
 
 
 async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
@@ -2293,6 +2305,9 @@ async def cleanup_orphan_watch_history(force: bool = False) -> dict:
                                    type=f"{sec_type}/{category}"), "archived": 0}
             try:
                 keys = await _section_rating_keys(client, plex_url, headers, sec_key, type_num)
+                if keys and type_num == "4":
+                    # a series started without a known episode (plex_catchup)
+                    keys |= await _section_rating_keys(client, plex_url, headers, sec_key, "2")
             except Exception as e:  # noqa: BLE001
                 logger.warning("Orphan-cleanup: section %s unreadable: %s", sec_key, e)
                 # Any unread section aborts: its history would read as orphaned.

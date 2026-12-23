@@ -161,6 +161,7 @@ ps.datetime = FakeDatetime
 ps._fetch_plex_history_lookup = _no_history
 ps._sync_music_ratings = _noop
 ps._process_rec_watch_hits = lambda hits: None
+ps._add_missed_views = _noop   # its own suite: test_plex_catchup
 te.compute_all_taste_vectors = _noop
 
 
