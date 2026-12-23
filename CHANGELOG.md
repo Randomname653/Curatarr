@@ -50,6 +50,8 @@ Condensed release history, newest first.
 - Fixed: one star on a song no longer puts its artist up for deletion. One star on the artist does,
   or on two different songs of an artist you hardly play (#207).
 - Move the deletion run's pre-judge warm-up out of generate_deletion_proposals (#208).
+- **Security:** Delete data overwrites the member's text in the database file on every system, and
+  text from a title's metadata can't pose as your own words in the chat (#209).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
