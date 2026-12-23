@@ -170,6 +170,7 @@ ps.release_state_lock = lambda k: None
 ps.httpx = types.SimpleNamespace(AsyncClient=FakeClient)
 ps.datetime = FakeDatetime
 ps._sync_music_ratings = _noop
+ps._add_missed_views = _noop   # its own suite: test_plex_catchup
 ps._process_rec_watch_hits = lambda hits: rec_hits.extend(hits)
 te.compute_all_taste_vectors = _noop
 

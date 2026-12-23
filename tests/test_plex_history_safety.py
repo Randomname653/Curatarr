@@ -142,9 +142,9 @@ print("\n-- orphan cleanup reads the item type history stores --")
 seed()
 r = run()
 check("healthy Plex: no episode or track history hidden", r.get("archived") == 0 and rows() == 23)
-types_asked = {c[0].split("/")[-2]: c[1].get("type") for c in calls if c[0].endswith("/all")}
-check("each section asked for its history type (1 / 4 / 10)",
-      types_asked == {"1": "1", "2": "4", "3": "10"})
+types_asked = {(c[0].split("/")[-2], c[1].get("type")) for c in calls if c[0].endswith("/all")}
+check("each section asked for its history type (1 / 4 / 10), a series library for its series too (2)",
+      types_asked == {("1", "1"), ("2", "4"), ("2", "2"), ("3", "10")})
 check("walk is paginated (X-Plex-Container-Start/Size sent)",
       all("X-Plex-Container-Size" in c[2] for c in calls if c[0].endswith("/all")))
 
