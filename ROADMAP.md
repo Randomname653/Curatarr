@@ -1,6 +1,6 @@
 # Roadmap
 
-_Last updated: 2026-12-18. I go over this page with every release._
+_Last updated: 2026-12-23. I go over this page with every release._
 
 This is my working plan, not a promise. Things move around as I learn from
 using it every day. What already shipped is in [CHANGELOG.md](CHANGELOG.md).
@@ -76,6 +76,13 @@ history. On my own library it's a tie so far, there isn't enough signal
 yet. Music now works this way: an artist is matched against the 200
 artists you play most and most recently.
 
+**How likely will you play this?**
+
+I'm trying out a small model that guesses how likely you are to start a
+title or come back to it, for movies, series, anime and music. I'd like to
+use it for better recommendations and for deletion proposals that fit you
+better, and maybe the chat can use it too.
+
 ## Ideas
 
 - **Release watchlist.** Follow directors, studios and creators, and tell
@@ -142,6 +149,8 @@ artists you play most and most recently.
   tags, years, home and line-up, albums and discographies, Discogs profiles,
   the anime database's score and status, and the crew, cast and per-season
   ratings from IMDb. Music ratings are no longer shown at half their value.
+  One star on a song no longer puts its artist up for deletion; one star
+  on the artist does.
 
 > *TL;DR: the details are in the changelog.*
 

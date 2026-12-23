@@ -309,7 +309,7 @@ with conn.get_db_session() as db:
                              completed=True))
     # music: ratings and plays
     for i, (artist, r) in enumerate([("Loved Artist", 10.0), ("Low Artist", 2.0),
-                                     ("Meh Artist", 6.0)]):
+                                     ("Meh Artist", 6.0), ("Low Artist", 2.0)]):
         db.add(PlexRating(user_id=1, plex_item_id=f"r{i}", media_type="track", rating=r,
                           artist_name=artist))
     for i in range(40):

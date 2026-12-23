@@ -154,7 +154,7 @@ def run(prelim, category="movie", **extra):
     EXTRA.clear()
     EXTRA.update({"ts_genres": {}, "feedback_sentiment_lc": {}, "disliked_lc": set(),
                   "drop_anchors": None, "cal_anchors": (0.0, 0.9),
-                  "user_rating_by_artist": {}})
+                  "owner_low_artists": set()})
     EXTRA.update(extra)
     log, level = _Capture(), eng.logger.level
     eng.logger.addHandler(log)
@@ -290,7 +290,7 @@ out, log, S = run([
     p("Artist B", 0.0),
     p("Artist C", 0.9, user_rating=2.0),
     p("Artist D", 0.9, user_rating=10.0),
-], category="music", user_rating_by_artist={"artist c": 1.0, "artist d": 10.0})
+], category="music", owner_low_artists={"artist c"})
 
 check("music: owner-low first, then by score, high-rated low score dropped",
       [c["item"]["title"] for c in SCORED] == ["Artist C", "Artist A", "Artist B"],

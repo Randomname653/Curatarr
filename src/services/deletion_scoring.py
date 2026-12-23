@@ -22,8 +22,7 @@ from src.database.models import EncryptedTasteVector, User
 logger = logging.getLogger(__name__)
 
 
-# An artist the owner rated one star or less (Plex 0-10 scale, the HIGHEST
-# rating across the artist's tracks, albums and the artist itself): the
+# An artist the owner rated down (owner_low_artists; Plex 0-10 scale): the
 # owner's own verdict. It outranks three signals that only guess at the
 # owner's opinion (such artists could be held out by recent plays, never
 # reach the judge on a few points, or be kept for significance despite a
@@ -34,6 +33,10 @@ logger = logging.getLogger(__name__)
 # and a judge keep on anything but the household pillar becomes the
 # owner's call (guard "owner_rating") instead of a protection.
 OWNER_LOW_RATING = 2.0
+# A star on a song is about that song: only this many different ones, on an
+# artist played less than OWNER_LOW_MAX_PLAYS times, speak for the artist.
+OWNER_LOW_MIN_SONGS = 2
+OWNER_LOW_MAX_PLAYS = 10
 
 
 def _judge_order(c: dict) -> tuple:
@@ -58,12 +61,69 @@ def owner_rating_floor(verdict: dict, cand: dict, household_claim=None) -> dict 
             "_guard": "owner_rating", "_guard_detail": f"{stars:g}/5 stars"}
 
 
-def owner_low_rated(category: str, title, ratings_by_artist: dict) -> bool:
-    """True for a music artist whose highest owner rating is <= one star."""
-    if category != "music" or not title:
-        return False
-    r = ratings_by_artist.get(str(title).lower())
-    return r is not None and 0 < r <= OWNER_LOW_RATING
+def owner_low_artists(ratings: list[tuple], plays: dict) -> set[str]:
+    """The artists (lowercase) the owner rated down.
+
+    ``ratings`` holds (artist, level, song, rating) per rated item, ``plays``
+    the real listens per artist. Nothing of the artist may be rated above
+    one star. Then a star on the artist itself is enough; without one it
+    takes OWNER_LOW_MIN_SONGS different songs or albums and fewer than
+    OWNER_LOW_MAX_PLAYS plays."""
+    by_artist: dict[str, list[tuple]] = {}
+    for artist, level, song, rating in ratings:
+        if artist and rating and rating > 0:
+            by_artist.setdefault(str(artist).lower(), []).append((level, song, rating))
+    out: set[str] = set()
+    for artist, rows in by_artist.items():
+        if max(r for _, _, r in rows) > OWNER_LOW_RATING:
+            continue
+        songs = {(level, str(song).strip().lower()) for level, song, _ in rows}
+        if (any(level == "artist" for level, _ in songs)
+                or (len(songs) >= OWNER_LOW_MIN_SONGS
+                    and plays.get(artist, 0) < OWNER_LOW_MAX_PLAYS)):
+            out.add(artist)
+    return out
+
+
+def owner_low_rated(category: str, title, low_artists: set[str]) -> bool:
+    """True for a music artist the owner rated down (owner_low_artists)."""
+    return category == "music" and bool(title) and str(title).lower() in low_artists
+
+
+def _load_owner_low_artists(user_id: int, ratings_by_artist: dict, real_listen_ms: int) -> set[str]:
+    """owner_low_artists from the database. Only artists whose best rating
+    (``ratings_by_artist``) is low are read further. Raises when unreadable."""
+    from sqlalchemy import func, or_
+    from src.database.models import PlexRating, WatchHistoryEntry as W
+    from src.services.watch_status import _artist_variants
+    low = {a for a, r in ratings_by_artist.items() if 0 < r <= OWNER_LOW_RATING}
+    if not low:
+        return set()
+    names = {v: a for a in low for v in _artist_variants(a)}
+    with get_db_session() as db:
+        rated = [r for r in db.query(PlexRating.artist_name, PlexRating.media_type,
+                                     PlexRating.plex_item_id, PlexRating.rating)
+                 .filter(PlexRating.user_id == user_id, PlexRating.artist_name.isnot(None)).all()
+                 if r.artist_name.lower() in low]
+        plays: dict[str, int] = {}
+        titles: dict[str, str] = {}
+        keys = {str(r.plex_item_id) for r in rated}
+        variants = sorted(names)
+        for i in range(0, len(variants), 500):
+            for name, key, title, n in (
+                    db.query(func.lower(W.series_title), W.plex_item_id, W.title, func.count(W.id))
+                    .filter(W.user_id == user_id, W.media_type == "music",
+                            func.lower(W.series_title).in_(variants[i:i + 500]),
+                            or_(W.completed == True,  # noqa: E712
+                                W.view_offset_ms >= real_listen_ms))  # type: ignore[arg-type]
+                    .group_by(func.lower(W.series_title), W.plex_item_id, W.title).all()):
+                plays[names[name]] = plays.get(names[name], 0) + n
+                if key in keys and title:
+                    titles[key] = title
+    # The same song on two releases is one song; without a play its id stands in.
+    return owner_low_artists([(r.artist_name, r.media_type,
+                               titles.get(str(r.plex_item_id), r.plex_item_id), r.rating)
+                              for r in rated], plays)
 
 
 # The pillar judge stops after enough proposals or a cap of judged titles:
