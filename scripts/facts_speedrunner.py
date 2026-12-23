@@ -21,8 +21,8 @@ unlike the test battery.
 
 What it DOES share
 ------------------
-The GPU. ``--skip-significance`` leaves the summariser alone for the sources
-that are pure lookups, which is the mode to use during a game.
+The GPU, for significance and reception. ``--only wikidata`` and ``--only
+omdb`` are pure lookups, which is the mode to use during a game.
 
 Usage
 -----
@@ -45,6 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.cache.metadata_cache import MetadataCache             # noqa: E402
 from src.services.archive_backfill import coverage, run_source  # noqa: E402
+from src.services.i18n import word                             # noqa: E402
 
 _stop = False
 
@@ -88,7 +89,8 @@ async def main() -> int:
                     help="per source; 0 = no ceiling")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--skip-significance", action="store_true",
-                    help="no summariser work — safe beside a game")
+                    help="skip the significance source (reception still "
+                         "uses the summariser)")
     ap.add_argument("--only", help="one source key: significance, reception, "
                                    "wikidata, omdb")
     ap.add_argument("--width", type=int, default=None,
@@ -101,7 +103,7 @@ async def main() -> int:
     print(f"library: {cov['total']} video titles\n")
     order = []
     for src in cov["sources"]:
-        print(f"  {src['label']:26s} {src['pct']:5.1f}%   "
+        print(f"  {word(src['label'], 'en'):26s} {src['pct']:5.1f}%   "
               f"{src['missing']:6d} to go")
         if args.only and src["key"] != args.only:
             continue
@@ -122,7 +124,7 @@ async def main() -> int:
         for key in order:
             if _stop:
                 break
-            label = next(s["label"] for s in cov["sources"] if s["key"] == key)
+            label = next(word(s["label"], "en") for s in cov["sources"] if s["key"] == key)
             print(f"\n-- {label} --")
             t0 = time.monotonic()
             res = await run_source(key, limit=args.limit, cache=cache,
@@ -138,7 +140,7 @@ async def main() -> int:
     print("\n-- coverage now --")
     for src in coverage()["sources"]:
         tail = "" if src["offer"] else "   (the daily ticks can finish this)"
-        print(f"  {src['label']:26s} {src['pct']:5.1f}%{tail}")
+        print(f"  {word(src['label'], 'en'):26s} {src['pct']:5.1f}%{tail}")
     return 0
 
 
