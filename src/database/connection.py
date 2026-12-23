@@ -74,6 +74,11 @@ def _apply_sqlite_pragmas(dbapi_connection) -> None:
     # init_db repairs the rows an unenforced past left behind first
     # (_repair_foreign_keys); table rebuilds switch it off for their copy.
     cursor.execute("PRAGMA foreign_keys=ON")
+    # Deleted text is overwritten, not just unlinked ("Delete data" promises
+    # it is gone). A compile-time default: on in Debian's SQLite (the Docker
+    # image), off in others. On for every connection, not only around the
+    # wipe: page splits leave copies a later delete cannot reach.
+    cursor.execute("PRAGMA secure_delete=ON")
     cursor.close()
 
 
@@ -845,8 +850,8 @@ def _drop_retired_tables() -> None:
     """Tables whose feature is gone. ``user_pin_hashes`` held PBKDF2 hashes of
     the "encryption passphrase" that never encrypted anything; a short PIN
     and its salt side by side are recoverable offline, so the rows go rather
-    than linger. secure_delete zeroes the freed pages instead of
-    leaving the bytes in the file until the next VACUUM."""
+    than linger. secure_delete (_apply_sqlite_pragmas) zeroes the freed pages
+    instead of leaving the bytes in the file until the next VACUUM."""
     import logging as _logging
     from sqlalchemy import text
     try:
@@ -855,11 +860,7 @@ def _drop_retired_tables() -> None:
                     "SELECT 1 FROM sqlite_master WHERE type='table' "
                     "AND name='user_pin_hashes'")).first():
                 return
-            conn.execute(text("PRAGMA secure_delete=ON"))
-            try:
-                conn.execute(text("DROP TABLE user_pin_hashes"))
-            finally:
-                conn.execute(text("PRAGMA secure_delete=OFF"))
+            conn.execute(text("DROP TABLE user_pin_hashes"))
         _logging.getLogger(__name__).info("[migrate] retired table user_pin_hashes dropped")
     except Exception as e:  # noqa: BLE001 - a leftover table is harmless, a dead boot is not
         _logging.getLogger(__name__).warning("[migrate] could not drop user_pin_hashes: %s", e)
