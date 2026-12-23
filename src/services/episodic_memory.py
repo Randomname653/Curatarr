@@ -258,6 +258,7 @@ def _conflict_targets(user_id: int, new_memory_id: int, title: str) -> list:
     run it with ``run_read``; the session closes before any LLM call."""
     import numpy as np
     from src.database.models import EpisodicMemory as M
+    from src.services.comment_memories import titles_of
 
     # Only compare against memories older than 1 minute. Otherwise
     # two memories written in the same chat batch would cannibalise
@@ -287,7 +288,7 @@ def _conflict_targets(user_id: int, new_memory_id: int, title: str) -> list:
             if _is_superseded(meta):
                 continue
             try:
-                if (json.loads(meta) or {}).get("title") == title:
+                if title in titles_of(json.loads(meta) or {}):
                     out.append((mid, content))
             except (json.JSONDecodeError, TypeError, AttributeError):
                 pass
@@ -338,7 +339,8 @@ def _conflict_targets(user_id: int, new_memory_id: int, title: str) -> list:
     return [(ids[i], contents[i]) for i in np.flatnonzero(np.nan_to_num(sims) >= dup)]
 
 
-def _apply_conflict_verdict(user_id: int, new_memory_id: int, old_id: int, status: str) -> bool:
+def _apply_conflict_verdict(user_id: int, new_memory_id: int, old_id: int, status: str,
+                            title: str = "") -> bool:
     """Write one verdict in its own short transaction (run it with
     ``run_write``). True when the new memory was consolidated into the old
     one — the caller stops there."""
@@ -359,6 +361,11 @@ def _apply_conflict_verdict(user_id: int, new_memory_id: int, old_id: int, statu
                 logger.info("⚖️ [MEMORY RESOLUTION] Contradiction from a weaker memory "
                             "(%.2f vs %.2f) — easing old memory ID %d to %.2f, not superseding.",
                             new_mem.importance or 0, was, old_mem.id, old_mem.importance)
+                return False
+            from src.services.comment_memories import drop_title
+            if drop_title(old_mem, title):
+                logger.info("🧹 [MEMORY RESOLUTION] Contradiction about one title of a comment: it "
+                            "leaves memory ID %d, the comment stands.", old_mem.id)
                 return False
             try:
                 meta = json.loads(old_mem.metadata_json or "{}") or {}
@@ -391,7 +398,8 @@ def _apply_conflict_verdict(user_id: int, new_memory_id: int, old_id: int, statu
             old_mem.access_count = (old_mem.access_count or 0) + 1
             logger.info(f"💪 [MEMORY RESOLUTION] Reaffirmation — boosting old memory ID {old_mem.id} to importance {old_mem.importance:.2f}.")
             new_mem = db.query(M).filter(M.id == new_memory_id).first()
-            if new_mem:
+            from src.services.comment_memories import drop_title
+            if new_mem and not drop_title(new_mem, title):   # a comment on more titles stays
                 db.delete(new_mem)
             return True   # consolidated into the reinforced old memory
         if status == "NUANCE":
@@ -475,7 +483,7 @@ Output ONLY a JSON block:
         # live and reaffirmations never merged.
         try:
             if await run_write(_apply_conflict_verdict, user_id,
-                               new_memory_id, old_id, status):
+                               new_memory_id, old_id, status, title):
                 return
         except Exception as e:
             logger.warning("Memory conflict verdict %s could not be applied "

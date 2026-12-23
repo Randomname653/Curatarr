@@ -332,6 +332,8 @@ async def run_keep_reasons(task=None, deep: bool = False) -> bool:
     from src.services.task_monitor import task_monitor
     budget = RUN_BUDGET_DEEP_S if deep else RUN_BUDGET_S
     started = time.monotonic()
+    from src.services.comment_memories import merge_repeated
+    await run_write(merge_repeated)                # before retire: it retires the copies' reasons
     await run_write(retire_superseded)
     total = await run_read(pending_count)
     got = asked = marked = 0
@@ -389,7 +391,8 @@ def consolidated(user_id: int, category: Optional[str] = None) -> list[dict]:
     """The active aspects of one user, one entry per (kind, value, polarity),
     with how many statements gave it and its strongest intensity. Blocking."""
     from src.database.connection import get_db_session
-    from src.database.models import KeepAspect as K
+    from src.database.models import EpisodicMemory as E, KeepAspect as K
+    from src.services.comment_memories import _meta, titles_of
     groups: dict = {}
     rank = {i: n for n, i in enumerate(INTENSITIES)}
     with get_db_session() as db:
@@ -397,6 +400,9 @@ def consolidated(user_id: int, category: Optional[str] = None) -> list[dict]:
         if category:
             q = q.filter((K.category == category) | (K.category.is_(None)))
         rows = list(q)
+        # comments given to several titles at once (services/comment_memories)
+        several = {("memory", i) for i, md in db.query(E.id, E.metadata_json).filter(
+            E.user_id == user_id, E.metadata_json.like('%"titles"%')) if len(titles_of(_meta(md))) > 1}
         # "I don't like these, but I don't live here alone": a household
         # reason in the same statement keeps its drops to their own title
         # (a franchise drop like that came out of a dry run).
@@ -409,9 +415,11 @@ def consolidated(user_id: int, category: Optional[str] = None) -> list[dict]:
             k = (a.kind, key(a.value), a.polarity)
             g = groups.setdefault(k, {"kind": a.kind, "value": a.value, "polarity": a.polarity,
                                       "scope": scope, "intensity": a.intensity, "support": 0,
+                                      "several": False,
                                       "subjects": set(), "qualifiers": set(), "sources": set()})
             g["support"] += 1
             g["sources"].add((a.source_kind, a.source_id))
+            g["several"] = g["several"] or (a.source_kind, a.source_id) in several
             if rank.get(a.intensity, 1) > rank.get(g["intensity"], 1):
                 g["intensity"] = a.intensity
             if scope == "general" or (scope == "franchise" and g["scope"] == "this_title"):
@@ -457,7 +465,7 @@ def _people(db, items: list) -> dict:
 # anime, "drop comedy" a huge share of the library - and "documentary"
 # came out once to keep and once to drop.
 # A genre counts only when two or more statements give it, or one strong
-# statement does; the category's own name is no genre in it; an aspect
+# statement does, or one about several titles; the category's own name is no genre in it; an aspect
 # given both ways cancels; and nothing that reaches more than
 # BROAD_SHARE of the titles at hand counts at all (it says nothing about
 # THIS title).
@@ -479,7 +487,7 @@ def usable(aspects: list, category: Optional[str]) -> list:
         if a["kind"] == "genre":
             if k in _CATEGORY_WORDS.get(category or "", set()):
                 continue
-            if a["support"] < 2 and a["intensity"] != "strong":
+            if a["support"] < 2 and a["intensity"] != "strong" and not a.get("several"):
                 continue
         if (a["kind"] in TOPIC_KINDS and a["scope"] != "this_title" and a["intensity"] != "strong"
                 and len(a.get("sources") or ()) < 2

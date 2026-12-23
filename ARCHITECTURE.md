@@ -1837,6 +1837,9 @@ link and watchlist add.
   elite) plus the shared guardrails.
 - `src/services/episodic_memory.py`: the curator's memory: events written as
   summaries with embeddings, retrieved when a conversation needs them.
+- `src/services/comment_memories.py`: a deletion comment on several titles is
+  one memory with a title list, so one opinion is read and counted once. The
+  keep-reasons job merges copies stored before that.
 - `src/services/title_vectors.py`: each library title's query vector, kept in
   the metadata cache, so the deletion scan compares every title with the
   memories without embedding it again. A daily job embeds new titles ahead.
