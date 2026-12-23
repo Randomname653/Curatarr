@@ -60,6 +60,7 @@ Condensed release history, newest first.
   comment on a bulk delete counts once instead of once per title (#212).
 - Fixed: preparing title vectors in the background pauses between portions and waits for the
   curator, so recommendations no longer time out meanwhile (#213).
+- Fixed: Titles that were removed from Plex and added again no longer count as never started (#214).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
