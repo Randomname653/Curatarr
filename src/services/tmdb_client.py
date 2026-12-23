@@ -3,8 +3,8 @@ lookups by title, IMDb id and TheTVDB id.
 
 ``_tmdb_get`` answers ``{}`` for a real miss (any 4xx but 429, or no key)
 and raises ``TMDBTransientError`` for anything that says nothing about the
-title (a refused key, 429, 5xx, the network). ``media_enricher`` re-exports
-every name here for its callers and tests.
+title (a refused key, 429, 5xx, a body that is not TMDB's, the network).
+``media_enricher`` re-exports every name here for its callers and tests.
 """
 import asyncio
 import logging
@@ -40,7 +40,7 @@ _SOURCE_JOBS = ("Novel", "Book", "Graphic Novel", "Comic Book", "Short Story",
 
 
 class TMDBTransientError(Exception):
-    """Raised by ``_tmdb_get`` for 429 / 5xx / network failures.
+    """Raised by ``_tmdb_get`` for 429 / 5xx / unreadable 200s / network failures.
 
     A silent ``return {}`` on any non-200 would be indistinguishable
     from a legitimate "TMDB has no record of this title" — the caller
@@ -72,9 +72,9 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
       - ``r.json()`` on HTTP 200 (may be ``{"results": []}`` for a legitimate miss).
 
     Raises:
-      - ``TMDBTransientError`` on 429 (rate-limit), 5xx (server error),
-        or any network-level exception. Caller should back off and retry,
-        NOT treat as "title not findable".
+      - ``TMDBTransientError`` on 429 (rate-limit), 5xx (server error), a 200
+        without a JSON object, or any network-level exception. Caller should
+        back off and retry, NOT treat as "title not findable".
       - On 4xx other than 429 (e.g. 404 for a stale movie ID): returns ``{}``.
         That's a real "no data" answer — caller is welcome to write a
         not_found sentinel.
@@ -92,8 +92,17 @@ async def _tmdb_get(client: httpx.AsyncClient, path: str, params: dict = None) -
                                      body_snippet=f"network: {type(e).__name__}: {e}")
 
     if r.status_code == 200:
+        # A filter proxy or a captive portal answers 200 with its own page.
+        # TMDB said nothing then, neither about the title nor about the key.
+        try:
+            data = r.json()
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise TMDBTransientError(200, retry_after_s=5.0, path=path,
+                                     body_snippet="not a JSON object: " + r.text[:100])
         await key_health.accepted("tmdb")
-        return r.json()
+        return data
 
     if r.status_code in (401, 403):
         # TMDB codes 3/7/10/14: an invalid or suspended key (or the long

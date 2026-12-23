@@ -2,8 +2,9 @@
 
 - ``_tmdb_get``: no key is an empty answer; 200 is the body; 401/403 raise
   (a refused key says nothing about the title); 429/5xx and network errors
-  raise with a clamped Retry-After; any other 4xx is a real miss. At most 16
-  calls run at once.
+  raise with a clamped Retry-After; so does a 200 that is not TMDB's JSON
+  (a proxy's page); any other 4xx is a real miss. At most 16 calls run at
+  once.
 - ``fetch_tmdb_full``: the normalised profile, field by field, for a film
   and a show.
 - ``_tmdb_search_and_fetch`` / ``_tmdb_fetch_by_external_id``: which id a
@@ -117,6 +118,63 @@ except tc.TMDBTransientError as err:
 check("a network error raises as transient with status 0",
       net is not None and net.status_code == 0 and net.retry_after_s == 5.0
       and net.body_snippet == "network: ConnectError: refused")
+
+# A filter proxy or a captive portal answers 200 with its own page. That is
+# no answer from TMDB: neither about the title nor about the key.
+run(key_health.refused("tmdb", "HTTP 401: synthetic"))
+
+
+def page(body):
+    def handler(request):
+        return httpx.Response(200, content=body)
+    return handler
+
+
+def unreadable(body):
+    try:
+        return run(get("/movie/1", handler=page(body)))
+    except Exception as err:  # noqa: BLE001 - the type is what the table compares
+        return type(err).__name__, getattr(err, "retry_after_s", None)
+
+
+check.table("a 200 without a JSON object raises as transient", [
+    ("a proxy's page", b"<html>Blocked</html>", ("TMDBTransientError", 5.0)),
+    ("an empty body", b"", ("TMDBTransientError", 5.0)),
+    ("not text", b"\xff\xfe\xfa", ("TMDBTransientError", 5.0)),
+    ("null", b"null", ("TMDBTransientError", 5.0)),
+    ("a list", b"[]", ("TMDBTransientError", 5.0)),
+    ("no results is an answer", b'{"results": []}', {"results": []}),
+], unreadable)
+run(key_health.refused("tmdb", "HTTP 401: synthetic"))
+unreadable(b"<html>Blocked</html>")
+check("...and does not clear the refused-key notice",
+      [i["title"] for i in key_health.notice_items(lang="en")] == ["TMDB refuses Curatarr's key"])
+run(get("/movie/1"))
+
+
+def trending(first):
+    """The film titles of the trending block when /trending answers ``first``
+    and /movie/upcoming answers normally."""
+    from src.services import app_state, recommendations_engine as rec
+
+    def handler(request):
+        if "/trending/" in request.url.path:
+            return first
+        return httpx.Response(200, json={"results": [
+            {"title": "Film A", "release_date": "2026-01-02"}]})
+
+    app_state.set_state("tmdb_trending:movie", "")
+    real = httpx.AsyncClient
+    httpx.AsyncClient = lambda **kw: real(transport=httpx.MockTransport(handler))
+    try:
+        return run(rec._get_trending("movie"))
+    finally:
+        httpx.AsyncClient = real
+
+
+check("trending down: the upcoming films stay", trending(httpx.Response(503)) == ["Film A (2026)"])
+check("trending answered by a proxy's page: they stay too",
+      trending(httpx.Response(200, content=b"<html>Blocked</html>")) == ["Film A (2026)"])
 
 settings.TMDB_API_KEY = ""
 n = len(seen)
