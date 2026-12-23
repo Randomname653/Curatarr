@@ -96,9 +96,8 @@ loop = block.split("for _ci, cand in enumerate(scored_candidates):")[1]
 # where this candidate's evidence is taken up (built here, or ahead of time)
 EV = "_ev_ahead.pop(_ci"
 
-check("a closed lane is seen BEFORE the warm-up (which can load the summariser)",
-      block.index("_judge_lane()") < block.index("PRE-JUDGE SIGNIFICANCE WARM-UP"))
-check("...and before the gate is taken",
+# (before the warm-up too: test_deletion_run_warmup.py)
+check("a closed lane is seen before the gate is taken",
       block.index("_judge_lane()") < block.index("= await curator_start(_gate_label"))
 check("the loop re-checks after yielding to a chat, before the next verdict",
       loop.index("if gate_contested(_run_lane):") < loop.index("_judge_lane()")
