@@ -119,7 +119,7 @@ eng._music_play_maps = _play_maps
 SCORED: list = []
 
 
-async def _kv(user_id, category, scored_candidates, reach):
+async def _kv(user_id, category, scored_candidates):
     SCORED[:] = [dict(c) for c in scored_candidates]
     return None
 

@@ -135,7 +135,7 @@ check("...a new one is stored", loop.index("verdict = await adjudicate(")
 check("the pitch is reused per language and guard, a guard's note per stance version",
       "verdict_cache.get_pitch, _vkey, _variant" in loop
       and "|{_guard}|v{GUARD_STANCE_VERSION}" in loop)
-check("every title the run can reach has its keep-value scored, and it never goes further",
-      "_apply_keep_values(user_id, category, scored_candidates, _reach)" in loop and "or _ci >= _reach):" in loop)
+check("every title over the bar has its keep-value scored, the walk stays within its reach",
+      "_apply_keep_values(user_id, category, scored_candidates)" in loop and "or _ci >= _reach):" in loop)
 
 check.done()

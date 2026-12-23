@@ -924,9 +924,9 @@ async def retrieve_considerations_many(
 
     The deletion scan used to call the single version once per candidate
     (60 at JUDGE_CAP): 60 serial /api/embed round-trips and 60 full reads +
-    json.loads of every memory embedding. Here the queries go out in
-    _BATCH-sized /api/embed calls, the memories are read and decoded ONCE
-    into a matrix, and each candidate costs one matrix-vector product."""
+    json.loads of every memory embedding. Here the titles' vectors come from
+    the store (services/title_vectors), the memories are read and decoded
+    ONCE into a matrix, and each candidate costs one matrix-vector product."""
     profiles = [p if (p and p.strip()) else "" for p in item_profiles]
     want = [i for i, p in enumerate(profiles) if p]
     out: list = [[] for _ in profiles]
@@ -966,12 +966,11 @@ async def retrieve_considerations_many(
 
 
 async def _embed_queries(texts: list) -> list:
-    """Query-side embeddings for many texts; [None]*n when the service fails
-    (the same "no lookup" the single _embed reports as None)."""
-    from src.services.embed_service import embed_queries, get_profile
+    """Query-side embeddings for many titles, stored ones reused; None where
+    the service fails (the same "no lookup" the single _embed reports)."""
+    from src.services.title_vectors import title_vectors
     try:
-        # the profile read can hit the DB on a cold cache: off the loop
-        vecs = await embed_queries(texts, await asyncio.to_thread(get_profile))
+        vecs = await title_vectors(texts)
         return vecs if len(vecs) == len(texts) else [None] * len(texts)
     except Exception as e:
         logger.warning("Memory query embedding failed: %s", e)

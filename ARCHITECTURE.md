@@ -1456,6 +1456,8 @@ enriched rows have a doc, the owner is told weekly.
     (music only) the user's own Plex star rating. Hard-skips: protected
     media, titles the curator positioned on in chat (last 60 d), recently
     watched (last 90 d), kids/family content, ≥4-star user rating (music).
+    Then every candidate is compared with the owner's memories and typed
+    reasons (`_apply_keep_values`), on title vectors kept on disk.
   - **Phase B: pillar judge**: walks the ranking (`JUDGE_CAP` = 60 titles
     per run) until the category's pool of open proposals
     (`DELETION_POOL_SIZE`, default 50) is full. A stored verdict is reused
@@ -1835,6 +1837,9 @@ link and watchlist add.
   elite) plus the shared guardrails.
 - `src/services/episodic_memory.py`: the curator's memory: events written as
   summaries with embeddings, retrieved when a conversation needs them.
+- `src/services/title_vectors.py`: each library title's query vector, kept in
+  the metadata cache, so the deletion scan compares every title with the
+  memories without embedding it again. A daily job embeds new titles ahead.
 - `src/services/memory_extraction.py`: memories extracted from a chat
   thread's user messages, debounced per thread and flushed on New chat,
   exit and shutdown; the custodian catches up threads a restart cut off.

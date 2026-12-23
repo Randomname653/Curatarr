@@ -169,10 +169,10 @@ SCORED: dict = {}
 _real_kv = eng._apply_keep_values
 
 
-async def _kv(user_id, category, scored_candidates, reach):
+async def _kv(user_id, category, scored_candidates):
     SCORED.clear()
     SCORED.update({c["item"]["title"]: dict(c) for c in scored_candidates})
-    return await _real_kv(user_id, category, scored_candidates, reach)
+    return await _real_kv(user_id, category, scored_candidates)
 
 
 eng._apply_keep_values = _kv

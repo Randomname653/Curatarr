@@ -240,13 +240,12 @@ got = run([item("Fit", 40, TASTE), item("Far", 4, FAR)])
 check("NaN corpus mean no longer shortlists a fitting title", "Fit" not in got)
 check("…and a far title still scores as far", "Far" in got)
 
-# keep-considerations reach the judge's whole range: the cap, plus the
-# titles reused verdicts let the run walk past (verdict cache);
-# an empty pool runs at the per-run cap
+# keep-considerations reach every title over the bar, also those past the
+# judge's own range (the per-run cap plus what reused verdicts let it pass)
 _reach = eng.RUN_JUDGE_MAX * (1 + eng.REUSE_FACTOR)
 got = run([item(f"Far {i}", 4, FAR) for i in range(_reach + 20)])
-check(f"considerations scored for the run's reach, {_reach} candidates (was 30, then 60, then 180)",
-      len(considered) == _reach == 540)
+check(f"considerations scored for every candidate, past the judge's {_reach}",
+      len(considered) == _reach + 20)
 
 # genre fallback band [0.3, 0.6]
 seed_taste(genres={"Drama": 1.0})
