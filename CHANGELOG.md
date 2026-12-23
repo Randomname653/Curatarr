@@ -54,6 +54,8 @@ Condensed release history, newest first.
   text from a title's metadata can't pose as your own words in the chat (#209).
 - **Fixed:** a filter's block page in place of TMDB's answer no longer empties the trending titles
   or clears the notice about a refused key (#210).
+- **Fixed:** the usage guide says which helper scripts really leave the GPU alone, which ones share
+  the app's lock, and when one star on an artist counts (#211).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
