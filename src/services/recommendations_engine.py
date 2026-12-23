@@ -1646,12 +1646,11 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
     }
 
 
-async def _apply_keep_values(user_id: int, category: str, scored_candidates: list,
-                             reach: int) -> list | None:
-    """Move each reachable candidate's score by what the owner wants kept.
+async def _apply_keep_values(user_id: int, category: str, scored_candidates: list) -> list | None:
+    """Move each candidate's score by what the owner wants kept or gone.
 
-    Two sources, over the first ``reach`` candidates: the learned
-    considerations (a keep principle stated about one title reaches new,
+    Two sources, over every candidate, since a delete reason can lift a title
+    from far down the ranking: the learned considerations (a keep principle stated about one title reaches new,
     never-discussed ones; soft and capped, never a hard protection) and the
     typed keep and delete reasons (services/keep_aspects). Returns the
     re-ranked shortlist without the titles pushed under the bar, or None
@@ -1659,21 +1658,11 @@ async def _apply_keep_values(user_id: int, category: str, scored_candidates: lis
     without its learned protections.
     """
     from src.services.episodic_memory import retrieve_considerations_many
+    from src.services.title_vectors import title_profile
     _CONSIDER_CAP = 45.0
-    _consider_slice = scored_candidates[:reach]
-    _profiles = []
-    for cand in _consider_slice:
-        it = cand["item"]
-        g = it.get("genres") or it.get("genre") or ""
-        if isinstance(g, list):
-            g = ", ".join(str(x) for x in g)
-        _profiles.append(" — ".join(p for p in (
-            str(it.get("title") or ""),
-            str(g),
-            (it.get("overview") or it.get("synopsis") or "")[:200],
-        ) if p.strip()))
-    # One batched lookup: the queries share /api/embed calls and the
-    # memories are decoded once.
+    _consider_slice = list(scored_candidates)       # stays put while the ranking is re-sorted
+    _profiles = [title_profile(c["item"]) for c in _consider_slice]
+    # One batched lookup: the memories are decoded once.
     try:
         _cons_all = await retrieve_considerations_many(
             user_id, _profiles, media_category=category, top_k=3)
@@ -2775,12 +2764,9 @@ async def generate_deletion_proposals(
         for _c in scored_candidates:
             _c["item"]["_library_ages"] = _ages
 
-    # Learned keep-values, over every title the run can reach: reused
-    # verdicts let it walk past judge_cap (up to REUSE_FACTOR x more), and the
-    # pool's stored proposals sit somewhere in the ranking too, since a new
-    # keep-value may retire one.
-    _reach = judge_cap * (1 + REUSE_FACTOR) + len(pooled)
-    _kv_scored = await _apply_keep_values(user_id, category, scored_candidates, _reach)
+    # Reused verdicts let the run walk past judge_cap, up to REUSE_FACTOR x more.
+    _reach = judge_cap * (1 + REUSE_FACTOR)
+    _kv_scored = await _apply_keep_values(user_id, category, scored_candidates)
     if _kv_scored is None:
         _why = spec("task.del.why.considerations")
         _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))

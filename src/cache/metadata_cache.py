@@ -413,6 +413,22 @@ class MetadataCache:
 
         self.conn.commit()
 
+    def set_cache_many(self, entries: Dict[str, Dict[str, Any]], days: int = 7):
+        """``set_cache`` for many keys in one transaction."""
+        from src.services.clock import utc_now
+        now, until = utc_now().isoformat(), self._expires_at(days)
+        with self.conn:
+            self.conn.executemany(
+                """
+                INSERT INTO api_cache (cache_key, response, created_at, expires_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET
+                    response   = excluded.response,
+                    expires_at = excluded.expires_at
+                """,
+                [(f"{_CACHE_VERSION}:{k}", json.dumps(v, default=str), now, until)
+                 for k, v in entries.items()])
+
     def patch_cache(self, cache_key: str, updates: Dict[str, Any], *,
                     drop: tuple = (), days: int = 7) -> bool:
         """Apply a partial update to a cached response, atomically.

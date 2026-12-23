@@ -1105,7 +1105,11 @@ async def analyze_deletion_comment(user_id: int, title: str, comment: str, media
         verb = "decided to keep" if is_kept else "agreed to delete"
         content = f"The user {verb} '{title}'. Reason: {short_circuit_reason}"
         try:
-            mem_id = await write_memory(
+            # A bulk delete brings one comment per title: one memory, more titles.
+            from src.services.comment_memories import join_comment
+            mem_id = None if is_kept else await run_write(
+                join_comment, user_id, title, short_circuit_reason, media_category)
+            mem_id = mem_id or await write_memory(
                 user_id=user_id,
                 memory_type="explicit_statement" if is_kept else "feedback",
                 content=content,

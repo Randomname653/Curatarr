@@ -70,7 +70,7 @@ async def _scored(*a, **k):
     return [{**c, "item": dict(c["item"])} for c in SHORT]
 
 
-async def _kv(user_id, category, scored_candidates, reach):
+async def _kv(user_id, category, scored_candidates):
     return scored_candidates
 
 

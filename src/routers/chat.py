@@ -602,15 +602,12 @@ def _filter_memories_for_topic(memories: list, active_title: str) -> list:
     """
     if not active_title:
         return memories
+    from src.services.comment_memories import titles_of
     needle = active_title.lower().strip()
     kept = []
     for m in memories:
-        meta_title = (m.get("metadata") or {}).get("title", "")
-        if not meta_title:
-            kept.append(m)
-            continue
-        meta_lc = str(meta_title).lower().strip()
-        if meta_lc == needle or needle in meta_lc or meta_lc in needle:
+        about = [str(t).lower().strip() for t in titles_of(m.get("metadata") or {})]
+        if not about or any(needle in t or t in needle for t in about):
             kept.append(m)
         # else: memory belongs to another title → drop
     return kept

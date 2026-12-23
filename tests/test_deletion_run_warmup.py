@@ -64,7 +64,7 @@ async def _scored(*a, **k):
     return [{"item": i, "score": 90 - n} for n, i in enumerate(SHORTLIST)]
 
 
-async def _keep_all(user_id, category, scored_candidates, reach):
+async def _keep_all(user_id, category, scored_candidates):
     return scored_candidates
 
 

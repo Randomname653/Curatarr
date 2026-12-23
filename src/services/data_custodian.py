@@ -581,6 +581,13 @@ async def _run_taste_snapshots(deep: bool = False, task=None) -> bool:
     return await run_taste_snapshots(task=task)
 
 
+async def _run_title_vectors(deep: bool = False, task=None) -> bool:
+    """New and changed titles as vectors, ready for the deletion scan's memory
+    lookup (services/title_vectors). Embedder only."""
+    from src.services.title_vectors import run_title_vectors
+    return await run_title_vectors(task=task)
+
+
 async def _run_credits_index(deep: bool = False, task=None) -> bool:
     """Directors, writers, cast, studios and companies out of the raw cache
     into durable, queryable tables (services/credits_index). No model."""
@@ -1181,6 +1188,9 @@ def _registry() -> list[Task]:
         # while the card is free (phase A of the aspect design).
         Task("keep_reasons", "Keep and delete reasons", 24.0, _run_keep_reasons,
              needs_llm=True, takes_task=True, takes_deep=True),
+        # The deletion scan compares every title with the owner's memories: the
+        # titles' vectors, made ahead. Embedder only, 15 minutes a run.
+        Task("title_vectors", "Title vectors", 24.0, _run_title_vectors, takes_task=True),
         # Who made what, kept past the raw cache's TTL: the wrap-up's
         # director and studio constellations read it. No model.
         Task("credits_index", "Credits index", 24.0, _run_credits_index, takes_task=True),

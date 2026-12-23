@@ -88,6 +88,10 @@ person. All keep reasons together move a title by 45 points at most, and
 so do all delete reasons. A delete reason for just one title moves nothing
 on its own: that title already got your Keep or Delete.
 
+A comment on a bulk delete is stored and counted once, however many titles
+went with it. Reasons count for every title in the deletion run, so a delete
+reason can bring up a title from far down the list.
+
 **Why?** under a card names each reason in your words and where you said
 it, for example "You value Person A's work (you said so in a chat)".
 The curator gets the same lines when it judges a title, so its verdict and

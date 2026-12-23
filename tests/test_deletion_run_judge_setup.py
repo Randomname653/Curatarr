@@ -57,7 +57,7 @@ async def _scored(*a, **k):
     return []
 
 
-async def _kv(user_id, category, scored_candidates, reach):
+async def _kv(user_id, category, scored_candidates):
     return scored_candidates
 
 

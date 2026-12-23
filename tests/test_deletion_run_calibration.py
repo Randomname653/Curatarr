@@ -79,7 +79,7 @@ async def _score(ctx, category, prelim, lo, hi, *rest):
 eng._score_candidates = _score
 
 
-async def _kv(user_id, category, scored_candidates, reach):
+async def _kv(user_id, category, scored_candidates):
     return None   # stops the run at the considerations step
 
 

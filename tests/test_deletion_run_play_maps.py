@@ -164,9 +164,9 @@ scored: dict = {}
 _real_keep_values = eng._apply_keep_values
 
 
-async def _spy_keep_values(user_id, category, scored_candidates, reach):
+async def _spy_keep_values(user_id, category, scored_candidates):
     scored.update({c["item"]["title"]: c["score_terms"] for c in scored_candidates})
-    return await _real_keep_values(user_id, category, scored_candidates, reach)
+    return await _real_keep_values(user_id, category, scored_candidates)
 
 
 eng._apply_keep_values = _spy_keep_values

@@ -1,7 +1,7 @@
 """The deletion run's learned keep-values (generate_deletion_proposals).
 
 After scoring, the run asks two sources what the owner wants kept and
-moves the score of every title the judge can reach:
+moves the score of every candidate:
 
 * the learned considerations (episodic_memory): each title's profile is
   looked up in one batch, the matched strength x 30 points (at most 45)
@@ -9,6 +9,7 @@ moves the score of every title the judge can reach:
 * the typed keep and delete reasons (keep_aspects): their signed points
   move the score, their factors are listed as given; a title pushed under
   the shortlist bar is not judged,
+* both reach every candidate, however far down the ranking it starts,
 * a considerations lookup that fails stops the category (nothing is judged
   without its learned protections) and the run record says so,
 * keep reasons that cannot be read are logged and skipped, the run goes on,
@@ -331,6 +332,23 @@ check("unreadable keep reasons are logged at WARNING",
       log.has(logging.WARNING, "movie: keep reasons not applied: topic index broke"))
 check("...and the run judges as if none were stored",
       [t for t, _ in judged] == base_order and set(props) == set(ALL))
+
+# ── every candidate, however far down ──────────────────────────────────────
+
+
+def _far_down(user_id, category, items, topics=None):
+    return {i: {"points": 40.0, "factors": [{"key": "drop_reason", "points": 40.0, "label": "x"}]}
+            for i, it in enumerate(items) if it["title"] == "Film 1499"}
+
+
+many = [{"item": {"title": f"Film {i}", "arr_id": i}, "score": 60.0 - i / 100} for i in range(1500)]
+_points, ka.aspect_points = ka.aspect_points, _far_down
+try:
+    ranked = asyncio.run(eng._apply_keep_values(1, "movie", many))
+finally:
+    ka.aspect_points = _points
+check("a delete reason lifts a title from place 1,500 to the top",
+      ranked[0]["item"]["title"] == "Film 1499" and len(ranked) == 1500, ranked[0]["item"]["title"])
 
 # ── a failed considerations lookup stops the category ──────────────────────
 
