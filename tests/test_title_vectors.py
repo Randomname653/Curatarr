@@ -5,7 +5,10 @@
 * a title the embedder refuses is None and asked again, not stored,
 * a store that cannot be read or written costs time, not vectors,
 * the background run covers every library title and says when it is through,
-* the deletion scan's memory lookup reads the same store.
+* the deletion scan's memory lookup reads the same store,
+* the background run pauses after each portion of the library and waits while
+  the curator works on the embedder's host; the deletion scan does neither,
+* vectors written together do not all expire on one day.
 
     python tests/test_title_vectors.py
 """
@@ -94,5 +97,65 @@ check("the memory lookup finds them ready", not asked and all(vecs), asked)
 refuse.add("Series 9")
 items.append({"title": "Series 9"})
 check("a title still missing: not through yet", asyncio.run(tv.run_title_vectors()) is False)
+
+refuse.clear()
+
+# -- the background pace --
+import src.services.llm_priority as lp  # noqa: E402
+import src.services.ollama_hosts as oh  # noqa: E402
+
+real_sleep, pauses = asyncio.sleep, []
+
+
+async def sleep(s, *a):
+    if s == tv.PAUSE_S:
+        pauses.append(len(asked))
+        s = 0
+    await real_sleep(s, *a)
+
+
+tv.asyncio.sleep = sleep
+many = [f"Paced {i}" for i in range(8000)]
+got, n = ask(many, budget_s=60, give_way=True)
+check("a pause after every 5 % of the library, all embedded",
+      n == 8000 and all(got) and len(pauses) >= 15
+      and max(b - a for a, b in zip([0] + pauses, pauses)) <= 400 + tv._STEP, pauses)
+pauses.clear()
+ask(many[:7990] + [f"New {i}" for i in range(10)], budget_s=60, give_way=True)
+check("a few new titles: no pause", pauses == [], pauses)
+ask([f"Scan {i}" for i in range(600)])
+check("the deletion scan does not pause", pauses == [], pauses)
+tv.asyncio.sleep = real_sleep
+
+
+async def beside_curator():
+    """Titles embedded while the curator holds the host, then after it let go."""
+    ln = lp.lane(oh.ollama_for("embed"))
+    ln.event().clear()
+    asked.clear()
+    run = asyncio.create_task(tv.title_vectors([f"Wait {i}" for i in range(100)], budget_s=30, give_way=True))
+    await real_sleep(0.3)
+    held = len(asked)
+    await tv.title_vectors(["Scan beside the curator"])
+    scan = len(asked) - held
+    ln.event().set()
+    vecs = await run
+    ln.event().clear()
+    late = await tv.title_vectors(["Never free"], budget_s=0.2, give_way=True)
+    ln.event().set()
+    return held, scan, all(vecs), late
+
+
+held, scan, through, late = asyncio.run(beside_curator())
+check("the background run waits for the curator, then finishes", held == 0 and through, (held, through))
+check("...the deletion scan does not wait", scan == 1, scan)
+check("...a curator busy past the budget: the rest stays for the next run", late == [None], late)
+
+from src.cache.metadata_cache import MetadataCache  # noqa: E402
+
+with MetadataCache() as cache:
+    days = {r[0][:10] for r in cache.conn.execute(
+        "SELECT expires_at FROM api_cache WHERE cache_key LIKE '%title_vec:%'")}
+check("the vectors expire on different days", len(days) >= 5, len(days))
 
 check.done()

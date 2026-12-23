@@ -16,6 +16,7 @@ import asyncio
 import base64
 import hashlib
 import logging
+import random
 import time
 from typing import Optional
 
@@ -24,9 +25,15 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 # The texts hold plots from outside services: as long as their raw answers stay.
-KEEP_DAYS = 90
+# Each write draws its own lifetime, so a library never expires in one go.
+KEEP_DAYS = (60, 90)
 _CHUNK = 256                # titles embedded between two writes
-RUN_BUDGET_S = 15 * 60      # how long one background run may embed
+RUN_BUDGET_S = 15 * 60      # how long one background run may take, pauses included
+# The background run: small steps, a look at the curator before each, and a
+# pause after every portion of the library.
+_STEP = 64
+PORTION = 0.05
+PAUSE_S = 60.0
 
 
 def title_profile(item: dict) -> str:
@@ -68,14 +75,27 @@ def _write(vecs: dict) -> None:
     with MetadataCache() as cache:
         cache.set_cache_many(
             {k: {"v": base64.b64encode(np.asarray(v, dtype="<f4").tobytes()).decode("ascii")}
-             for k, v in vecs.items()}, days=KEEP_DAYS)
+             for k, v in vecs.items()}, days=random.randint(*KEEP_DAYS))
 
 
-async def title_vectors(texts: list, budget_s: Optional[float] = None, progress=None) -> list:
+async def _curator_idle(within_s: float) -> bool:
+    """Wait until no curator call runs on the embedder's host; False when that
+    takes longer than ``within_s``."""
+    from src.services.llm_priority import lane
+    from src.services.ollama_hosts import ollama_for
+    try:
+        await asyncio.wait_for(lane(ollama_for("embed")).event().wait(), timeout=max(0.0, within_s))
+        return True
+    except asyncio.TimeoutError:
+        return False
+
+
+async def title_vectors(texts: list, budget_s: Optional[float] = None, progress=None,
+                        give_way: bool = False) -> list:
     """embed_queries for title profiles, from the store where it has them;
     one Optional[vector] per text. ``budget_s``: stop embedding after that
     long, the rest stays None. ``progress(done, total)`` counts the missing
-    ones. A store that cannot be read or written costs time, never a vector."""
+    ones. ``give_way`` (needs a budget): the background pace, see _STEP. A store that cannot be read or written costs time, never a vector."""
     from src.services.embed_service import embed_queries, get_profile
     prof = await asyncio.to_thread(get_profile)
     keys = [_key(t, prof) for t in texts]
@@ -86,12 +106,22 @@ async def title_vectors(texts: list, budget_s: Optional[float] = None, progress=
         have = {}
     missing = list({k: t for k, t in zip(keys, texts) if k not in have}.items())
     t0 = time.monotonic()
-    for i in range(0, len(missing), _CHUNK):
-        if budget_s is not None and time.monotonic() - t0 >= budget_s:
+    step = _STEP if give_way else _CHUNK
+    portion = max(_CHUNK, int(len(set(keys)) * PORTION))
+    since_pause = 0
+    for i in range(0, len(missing), step):
+        if give_way and since_pause >= portion:
+            await asyncio.sleep(PAUSE_S)
+            since_pause = 0
+        left = None if budget_s is None else budget_s - (time.monotonic() - t0)
+        if left is not None and left <= 0:
+            break
+        if give_way and not await _curator_idle(left):
             break
         if progress:
             progress(i, len(missing))
-        chunk = missing[i:i + _CHUNK]
+        chunk = missing[i:i + step]
+        since_pause += len(chunk)
         vecs = await embed_queries([t for _, t in chunk], prof)
         new = {k: v for (k, _), v in zip(chunk, vecs) if v}
         if not new:
@@ -120,5 +150,5 @@ async def run_title_vectors(task=None) -> bool:
                                 message=spec("task.title_vectors.running", done=num(done), total=num(total)))
 
     texts = [p for p in map(title_profile, await _fetch_arr_candidates()) if p]
-    vecs = await title_vectors(texts, budget_s=RUN_BUDGET_S, progress=progress)
+    vecs = await title_vectors(texts, budget_s=RUN_BUDGET_S, progress=progress, give_way=True)
     return all(vecs)
