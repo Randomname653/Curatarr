@@ -56,6 +56,8 @@ Condensed release history, newest first.
   or clears the notice about a refused key (#210).
 - **Fixed:** the usage guide says which helper scripts really leave the GPU alone, which ones share
   the app's lock, and when one star on an artist counts (#211).
+- New: Your keep and delete reasons and memories count for every title in a deletion run, and a
+  comment on a bulk delete counts once instead of once per title (#212).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
