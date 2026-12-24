@@ -160,6 +160,33 @@ pc.set_state(pc.STATE_KEY, "")
 run()
 check("a real episode play replaces the series' own row", "10" not in added(), added().keys())
 
+# One view, several libraries: Plex shows it on every copy (same guid).
+def film(key, title, guid):
+    return {"ratingKey": key, "guid": guid, "title": title, "lastViewedAt": ts(OLD), "viewCount": 1}
+
+
+one, two = ("plex://episode/h1", "plex://episode/h2")
+copies = [
+    ("movie", [film("101", "Film H", "plex://movie/h")], [], []),
+    ("movie", [film("201", "Film H", "plex://movie/h"), film("202", "Film J", "plex://movie/j1"),
+               film("203", "Film J", "plex://movie/j2"), film("204", "Film K", None),
+               film("205", "Film L", None)], [], []),
+    ("show", [], [], [ep("111", "Series H", "110", 1, 1, guid=one), ep("112", "Series H", "110", 1, 2, guid=two)]),
+    ("show", [], [{"ratingKey": "210", "title": "Series H", "guid": "plex://show/h", "lastViewedAt": ts(OLD)}],
+     [ep("211", "Series H", "210", 1, 1, guid=one)]),
+    ("show", [], [{"ratingKey": "310", "title": "Series J", "guid": "plex://show/j", "lastViewedAt": ts(OLD)}], []),
+    ("anime", [], [{"ratingKey": "410", "title": "Series J", "guid": "plex://show/j", "lastViewedAt": ts(OLD)}], []),
+]
+pc._store(copies, NOW - pc.RECENT)
+rows = added()
+check("a film in two libraries is one view", len({"101", "201"} & set(rows)) == 1, rows.keys())
+check("... and reads as watched once",
+      watch_tag(watched_lookup(1, ["Film H"], "movie").get("Film H")).startswith("watched, last"))
+check("an episode in two libraries is one view", len({"111", "211"} & set(rows)) == 1 and "112" in rows, rows.keys())
+check("a series started in two libraries is one row", len({"310", "410"} & set(rows)) == 1, rows.keys())
+check("two films of one name are two views", {"202", "203"} <= set(rows), rows.keys())
+check("films without a guid are all kept", {"204", "205"} <= set(rows), rows.keys())
+
 # the sync runs it, and stays finished when it fails
 ran: list = []
 
