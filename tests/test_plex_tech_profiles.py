@@ -71,7 +71,8 @@ SECTIONS = {
         {"ratingKey": 101, "type": "movie", "title": "Film A", "addedAt": 1700000000,
          "Guid": [{"id": "tmdb://9001"}],
          "Media": [{"videoResolution": "1080", "videoCodec": "h264", "duration": 6_000_000,
-                    "Part": [{"size": 600 * MB, "Stream": [{"streamType": 2, "languageCode": "eng"}]}]}]},
+                    "Part": [{"size": 600 * MB, "Stream": [{"streamType": 1, "colorTrc": "smpte2084"},
+                                                           {"streamType": 2, "languageCode": "eng"}]}]}]},
         {"ratingKey": 102, "type": "movie", "title": "Film B", "Media": []},
     ],
     ("2", "4"): [
@@ -90,6 +91,12 @@ SECTIONS = {
     ("3", "10"): [{"ratingKey": 301, "grandparentRatingKey": 300, "Media": []}],
 }
 calls: list = []
+
+
+def _without_streams(item):
+    """Plex leaves the streams out of a listing unless it is asked for them."""
+    return {**item, "Media": [{**m, "Part": [{k: v for k, v in p.items() if k != "Stream"} for p in m.get("Part", [])]}
+                              for m in item["Media"]]} if item.get("Media") else item
 
 
 class _Resp:
@@ -115,7 +122,8 @@ class _Client:
     async def get(self, url, headers=None, params=None):
         sec = url.rsplit("/sections/", 1)[1].split("/")[0]
         calls.append((sec, params["type"]))
-        return _Resp(SECTIONS.get((sec, params["type"]), []))
+        items = SECTIONS.get((sec, params["type"]), [])
+        return _Resp(items if params.get("includeElements") == "Stream" else [_without_streams(i) for i in items])
 
 
 with conn.get_db_session() as db:
@@ -162,8 +170,8 @@ def rows():
 
 
 got = rows()
-check("film row", got.get("101") == ("movie", "Film A", 9001, None, 600.0, 100.0, 6.0, "1080",
-                                     "h264", False, "eng", None, 1, 1, 0.0, False))
+check("film row: HDR and languages from the streams", got.get("101") == ("movie", "Film A", 9001, None, 600.0, 100.0, 6.0, "1080",
+                                     "h264", True, "eng", None, 1, 1, 0.0, False))
 check("empty film row: one version floor", got.get("102") == ("movie", "Film B", None, None, 0.0, 0.0,
                                                                None, None, None, False, None, None,
                                                                1, 1, 0.0, False))

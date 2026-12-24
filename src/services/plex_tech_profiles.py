@@ -162,6 +162,9 @@ async def _iter_section_pages(client, plex_url, headers, sec_key, type_num):
     of MB on a big show library). Completeness lands in _LAST_FETCH_COMPLETE
     once the walk ends."""
     PAGE = 400
+    params = {"type": type_num, "includeGuids": "1"}
+    if type_num in ("1", "4"):
+        params["includeElements"] = "Stream"   # HDR and languages; a listing omits them otherwise
     start = 0
     complete = True
     try:
@@ -171,7 +174,7 @@ async def _iter_section_pages(client, plex_url, headers, sec_key, type_num):
                     f"{plex_url}/library/sections/{sec_key}/all",
                     headers={**headers, "X-Plex-Container-Start": str(start),
                              "X-Plex-Container-Size": str(PAGE)},
-                    params={"type": type_num, "includeGuids": "1"},
+                    params=params,
                 )
             except Exception as e:
                 logger.warning("[tech] fetch %s/%s failed: %s", sec_key, type_num, e)
