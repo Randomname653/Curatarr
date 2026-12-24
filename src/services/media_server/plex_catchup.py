@@ -124,12 +124,22 @@ def _row(user: User, item: dict, category: str, **kw) -> W:
 def _store(libraries: list, before: datetime) -> int:
     from src.services.plex_sync import drop_switch_marks
     switch = get_state("switch_plex_marks")
+    views: set = set()
 
     def old(items: list) -> list:
+        """The items viewed before ``before``, one per view: Plex keeps a view
+        per guid, so a title held in two libraries carries it on both copies."""
         keep = [i for i in items if i.get("ratingKey") and i.get("lastViewedAt")
                 and utc_from_timestamp(int(i["lastViewedAt"])) < before]
         drop_switch_marks(keep, switch)
-        return keep
+        once = []
+        for i in keep:
+            guid = i.get("guid")
+            if guid and guid in views:
+                continue
+            views.add(guid)
+            once.append(i)
+        return once
 
     with get_db_session() as db:
         orphaned.include(db)       # a hidden play is a known one
