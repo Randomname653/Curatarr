@@ -111,6 +111,9 @@ sl.log_recs(1, "movie", "library", [{"title": "Film C"}, {"title": "Film A"}], p
 check("suggestions: the pool in its order, with what was shown",
       rows("SELECT i.rank, i.title, i.shown FROM items i JOIN runs r ON r.id=i.run_id WHERE r.kind='recs' ORDER BY i.rank")
       == [(1, "Film A", 2), (2, "Film B", None), (3, "Film C", 1)])
+sl.log_recs(1, "movie", "library", [], [{"title": "Film D", "_rec_fit": {"rank": 7, "slot": "known", "known_rank": 2}}])
+check("... and for films the place each one got",
+      json.loads(rows("SELECT terms FROM items WHERE title='Film D'")[0][0]) == {"slot": "known", "taste_rank": 7, "known_rank": 2})
 sl.log_recs(1, "music", "discovery", [{"title": "Artist A"}], None)
 check("a lane without a pool logs what was shown",
       rows("SELECT i.rank, i.title, i.shown FROM items i JOIN runs r ON r.id=i.run_id WHERE r.lane='discovery'")

@@ -113,6 +113,7 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
 
     # Library-based: from ARR items not yet watched
     if source == "library":
+        from src.services.film_order import library_order
         from src.services.recommendations_engine import generate_recommendations, score_arr_items
         unwatched = await _fetch_arr_unwatched(user.id, category)
         if not unwatched:
@@ -124,7 +125,8 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
             cat_items = [i for i in unwatched if i.get("category") == cat]
             if not cat_items: continue
             # Pre-filter to top 50 most relevant items to avoid overwhelming the LLM context
-            cat_items = await score_arr_items(user.id, cat, cat_items, top_n=50)
+            cat_items = await score_arr_items(user.id, cat, cat_items, top_n=len(cat_items))
+            cat_items = await library_order(cat, cat_items, 50)
             recs = await generate_recommendations(user_id=user.id, category=cat,
                                                    limit=limit, arr_library=cat_items)
             for rec in recs:

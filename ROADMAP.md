@@ -65,6 +65,12 @@ them the 4 GB model answered no title for most musicians.
 
 > *TL;DR: asking about a musician finds the musician, not a film of the same name.*
 
+**Better film picks from your own library**
+
+Taste alone rarely puts the film you start next near the top. The library
+picks for films now also look at how widely known a film is. Some places
+stay reserved for pure taste and for new films.
+
 ## Researching
 
 **Comparing against your closest titles, not one average**

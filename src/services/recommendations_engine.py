@@ -736,6 +736,12 @@ def recommendation_score_factors(*, lane: str, confidence=None, fit: dict | None
     path or another user's data: members see their recs and this with them."""
     out: list[dict] = []
     fit = fit or {}
+    slot = fit.get("slot")                     # services/film_order
+    if slot == "known" and fit.get("known_rank"):
+        out.append({"key": "popularity", "rank": fit["known_rank"], "label": spec(
+            "recs.why.popularity", rank=num(fit["known_rank"]), pool=num(fit.get("pool") or fit["known_rank"]))})
+    elif slot in ("taste", "new"):
+        out.append({"key": f"kept_{slot}", "label": spec(f"recs.why.kept_{slot}")})
     if fit.get("rank"):
         rank, pool = fit["rank"], fit.get("pool") or fit["rank"]
         basis = {"embedding": "recs.why.basis_history", "themes": "recs.why.basis_themes"}.get(
@@ -999,6 +1005,10 @@ async def generate_recommendations(
                 _why_by_title.setdefault(normalize_title(i.get("title") or ""),
                                          (i.get("_rec_fit"), vals))
 
+            list_note = ("\nHOW THIS LIST WAS MADE: most of these are on it because they are widely known, "
+                         "some for taste alone, some because they are new. Being widely known is a fair reason "
+                         "to pick a film, but never present it as a taste match.\n"
+                         if any((i.get("_rec_fit") or {}).get("slot") for i in offered) else "")
             prompt = f"""[MODE: ELITE RECOMMENDATION PITCH]
 You are Curatarr, a highly analytical and slightly opinionated personal media curator.
 
@@ -1010,7 +1020,7 @@ USER'S {cat.upper()} TASTE PROFILE:
 
 AVAILABLE {cat.upper()} LIBRARY (unwatched):
 {items_text}
-
+{list_note}
 MISSION: Pick the best {min(limit, 5)} recommendations from the library above.
 
 CRITICAL RULES AND GUARDRAILS:
