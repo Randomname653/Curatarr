@@ -66,6 +66,8 @@ Condensed release history, newest first.
   daily catch-up (#216).
 - Fixed: a played song no longer counts as a play of an artist with the same name, in suggestions,
   deletion proposals and chat (#217).
+- New: `CURATARR_DEV_DETAILS=1` keeps a local log of deletion scores and recommendations for
+  comparing rankings later. Off by default (#218).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
