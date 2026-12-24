@@ -62,6 +62,8 @@ Condensed release history, newest first.
   curator, so recommendations no longer time out meanwhile (#213).
 - Fixed: Titles that were removed from Plex and added again no longer count as never started (#214).
 - **Fixed:** arrow keys on Swipe's category tabs no longer rate the card on top (#215).
+- **Fixed:** a title that sits in two Plex libraries no longer reads as watched twice after the
+  daily catch-up (#216).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
