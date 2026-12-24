@@ -239,9 +239,11 @@ def _watch_filters(item: dict, category: str):
     tmdb_id = item.get("tmdb_id")
     title_conds: list[Any] = []
     if title:
-        title_conds.append(WatchHistoryEntry.title == title)
         title_conds.append(WatchHistoryEntry.series_title == title)
-        if category == "music":
+        # A music item is an artist; a music row's title is a song.
+        if category != "music":
+            title_conds.append(WatchHistoryEntry.title == title)
+        else:
             # MusicBrainz artist names carry typographic dashes (U+2010,
             # "Band H‐Two") while the history has ASCII "-" — the
             # exact match above sees NOTHING for such artists.

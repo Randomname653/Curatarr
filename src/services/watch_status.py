@@ -85,7 +85,8 @@ def watched_lookup(user_id: int, titles: list, category: str = None) -> dict:
     from music rows, and ``media_type`` says which family the plays are.
 
     ``category`` adds the MEDIA-FAMILY guard (same rule as pillars._watch_filters):
-    a video title must match a non-music row, a music title a music row. Without
+    a video title must match a non-music row, an artist a music row's artist
+    (``series_title``; the row's title is a song). Without
     it, a title-only match against a large Spotify history turned a song of
     Artist E into "you watched Track G 17×" — poisoning the discussion watch-status, the RAG
     watch-tags and the legacy pitch. ``None`` skips the guard (unknown context)."""
@@ -106,8 +107,9 @@ def watched_lookup(user_id: int, titles: list, category: str = None) -> dict:
                 WatchHistoryEntry.media_type, WatchHistoryEntry.source,
             ).filter(
                 WatchHistoryEntry.user_id == user_id,
-                or_(WatchHistoryEntry.title.in_(titles),
-                    WatchHistoryEntry.series_title.in_(titles)),
+                WatchHistoryEntry.series_title.in_(titles) if category == "music"
+                else or_(WatchHistoryEntry.title.in_(titles),
+                         WatchHistoryEntry.series_title.in_(titles)),
             )
             if category:
                 q = q.filter(WatchHistoryEntry.media_type == "music"
@@ -120,7 +122,7 @@ def watched_lookup(user_id: int, titles: list, category: str = None) -> dict:
         logger.warning("[watch] lookup failed: %r", e)
         return {}
     for r in rows:
-        key = r.title if r.title in tset else (
+        key = r.title if r.title in tset and category != "music" else (
             r.series_title if r.series_title in tset else None)
         if not key:
             continue
