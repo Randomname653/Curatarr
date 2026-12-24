@@ -183,3 +183,24 @@ def lookup(imdb_id) -> Optional[tuple]:
         logger.debug("[imdb] lookup %s failed: %s", tconst, e)
         return None
     return (row[0], row[1]) if row else None
+
+
+def votes_of(imdb_ids) -> dict:
+    """{IMDb id: votes} for the ids the snapshot knows, on one connection.
+    Local read, no download."""
+    ids = sorted({str(i) for i in imdb_ids if str(i or "").startswith("tt")})
+    if not ids or not RATINGS_DB_PATH.exists():
+        return {}
+    out: dict = {}
+    try:
+        con = sqlite_connect(RATINGS_DB_PATH)
+        try:
+            for i in range(0, len(ids), 500):
+                part = ids[i:i + 500]
+                out.update(con.execute("SELECT tconst, votes FROM imdb_ratings WHERE tconst IN (%s)"
+                                       % ",".join("?" * len(part)), part).fetchall())
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        logger.debug("[imdb] votes failed: %s", e)
+    return out

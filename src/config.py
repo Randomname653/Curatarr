@@ -477,6 +477,10 @@ class Settings(BaseSettings):
     # API explorer for development.
     ENABLE_DOCS: bool = False
 
+    # Development install (turn_progress.dev_details): "1" shows token counts
+    # in the chat and keeps the score log. Text, so a blank value is just off.
+    CURATARR_DEV_DETAILS: str = ""
+
     # Legacy aliases from old .env files
     PLEX_BASE_URL: str = ""
     PLEX_AUTH_TOKEN: str = ""

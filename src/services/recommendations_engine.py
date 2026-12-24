@@ -33,6 +33,7 @@ from src.services.episodic_memory import retrieve_memories, format_memories_for_
 from src.database.models import (
     TasteVectorEntry, EncryptedTasteVector, ProtectedMedia
 )
+from src.services import score_log
 from src.services.http_client import tls_context
 from src.services.i18n import num, spec, joined, word, category as cat_label
 # Pure deletion scoring lives in deletion_scoring; re-exported for the deletion
@@ -1644,6 +1645,7 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
         "recent_watched": recent_watched,
         "user_rating_by_artist": user_rating_by_artist,
         "owner_low_artists": low_artists,
+        "score_log": [] if score_log.deletion_due(user_id, category) else None,
     }
 
 
@@ -2046,12 +2048,14 @@ async def _score_candidates(ctx: dict, category: str, prelim: list[dict],
     """The shortlist: every candidate scoring above SHORTLIST_SCORE, or rated
     down by the owner, with its score terms kept apart for the card's
     "Why?". ``lo``/``hi`` are the cosine anchors, ``tech_idx`` the tech
-    profiles, the play maps are empty outside music. Unsorted."""
+    profiles, the play maps are empty outside music. Unsorted. A
+    ``ctx["score_log"]`` list collects every scored item, also under the bar."""
     from src.services.size_norms import size_outlier
     ts_genres = ctx["ts_genres"]
     disliked_lc = ctx["disliked_lc"]
     feedback_sentiment_lc = ctx["feedback_sentiment_lc"]
     scored_candidates: list[dict] = []
+    score_all: Optional[list] = ctx.get("score_log")
     _play_protected: list = []
     _taste_src_counts = {"embedding": 0, "genre": 0, "none": 0}
     for p in prelim:
@@ -2140,8 +2144,8 @@ async def _score_candidates(ctx: dict, category: str, prelim: list[dict],
                 p["item"]["_household_taste"] = {"name": _sn, "fit": round(_sfit, 2)}
         del_score = mismatch * 80 + size_pts - rating_swing - user_rating_swing + feedback_swing + drop_penalty - play_prot - hh_pts
         _owner_low = owner_low_rated(category, p["item"].get("title"), ctx["owner_low_artists"])
-        if del_score > SHORTLIST_SCORE or _owner_low:
-            scored_candidates.append({
+        if del_score > SHORTLIST_SCORE or _owner_low or score_all is not None:
+            _cand = {
                 "item": p["item"],
                 "score": del_score,
                 # Rated down by the owner: shortlisted whatever the
@@ -2167,7 +2171,12 @@ async def _score_candidates(ctx: dict, category: str, prelim: list[dict],
                 "arr_rating": p["arr_rating"],
                 "cached_rating": p["cached_rating"],
                 "user_rating": p["user_rating"],   # Plex stars (music) for the pitch
-            })
+                "cosine": p["cosine"],
+            }
+            if del_score > SHORTLIST_SCORE or _owner_low:
+                scored_candidates.append(_cand)
+            if score_all is not None:
+                score_all.append(_cand)
 
     if _taste_src_counts["genre"] or _taste_src_counts["none"]:
         logger.info(
@@ -2700,14 +2709,13 @@ async def generate_deletion_proposals(
     taste_degraded = (spec("task.del.degraded", what=joined(_ctx["taste_unreadable"]))
                       if _ctx["taste_unreadable"] else "")
 
-    _follows = await _soulsync_follows(category, candidate_titles)
-    if _follows is None:
+    followed = await _soulsync_follows(category, candidate_titles)
+    if followed is None:
         _why = spec("task.del.why.watchlist")
         _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
         logger.warning("[deletions] %s: skipped — %s", category, word(_why, "en"))
         _record_deletion_run(category, stopped=_why)
         return []
-    followed = _follows
 
     _msg(spec("task.del.scoring", cat=cat_label(category), n=num(len(arr_items))))
     user_cmps, drop_cmp, _cmp_vec, cal_anchors, drop_anchors = _comparison_space(_ctx, category)
@@ -2774,6 +2782,7 @@ async def generate_deletion_proposals(
         _record_deletion_run(category, stopped=_why, degraded=taste_degraded)
         return []
     scored_candidates = _kv_scored
+    await asyncio.to_thread(score_log.log_deletion, user_id, category, _ctx.get("score_log"))
     # The pool: a stored proposal that is still a candidate stands, unjudged;
     # one that is not (watched, kept, protected, below the bar, gone) is
     # retired when the run is saved (pool_kept). Only the open slots are
