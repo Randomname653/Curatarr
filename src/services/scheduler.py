@@ -1949,6 +1949,8 @@ async def _cache_recommendations(user_id: int):
 
                     # Lane-scoped write — short, await-free transaction.
                     await run_write(_write_rec_lane, user_id, cat, lane, recs)
+                    from src.services import score_log
+                    await asyncio.to_thread(score_log.log_recs, user_id, cat, lane, recs, arr_lib)
                     total += len(recs)
                     logger.info("[scheduler] Cached %d recs for %s/%s", len(recs), cat, lane)
                     task_monitor.update(task, message=spec("task.recs.cached", cat=cat_name(cat), lane=lane,
@@ -1998,6 +2000,8 @@ async def _cache_recommendations(user_id: int):
                     if recs:
                         await run_read(_attach_rec_ids, recs, unwatched_pool, cat)
                     await run_write(_write_rec_lane, user_id, cat, lane_name, recs)
+                    from src.services import score_log
+                    await asyncio.to_thread(score_log.log_recs, user_id, cat, lane_name, recs, None)
                     total += len(recs)
                 except Exception as e:
                     logger.warning("[scheduler] Rec cache failed for %s/%s: %s", cat, lane_name, e)

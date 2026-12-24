@@ -151,7 +151,8 @@ def remove_member_files(user_id: int) -> int:
     keeps them. Returns how many files went."""
     import shutil
 
-    from src.services import netflix_import, spotify_import
+    from src.services import netflix_import, score_log, spotify_import
+    score_log.forget(user_id)
     removed = 0
     for base in (spotify_import.IMPORT_DIR, netflix_import.IMPORT_DIR):
         folder = base / "imported" / str(int(user_id))

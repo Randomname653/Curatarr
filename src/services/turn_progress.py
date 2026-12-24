@@ -68,6 +68,7 @@ def step(step_id: str, state: str, key: str | None = None, *, text: str = "",
 
 def dev_details() -> bool:
     """CURATARR_DEV_DETAILS=1: the owner's development install shows token
-    counts, the model and timings. Off for everyone who downloads the image."""
-    import os
-    return os.environ.get("CURATARR_DEV_DETAILS", "").strip().lower() in ("1", "true", "yes", "on")
+    counts, the model and timings, and keeps the score log (score_log). Off
+    for everyone who downloads the image."""
+    from src.config import settings
+    return settings.CURATARR_DEV_DETAILS.strip().lower() in ("1", "true", "yes", "on")
