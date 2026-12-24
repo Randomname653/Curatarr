@@ -68,6 +68,8 @@ Condensed release history, newest first.
   deletion proposals and chat (#217).
 - New: `CURATARR_DEV_DETAILS=1` keeps a local log of deletion scores and recommendations for
   comparing rankings later. Off by default (#218).
+- Fixed: HDR, audio and subtitle languages are now read from Plex, so the deletion card can show HDR
+  (#219).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
