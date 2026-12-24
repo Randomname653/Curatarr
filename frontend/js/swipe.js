@@ -671,6 +671,7 @@ export async function swipeUndo() {
 
 function _onKey(e) {
   if (!_active() || e.altKey || e.ctrlKey || e.metaKey || e.repeat || activeDialog()) return;
+  if (e.defaultPrevented) return;   // an arrow that moved along the category tabs (ui.tabRowKey) is no answer
   const t = e.target;
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
   const k = e.key.toLowerCase();

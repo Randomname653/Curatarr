@@ -466,6 +466,44 @@ console.log(JSON.stringify({kept, left: focused}));
               out.get("kept") == "active" and out.get("left") is None)
 
 
+def test_swipe_tab_arrows_do_not_answer():
+    """An arrow on Swipe's category tabs moves focus along the row (app.js
+    runs tabRowKey first). The same key reaches Swipe's own handler, where
+    it is a shortcut for an answer: ArrowRight there is "Want to watch",
+    which also writes to the member's watchlist."""
+    key, on_key = _fn(_read("ui.js"), "tabRowKey"), _fn(_read("swipe.js"), "_onKey")
+    keymap = re.search(r"^const KEY_REACT = \{.*?\};$", _read("swipe.js"), re.M | re.S)
+    check("tabRowKey, _onKey and KEY_REACT exist", bool(key) and bool(on_key) and bool(keymap))
+    out = _node(r"""
+let answers = [];
+const _active = () => true, activeDialog = () => null, _exactOpen = false;
+const swipeReact = k => answers.push(k), swipeStars = n => answers.push(n);
+const swipeExact = () => {}, swipeUndo = () => {}, _closeExact = () => {};
+const list = {classList: {contains: () => false}};
+const tabs = ['a', 'b', 'c'].map(name => ({name, tagName: 'BUTTON', hidden: false, parentElement: list,
+  closest: () => list, focus() { document.activeElement = this; }}));
+list.querySelectorAll = () => tabs;
+const react = {name: 'react', tagName: 'BUTTON', closest: () => null};
+globalThis.document = {activeElement: null};
+%s
+%s
+%s
+const press = (at, key) => {
+  document.activeElement = at; answers = [];
+  const e = {key, target: at, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }};
+  tabRowKey(e); _onKey(e);
+  return [document.activeElement.name, answers];
+};
+console.log(JSON.stringify({right: press(tabs[0], 'ArrowRight'), left: press(tabs[1], 'ArrowLeft'),
+  card: press(react, 'ArrowRight'), letter: press(tabs[0], 'm')}));
+""" % (keymap.group(0), key, on_key)) if key and on_key and keymap else None
+    if out is not None:
+        check("ArrowRight on a tab moves focus and answers nothing", out.get("right") == ["b", []])
+        check("ArrowLeft on a tab moves focus and answers nothing", out.get("left") == ["a", []])
+        check("the arrow still answers away from the tabs", out.get("card") == ["react", ["want"]])
+        check("the other shortcuts still work from a tab", out.get("letter") == ["a", ["meh"]])
+
+
 # ── 6. the wizard's "connect again" actions keep keyboard focus ──────────────
 
 def test_setup_connect_redraws_keep_focus():
