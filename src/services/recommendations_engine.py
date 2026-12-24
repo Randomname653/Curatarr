@@ -1555,7 +1555,8 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
                 .all()
             )
             for r in rows:
-                if r.title:
+                # a music row's title is a song, the candidates are artists
+                if r.title and category != "music":
                     recent_watched.add(r.title)
                 if r.series_title:
                     recent_watched.add(r.series_title)

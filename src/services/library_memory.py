@@ -79,9 +79,9 @@ def seen_index(user_id: int, category: str | None = None) -> dict:
 
     Returns ``{"titles": set[str], "tmdb_ids": set[int]}`` — every play in
     ``watch_history`` (optionally scoped to one ``media_type``), NOT capped.
-    Both the item title and the series/artist title are folded into
-    ``titles`` (normalised), so a music artist (stored as ``series_title``)
-    is matched as well as a movie title.
+    Both the item title and the series title are folded into ``titles``
+    (normalised). Of a music row only the artist (``series_title``): its
+    title is a song, and artists share names with songs.
 
     ``media_type`` values in the table are exactly the recommendation
     categories — ``movie`` / ``show`` / ``anime`` / ``music`` — so the
@@ -100,11 +100,12 @@ def seen_index(user_id: int, category: str | None = None) -> dict:
                 WatchHistoryEntry.title,
                 WatchHistoryEntry.series_title,
                 WatchHistoryEntry.tmdb_id,
+                WatchHistoryEntry.media_type,
             ).filter(WatchHistoryEntry.user_id == user_id)
             if category:
                 q = q.filter(WatchHistoryEntry.media_type == category)
-            for title, series_title, tmdb_id in q.all():
-                for t in (title, series_title):
+            for title, series_title, tmdb_id, media_type in q.all():
+                for t in ((series_title,) if media_type == "music" else (title, series_title)):
                     n = normalize_title(t)
                     if n:
                         titles.add(n)
