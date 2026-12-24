@@ -110,6 +110,12 @@ def log_deletion(user_id: int, category: str, scored: list | None) -> None:
         logger.warning("[score-log] deletion run not logged: %s", e)
 
 
+def _place_terms(item: dict) -> dict | None:
+    """Films: which place it got and its rank by taste and by votes."""
+    fit = item.get("_rec_fit") or {}
+    return {"slot": fit["slot"], "taste_rank": fit.get("rank"), "known_rank": fit.get("known_rank")} if fit.get("slot") else None
+
+
 def log_recs(user_id: int, category: str, lane: str, recs: list, pool: list | None) -> None:
     """The shown titles, and for the library lane the ranked pool they were
     picked from. The owner's runs only. Blocking."""
@@ -122,7 +128,7 @@ def log_recs(user_id: int, category: str, lane: str, recs: list, pool: list | No
             if not db.query(User.id).filter(User.id == user_id, User.is_admin.is_(True)).first():
                 return
         place = {(r.get("title") or "").lower(): n for n, r in enumerate(recs, 1)}
-        rows = [_row(it, n, place.pop((it.get("title") or "").lower(), None), None, None)
+        rows = [_row(it, n, place.pop((it.get("title") or "").lower(), None), None, _place_terms(it))
                 for n, it in enumerate(pool or [], 1)]
         rows += [_row(r, None, place[t], None, None) for r in recs
                  if (t := (r.get("title") or "").lower()) in place]

@@ -1865,6 +1865,7 @@ async def _cache_recommendations(user_id: int):
             generate_recommendations, score_arr_items,
         )
         from src.routers.recommendations import _fetch_arr_unwatched
+        from src.services.film_order import library_order
         from src.services.rec_art import fetch_rec_art
         from src.database.connection import get_db_session
         from src.database.models import User
@@ -1903,8 +1904,9 @@ async def _cache_recommendations(user_id: int):
             try:
                 unwatched = await _fetch_arr_unwatched(user_id, cat)
                 if unwatched:
-                    scored = await score_arr_items(user_id, cat, unwatched, top_n=50)
-                    lane_inputs.append(("library", scored))
+                    ranked = await score_arr_items(user_id, cat, unwatched, top_n=len(unwatched))
+                    taste_pool = ranked[:50]
+                    lane_inputs.append(("library", await library_order(cat, ranked, 50)))
             except Exception as e:
                 logger.warning("[scheduler] %s library-pool build failed: %s", cat, e)
             if len(lane_inputs) == 1:
@@ -1980,8 +1982,8 @@ async def _cache_recommendations(user_id: int):
                     owned_all = None
                 if owned_all is not None:
                     if lane_inputs[-1][0] == "library":
-                        extra_lanes.append(("because", lane_inputs[-1][1],
-                                            lambda: because_recs(user_id, cat, lane_inputs[-1][1], owned_all)))
+                        extra_lanes.append(("because", taste_pool,
+                                            lambda: because_recs(user_id, cat, taste_pool, owned_all)))
                     extra_lanes.append(("rediscover", owned_all,
                                         lambda: rediscover_recs(user_id, cat, owned_all)))
             for lane_name, id_pool, build in extra_lanes:
