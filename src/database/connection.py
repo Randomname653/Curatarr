@@ -947,8 +947,9 @@ def init_db():
 
 def _refresh_planner_stats() -> None:
     """ANALYZE watch_history when the planner has no statistics for one of
-    its lookup indexes (first boot after they were added; ~0.25 s at 400k
-    rows). Without stats SQLite prefers the single-column user_id index for
+    its indexes (first boot after it was added; seconds on a large history).
+    Every index counts: SQLite also picks one without stats for lookups it
+    does not fit. Without stats it prefers the single-column user_id index for
     a heavy user's watch lookups — a walk of all their rows — over the
     MULTI-INDEX OR on the title indexes (70-180 ms vs <1 ms per title). A
     sampled ANALYZE (analysis_limit) is not enough: it sees one user in its
@@ -958,9 +959,10 @@ def _refresh_planner_stats() -> None:
     import logging as _logging
     if "sqlite" not in settings.DATABASE_URL:
         return
-    want = {"ix_wh_title", "ix_wh_series_title", "ix_wh_series_title_lc", "ix_wh_tmdb_id"}
     try:
         with engine.connect() as conn:
+            want = {r[0] for r in conn.execute(text(
+                "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='watch_history'"))}
             have = {}
             if conn.execute(text("SELECT 1 FROM sqlite_master WHERE type='table' "
                                  "AND name='sqlite_stat1'")).first():
@@ -974,7 +976,7 @@ def _refresh_planner_stats() -> None:
             # Fresh stats for every index, taken at no less than half today's
             # size: a fresh install analyzes an EMPTY table on its first boot
             # and would otherwise keep those stats as the history grows.
-            if want <= set(have) and min(have[i] for i in want) * 2 + 1000 >= rows:
+            if want <= set(have) and min((have[i] for i in want), default=0) * 2 + 1000 >= rows:
                 return
             conn.execute(text("PRAGMA analysis_limit=0"))
             conn.execute(text("ANALYZE watch_history"))
