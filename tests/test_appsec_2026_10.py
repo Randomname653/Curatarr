@@ -31,7 +31,7 @@ from src.config import settings  # noqa: E402
 import src.routers.auth as auth  # noqa: E402
 import src.routers.setup as st  # noqa: E402
 import src.routers.library as lib  # noqa: E402
-import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_actions as da  # noqa: E402
 import src.routers.image_proxy as ip  # noqa: E402
 import src.services.setup_wizard as sw  # noqa: E402
 from src.services.endpoint_policy import (  # noqa: E402
@@ -285,9 +285,9 @@ finally:
 
 # ── D: malformed ids never reach a DELETE ────────────────────────────────────
 
-check("D: positive integers pass", recs._require_media_id(42) == "42" and recs._require_media_id(" 7 ") == "7")
+check("D: positive integers pass", da._require_media_id(42) == "42" and da._require_media_id(" 7 ") == "7")
 for bad in ("", None, "0", "None", "-1", "../config/host", "1/../2", "1?x=1", "a1", "12345678901"):
-    check(f"D: {bad!r} is not a media id", recs._require_media_id(bad) is None)
+    check(f"D: {bad!r} is not a media id", da._require_media_id(bad) is None)
 
 settings.RADARR_URL, settings.RADARR_API_KEY = "http://radarr.test", "k"
 calls = []
@@ -308,11 +308,11 @@ try:
     with mock_http(_record):
         for mid in ("", "None", "1/../../v3/config/host"):
             _P.media_id = mid
-            res = asyncio.run(recs._execute_arr_delete(_P()))
+            res = asyncio.run(da._execute_arr_delete(_P()))
             check(f"D: arr delete with media id {mid!r} sends nothing and fails",
                   res is False and calls == [])
         _P.media_id = "7"
-        res = asyncio.run(recs._execute_arr_delete(_P()))
+        res = asyncio.run(da._execute_arr_delete(_P()))
         check("D: a real id still deletes", res is True and calls == [("DELETE", "/api/v3/movie/7")])
 finally:
     settings.RADARR_URL, settings.RADARR_API_KEY = _saved[0], _saved[1]
@@ -335,7 +335,7 @@ settings.PLEX_URL, settings.PLEX_TOKEN = "http://plex.test:32400", SecretStr("t"
 try:
     c = _NoCalls()
     check("D: Plex delete with a malformed key sends nothing",
-          asyncio.run(recs._plex_delete_artist("../../library/sections/1", client=c)) is False
+          asyncio.run(da._plex_delete_artist("../../library/sections/1", client=c)) is False
           and c.calls == [])
 finally:
     settings.PLEX_URL, settings.PLEX_TOKEN = _saved[2], _saved[3]

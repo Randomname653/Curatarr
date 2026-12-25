@@ -23,7 +23,7 @@ import json
 app_db()
 from src.database.connection import get_db_session  # noqa: E402
 from src.database.models import EncryptedTasteVector, TasteVectorEntry, User  # noqa: E402
-import src.routers.recommendations as rr  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
 import src.services.episodic_memory as epm  # noqa: E402
 import src.services.library_memory as lm  # noqa: E402
 import src.services.recommendations_engine as eng  # noqa: E402
@@ -52,7 +52,7 @@ async def _none(*a, **kw):
     return []
 
 eng._chroma_get_by_ids = lambda ids: {"kB": {"embedding": [0.9, 0.1]}, "kC": {"embedding": [0.1, 0.9]}}
-rr._fetch_arr_candidates = _arr
+dc._fetch_arr_candidates = _arr
 lm.owned_index = _owned
 eng._get_trending = _none
 epm.retrieve_considerations = _none
@@ -110,7 +110,7 @@ check("a refill the model botches keeps the first round's picks", got == ["New 1
 async def _arr_down(category=None):
     raise RuntimeError("arr unreachable")
 
-rr._fetch_arr_candidates = _arr_down
+dc._fetch_arr_candidates = _arr_down
 answers[:] = [pick("New 11", "New 12", "New 13", "New 14")]
 got = run()
 check("an unreadable library: no owned line, the lane still works",

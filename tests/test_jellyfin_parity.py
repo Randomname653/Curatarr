@@ -129,8 +129,9 @@ try:
 
     print("\n-- music deletion candidates without Lidarr --")
     from src.routers import recommendations as rec
+    import src.services.deletion_candidates as dc
     from src.services import deletion_actions as da
-    cands = asyncio.run(rec._plex_music_candidates())
+    cands = asyncio.run(dc._plex_music_candidates())
     c = next((x for x in cands if x["plex_rating_key"] == ARTIST_E), {})
     check("Artist E is a candidate on service jellyfin", c.get("service") == "jellyfin" and c.get("category") == "music")
     check("the card links into Jellyfin", (c.get("arr_url") or "").startswith(f"http://jf:8096/web/#/details?id={ARTIST_E}"))
@@ -142,7 +143,7 @@ try:
         raise RuntimeError("adapter down")
     _ms.get_adapter = _broken_adapter
     try:
-        c2 = next((x for x in asyncio.run(rec._plex_music_candidates())
+        c2 = next((x for x in asyncio.run(dc._plex_music_candidates())
                    if x["plex_rating_key"] == ARTIST_E), {})
     finally:
         _ms.get_adapter = _real_ga
@@ -255,7 +256,7 @@ try:
     check("a proposal's server picks the adapter, not the active one",
           type(real_get(conf, kind="jellyfin")).__name__ == "JellyfinAdapter"
           and type(real_get(conf)).__name__ == "PlexAdapter"
-          and "get_adapter(kind=\"jellyfin\")" in inspect.getsource(rec._probe_arr))
+          and "get_adapter(kind=\"jellyfin\")" in inspect.getsource(dc._probe_arr))
 
     print("\n-- hand-over --")
     check("lyrics, music tags and subtitles hand over on Jellyfin",

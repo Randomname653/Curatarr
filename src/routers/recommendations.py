@@ -26,24 +26,10 @@ from src.routers.auth import get_current_user, require_admin
 from src.config import settings
 from src.services.arr_client import ArrHTTPError, LidarrClient, RadarrClient, SonarrClient
 from src.services.debate_outcome import safe_fields_for
-from src.services import deletion_actions, deletion_stance
-from src.services.deletion_actions import (  # noqa: F401 - the approve / bulk / reject routes; tests call them here
-    _OPEN_STATUSES, _Proposal, _blocked, _commit_outcome, _delete_one_and_log,
-    _execute_arr_delete, _lidarr_freshness_guard, _load_proposal, _on_row,
-    _plex_delete_artist, _require_media_id, _run_bulk_delete_bg, _save_changes,
-    _service_configured, _transition_if_open,
-)
-from src.services.deletion_candidates import (  # noqa: F401 - routes, scheduler and tests resolve them here
-    _enrich_proposal, _fetch_arr_candidates, _fetch_arr_unwatched, _plex_music_candidates,
-    _probe_arr, build_proposal_item_map,
-)
+from src.services import deletion_actions, deletion_candidates, deletion_stance, rec_art
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
 from src.services.i18n import UserError, error_of, failed, spec, said
-from src.services.rec_art import (  # noqa: F401 - tests import them here
-    _DeezerAway, _deezer_body, _deezer_pic, _fetch_deezer_artist, _fetch_poster, _fetch_tmdb,
-    fetch_rec_art, poster_query,
-)
 from src.services.stored_text import english, on_read
 
 logger = logging.getLogger(__name__)
@@ -115,7 +101,7 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
     if source == "library":
         from src.services.film_order import library_order
         from src.services.recommendations_engine import generate_recommendations, score_arr_items
-        unwatched = await _fetch_arr_unwatched(user.id, category)
+        unwatched = await deletion_candidates._fetch_arr_unwatched(user.id, category)
         if not unwatched:
             return {"recommendations": [], "category": category, "source": "library",
                     **said("message", "msg.recs.no_unwatched")}
@@ -134,7 +120,7 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
                 # The link is the arr's LAN address — the admin's, not a member's.
                 rec["arr_url"] = match.get("arr_url", "") if user.is_admin else ""
                 rec["size_gb"] = round(match.get("size_mb", 0) / 1024, 1)
-                rec["poster_url"] = await _fetch_poster(rec.get("title", ""), cat)
+                rec["poster_url"] = await rec_art._fetch_poster(rec.get("title", ""), cat)
                 rec["category_label"] = CAT_LABEL.get(cat, cat)
             all_recs.extend(recs)
         return {"recommendations": all_recs, "category": category, "source": "library", "from_cache": False}
@@ -196,7 +182,7 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
     all_recs = []
     for cat in cats:
         recs = await generate_recommendations(user_id=user.id, category=cat, limit=limit)
-        posters = await asyncio.gather(*[fetch_rec_art(r.get("title", ""), cat, r.get("year"))
+        posters = await asyncio.gather(*[rec_art.fetch_rec_art(r.get("title", ""), cat, r.get("year"))
                                          for r in recs])
         for rec, (poster, synopsis) in zip(recs, posters):
             rec["poster_url"] = poster
@@ -310,7 +296,7 @@ def _refresh_pool_factors(db: Session, user_id: int, category: str) -> int:
     n = 0
     for row in (db.query(DeletionProposal)
                 .filter(DeletionProposal.user_id == user_id,
-                        DeletionProposal.status.in_(_OPEN_STATUSES),
+                        DeletionProposal.status.in_(deletion_actions._OPEN_STATUSES),
                         DeletionProposal.category == category,
                         DeletionProposal.media_id.in_(sorted(fresh)))):
         new = fresh.get(row.media_id)
@@ -695,7 +681,7 @@ async def get_redundancy(_user: User = Depends(require_admin)):
         from src.services.library_memory import normalize_title
         url_map: dict = {}
         for cat in ("movie", "show", "anime"):
-            for c in await _fetch_arr_candidates(cat):
+            for c in await deletion_candidates._fetch_arr_candidates(cat):
                 u, t = c.get("arr_url"), c.get("title") or ""
                 if u and t:
                     url_map.setdefault((cat, normalize_title(t)), u)
@@ -866,7 +852,7 @@ async def get_deletion_proposals(
         return await _serve_proposals(user.id, category, recent_only, recent_days, offset, limit,
                                       sort)
 
-    arr_items = await _fetch_arr_candidates(category)
+    arr_items = await deletion_candidates._fetch_arr_candidates(category)
     if not arr_items:
         return {"proposals": [], "total_gb": 0,
                 **said("message", "msg.del.no_arr")}
@@ -1009,9 +995,9 @@ async def get_deletion_proposals(
         # The categories this run went through; which of them it judged to
         # the end decides what it may replace (see _save).
         _run_cats = [category] if category else cats_present
-        item_map = build_proposal_item_map(arr_items)
+        item_map = deletion_candidates.build_proposal_item_map(arr_items)
         enriched = await asyncio.gather(*[
-            _enrich_proposal(p, item_map, category) for p in proposals])
+            deletion_candidates._enrich_proposal(p, item_map, category) for p in proposals])
         # How each was downloaded (a torrent file may still be seeding)
         from src.services.deletion_facts import grab_protocols
         await grab_protocols(list(enriched))
@@ -1163,7 +1149,7 @@ async def update_comment(
     # A closed proposal (already deleted, or mid-delete) must not learn a
     # "Keeping: …" note from a stale card: the protection path would log a
     # kept resolution for files that are gone.
-    if comment and status in _OPEN_STATUSES:
+    if comment and status in deletion_actions._OPEN_STATUSES:
         from src.services.episodic_memory import analyze_deletion_comment
         # pass the proposal's REAL category — the old default ("show") routed
         # every movie/music/anime comment into the show taste vector, which
@@ -1213,12 +1199,12 @@ def _retire_switched_off(db: Session, user_id: int) -> int:
     """Retire the open proposals, limbo included, of arrs that are no longer
     set up; returns how many. A scan only supersedes the pending rows of the
     categories it proposes again, so limbo rows of a switched-off arr stayed."""
-    gone = [s for s in ("radarr", "sonarr", "lidarr") if not _service_configured(s)]
+    gone = [s for s in ("radarr", "sonarr", "lidarr") if not deletion_actions._service_configured(s)]
     if not gone:
         return 0
     return (db.query(DeletionProposal)
             .filter(DeletionProposal.user_id == user_id,
-                    DeletionProposal.status.in_(_OPEN_STATUSES),
+                    DeletionProposal.status.in_(deletion_actions._OPEN_STATUSES),
                     DeletionProposal.service.in_(gone))
             .update({"status": "superseded", "resolved_at": datetime.utcnow()},
                     synchronize_session=False))
@@ -1230,26 +1216,26 @@ async def approve_deletion(
     exclude: bool = True,                  # the dialog's "Block re-import" box
     user: User = Depends(require_admin),   # deletions = admin curation only
 ):
-    p = await run_read(_load_proposal, user.id, proposal_id)
+    p = await run_read(deletion_actions._load_proposal, user.id, proposal_id)
     if not p:
         raise UserError(404, "err.not_found")
     p.add_exclusion = exclude
-    if p.status not in _OPEN_STATUSES:
+    if p.status not in deletion_actions._OPEN_STATUSES:
         # Double click / approve during a bulk run: the first request owns
         # the delete; a second DELETE would 404 at the arr and overwrite
         # "deleted" with "error".
         raise UserError(409, "err.recs.already", status=p.status)
 
     # Probe before committing to a destructive, irreversible action.
-    reachable = await _probe_arr(p.service)
-    if not reachable and not _service_configured(p.service):
+    reachable = await deletion_candidates._probe_arr(p.service)
+    if not reachable and not deletion_actions._service_configured(p.service):
         # Switched off, not unreachable: limbo would keep it for good.
-        await run_write(_on_row, p, _transition_if_open, "superseded",
+        await run_write(deletion_actions._on_row, p, deletion_actions._transition_if_open, "superseded",
                         resolved_at=datetime.utcnow())
         return {"ok": False, "limbo": False, "status": p.status, **_switched_off_message(p.service)}
     if not reachable:
         # Keep the proposal alive in "limbo" — the user can retry at any time.
-        await run_write(_on_row, p, _transition_if_open, "limbo")
+        await run_write(deletion_actions._on_row, p, deletion_actions._transition_if_open, "limbo")
         service_name = p.service.capitalize()
         return {
             "ok": False,
@@ -1258,8 +1244,8 @@ async def approve_deletion(
             **failed("err.del.unreachable", service=service_name),
         }
 
-    success = await _delete_one_and_log(user.id, p)
-    await _commit_outcome(p)
+    success = await deletion_actions._delete_one_and_log(user.id, p)
+    await deletion_actions._commit_outcome(p)
     out = {"ok": success, "limbo": p.status == "limbo", "status": p.status}
     from src.services.deletion_returns import ban_warning
     if success and ban_warning(p):
@@ -1524,7 +1510,7 @@ def reject_deletion(
     # "deleted" → "rejected": a false "kept" resolution in the log and the
     # freed GB gone from the stats, while the files were already deleted.
     # Conditional, so it also loses cleanly to an in-flight delete's claim.
-    if not _transition_if_open(db, p, "rejected", resolved_at=datetime.utcnow()):
+    if not deletion_actions._transition_if_open(db, p, "rejected", resolved_at=datetime.utcnow()):
         if p.status == "rejected":
             if protect:
                 _protect_from_proposal(db, user.id, p)

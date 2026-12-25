@@ -288,7 +288,6 @@ def test_vector_retried_and_crashes_logged():
 # ── deletion outcome ────────────────────────────────────────────────────────
 
 def test_outcome_commit_and_plex_check():
-    import src.routers.recommendations as recs
     import src.services.deletion_actions as da
     with _session() as db:
         p = DeletionProposal(user_id=1, title="Gone", service="radarr",
@@ -329,7 +328,7 @@ def test_outcome_commit_and_plex_check():
             if get_status == "raise":
                 raise httpx.ReadTimeout("slow")
             return httpx.Response(get_status)
-        return asyncio.run(recs._plex_delete_artist(
+        return asyncio.run(da._plex_delete_artist(
             "12", client=real_client(transport=httpx.MockTransport(handler))))
 
     try:

@@ -28,6 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import sessionmaker
 
 import src.routers.recommendations as recs
+import src.services.deletion_candidates as dc
 import src.services.deletion_actions as da
 import src.services.deletion_stance as ds
 import src.services.episodic_memory as em
@@ -58,7 +59,7 @@ def fake_db_session():
         s.close()
 
 
-_real_probe = recs._probe_arr
+_real_probe = dc._probe_arr
 _real_exec = da._execute_arr_delete
 recs.get_db_session = fake_db_session
 da.get_db_session = fake_db_session
@@ -73,9 +74,9 @@ _next_id = [100]
 def delete_and_commit(pid):
     """_delete_one_and_log + _commit_outcome on a fresh copy of the row, as
     approve does (the delete path carries a copy, not a session-bound row)."""
-    p = recs._load_proposal(1, pid)
-    ok = asyncio.run(recs._delete_one_and_log(1, p))
-    asyncio.run(recs._commit_outcome(p))
+    p = da._load_proposal(1, pid)
+    ok = asyncio.run(da._delete_one_and_log(1, p))
+    asyncio.run(da._commit_outcome(p))
     return ok
 
 
@@ -178,11 +179,11 @@ da._execute_arr_delete = slow_exec
 
 
 async def _two_approvals():
-    p1, p2 = recs._load_proposal(1, pid), recs._load_proposal(1, pid)
-    results = await asyncio.gather(recs._delete_one_and_log(1, p1),
-                                   recs._delete_one_and_log(1, p2))
-    await recs._commit_outcome(p1)
-    await recs._commit_outcome(p2)
+    p1, p2 = da._load_proposal(1, pid), da._load_proposal(1, pid)
+    results = await asyncio.gather(da._delete_one_and_log(1, p1),
+                                   da._delete_one_and_log(1, p2))
+    await da._commit_outcome(p1)
+    await da._commit_outcome(p2)
     return results
 
 
@@ -204,7 +205,7 @@ async def fake_probe(svc):
     return True
 
 
-recs._probe_arr = fake_probe
+dc._probe_arr = fake_probe
 pid = seed("Mid Delete", status="deleting")
 
 
@@ -262,7 +263,7 @@ def mock_http(handler):
 # ── 3. Plex probe ────────────────────────────────────────────────────────────
 
 recs_fresh = recs                     # from here on: the REAL http paths
-recs._probe_arr = _real_probe
+dc._probe_arr = _real_probe
 da._execute_arr_delete = _real_exec
 da._DELETE_VERIFY_INTERVAL_S = 0
 da._DELETE_VERIFY_POLLS = 3
@@ -280,7 +281,7 @@ def plex_ok(req):
 
 
 with mock_http(plex_ok):
-    up = asyncio.run(recs_fresh._probe_arr("plex"))
+    up = asyncio.run(dc._probe_arr("plex"))
 check("Plex probe: reachable Plex -> True (was always False -> limbo)",
       up is True and seen == [("/identity", "tok")])
 
@@ -290,10 +291,10 @@ def plex_down(req):
 
 
 with mock_http(plex_down):
-    check("Plex probe: unreachable -> False", asyncio.run(recs_fresh._probe_arr("plex")) is False)
+    check("Plex probe: unreachable -> False", asyncio.run(dc._probe_arr("plex")) is False)
 settings.PLEX_AUTH_TOKEN = ""
 with mock_http(plex_ok):
-    check("Plex probe: no token -> False", asyncio.run(recs_fresh._probe_arr("plex")) is False)
+    check("Plex probe: no token -> False", asyncio.run(dc._probe_arr("plex")) is False)
 
 # ── 4. delete timeouts ───────────────────────────────────────────────────────
 
@@ -321,7 +322,7 @@ def timeout_then_gone(req):
 
 
 with mock_http(timeout_then_gone):
-    res = asyncio.run(recs_fresh._execute_arr_delete(_P()))
+    res = asyncio.run(da._execute_arr_delete(_P()))
 check("timed-out DELETE + item later 404s -> counted as deleted",
       res is True and gets == ["/api/v3/movie/7", "/api/v3/movie/7"])
 
@@ -333,7 +334,7 @@ def timeout_still_there(req):
 
 
 with mock_http(timeout_still_there):
-    res = asyncio.run(recs_fresh._execute_arr_delete(_P()))
+    res = asyncio.run(da._execute_arr_delete(_P()))
 check("timed-out DELETE + item still present -> unknown (None), not False",
       res is None)
 
@@ -344,7 +345,7 @@ def refused(req):
 
 with mock_http(refused):
     check("arr answers 500 -> False (real failure)",
-          asyncio.run(recs_fresh._execute_arr_delete(_P())) is False)
+          asyncio.run(da._execute_arr_delete(_P())) is False)
 
 
 def ok204(req):
@@ -352,7 +353,7 @@ def ok204(req):
 
 
 with mock_http(ok204):
-    check("arr answers 200 -> True", asyncio.run(recs_fresh._execute_arr_delete(_P())) is True)
+    check("arr answers 200 -> True", asyncio.run(da._execute_arr_delete(_P())) is True)
 
 # end to end: unknown outcome parks in limbo (listed + retryable), not error
 pid = seed("Unknown Outcome")

@@ -528,7 +528,7 @@ check("history keeps the last five runs", len(row_h["history"]) == mu.HISTORY_KE
 
 import contextlib  # noqa: E402
 import src.database.connection as dbc  # noqa: E402
-import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
 from src.services import pillars as pl  # noqa: E402
 
 LIB = ([{"title": f"Film {i}", "category": "movie"} for i in range(12)]
@@ -560,13 +560,13 @@ async def fake_evidence(item, user_id, cat, db=None, host=None):
     return {"facts": f"FACTS {item['title']}", "flags": {}, "law_extra": ""}
 
 
-saved_db, saved_arr, saved_ev = dbc.get_db_session, recs._fetch_arr_candidates, pl.build_evidence
-dbc.get_db_session, recs._fetch_arr_candidates, pl.build_evidence = fake_session, fake_arr, fake_evidence
+saved_db, saved_arr, saved_ev = dbc.get_db_session, dc._fetch_arr_candidates, pl.build_evidence
+dbc.get_db_session, dc._fetch_arr_candidates, pl.build_evidence = fake_session, fake_arr, fake_evidence
 try:
     first = asyncio.run(mu.sample_evidence(1, seed=1))
     again = asyncio.run(mu.sample_evidence(1, exclude={x["title"] for x in first}, seed=2))
 finally:
-    dbc.get_db_session, recs._fetch_arr_candidates, pl.build_evidence = saved_db, saved_arr, saved_ev
+    dbc.get_db_session, dc._fetch_arr_candidates, pl.build_evidence = saved_db, saved_arr, saved_ev
 check("sample: at most half from the recent deletion proposals, the rest across categories",
       len(first) == 10 and sum(x["category"] == "movie" for x in first) <= 7
       and {"show", "anime", "music"} <= {x["category"] for x in first})

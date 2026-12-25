@@ -89,11 +89,14 @@ async def _enrich(p, item_map, category):
     return {**p, "poster_url": "http://x/p.jpg"}
 
 
-# Stand-ins for the router and engine modules: the job imports them inside,
+# Stand-ins for the router, candidates and engine modules: the job imports them inside,
 # and the real ones open ChromaDB at import.
-sys.modules["src.routers.recommendations"] = types.SimpleNamespace(
+_saved_dc = sys.modules.get("src.services.deletion_candidates")
+sys.modules["src.services.deletion_candidates"] = types.SimpleNamespace(
     _fetch_arr_candidates=_candidates, _enrich_proposal=_enrich,
-    build_proposal_item_map=lambda items: {}, _retire_switched_off=_fake_retire,
+    build_proposal_item_map=lambda items: {})
+sys.modules["src.routers.recommendations"] = types.SimpleNamespace(
+    _retire_switched_off=_fake_retire,
     _replace_scope=lambda cat, svc, ids: None, _refresh_pool_factors=lambda db, uid, cat: 0)
 sys.modules["src.services.recommendations_engine"] = types.SimpleNamespace(
     generate_deletion_proposals=_gen, run_judged_everything=lambda cat: True,
@@ -120,6 +123,9 @@ check("held lock: stays due (False), the manual run's lock untouched, no loop st
       out is False and app_state.get_state("deletion_run") == "1" and sites == [])
 app_state.set_state("deletion_run", "0")
 del sys.modules["src.routers.recommendations"], sys.modules["src.services.recommendations_engine"]
+del sys.modules["src.services.deletion_candidates"]
+if _saved_dc is not None:
+    sys.modules["src.services.deletion_candidates"] = _saved_dc
 
 # ── 2. _tracked + job_memory_decay ──────────────────────────────────────────
 print("scheduler._tracked(job_memory_decay)")

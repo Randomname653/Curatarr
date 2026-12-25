@@ -6,8 +6,6 @@ Pins the request each service gets and how its answer is read:
   - never reached the arr -> None (limbo, retryable); service not set up or
     unknown -> False, nothing sent
   - Jellyfin: an item delete, or album-by-album for a music-index artist
-  - the router keeps serving the same functions (limbo_reconcile and the
-    approve path resolve them there)
 
     python tests/test_deletion_actions.py
 """
@@ -19,7 +17,6 @@ from types import SimpleNamespace
 
 import httpx
 
-import src.routers.recommendations as recs
 import src.services.deletion_actions as da
 import src.services.media_server as ms
 from src.config import settings
@@ -163,12 +160,6 @@ try:
                                   category="movie")) is False)
     finally:
         ms.get_adapter, lyr.mark_artist_gone = real_adapter, real_mark
-
-    # ── the router serves the same functions ─────────────────────────────────
-    check("router re-exports the executor and the id check",
-          recs._execute_arr_delete is da._execute_arr_delete
-          and recs._plex_delete_artist is da._plex_delete_artist
-          and recs._require_media_id is da._require_media_id)
 finally:
     httpx.AsyncClient = _RealClient
     for k, v in _saved.items():

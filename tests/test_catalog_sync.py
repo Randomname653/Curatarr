@@ -185,8 +185,8 @@ async def guard_drift(p):
 
 
 da._lidarr_freshness_guard = guard_drift
-p = recs._load_proposal(1, 1)
-ok = asyncio.run(recs._delete_one_and_log(1, p))
+p = da._load_proposal(1, 1)
+ok = asyncio.run(da._delete_one_and_log(1, p))
 check("drift -> delete BLOCKED, parked in limbo, arr never called",
       ok is False and p.status == "limbo" and exec_calls == [])
 
@@ -198,7 +198,7 @@ async def guard_ok(p):
 
 da._lidarr_freshness_guard = guard_ok
 p.status = "pending"
-ok = asyncio.run(recs._delete_one_and_log(1, p))
+ok = asyncio.run(da._delete_one_and_log(1, p))
 check("clean guard -> delete proceeds with trued-up size",
       ok is True and p.status == "deleted" and exec_calls == ["Stale Band"]
       and p.storage_mb == 512.0)

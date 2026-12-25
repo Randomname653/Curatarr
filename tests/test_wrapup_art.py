@@ -121,7 +121,7 @@ from src.services import wrapup_facts as wf  # noqa: E402
 check("stored wrap-ups are rebuilt with the new pictures", wf.FACTS_VERSION >= 8)
 check("no inline style in the chapters", not re.search(r'style="', story_fn))
 
-from src.routers.recommendations import _deezer_pic  # noqa: E402
+from src.services.rec_art import _deezer_pic  # noqa: E402
 check("Deezer's blank (an empty-string MD5 as the picture) and its silhouette count as no picture",
       _deezer_pic("https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/250x250-000000-80-0-0.jpg") is None
       and _deezer_pic("https://e-cdns-images.dzcdn.net/images/artist//250x250.jpg") is None

@@ -46,6 +46,7 @@ from src.database.models import (Base, DeletionProposal,  # noqa: E402
 Base.metadata.create_all(conn_mod.engine)
 
 import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
 import src.services.arr_client as ac  # noqa: E402
 import src.services.recommendations_engine as eng  # noqa: E402
 
@@ -134,9 +135,9 @@ async def _enrich(p, item_map, category):
     return dict(p)
 
 
-recs._fetch_arr_candidates = _candidates
+dc._fetch_arr_candidates = _candidates
 recs._fetch_arr_recent_imports = _unreadable
-recs._enrich_proposal = _enrich
+dc._enrich_proposal = _enrich
 engine_mod.generate_deletion_proposals = _gen
 
 out = asyncio.run(recs.get_deletion_proposals(

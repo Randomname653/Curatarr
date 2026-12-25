@@ -78,7 +78,7 @@ check("a run already going -> 409", refused([1, 2]) == (409, "err.recs.bulk_runn
 GUARD._bulk_delete_running = False
 
 real_runner = GUARD._run_bulk_delete_bg
-GUARD._run_bulk_delete_bg = recs._run_bulk_delete_bg = fake_runner
+GUARD._run_bulk_delete_bg = fake_runner
 
 
 async def start():
@@ -94,7 +94,7 @@ async def start():
 
 
 out, held = asyncio.run(start())
-GUARD._run_bulk_delete_bg = recs._run_bulk_delete_bg = real_runner
+GUARD._run_bulk_delete_bg = real_runner
 check("started answer counts this user's open proposals",
       out["status"] == "started" and out["count"] == 2 and isinstance(out["task_id"], str))
 check("guard held while the run is going", held is True)

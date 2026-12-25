@@ -941,7 +941,7 @@ async def run(families: list[str], data: Path, profile: str, scale: float,
     await fam("collections", collections)
 
     async def pool(cat):
-        from src.routers.recommendations import _fetch_arr_unwatched
+        from src.services.deletion_candidates import _fetch_arr_unwatched
         from src.services import recommendations_engine as rec
         unwatched = await _fetch_arr_unwatched(owner, cat)
         return await rec.score_arr_items(owner, cat, unwatched, top_n=50) if unwatched else []
@@ -955,7 +955,7 @@ async def run(families: list[str], data: Path, profile: str, scale: float,
     await fam("libpitch", libpitch)
 
     async def because():
-        from src.routers.recommendations import _fetch_arr_candidates
+        from src.services.deletion_candidates import _fetch_arr_candidates
         from src.services.because_recs import because_recs
         for cat in ("movie", "show", "anime"):
             scored = await pool(cat)

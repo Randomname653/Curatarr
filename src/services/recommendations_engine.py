@@ -1152,7 +1152,7 @@ async def _owned_near_taste(user_id: int, cat: str) -> list:
     """The owned titles closest to the member's taste in ``cat`` (the
     library lane's ranking); [] when unreadable."""
     try:
-        from src.routers.recommendations import _fetch_arr_candidates
+        from src.services.deletion_candidates import _fetch_arr_candidates
         items = await _fetch_arr_candidates(cat)
         if not items:
             return []

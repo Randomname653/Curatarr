@@ -17,6 +17,7 @@ import asyncio
 conn = app_db()
 
 import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
 import src.services.app_state as app_state  # noqa: E402
 import src.services.deletion_facts as deletion_facts  # noqa: E402
 import src.services.recommendations_engine as engine  # noqa: E402
@@ -79,9 +80,9 @@ async def _no_grabs(proposals, concurrency=4):
     return None
 
 
-recs._fetch_arr_candidates = _candidates
+dc._fetch_arr_candidates = _candidates
 recs._fetch_arr_recent_imports = _no_imports
-recs._enrich_proposal = _enrich
+dc._enrich_proposal = _enrich
 engine.generate_deletion_proposals = _gen
 deletion_facts.grab_protocols = _no_grabs
 

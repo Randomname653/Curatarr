@@ -107,7 +107,7 @@ async def _snapshot(profile: str, pool: list[tuple[str, str]], user_id: int) -> 
     os.chdir(REPO)
     from src.config import settings
     from src.database.connection import get_db_session
-    from src.routers.recommendations import _fetch_arr_candidates
+    from src.services.deletion_candidates import _fetch_arr_candidates
     from src.services import pillars
     from src.services.llm_utils import (CURATOR_NUM_CTX, detect_user_language,
                                         language_directive, llm_profile)

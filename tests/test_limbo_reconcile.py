@@ -23,6 +23,7 @@ from sqlalchemy.orm import sessionmaker
 
 import src.database.connection as conn_mod
 import src.routers.recommendations as recs
+import src.services.deletion_candidates as dc
 import src.services.deletion_actions as da
 import src.services.deletion_stance as ds
 import src.services.episodic_memory as em
@@ -69,7 +70,7 @@ async def fake_analyze(user_id, title, comment, media_category="show"):
     return False
 
 
-recs._probe_arr = fake_probe
+dc._probe_arr = fake_probe
 ds._latest_curator_stance_for_proposal = fake_stance
 em.analyze_deletion_comment = fake_analyze
 lyrics.mark_artist_gone = lambda key: None
