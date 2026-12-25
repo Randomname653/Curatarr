@@ -192,6 +192,24 @@ async def _arr_titles(acache_get) -> list:
     return out
 
 
+async def _question_subject(tdata: dict, user_id: int, domain: str | None) -> tuple[str, str | None, str]:
+    """(anchor title, category, prompt lines) of a verification question:
+    a film or series with what the play history says now, a track by its artist."""
+    from src.database.runner import run_read
+    from src.routers.chat import _in_session
+    from src.services.verification_session import play_state
+    trig = tdata.get("trigger") or {}
+    title, artist = (trig.get("title") or "").strip(), (trig.get("artist") or "").strip()
+    kind = trig.get("media_type") or (tdata.get("context") or {}).get("media_type")
+    if title and artist and kind == "music":
+        return artist, "music", f"\nYour question was about the TRACK \"{title}\" by {artist}.\n"
+    if not title or kind not in ("movie", "show", "anime"):
+        return "", domain, ""
+    state = await run_read(_in_session, play_state, user_id, title, kind)
+    return title, kind, (f"\nTheir play history for \"{title}\" now: {state}. Where this and your "
+                         "message differ, your message is out of date: say so, don't defend it.\n")
+
+
 async def _build_discuss_context_block(
     ctx,
     user_id: int,
@@ -868,11 +886,7 @@ async def _build_discuss_context_block(
                 anchor_category = "music"
 
         elif ttype == "night_owl":
-            # night_owl had NO anchor branch at all — "Up late with 'Velvet
-            # Static'" (a TRACK) fell through to the no-entity note and the
-            # curator had to admit it couldn't name what it had flagged.
-            # Music: anchor the ARTIST (that's what library docs key on) and
-            # name the track explicitly; video: anchor the title.
+            # Music anchors the artist (library docs key on it), video the title.
             t = (tdata.get("title") or tdata.get("media_title") or "").strip()
             artist = (tdata.get("artist") or "").strip()
             if tdata.get("media_type") == "music" and artist:
@@ -903,6 +917,10 @@ async def _build_discuss_context_block(
                     "elevated weight, so pin down what worked or didn't "
                     "rather than making small talk.\n"
                 )
+
+        elif ttype == "verification":
+            anchor_title, anchor_category, said = await _question_subject(tdata, user_id, domain)
+            block += said
 
         # Anchored non-track entities (rewatch series, binge, music marathon
         # artist) get the FULL cached dossier too — this branch anchored the
