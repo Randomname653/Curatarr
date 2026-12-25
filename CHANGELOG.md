@@ -93,6 +93,8 @@ Condensed release history, newest first.
   ones missing from the library (#230).
 - New: Curatarr asks how a series started for you after the first episode, newest first, and counts
   its collections and "because you watched" picks as suggestions (#231).
+- Fixed: genres, similar artists and mirrored likes from newer SoulSync versions are read correctly
+  again (#232).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
