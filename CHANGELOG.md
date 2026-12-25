@@ -80,6 +80,8 @@ Condensed release history, newest first.
   `CURATARR_DEV_DETAILS=1` (#223).
 - New: film picks from your library compare a film with your taste by what sets it apart from other
   films (#224).
+- Fixed: the chat, the search and "Tonight" on the home page were slow with a large play history
+  (#225).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
