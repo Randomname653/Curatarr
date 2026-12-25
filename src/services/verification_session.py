@@ -251,10 +251,28 @@ async def generate_verification_questions(user_id: int) -> list:
     Analyze the taste data and generate specific, provocative verification questions.
     Focuses on patterns that reveal real taste — not generic music artist questions.
     """
-    return await run_read(_verification_questions, user_id)
+    from src.services.proactive_messages import _get_sonarr_index
+    return await run_read(_verification_questions, user_id, await _get_sonarr_index())
 
 
-def _verification_questions(user_id: int) -> list:
+def _just_finished(db, user_id: int, series: str, media_type: str, sonarr_index: Optional[dict],
+                   since: datetime) -> bool:
+    """Whether the member saw every episode of an ended series and reached
+    its last one after ``since``. False when the episode count is unknown."""
+    from src.services.proactive_messages import _resolve_sonarr_stats, _to_dicts
+    from src.services.series_progress import get_series_progress
+    stats = _resolve_sonarr_stats(sonarr_index, None, series, media_type)
+    if not stats:
+        return False
+    seen = [p for p in title_plays(db, user_id, series, media_type) if p.completed]
+    progress = get_series_progress(_to_dicts(seen), series, media_type, sonarr=stats)
+    if not progress or not progress["finished"]:
+        return False
+    last = (progress["furthest_season"], progress["furthest_episode"])
+    return any((p.season, p.episode) == last and p.viewed_at >= since for p in seen)
+
+
+def _verification_questions(user_id: int, sonarr_index: Optional[dict] = None) -> list:
     # Seven history queries; on a worker thread (see the coroutine above).
     questions = []
     now = datetime.utcnow()
@@ -361,12 +379,13 @@ def _verification_questions(user_id: int) -> list:
                 "context": {"media_type": row.media_type},
             })
 
-        # 5. Recently completed series (finished within last 7 days)
+        # 5. Series finished within the last 7 days, their last episode seen
+        since = now - timedelta(days=7)
         seen_series = set()
         recent_completed = db.query(WatchHistoryEntry).filter(
             WatchHistoryEntry.user_id == user_id,
             WatchHistoryEntry.completed == True,
-            WatchHistoryEntry.viewed_at >= now - timedelta(days=7),
+            WatchHistoryEntry.viewed_at >= since,
             WatchHistoryEntry.media_type.in_(["show", "anime"]),
         ).order_by(WatchHistoryEntry.viewed_at.desc()).limit(20).all()
 
@@ -374,6 +393,8 @@ def _verification_questions(user_id: int) -> list:
             series = item.series_title
             if series and series not in seen_series:
                 seen_series.add(series)
+                if not _just_finished(db, user_id, series, item.media_type, sonarr_index, since):
+                    continue
                 questions.append({
                     "type": "completed_series",
                     "priority": 2,

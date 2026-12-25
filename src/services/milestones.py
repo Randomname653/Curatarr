@@ -94,9 +94,10 @@ def compute(user_id: int, sonarr_index: Optional[dict] = None,
                 eps_of.setdefault(key, set()).add((season, ep))
                 if key not in done_series and sonarr_index is not None:
                     from src.services.proactive_messages import _resolve_sonarr_stats
+                    from src.services.series_progress import whole_series
                     st = _resolve_sonarr_stats(sonarr_index, None, series, cat)
-                    if (st and st.get("status") == "ended" and st.get("total_episodes")
-                            and len(eps_of[key]) >= st["total_episodes"]):
+                    if (st and st.get("status") == "ended" and whole_series(st)
+                            and len(eps_of[key]) >= whole_series(st)):
                         done_series.add(key)
                         finished.append((at, series, cat))
         elif cat == "music" and series:

@@ -224,6 +224,13 @@ def _humanize_age(days: int) -> str:
     return f"~{years:.0f} year{'s' if years >= 1.5 else ''} ago"
 
 
+def whole_series(stats: Optional[dict]) -> Optional[int]:
+    """How many episodes a series has, those the library lacks included.
+    ``total_episodes`` counts only what Sonarr watches over."""
+    stats = stats or {}
+    return stats.get("series_episodes") or stats.get("total_episodes")
+
+
 def _multiseason_phrase(p: dict) -> str:
     """Season-aware description for multi-season series (Sonarr-backed): which
     seasons are finished, where they are in the current one, out of how many."""
@@ -287,7 +294,11 @@ def _progress_phrase(p: dict, now: Optional[datetime] = None) -> str:
             return f"episode {ep}"
         return "the start"
 
-    if total_seasons and total_seasons > 1:
+    if p.get("rest_missing"):
+        core = (f"watched all {total} episodes the library holds; the series has "
+                f"{p['series_episodes']}, the others are not in the library (has NOT "
+                f"finished the series and did NOT drop it)")
+    elif total_seasons and total_seasons > 1:
         core = _multiseason_phrase(p)
     elif finished is True:
         core = (f"finished the whole series (all {total} episodes)"
@@ -368,8 +379,9 @@ def get_series_progress(
     caught_up = bool(
         total_episodes and watched_main >= total_episodes and base["furthest_completed"]
     )
+    whole = whole_series(sonarr) or total_episodes or 0
     if sonarr and total_episodes:
-        finished: Optional[bool] = bool(caught_up and status == "ended")
+        finished: Optional[bool] = bool(caught_up and status == "ended" and watched_main >= whole)
     elif total_episodes:
         finished = bool(
             base["distinct_episodes"] >= total_episodes and base["furthest_completed"]
@@ -378,6 +390,8 @@ def get_series_progress(
         finished = None
 
     base["total_episodes"] = total_episodes
+    base["series_episodes"] = whole or None
+    base["rest_missing"] = bool(sonarr and caught_up and status == "ended" and watched_main < whole)
     base["total_seasons"] = total_seasons
     base["per_season_total"] = per_season_total
     base["seasons_completed"] = seasons_completed
