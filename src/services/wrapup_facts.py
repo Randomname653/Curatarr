@@ -561,6 +561,7 @@ def _anime_season(db, user_id: int, period: Period, now: datetime) -> dict:
     season's end, or now)."""
     from src.database.models import WatchHistoryEntry as W
     from src.services.proactive_messages import _resolve_sonarr_stats, _sonarr_index_cache
+    from src.services.series_progress import whole_series
     index = _sonarr_index_cache.get("data") or None
     series = {s for (s,) in db.query(W.series_title).filter(
         W.user_id == user_id, W.media_type == "anime", W.series_title.isnot(None),
@@ -589,7 +590,7 @@ def _anime_season(db, user_id: int, period: Period, now: datetime) -> dict:
         if done_season is not None:
             finished.append({"title": name, "season": done_season,
                              "series_done": bool(st and st.get("status") == "ended"
-                                                 and len(eps) >= (st.get("total_episodes") or 10 ** 9))})
+                                                 and len(eps) >= (whole_series(st) or 10 ** 9))})
             continue
         last = plays[-1][0]
         total = (st or {}).get("total_episodes")
