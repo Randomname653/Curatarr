@@ -243,7 +243,7 @@ async def push_collections(designs: list, *, adapter=None) -> dict:
     from src.database.runner import run_write
     from src.services.app_state import set_state
     from src.services.app_state import get_state
-    from src.services.plex_collections import COLLECTION_PREFIX, poster_items, sort_title
+    from src.services.plex_collections import COLLECTION_PREFIX, poster_items, shelf_items, sort_title
     from src.services.plex_playlists import push_poster
     adapter = _adapter(adapter)
     from src.database.runner import run_read
@@ -271,7 +271,8 @@ async def push_collections(designs: list, *, adapter=None) -> dict:
         poster = await push_poster(None, cid, d["title"], poster_items(d), posters.get(str(cid)),
                                    upload=lambda _t, k, j: adapter.set_primary_image(k, j))
         results.append({"title": d["title"], "section_key": str(d.get("section_key")),
-                        "count": len(d["keys"]), "rating_key": cid, "poster": poster})
+                        "count": len(d["keys"]), "rating_key": cid, "poster": poster,
+                        "category": d.get("category"), "items": shelf_items(d)})
     for coll in await adapter.collections(COLLECTION_PREFIX):
         if coll["title"] not in keep:
             await adapter.remove_collection(coll["key"])

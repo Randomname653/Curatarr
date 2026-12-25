@@ -525,6 +525,7 @@ async def _start_verification_session(user_id: int, only: Optional[str]) -> Opti
                 meta = json.loads(m.metadata_json or "{}")
                 if meta.get("title"):
                     asked_titles.add(meta["title"])
+                    asked_titles.add((meta["title"], meta.get("question_type")))
         return asked_titles
 
     asked_titles = await run_read(_asked_titles)
@@ -533,7 +534,9 @@ async def _start_verification_session(user_id: int, only: Optional[str]) -> Opti
     question = None
     for q in questions:
         title = q.get("title") or q.get("genre", "")
-        if title not in asked_titles:
+        # The end is worth its own question, whatever was asked on the way.
+        if (title, q["type"]) not in asked_titles and (
+                q["type"] == "completed_series" or title not in asked_titles):
             question = q
             break
 

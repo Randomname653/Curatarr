@@ -50,6 +50,7 @@ from src.services.series_progress import (
     should_reengage_series,
     normalize_title,
 )
+from src.services import watch_followup
 from src.services.viewing_sessions import episode_id, rhythm as _viewing_rhythm
 from src.services.genre_families import genre_keys
 from src.services.user_time import server_zone, to_local, to_utc, user_zone_by_id
@@ -195,7 +196,7 @@ def _all_subject_keys(ttype: str, td: dict) -> list[str]:
     keys = list(_subject_keys_of(ttype, td))
     if ttype in _SERIES_TRIGGER_TYPES and td.get("series"):
         keys.append(f"series:{normalize_title(td['series'])}")
-    elif ttype in ("rewatch", "history_deep_dive", "recommendation_followup") and td.get("title"):
+    elif ttype in ("rewatch", "history_deep_dive", *watch_followup.TYPES) and td.get("title"):
         is_series = (td.get("is_series") or td.get("media_type") in ("show", "anime")
                      or td.get("category") in ("show", "anime"))
         keys.append(f"{'series' if is_series else 'title'}:{normalize_title(td['title'])}")
@@ -1113,7 +1114,7 @@ def detect_last_night(entries: list[dict], now: datetime,
 # The words are in the dictionaries: bell.trigger.<type> (the label, also
 # the bell badge) and bell.trigger_desc.<type> (frontend/i18n).
 TRIGGER_TYPES: list[dict] = [{"type": t} for t in (
-    "recommendation_followup", "last_night", "rewatch", "binge_episode", "music_marathon",
+    "recommendation_followup", "first_episode", "last_night", "rewatch", "binge_episode", "music_marathon",
     "track_obsession", "series_completion", "attention_deficit", "procrastinator", "genre_rut",
     "guilty_pleasure", "genre_absence", "low_completion", "new_genre", "night_owl",
     "history_deep_dive")]
@@ -1170,52 +1171,15 @@ def set_disabled_triggers(user_id: int, disabled: set[str]) -> None:
     set_state(f"notif_disabled:user_id={user_id}", json.dumps(cleaned))
 
 
-def detect_recommendation_followup(user_id: int,
-                                   asked_subjects: dict | None = None) -> Optional[dict]:
-    """The user watched something the curator put on their Curatarr-
-    Recommended playlist (queued by plex_sync._process_rec_watch_hits).
-    Returns the OLDEST hit not yet asked about.
-
-    PEEKS, never consumes: de-dup comes from asked_subjects (the message we
-    send indexes the title), so a failed LLM generation can't lose the hit;
-    stale hits age out via the queue's 30-day prune. Feedback given in the
-    follow-up thread is stored with elevated weight — this is the highest-
-    value trigger, which is why it runs FIRST in the candidates list."""
-    from src.services.app_state import get_state
-    try:
-        queue = json.loads(get_state(f"rec_watch_hits:user_id={user_id}") or "[]")
-    except Exception as e:
-        logger.warning("[proactive] rec_watch_hits for user %d unreadable - "
-                       "no follow-up this pass: %s", user_id, e)
-        return None
-    asked = asked_subjects or {}
-    asked_titles = asked.get("titles") or set()
-    asked_series = asked.get("series") or {}
-    for hit in queue:                      # oldest first
-        title = hit.get("title") or ""
-        n = normalize_title(title)
-        if not n or n in asked_titles or n in asked_series:
-            continue
-        return {
-            "type": "recommendation_followup",
-            "trigger_type": "recommendation_followup",
-            "title": title,
-            "category": hit.get("category"),
-            "rec_id": hit.get("rec_id"),
-            "watched_at": hit.get("watched_at"),
-        }
-    return None
-
-
 def _pick_trigger(hits: list, last_fired: dict, now: datetime, rng=random) -> Optional[dict]:
-    """recommendation_followup wins outright; otherwise a weighted draw in
+    """A follow-up on something just watched wins outright; otherwise a weighted draw in
     which a type's weight grows with the days it has been quiet (1 + days,
     capped at 15; never fired = 15). The first detector in the list used to
     win every morning, so the same three patterns filled the bell for weeks."""
     if not hits:
         return None
-    for ttype, result in hits:
-        if ttype == "recommendation_followup":
+    for ttype, result in hits:             # a suggestion's comes first in the list
+        if ttype in watch_followup.TYPES:
             return result
     for ttype, result in hits:
         if ttype == "last_night":          # timely: worth nothing after noon
@@ -1252,10 +1216,11 @@ def _run_all_triggers(entries: list[dict], now: datetime, user_id: int,
     candidates = [
         # FIRST on purpose: the runner returns the first hit, and a watched-
         # recommendation follow-up (elevated-weight feedback) outranks
-        # rewatch/binge chatter. The shared 1-day type cooldown paces it to
-        # max one per day — deliberate; the hit queue holds the rest.
+        # rewatch/binge chatter. watch_followup.may_ask paces both kinds.
         ("recommendation_followup",
-         lambda: detect_recommendation_followup(user_id, asked_subjects)),
+         lambda: watch_followup.detect_recommendation(user_id, asked_subjects, now)),
+        ("first_episode",
+         lambda: watch_followup.detect_first_episode(user_id, asked_subjects, now)),
         ("last_night",        lambda: detect_last_night(entries, now, asked_subjects, zone)),
         ("rewatch",           lambda: detect_rewatch(entries, asked_subjects)),
         ("track_obsession",   lambda: detect_track_obsession(user_id, _tracks)),
@@ -1381,7 +1346,7 @@ def asked_index(rows) -> dict:
             series.setdefault(normalize_title(td["series"]), td.get("milestone"))
             continue
 
-        if ttype == "recommendation_followup":
+        if ttype in watch_followup.TYPES:
             _handle_recommendation_followup(td, titles, series)
             continue
 
@@ -1392,7 +1357,7 @@ def _series_key_of(trigger: dict) -> Optional[str]:
     """The series title a trigger is about, or None if it isn't a series subject."""
     if trigger["type"] in _SERIES_TRIGGER_TYPES:
         return trigger.get("series")
-    if trigger["type"] in ("rewatch", "history_deep_dive"):
+    if trigger["type"] in ("rewatch", "history_deep_dive", *watch_followup.TYPES):
         if trigger.get("is_series") or trigger.get("media_type") in ("show", "anime"):
             return trigger.get("title")
     return None
@@ -1588,7 +1553,7 @@ def long_view_target(trigger: dict) -> Optional[tuple[str, str]]:
         return trigger.get("media_type") or "music", trigger["media_title"]
     if t in _SERIES_TRIGGER_TYPES and trigger.get("series"):
         return trigger.get("media_type") or "show", trigger["series"]
-    if t in ("rewatch", "guilty_pleasure", "recommendation_followup") and trigger.get("title"):
+    if t in ("rewatch", "guilty_pleasure", *watch_followup.TYPES) and trigger.get("title"):
         kind = trigger.get("media_type") or trigger.get("category") or "movie"
         return ("show" if kind == "series" else kind), trigger["title"]
     return None
@@ -1607,7 +1572,7 @@ def _mark_asked(asked_subjects: dict, trigger: dict) -> None:
     series_key = _series_key_of(trigger)
     if series_key:
         asked_subjects["series"][normalize_title(series_key)] = trigger.get("milestone")
-    elif t in ("rewatch", "history_deep_dive") and trigger.get("title"):
+    elif t in ("rewatch", "history_deep_dive", *watch_followup.TYPES) and trigger.get("title"):
         asked_subjects["titles"].add(normalize_title(trigger["title"]))
 
 
@@ -1660,6 +1625,9 @@ def _expiry_for(trigger: dict, now: datetime, zone: Optional[tzinfo] = None) -> 
         zone = zone or server_zone()
         noon = to_utc(datetime.combine(to_local(now, zone).date(), _time(12, 0)), zone)
         return noon if noon > now + timedelta(minutes=30) else now + timedelta(hours=1)
+    if trigger.get("type") in watch_followup.TYPES and trigger.get("watched_at"):
+        gone = datetime.fromisoformat(trigger["watched_at"]).replace(tzinfo=None) + watch_followup.WINDOW
+        return max(gone, now + timedelta(days=1))
     # A week is the whole shelf life: a nudge about last weekend's binge is
     # stale by the next one, and the same trigger re-fires after the cooldown.
     return now + timedelta(days=7)
@@ -1696,14 +1664,8 @@ def _compose_prompt(trigger: dict, taste_blurb: str) -> Optional[str]:
         f"FINISHED it; otherwise ask about their current point, never the ending.\n"
     ) if prog_phrase else ""
 
-    if t == "recommendation_followup":
-        prompt = (
-            f"You put \"{trigger['title']}\" ({trigger.get('category', 'title')}) on the "
-            f"user's Curatarr Recommended playlist — and they actually watched into it."
-            f"{taste}\n\n"
-            f"Write ONE short message (max 2 sentences): you recommended it, they tried "
-            f"it — ask how it landed. Invite a real verdict, good or bad."
-        )
+    if t in watch_followup.TYPES:
+        prompt = watch_followup.prompt(trigger, taste, prog_line)
 
     elif t == "last_night":
         prompt = (
@@ -2019,7 +1981,8 @@ async def _generate_messages(user_id: int) -> int:
                 _func.coalesce(ProactiveMessage.impressions, 0) < _RETIRE_IMPRESSIONS,
             ).scalar()
 
-            if unread_count >= _CACHE_TARGET:
+            may_follow_up = watch_followup.may_ask(db, user_id, now)
+            if unread_count >= _CACHE_TARGET and not may_follow_up:
                 logger.debug("[proactive] Cache full (%d unread), skipping generation", unread_count)
                 return None
             # The hourly cap was declared and never applied.
@@ -2042,6 +2005,11 @@ async def _generate_messages(user_id: int) -> int:
                 )
                 .all()
             }
+            recent_triggers -= set(watch_followup.TYPES)
+            if not may_follow_up:
+                recent_triggers |= set(watch_followup.TYPES)
+            if unread_count >= _CACHE_TARGET:      # full: room for a follow-up only
+                recent_triggers |= TRIGGER_TYPE_NAMES - set(watch_followup.TYPES)
             # When each type was last the message: the pick weights quiet types up.
             last_fired = {
                 t: at
@@ -2132,7 +2100,7 @@ async def _generate_messages(user_id: int) -> int:
         logger.warning("[proactive] play digest failed for user %d: %s", user_id, e)
         digest = None
 
-    slots = min(_CACHE_TARGET - unread_count, _MAX_PER_RUN, _MAX_PER_HOUR - last_hour)
+    slots = min(max(1, _CACHE_TARGET - unread_count), _MAX_PER_RUN, _MAX_PER_HOUR - last_hour)
     generated = 0
 
     for _ in range(slots):
@@ -2206,7 +2174,8 @@ async def _generate_messages(user_id: int) -> int:
 
         await run_write(_save)
 
-        recent_triggers.add(trigger["type"])
+        recent_triggers.update(watch_followup.TYPES if trigger["type"] in watch_followup.TYPES
+                               else (trigger["type"],))
         last_fired[trigger["type"]] = now
         _mark_asked(asked_subjects, trigger)
         generated += 1
@@ -2316,7 +2285,7 @@ async def get_unread_messages(user_id: int, seen: bool = False,
 # (services/post_watch, POST /api/messages/{id}/verdict). Music follow-ups
 # and morning lines about several things stay in the bell.
 
-FOLLOWUP_TYPES = ("recommendation_followup", "last_night")
+FOLLOWUP_TYPES = (*watch_followup.TYPES, "last_night")
 
 
 def followup_card(user_id: int, now: Optional[datetime] = None) -> Optional[dict]:

@@ -55,7 +55,7 @@ def subject_of(trigger_type: str, trigger_data: Optional[str]) -> Optional[dict]
         if td.get("parts") != 1 or td.get("titles") != 1:
             return None
         title, category = td.get("subject"), td.get("subject_type")
-    elif trigger_type == "recommendation_followup":
+    elif trigger_type in ("recommendation_followup", "first_episode"):
         title, category = td.get("title"), td.get("category")
     else:
         return None

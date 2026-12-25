@@ -34,6 +34,11 @@ def sort_title(slot: int, title: str) -> str:
     return f"!015_{slot + 1:02d}_Curatarr {name}"
 
 
+def shelf_items(design: dict) -> list:
+    """What the shelf holds, kept with it: a play of one is a watched suggestion."""
+    return [{"key": k, "title": t} for k, t in zip(design["keys"], design.get("titles") or [])]
+
+
 def poster_items(design: dict) -> list:
     """(title, category) of a design's titles, for its poster."""
     cat = design.get("category") or ("show" if int(design.get("plex_type") or 1) == 2 else "movie")
@@ -115,7 +120,8 @@ async def push_collections(designs: list[dict], *, adapter=None) -> dict:
             poster = await push_poster(_owner_token(), key, d["title"], poster_items(d),
                                        posters.get(str(key)))
             results.append({"title": d["title"], "section_key": sec,
-                            "count": len(d["keys"]), "rating_key": key, "poster": poster})
+                            "count": len(d["keys"]), "rating_key": key, "poster": poster,
+                            "category": d.get("category"), "items": shelf_items(d)})
             logger.info("[collections] %s %r (%d items)", "edited" if reuse else "created",
                         d["title"], len(d["keys"]))
         if len([r for r in results if r["section_key"] == sec]) == len(mine):
