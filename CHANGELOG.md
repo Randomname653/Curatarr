@@ -87,6 +87,8 @@ Condensed release history, newest first.
 - New: daily jobs move into the night bit by bit and then run at about 04:03 (#228).
 - Fixed: a chat message no longer waits behind the taste rebuild, which now starts when nobody is
   chatting (#227).
+- Fixed: The deletion judge and Reconsider no longer treat a comment about a few titles as a dislike
+  of a whole genre when it would hit a large part of the library (#229).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
