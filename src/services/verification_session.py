@@ -6,7 +6,7 @@ and generates targeted questions to ask the user — one at a time,
 spread over multiple sessions.
 
 Verification targets:
-  - Titles started, left before 40% and quiet for two weeks — what put you off?
+  - Titles started and left before 40% in the last three days — what put you off?
   - Genres appearing in both affinity AND aversion — conflicted signals
   - High-replay items — what specifically do you like about them?
   - Recently completed series — what did you think?
@@ -24,11 +24,12 @@ from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.database.models import (
     WatchHistoryEntry, TasteVectorEntry,
-    ProactiveMessage, EpisodicMemory
+    ProactiveMessage, EpisodicMemory, SessionPoll
 )
 from src.config import settings
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import ollama_client
+from src.services.clock import utc_now
 from src.services.episodic_memory import write_memory
 from src.services.llm_utils import (
     clean_llm_text, strip_think_tags, ollama_options, object_schema,
@@ -54,7 +55,7 @@ _SENTIMENT_SCHEMA = object_schema(
 # the trigger data + per-user language directive.
 _PATTERN_HINTS = {
     "dropped": (
-        "User dropped this {media_type} at {pct}%. Ask what killed it — "
+        "User dropped this {media_type} at {pct}%{so_far}. Ask what killed it — "
         "pacing, characters, vibe, or something else."
     ),
     "high_replay_episode": (
@@ -108,6 +109,7 @@ def _format_pattern_hint(trigger: dict) -> str:
         "eps":        trigger.get("eps", 0),
         "genre":      trigger.get("genre", ""),
         "artist_clause": f" by {artist}" if artist else "",
+        "so_far":     f", after {trigger['so_far']}" if trigger.get("so_far") else "",
     }
     try:
         return tmpl.format(**fmt_args)
@@ -117,11 +119,14 @@ def _format_pattern_hint(trigger: dict) -> str:
 
 # ── WHAT COUNTS AS DROPPED ────────────────────────────────────────────────────
 
-# A play in progress is an unfinished row too, so a title counts as dropped
-# only after this long without a play, and is asked about up to the second.
-_DROP_QUIET = timedelta(days=14)
-_DROP_WINDOW = timedelta(days=60)
+# Asked soon, while the member still knows why: right after they watched
+# something else, or after half a day. Not anymore after three days.
+_DROP_IDLE = timedelta(hours=12)
+_DROP_WINDOW = timedelta(days=3)
 _DROP_BELOW_PCT = 40
+# A play still running is an unfinished row too. Without a read of the
+# server's sessions since, only this long without progress says it ended.
+_DROP_UNSEEN = timedelta(hours=3)
 
 
 def title_plays(db, user_id: int, title: str, media_type: str) -> list:
@@ -140,26 +145,56 @@ def _play_pct(play) -> int:
 
 
 def left_at(plays: list, now: datetime) -> Optional[int]:
-    """The furthest percent of a title that was started and left, None for
-    one that was not: something finished or watched to 40 %, or played in
-    the last two weeks."""
-    if not plays or not plays[0].viewed_at or now - plays[0].viewed_at < _DROP_QUIET:
+    """The percent at which the newest play of a title was left, None when
+    it was not: watched to 40 %, a rewatch, or longer than three days ago."""
+    if not plays or not plays[0].viewed_at or now - plays[0].viewed_at > _DROP_WINDOW:
         return None
-    pct = max(_play_pct(p) for p in plays)
+    last = plays[0]
+    pct = max(_play_pct(p) for p in plays if (p.season, p.episode) == (last.season, last.episode))
     return pct if 0 < pct < _DROP_BELOW_PCT else None
 
 
-def _started_not_finished(db, user_id: int, now: datetime) -> list:
-    """(title, media type) of the unfinished plays in the window, newest first."""
-    rows = (db.query(WatchHistoryEntry.series_title, WatchHistoryEntry.title, WatchHistoryEntry.media_type)
-            .filter(WatchHistoryEntry.user_id == user_id,
-                    WatchHistoryEntry.completed == False,  # noqa: E712 - SQL comparison
-                    WatchHistoryEntry.viewed_at >= now - _DROP_WINDOW,
-                    WatchHistoryEntry.viewed_at <= now - _DROP_QUIET,
-                    WatchHistoryEntry.media_type.in_(["show", "anime", "movie"]))
-            .order_by(WatchHistoryEntry.viewed_at.desc()).limit(200).all())
-    return list(dict.fromkeys((r.title if r.media_type == "movie" else r.series_title, r.media_type)
-                              for r in rows if r.media_type == "movie" or r.series_title))
+def _ended(db, play, now: datetime) -> bool:
+    """False while the server still lists the play, paused or not."""
+    read = db.query(SessionPoll).filter(SessionPoll.polled_at <= now).order_by(SessionPoll.polled_at.desc()).first()
+    if read is None or read.polled_at < play.viewed_at:
+        return now - play.viewed_at >= _DROP_UNSEEN
+    return str(play.plex_item_id) not in {str(item[0]) for item in json.loads(read.items or "[]")}
+
+
+def _dropped_questions(db, user_id: int, now: datetime) -> list:
+    """One question per film or series the member just left, newest first."""
+    recent = (db.query(WatchHistoryEntry)
+              .filter(WatchHistoryEntry.user_id == user_id,
+                      WatchHistoryEntry.media_type.in_(["show", "anime", "movie"]),
+                      WatchHistoryEntry.viewed_at >= now - _DROP_WINDOW)
+              .order_by(WatchHistoryEntry.viewed_at.desc()).all())
+    questions, newest = [], recent[0].viewed_at if recent else None
+    for title, media_type in dict.fromkeys(
+            (r.title if r.media_type == "movie" else r.series_title, r.media_type) for r in recent):
+        plays = title_plays(db, user_id, title, media_type) if title else []
+        pct = left_at(plays, now)
+        if pct is None or not _ended(db, plays[0], now):
+            continue
+        at = plays[0].viewed_at
+        if newest <= at and now - at < _DROP_IDLE:
+            continue
+        done = len({(p.season, p.episode) for p in plays if _play_pct(p) >= 90})
+        so_far = f"{done} finished episode{'s' if done != 1 else ''}" if done else ""
+        questions.append({
+            "type": "dropped",
+            "priority": 1,
+            "title": title,
+            # ``trigger`` carries the pattern for the model's wording in the
+            # user's language; ``question`` is the English fallback.
+            "trigger": {"kind": "dropped", "title": title, "pct": pct,
+                        "media_type": media_type, "so_far": so_far},
+            "question": (f"You bailed on {title!r} at {pct}%" + (f", after {so_far}" if so_far else "")
+                         + " — what killed it for you? Pacing, characters, or something else?"),
+            "context": {"media_type": media_type},
+            "until": (at + _DROP_WINDOW).isoformat(),
+        })
+    return questions
 
 
 def still_dropped(db, user_id: int, trigger_data: str, now: datetime) -> bool:
@@ -210,21 +245,7 @@ def _verification_questions(user_id: int) -> list:
         from sqlalchemy import func as _func
 
         # 1. Titles started and left
-        for title, media_type in _started_not_finished(db, user_id, now):
-            pct = left_at(title_plays(db, user_id, title, media_type), now)
-            if pct is None:
-                continue
-            questions.append({
-                "type": "dropped",
-                "priority": 1,
-                "title": title,
-                # ``trigger`` carries the pattern for the model's wording in
-                # the user's language; ``question`` is the English fallback.
-                "trigger": {"kind": "dropped", "title": title, "pct": pct,
-                            "media_type": media_type},
-                "question": f"You bailed on {title!r} at {pct}% — what killed it for you? Pacing, characters, or something else?",
-                "context": {"media_type": media_type},
-            })
+        questions += _dropped_questions(db, user_id, now)
 
         # 2. High-replay EPISODES (specific episodes watched 5+ times)
         high_replay_eps = db.query(
@@ -419,21 +440,27 @@ def _asked_recently(db, user_id: int) -> bool:
     ).first() is not None
 
 
-async def start_verification_session(user_id: int) -> Optional[str]:
+def _only_dropped(user_id: int) -> list:
+    with get_db_session() as db:
+        return _dropped_questions(db, user_id, utc_now())
+
+
+async def start_verification_session(user_id: int, only: Optional[str] = None) -> Optional[str]:
     """
     Pick the highest-priority unasked question and send it as a proactive message.
+    ``only="dropped"``: just the one that cannot wait for the next taste rebuild.
     Returns the question text or None if nothing to ask.
     """
     if user_id in _STARTING:
         return None
     _STARTING.add(user_id)
     try:
-        return await _start_verification_session(user_id)
+        return await _start_verification_session(user_id, only)
     finally:
         _STARTING.discard(user_id)
 
 
-async def _start_verification_session(user_id: int) -> Optional[str]:
+async def _start_verification_session(user_id: int, only: Optional[str]) -> Optional[str]:
     # Check we haven't already started a verification session recently
     def _recent() -> bool:
         with get_db_session() as db:
@@ -442,7 +469,8 @@ async def _start_verification_session(user_id: int) -> Optional[str]:
     if await run_read(_recent):
         return None  # don't spam
 
-    questions = await generate_verification_questions(user_id)
+    questions = (await run_read(_only_dropped, user_id) if only == "dropped"
+                 else await generate_verification_questions(user_id))
     if not questions:
         return None
 
@@ -548,7 +576,8 @@ Output ONLY the question text — no quotes, no labels, no explanation."""
                 message=rephrased,
                 read=False,
                 created_at=now,
-                expires_at=now + _VERIFICATION_TTL,
+                expires_at=(datetime.fromisoformat(question["until"]) if question.get("until")
+                            else now + _VERIFICATION_TTL),
             ))
             db.commit()
             return True

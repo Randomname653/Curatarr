@@ -1004,10 +1004,12 @@ async def job_proactive_messages():
         from src.database.connection import get_db_session
         from src.database.models import User
         from src.services.proactive_messages import check_and_generate_messages
+        from src.services.verification_session import start_verification_session
 
         def _active_users():
             with get_db_session() as db:
-                return [{"id": u_id} for (u_id,) in db.query(User.id).filter_by(is_active=True).all()]
+                return [{"id": u_id, "admin": bool(admin)} for u_id, admin in
+                        db.query(User.id, User.is_admin).filter_by(is_active=True).all()]
 
         users = await run_read(_active_users)
 
@@ -1016,6 +1018,9 @@ async def job_proactive_messages():
         for i, u in enumerate(users):
             try:
                 await check_and_generate_messages(u["id"])
+                if u["admin"]:
+                    # "why did you drop it" is only worth asking soon
+                    await start_verification_session(u["id"], only="dropped")
             except Exception as e:  # noqa: BLE001 - one member's failure must not skip the rest; counted below
                 failed += 1
                 logger.error("[scheduler] Proactive messages failed for user %s: %s",
