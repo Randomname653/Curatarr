@@ -137,6 +137,26 @@ def log_recs(user_id: int, category: str, lane: str, recs: list, pool: list | No
         logger.warning("[score-log] recommendations not logged: %s", e)
 
 
+def backup(bdir: str, stamp: str, keep: int) -> None:
+    """Copy the log beside the night's database snapshot, the newest
+    ``keep``. The database backup stands without it. Blocking."""
+    if not LOG_PATH.exists():
+        return
+    part, dest = Path(bdir) / "score_log.part", Path(bdir) / f"score_log_{stamp}.db"
+    try:
+        from src.database.connection import backup_modes
+        from src.services.cache_snapshot import _snapshot_one
+        from src.services.scheduler import _prune_snapshots
+        if not _snapshot_one(str(LOG_PATH), str(part)):
+            raise RuntimeError("the copy failed its check")
+        part.chmod(backup_modes()[0])
+        part.replace(dest)
+        _prune_snapshots(bdir, keep, "score_log")
+    except Exception as e:  # noqa: BLE001 - a development log never stops the backup
+        logger.warning("[score-log] not backed up: %s", e)
+        part.unlink(missing_ok=True)
+
+
 def forget(user_id: int) -> None:
     """Delete data for a member who was once the owner."""
     if not LOG_PATH.exists():
