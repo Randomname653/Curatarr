@@ -69,7 +69,8 @@ them the 4 GB model answered no title for most musicians.
 
 Taste alone rarely puts the film you start next near the top. The library
 picks for films now also look at how widely known a film is. Some places
-stay reserved for pure taste and for new films.
+stay reserved for pure taste and for new films. The taste comparison itself
+got sharper for films, too.
 
 ## Researching
 

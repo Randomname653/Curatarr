@@ -185,4 +185,36 @@ asyncio.run(eng.generate_recommendations(1, category="movie", arr_library=ranked
 check("the curator is told how the list was made", "widely known" in PROMPTS[0])
 check("... without any vote count", not any(str(v) in PROMPTS[0] for v in list(votes.values())[100:]))
 check("... and not when the taste order was used", "widely known" not in PROMPTS[1])
+
+print("the taste behind it")
+from src.database.models import EncryptedTasteVector  # noqa: E402
+
+# Axis 0 is what every film shares; the member's taste is what is left.
+VECS = {"average": [1.0, 0.0, 0.0], "near": [0.95, 0.312, 0.0], "fit": [0.8, 0.6, 0.0]}
+MEAN = [0.9, 0.0, 0.0]
+
+
+def taste_order(category, **blob):
+    with conn.get_db_session() as db:
+        db.query(EncryptedTasteVector).delete()
+        db.add(EncryptedTasteVector(user_id=1, media_category=category, salt="unencrypted", encrypted_blob=json.dumps(
+            {"version": 0, "embedding": [0.9734, 0.2290, 0.0], "pre_norm": 0.8732, **blob})))
+        db.commit()
+    got = asyncio.run(eng.score_arr_items(1, category, [{"title": t, "genres": ""} for t in VECS]))
+    return [i["title"] for i in got if i["_rec_fit"]["basis"] == "embedding"]
+
+
+real_get, eng._chroma_get_by_ids = eng._chroma_get_by_ids, lambda ids: {i: {"embedding": VECS[i]} for i in ids}
+raw = ["near", "average", "fit"]
+check("films are compared by what sets them apart, not by what all share",
+      taste_order("movie", corpus_mean=MEAN) == ["fit", "near", "average"])
+check("... the centre's length counts", taste_order("movie", corpus_mean=MEAN, pre_norm=None) == ["near", "fit", "average"])
+check("... with groups of taste too",
+      taste_order("movie", corpus_mean=MEAN, cluster_centroids=[{"embedding": [0.995, 0.0995, 0.0]}])[0] == "near")
+check("without a usable mean the old comparison stands",
+      taste_order("movie") == raw and taste_order("movie", corpus_mean=[0.9, 0.0]) == raw
+      and taste_order("movie", corpus_mean=[float("nan"), 0.0, 0.0]) == raw)
+check("series and anime are compared as before",
+      taste_order("show", corpus_mean=MEAN) == raw and taste_order("anime", corpus_mean=MEAN) == raw)
+eng._chroma_get_by_ids = real_get
 check.done()
