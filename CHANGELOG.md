@@ -82,6 +82,8 @@ Condensed release history, newest first.
   films (#224).
 - Fixed: the chat, the search and "Tonight" on the home page were slow with a large play history
   (#225).
+- Fixed: Curatarr no longer asks why you dropped something you are still watching or already
+  finished. It asks soon after you really stopped, also in the middle of a series (#226).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
