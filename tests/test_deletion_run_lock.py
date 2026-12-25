@@ -37,6 +37,7 @@ check("manual path releases in a finally (covers every exit)",
 import asyncio
 
 import src.routers.recommendations as recs
+import src.services.deletion_candidates as dc
 import src.services.app_state as app_state
 
 app_db()
@@ -76,9 +77,9 @@ async def _enrich_boom(p, item_map, category):
 app_state.acquire_state_lock = _acquire
 app_state.release_state_lock = _release
 engine.generate_deletion_proposals = _gen
-recs._fetch_arr_candidates = _candidates
+dc._fetch_arr_candidates = _candidates
 recs._fetch_arr_recent_imports = _no_imports
-recs._enrich_proposal = _enrich_boom
+dc._enrich_proposal = _enrich_boom
 
 
 class _U:

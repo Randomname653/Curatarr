@@ -146,9 +146,9 @@ check("a Keep after the curator conceded: the user convinced it",
 
 
 def delete(pid):
-    p = recs._load_proposal(1, pid)
-    asyncio.run(recs._delete_one_and_log(1, p))
-    asyncio.run(recs._commit_outcome(p))
+    p = da._load_proposal(1, pid)
+    asyncio.run(da._delete_one_and_log(1, p))
+    asyncio.run(da._commit_outcome(p))
 
 
 pid = seed("Film C")

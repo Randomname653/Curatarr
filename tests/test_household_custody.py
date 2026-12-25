@@ -480,6 +480,7 @@ check("a returned artist the owner kept, other categories and open proposals are
 
 # ── limbo Retry: a 404 means the earlier attempt deleted it ─────────────────
 import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_actions as da  # noqa: E402
 from src.config import settings  # noqa: E402
 
 settings.RADARR_URL, settings.RADARR_API_KEY = "http://radarr.test", "k"
@@ -502,9 +503,9 @@ try:
     retry = SimpleNamespace(service="radarr", media_id="7", title="Big Movie",
                             retry_delete=True)
     check("a 404 on a first delete is still a failure",
-          asyncio.run(recs._execute_arr_delete(first)) is False)
+          asyncio.run(da._execute_arr_delete(first)) is False)
     check("a 404 on a Retry from limbo counts as deleted",
-          asyncio.run(recs._execute_arr_delete(retry)) is True)
+          asyncio.run(da._execute_arr_delete(retry)) is True)
 finally:
     recs.httpx.AsyncClient = _RealClient
 
@@ -526,10 +527,10 @@ lyr.mark_artist_gone = lambda key: None
 try:
     if settings.effective_plex_url and settings.effective_plex_token:
         check("Plex: a 404 on a Retry delete is gone",
-              asyncio.run(recs._plex_delete_artist("101", client=_PlexClient(404),
+              asyncio.run(da._plex_delete_artist("101", client=_PlexClient(404),
                                                    gone_ok=True)) is True)
         check("Plex: a 404 on a first delete is still a failure",
-              asyncio.run(recs._plex_delete_artist("101", client=_PlexClient(404))) is False)
+              asyncio.run(da._plex_delete_artist("101", client=_PlexClient(404))) is False)
     else:
         check("Plex test configuration applies", False)
 finally:
@@ -552,19 +553,19 @@ recs.httpx.AsyncClient = _with(_lidarr)
 try:
     p = SimpleNamespace(service="lidarr", media_id="11", title="Artist CX, The",
                         retry_delete=False, already_gone=False)
-    drift = asyncio.run(recs._lidarr_freshness_guard(p))
+    drift = asyncio.run(da._lidarr_freshness_guard(p))
     check("the freshness guard records Lidarr's MBID for the ban",
           p.lidarr_mbid == "mb-lidarr" and drift)        # refresh 500 → still blocked
     LIDARR["status"] = 404
     p = SimpleNamespace(service="lidarr", media_id="11", title="Artist CX, The",
                         retry_delete=True, already_gone=False)
-    drift = asyncio.run(recs._lidarr_freshness_guard(p))
+    drift = asyncio.run(da._lidarr_freshness_guard(p))
     check("a Retry whose artist is already gone from Lidarr passes as deleted",
           drift is None and p.already_gone is True)
     p = SimpleNamespace(service="lidarr", media_id="11", title="Artist CX, The",
                         retry_delete=False, already_gone=False)
     check("...but a first attempt on a missing artist stays blocked",
-          asyncio.run(recs._lidarr_freshness_guard(p)) and not p.already_gone)
+          asyncio.run(da._lidarr_freshness_guard(p)) and not p.already_gone)
 finally:
     recs.httpx.AsyncClient = _RealClient
 

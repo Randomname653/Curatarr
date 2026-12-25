@@ -800,7 +800,7 @@ async def job_arr_sync():
     try:
         from src.database.connection import get_db_session
         from src.database.models import User, DeletionProposal
-        from src.routers.recommendations import _fetch_arr_candidates
+        from src.services.deletion_candidates import _fetch_arr_candidates
         from src.services.recommendations_engine import generate_deletion_proposals
         from src.services.app_state import set_state
 
@@ -868,7 +868,7 @@ async def job_arr_sync():
             # so without this every scheduler-written proposal had no image.
             if cat_proposals:
                 import asyncio as _aio
-                from src.routers.recommendations import (
+                from src.services.deletion_candidates import (
                     _enrich_proposal, build_proposal_item_map)
                 _imap = build_proposal_item_map(cat_items)
                 cat_proposals = list(await _aio.gather(*[
@@ -1864,7 +1864,7 @@ async def _cache_recommendations(user_id: int):
         from src.services.recommendations_engine import (
             generate_recommendations, score_arr_items,
         )
-        from src.routers.recommendations import _fetch_arr_unwatched
+        from src.services.deletion_candidates import _fetch_arr_unwatched
         from src.services.film_order import library_order
         from src.services.rec_art import fetch_rec_art
         from src.database.connection import get_db_session
@@ -1972,7 +1972,7 @@ async def _cache_recommendations(user_id: int):
             if task.cancelled:
                 break
             if cat != "music":
-                from src.routers.recommendations import _fetch_arr_candidates
+                from src.services.deletion_candidates import _fetch_arr_candidates
                 from src.services.because_recs import because_recs
                 from src.services.rediscover_recs import rediscover_recs
                 try:

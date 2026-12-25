@@ -23,6 +23,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from _checks import memory_engine, with_users  # noqa: E402
 import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
 import src.services.deletion_actions as da  # noqa: E402
 from src.database.models import Base, DeletionProposal  # noqa: E402
 
@@ -76,9 +77,9 @@ def _with_settings(fn, db=None):
 
 def test_which_services_are_set_up():
     def run():
-        assert recs._service_configured("plex") and recs._service_configured("radarr")
-        assert not recs._service_configured("lidarr")
-        assert not recs._service_configured("whatever")
+        assert da._service_configured("plex") and da._service_configured("radarr")
+        assert not da._service_configured("lidarr")
+        assert not da._service_configured("whatever")
     _with_settings(run)
 
 
@@ -101,13 +102,13 @@ def test_a_delete_says_switched_off_and_retires_the_proposal():
     async def never(*a, **k):
         raise AssertionError("nothing may be deleted")
 
-    real = (recs._probe_arr, recs._delete_one_and_log)
-    recs._probe_arr, recs._delete_one_and_log = unreachable, never
+    real = (dc._probe_arr, da._delete_one_and_log)
+    dc._probe_arr, da._delete_one_and_log = unreachable, never
     try:
         out = _with_settings(lambda: asyncio.run(recs.approve_deletion(
             2, user=types.SimpleNamespace(id=1))), db)
     finally:
-        recs._probe_arr, recs._delete_one_and_log = real
+        dc._probe_arr, da._delete_one_and_log = real
     p = db.query(DeletionProposal).get(2)
     assert out["ok"] is False and out["limbo"] is False and out["status"] == "superseded"
     assert "switched off" in out["error"] and "Nothing was deleted" in out["error"]
@@ -123,13 +124,13 @@ def test_a_set_up_but_unreachable_arr_still_parks_in_limbo():
     async def unreachable(service):
         return False
 
-    real = recs._probe_arr
-    recs._probe_arr = unreachable
+    real = dc._probe_arr
+    dc._probe_arr = unreachable
     try:
         out = _with_settings(lambda: asyncio.run(recs.approve_deletion(
             4, user=types.SimpleNamespace(id=1))), db)
     finally:
-        recs._probe_arr = real
+        dc._probe_arr = real
     assert out["ok"] is False and out["limbo"] is True and out["status"] == "limbo"
     assert "unreachable" in out["error"]
 

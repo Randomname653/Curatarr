@@ -94,7 +94,7 @@ async def _arr_delete(p):
     return True
 
 
-recs._probe_arr = dc._probe_arr = _reachable
+dc._probe_arr = _reachable
 da._execute_arr_delete = _arr_delete
 _U = types.SimpleNamespace(id=1, is_admin=True)
 
@@ -118,7 +118,7 @@ deleted_at_arr.clear()
 keep_id, go_id = seed(proposal("Bulk Protected"), proposal("Bulk Go", media_id="8"))
 seed(ProtectedMedia(user_id=1, identifier="Bulk Protected", title="Bulk Protected"))
 task = task_monitor.create(name="Bulk delete (g2)", category="curation", total=2)
-_, err, sites = guarded(lambda: recs._run_bulk_delete_bg(task, 1, [keep_id, go_id], ""))
+_, err, sites = guarded(lambda: da._run_bulk_delete_bg(task, 1, [keep_id, go_id], ""))
 check(f"the bulk runner runs no statement on the loop ({err!r}, {sites})",
       err is None and not sites)
 statuses = read(lambda db: (db.get(DeletionProposal, keep_id).status,
@@ -151,9 +151,9 @@ async def _enrich(p, item_map, category):
     return dict(p)
 
 
-recs._fetch_arr_candidates = _candidates
+dc._fetch_arr_candidates = _candidates
 recs._fetch_arr_recent_imports = _no_imports
-recs._enrich_proposal = _enrich
+dc._enrich_proposal = _enrich
 engine_mod.generate_deletion_proposals = _gen
 out, err, sites = guarded(lambda: recs.get_deletion_proposals(
     category="movie", refresh=True, recent_only=False, recent_days=7, user=_U))

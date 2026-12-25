@@ -77,7 +77,7 @@ async def fake_analyze(user_id, title, comment, media_category="show"):
 
 recs.get_db_session = fake_db_session
 da.get_db_session = fake_db_session
-recs._probe_arr = dc._probe_arr = fake_probe
+dc._probe_arr = fake_probe
 # "Unreachable" means set up but not answering: an arr with no URL at all is
 # switched off and retires its proposals instead, so the
 # scenario sets sonarr up, the same on every machine.
@@ -101,9 +101,9 @@ _shared.commit()
 
 # ── single-item helper ───────────────────────────────────────────────────────
 
-p1 = recs._load_proposal(1, 1)
-ok = asyncio.run(recs._delete_one_and_log(1, p1))
-asyncio.run(recs._commit_outcome(p1))
+p1 = da._load_proposal(1, 1)
+ok = asyncio.run(da._delete_one_and_log(1, p1))
+asyncio.run(da._commit_outcome(p1))
 check("helper deletes + sets status", ok and p1.status == "deleted"
       and p1.resolved_at is not None)
 check("helper writes a resolution-log row",
@@ -115,7 +115,7 @@ from src.services.task_monitor import task_monitor
 
 probe_calls.clear()
 task = task_monitor.create(name="Bulk delete (test)", category="curation", total=3)
-asyncio.run(recs._run_bulk_delete_bg(task, 1, [2, 3, 4, 999], "seen it, boring"))
+asyncio.run(da._run_bulk_delete_bg(task, 1, [2, 3, 4, 999], "seen it, boring"))
 _shared.expire_all()
 
 b = _shared.query(DeletionProposal).get(2)
@@ -162,11 +162,11 @@ async def probe_while_kept(service):
     return True
 
 
-dc._probe_arr = recs._probe_arr = probe_while_kept
+dc._probe_arr = probe_while_kept
 task = task_monitor.create(name="Bulk delete (closed)", category="curation", total=1)
-asyncio.run(recs._run_bulk_delete_bg(task, 1, [50], ""))
+asyncio.run(da._run_bulk_delete_bg(task, 1, [50], ""))
 skip = next((l for l in task.logs if "Closed Meanwhile" in l.message), None)
-dc._probe_arr = recs._probe_arr = fake_probe
+dc._probe_arr = fake_probe
 check("a proposal closed meanwhile is skipped with its reason in English",
       skip is not None and "skipped" in skip.message and "proposal is rejected" in skip.message)
 check("...and the reason is German in the German UI, not an English sentence",
@@ -184,7 +184,7 @@ check("endpoint registered admin-only",
       and [d.call for d in bulk_route.dependant.dependencies].count(require_admin) == 1)
 
 helper_calls = []
-_real_helper = recs._delete_one_and_log
+_real_helper = da._delete_one_and_log
 
 
 async def spy_helper(user_id, p):
@@ -196,11 +196,11 @@ _shared.add(DeletionProposal(id=5, user_id=1, title="Delta", service="radarr",
                              media_id=5, reason="pitch", confidence=0.8,
                              storage_mb=256, status="pending", category="movie"))
 _shared.commit()
-recs._delete_one_and_log = spy_helper
+da._delete_one_and_log = spy_helper
 try:
     out = asyncio.run(recs.approve_deletion(5, user=types.SimpleNamespace(id=1)))
 finally:
-    recs._delete_one_and_log = _real_helper
+    da._delete_one_and_log = _real_helper
 check("single approve uses the shared helper",
       helper_calls == ["Delta"] and out["ok"] and out["status"] == "deleted")
 check("without a choice every delete blocks re-import (bulk and single)",
@@ -214,7 +214,7 @@ for i, title in ((6, "Epsilon"), (7, "Zeta"), (8, "Eta")):
 _shared.commit()
 asyncio.run(recs.approve_deletion(6, exclude=False, user=types.SimpleNamespace(id=1)))
 task = task_monitor.create(name="Bulk delete (test)", category="curation", total=1)
-asyncio.run(recs._run_bulk_delete_bg(task, 1, [7], "", False))
+asyncio.run(da._run_bulk_delete_bg(task, 1, [7], "", False))
 check("unticked: the single delete and every bulk item go without an exclusion",
       excluded.get("Epsilon") is False and excluded.get("Zeta") is False, excluded)
 started = []

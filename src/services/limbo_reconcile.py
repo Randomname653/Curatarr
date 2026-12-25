@@ -154,8 +154,7 @@ def _notify(per_user: dict) -> int:
 async def reconcile_limbo(task=None) -> dict:
     import httpx
     from src.database.runner import run_read, run_write
-    from src.routers import recommendations as recs
-    from src.services import deletion_actions as da
+    from src.services import deletion_actions as da, deletion_candidates as dc
     from src.services.http_client import tls_context
     from src.services.task_monitor import task_monitor
 
@@ -168,7 +167,7 @@ async def reconcile_limbo(task=None) -> dict:
     rows = await run_read(_limbo_rows)
     if task is not None:
         task_monitor.update(task, total=len(rows))
-    reachable = {svc: await recs._probe_arr(svc) for svc in {p.service for _, p in rows}}
+    reachable = {svc: await dc._probe_arr(svc) for svc in {p.service for _, p in rows}}
     waiting: dict = {}
     async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
         for i, (user_id, p) in enumerate(rows, 1):

@@ -89,6 +89,7 @@ for cat in ("show", "anime", "music"):
 
 print("both callers")
 import src.routers.recommendations as rr  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
 import src.services.because_recs as because  # noqa: E402
 import src.services.rediscover_recs as rediscover  # noqa: E402
 import src.services.scheduler as sched  # noqa: E402
@@ -121,7 +122,7 @@ async def _none(*a, **k):
     return []
 
 
-rr._fetch_arr_unwatched, rr._fetch_arr_candidates = _pool, _none
+dc._fetch_arr_unwatched, dc._fetch_arr_candidates = _pool, _none
 eng.score_arr_items, eng.generate_recommendations = _rank, _generate
 because.because_recs, rediscover.rediscover_recs = _because, _none
 want = [i["title"] for i in films]

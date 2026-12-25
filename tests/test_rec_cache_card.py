@@ -15,7 +15,7 @@ import asyncio
 
 conn = app_db()
 
-import src.routers.recommendations as rr  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
 import src.services.app_state as app_state  # noqa: E402
 import src.services.because_recs as because  # noqa: E402
 import src.services.rec_art as rec_art  # noqa: E402
@@ -83,8 +83,8 @@ async def _no_owned(cat):
     raise RuntimeError("arr offline")
 
 
-rr._fetch_arr_unwatched = _unwatched
-rr._fetch_arr_candidates = _no_owned
+dc._fetch_arr_unwatched = _unwatched
+dc._fetch_arr_candidates = _no_owned
 engine.score_arr_items = _score
 engine.generate_recommendations = _generate
 rec_art.fetch_rec_art = _art

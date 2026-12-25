@@ -133,7 +133,7 @@ async def owned_index(category: str | None = None) -> dict:
     tmdb_ids: set[int] = set()
     tvdb_ids: set[int] = set()
     try:
-        from src.routers.recommendations import _fetch_arr_candidates
+        from src.services.deletion_candidates import _fetch_arr_candidates
         items = await _fetch_arr_candidates(category)
     except Exception as e:
         # Same guarantee for owned titles: an empty index lets discovery

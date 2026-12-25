@@ -4,7 +4,9 @@ The router imports the deletion services; a service that imports the
 router back only works once the router happens to be loaded. Here the
 router cannot be imported at all, and the stance read and the bulk-delete
 runner still do their work. No ``src/services/deletion_*.py`` module may
-add an import from ``src.routers``, also inside a function.
+add an import from ``src.routers``, also inside a function. The other way
+round, the router calls the services through their modules and keeps no
+copied names.
 
     python tests/test_deletion_service_layering.py
 """
@@ -91,5 +93,27 @@ for path in modules:
                     found.setdefault(a.name, []).append("*")
     check(f"{path.name} imports from src.routers only what is known ({found})",
           found == KNOWN.get(path.name, {}))
+
+# ── one name per function: the router keeps no copy ──────────────────────────
+# A name the router imported from a service would be a second binding: a
+# patch on the service misses the router's calls. The router reads these
+# modules through the module object instead.
+root = services.parent
+router = ast.parse((root / "routers" / "recommendations.py").read_text(encoding="utf-8"))
+SERVICES = {f"src.services.{m}" for m in ("deletion_actions", "deletion_candidates", "rec_art")}
+copied = [a.name for n in ast.walk(router) if isinstance(n, ast.ImportFrom)
+          and n.module in SERVICES for a in n.names]
+check(f"the router copies no name from the deletion and art services ({copied})", copied == [])
+
+# Imports inside a function fail only when the job runs, so they are read here.
+defined = {n.name for n in router.body
+           if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+wanted = {(path.name, a.name) for path in root.rglob("*.py")
+          for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+          if isinstance(n, ast.ImportFrom) and n.module == "src.routers.recommendations"
+          for a in n.names}
+missing = sorted(w for w in wanted if w[1] not in defined)
+check(f"every name the app imports from the router is defined there ({missing})",
+      len(wanted) >= 1 and missing == [])
 
 check.done()

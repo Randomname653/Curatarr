@@ -245,6 +245,8 @@ mc_mod.MetadataCache = _real_cache
 # ── D3 recommendations ?source=library ─────────────────────────────────────
 print("recommendations source=library")
 import src.routers.recommendations as recs  # noqa: E402
+import src.services.deletion_candidates as dc  # noqa: E402
+import src.services.rec_art as rec_art  # noqa: E402
 import src.services.recommendations_engine as eng  # noqa: E402
 
 
@@ -264,8 +266,8 @@ async def _gen(user_id, category, limit, arr_library=None):
 async def _poster(title, cat):
     return None
 
-recs._fetch_arr_unwatched = _unwatched
-recs._fetch_poster = _poster
+dc._fetch_arr_unwatched = _unwatched
+rec_art._fetch_poster = _poster
 eng.score_arr_items = _score
 eng.generate_recommendations = _gen
 

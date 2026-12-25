@@ -124,19 +124,19 @@ check("the protocol is runtime-checkable and names the write methods",
            "live_sessions", "user_states", "is_server_key")))
 
 print("\n-- deletion path --")
-from src.routers import recommendations as recs  # noqa: E402
+import src.services.deletion_actions as da  # noqa: E402
 
-check("arr ids keep the integer shape", recs._require_media_id("42") == "42"
-      and recs._require_media_id(GUID) is None)
+check("arr ids keep the integer shape", da._require_media_id("42") == "42"
+      and da._require_media_id(GUID) is None)
 check("a Plex proposal accepts a rating key, refuses a GUID and junk",
-      recs._require_media_id("48291", "plex") == "48291"
-      and recs._require_media_id(GUID, "plex") is None
-      and recs._require_media_id("../1", "plex") is None)
+      da._require_media_id("48291", "plex") == "48291"
+      and da._require_media_id(GUID, "plex") is None
+      and da._require_media_id("../1", "plex") is None)
 check("a Jellyfin proposal accepts only the stored GUID spelling",
-      recs._require_media_id(GUID, "jellyfin") == GUID
-      and recs._require_media_id(GUID.upper(), "jellyfin") is None
-      and recs._require_media_id("48291", "jellyfin") is None
-      and recs._require_media_id("", "jellyfin") is None)
+      da._require_media_id(GUID, "jellyfin") == GUID
+      and da._require_media_id(GUID.upper(), "jellyfin") is None
+      and da._require_media_id("48291", "jellyfin") is None
+      and da._require_media_id("", "jellyfin") is None)
 limbo = (ROOT / "src/services/limbo_reconcile.py").read_text(encoding="utf-8")
 check("limbo checks the id against its proposal's service",
       "_require_media_id(media_id, service)" in limbo)
