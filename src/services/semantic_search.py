@@ -188,7 +188,8 @@ async def semantic_hits(query: str, n_results: int = 5, domain: str = None,
     """
     try:
         from src.services.embed_service import embed_query
-        from src.vector_store.chromadb_wrapper import get_chroma_db, run_chroma, domain_where as _domain_where
+        from src.vector_store.chromadb_wrapper import (
+            get_chroma_db, run_chroma_first, domain_where as _domain_where)
         # QUERY side of the Nomic prefix schema — the one place the missing
         # prefixes measurably hurt retrieval (asymmetric search).
         t0 = time.monotonic()
@@ -197,9 +198,9 @@ async def semantic_hits(query: str, n_results: int = 5, domain: str = None,
             return []
         t1 = time.monotonic()
         chroma = get_chroma_db()
-        results = await run_chroma(chroma.query, query_embeddings=[embedding],
-                                   n_results=n_results,
-                                   where=_domain_where(domain))
+        results = await run_chroma_first(chroma.query, query_embeddings=[embedding],
+                                         n_results=n_results,
+                                         where=_domain_where(domain))
         t2 = time.monotonic()
     except Exception as e:
         # Embedder / Chroma outage: chat answers without library context.

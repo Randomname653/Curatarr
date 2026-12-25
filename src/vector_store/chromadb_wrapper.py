@@ -19,7 +19,7 @@ import collections
 import logging
 import threading
 import time as _time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
 from typing import Any, Callable, Dict, List, Optional, TypeVar
 
@@ -675,10 +675,11 @@ class ChromaDBWrapper:
                     out[t] = block
         return out
 
-    def _phrase_vectors(self, pids: list, page: int = 2000) -> dict:
+    def _phrase_vectors(self, pids: list, page: int = 500) -> dict:
         coll = self._phrases_collection()
         out = {}
         for i in range(0, len(pids), page):
+            let_searches_pass()
             got = coll.get(ids=pids[i:i + page], include=["embeddings"])
             emb = got.get("embeddings")
             if emb is None:
@@ -710,11 +711,12 @@ class ChromaDBWrapper:
         return mean
 
     def _theme_mean_uncached(self, domain: str, page: int) -> Optional[np.ndarray]:
-        pids = [p for (p,) in self._map_rows(
-            "SELECT DISTINCT phrase_id FROM facet_map WHERE domain = ? AND facet = 'theme'", (domain,))]
+        # Not DISTINCT: SQLite then walks the phrase index and jumps to every row.
+        pids = list(dict.fromkeys(p for (p,) in self._map_rows(
+            "SELECT phrase_id FROM facet_map WHERE domain = ? AND facet = 'theme'", (domain,))))
         total, n = None, 0
         for i in range(0, len(pids), page):
-            block = np.asarray(list(self._phrase_vectors(pids[i:i + page], page).values()),
+            block = np.asarray(list(self._phrase_vectors(pids[i:i + page]).values()),
                                dtype=np.float32)
             if not len(block):
                 continue
@@ -1252,6 +1254,7 @@ class ChromaDBWrapper:
             # collection peaks many times above its float32 size.
             blocks, rows, offset = [], [], 0
             while offset < limit:
+                let_searches_pass()
                 n = min(_DOMAIN_EMB_PAGE, limit - offset)
                 res = self.collection.get(where=domain_where(domain),
                                           include=["embeddings", "metadatas"],
@@ -1393,11 +1396,36 @@ _chroma_pool: Optional[ThreadPoolExecutor] = None
 _chroma_pool_lock = threading.Lock()
 
 
+# Searches a person waits for (run_chroma_first): (future, call) pairs.
+_searches: collections.deque = collections.deque()
+_chroma_thread = threading.local()
+
+
+def _mark_chroma_thread() -> None:
+    _chroma_thread.here = True
+
+
+def let_searches_pass() -> None:
+    """Between two blocks of a long read: run the waiting searches first.
+    Only those - other queued work must not run in the middle of a read."""
+    if not getattr(_chroma_thread, "here", False):
+        return
+    while _searches:
+        future, call = _searches.popleft()
+        if not future.set_running_or_notify_cancel():
+            continue
+        try:
+            future.set_result(call())
+        except BaseException as e:  # noqa: BLE001 - belongs to the search's caller
+            future.set_exception(e)
+
+
 def _get_chroma_pool() -> ThreadPoolExecutor:
     global _chroma_pool
     with _chroma_pool_lock:
         if _chroma_pool is None:
-            _chroma_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="chroma")
+            _chroma_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="chroma",
+                                              initializer=_mark_chroma_thread)
         return _chroma_pool
 
 
@@ -1410,11 +1438,9 @@ def _fn_name(fn: Callable) -> str:
     return getattr(fn, "__qualname__", None) or getattr(fn, "__name__", None) or repr(fn)
 
 
-async def run_chroma(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
-    """Run a blocking Chroma call (or a function built around one, NumPy
-    included) on the Chroma thread and await its result. A long wait for the
-    thread is logged with what ran when it was queued."""
-    loop = asyncio.get_running_loop()
+def _logged_call(fn: Callable[..., _T], args: tuple, kwargs: dict) -> Callable[[], _T]:
+    """``fn(*args, **kwargs)`` for the Chroma thread; a long wait for it is
+    logged with what ran when the call was queued."""
     queued, ahead = _time.monotonic(), _chroma_running["name"]
 
     def _run() -> _T:
@@ -1422,13 +1448,34 @@ async def run_chroma(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
         if waited >= _SLOW_CHROMA_WAIT_S:
             logger.info("[chroma] %s waited %.1f s for the Chroma thread (busy with %s when queued)",
                         _fn_name(fn), waited, ahead or "nothing")
-        _chroma_running["name"] = _fn_name(fn)
+        before, _chroma_running["name"] = _chroma_running["name"], _fn_name(fn)
         try:
             return fn(*args, **kwargs)
         finally:
-            _chroma_running["name"] = None
+            _chroma_running["name"] = before
 
-    return await loop.run_in_executor(_get_chroma_pool(), _run)
+    return _run
+
+
+async def run_chroma(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
+    """Run a blocking Chroma call (or a function built around one, NumPy
+    included) on the Chroma thread and await its result."""
+    call = _logged_call(fn, args, kwargs)
+
+    def _run() -> _T:
+        let_searches_pass()
+        return call()
+
+    return await asyncio.get_running_loop().run_in_executor(_get_chroma_pool(), _run)
+
+
+async def run_chroma_first(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
+    """``run_chroma`` for a short search a person waits for: ahead of the
+    queued work, and between two blocks of a long read."""
+    future: Future = Future()
+    _searches.append((future, _logged_call(fn, args, kwargs)))
+    _get_chroma_pool().submit(let_searches_pass)
+    return await asyncio.wrap_future(future)
 
 
 def call_chroma(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
