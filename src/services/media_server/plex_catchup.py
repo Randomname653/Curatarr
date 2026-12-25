@@ -84,7 +84,16 @@ async def _read(plex_url: str, token: str, lib_configs: dict) -> tuple[list, boo
 class _Known:
     """What the owner's history already holds, under any key."""
 
-    def __init__(self, rows: list):
+    def __init__(self, rows: list, listed: list):
+        """``listed``: every episode Plex lists as viewed."""
+        # "Episode 1" exists in every season: a title Plex lists under several
+        # numbers does not say which episode a numbered play was.
+        numbers: dict = {}
+        for e in listed:
+            number = (_int(e.get("parentIndex")), _int(e.get("index")))
+            if None not in number:
+                numbers.setdefault((_name(e.get("grandparentTitle")), _name(e.get("title"))), set()).add(number)
+        shared = {title for title, found in numbers.items() if len(found) > 1}
         self.keys = {str(r.plex_item_id) for r in rows}
         self.names, self.ids, self.episodes = set(), set(), set()
         for r in rows:
@@ -94,8 +103,12 @@ class _Known:
             if r.tmdb_id:
                 self.ids.add((film, int(r.tmdb_id)))
             if not film:
-                # an imported play names its episode, not its number
-                self.episodes |= {(name, r.season, r.episode), (name, _name(r.title))}
+                self.episodes.add((name, r.season, r.episode))
+                # an imported play names its episode, not its number, and a
+                # re-added series can come back numbered differently
+                titled = (name, _name(r.title))
+                if r.season is None or r.episode is None or titled not in shared:
+                    self.episodes.add(titled)
 
     def title(self, item: dict, film: bool) -> bool:
         return (str(item["ratingKey"]) in self.keys or (film, _name(item.get("title"))) in self.names
@@ -155,7 +168,7 @@ def _store(libraries: list, before: datetime) -> int:
                   and r.title == r.series_title and _name(r.series_title) in played]
         if served:
             db.query(W).filter(W.id.in_(served)).delete(synchronize_session=False)
-        known = _Known(rows)
+        known = _Known(rows, [e for _, _, _, episodes in libraries for e in episodes])
         new: list = []
         for category, films, shows, episodes in libraries:
             new += [_row(owner, f, category) for f in old(films) if not known.title(f, True)]
