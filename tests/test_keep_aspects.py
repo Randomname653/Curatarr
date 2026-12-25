@@ -436,11 +436,38 @@ check("phrases below the threshold match nothing", 2 not in pts)
 check("without the phrase context themes are left out (titles, franchises, people still count)",
       0 not in ka.aspect_points(1, "show", items4) and 1 not in ka.aspect_points(1, "show", items4))
 wide = [{"title": f"T{i}"} for i in range(30)]
+check("the judge reads a matched theme too", any("courtroom drama" in x for x in ka.signals_for(1, "show", items4[0], topics)))
 wide_topics = dict(topics, phr={i: np.vstack([unit(1, 0, 0)]) for i in range(30)})
 check("a theme every title carries says nothing about one title (breadth guard)",
       not any(word(f["label"], "en").startswith("You don't want courtroom") for v in ka.aspect_points(1, "show", wide, wide_topics).values()
               for f in v["factors"]))
-check("the judge reads a matched theme too", any("courtroom drama" in x for x in ka.signals_for(1, "show", items4[0], topics)))
+
+# One title asked alone (the judge, Reconsider) has no list to measure the
+# breadth on: it goes by what the last deletion run found too broad.
+with conn.get_db_session() as db:
+    db.add(KeepAspect(user_id=1, source_kind="memory", source_id=3100, kind="genre", value="heist",
+                      scope="general", polarity="drop", intensity="strong", category="show"))
+    db.commit()
+heists = [{"title": f"Series H{i}", "genres": "Heist" if i < 10 else "Drama"} for i in range(40)]
+
+
+def told(item):
+    return any("heist" in x for x in ka.signals_for(1, "show", item))
+
+
+check("before any run a genre the owner turned down is told", told(heists[0]))
+ka.aspect_points(1, "show", heists)
+run(ka.store_breadth(1, "show"))
+check("a genre too broad for the score is not told to the judge either", not told(heists[0]))
+ka._breadth.clear()
+check("...also after a restart", not told(heists[0]))
+ka.aspect_points(1, "show", heists[:3])
+run(ka.store_breadth(1, "show"))
+check("...and a handful of titles does not change what a full run found", not told(heists[0]))
+ka.aspect_points(1, "show", [{**h, "genres": "Heist" if i < 2 else "Drama"} for i, h in enumerate(heists)])
+run(ka.store_breadth(1, "show"))
+check("once it reaches few titles it is told again", told(heists[0]))
+
 
 
 def topic(value, pol, inten, sources, subjects=()):
