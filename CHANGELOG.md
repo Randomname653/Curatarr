@@ -74,6 +74,8 @@ Condensed release history, newest first.
   taste and for new films. "Why?" says which one it was (#220).
 - The recommendations router no longer re-exports the deletion and card-art services' functions
   (#221).
+- **Fixed:** old views of episodes simply named "Episode 1" are no longer missing from later seasons
+  (#222).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
