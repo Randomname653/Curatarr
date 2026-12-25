@@ -91,6 +91,8 @@ Condensed release history, newest first.
   of a whole genre when it would hit a large part of the library (#229).
 - Fixed: "You just finished this series" is only asked once every episode was seen, including the
   ones missing from the library (#230).
+- New: Curatarr asks how a series started for you after the first episode, newest first, and counts
+  its collections and "because you watched" picks as suggestions (#231).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
