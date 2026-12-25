@@ -6,7 +6,7 @@ and generates targeted questions to ask the user — one at a time,
 spread over multiple sessions.
 
 Verification targets:
-  - Items abandoned at low completion (<40%) — did you drop it or just pause?
+  - Titles started, left before 40% and quiet for two weeks — what put you off?
   - Genres appearing in both affinity AND aversion — conflicted signals
   - High-replay items — what specifically do you like about them?
   - Recently completed series — what did you think?
@@ -115,6 +115,82 @@ def _format_pattern_hint(trigger: dict) -> str:
         return ""
 
 
+# ── WHAT COUNTS AS DROPPED ────────────────────────────────────────────────────
+
+# A play in progress is an unfinished row too, so a title counts as dropped
+# only after this long without a play, and is asked about up to the second.
+_DROP_QUIET = timedelta(days=14)
+_DROP_WINDOW = timedelta(days=60)
+_DROP_BELOW_PCT = 40
+
+
+def title_plays(db, user_id: int, title: str, media_type: str) -> list:
+    """Every play of one film or series, newest first."""
+    name = WatchHistoryEntry.title if media_type == "movie" else WatchHistoryEntry.series_title
+    return (db.query(WatchHistoryEntry)
+            .filter(WatchHistoryEntry.user_id == user_id, name == title,
+                    WatchHistoryEntry.media_type == media_type)
+            .order_by(WatchHistoryEntry.viewed_at.desc()).all())
+
+
+def _play_pct(play) -> int:
+    if play.completed:
+        return 100
+    return int(100 * (play.view_offset_ms or 0) / play.duration_ms) if play.duration_ms else 0
+
+
+def left_at(plays: list, now: datetime) -> Optional[int]:
+    """The furthest percent of a title that was started and left, None for
+    one that was not: something finished or watched to 40 %, or played in
+    the last two weeks."""
+    if not plays or not plays[0].viewed_at or now - plays[0].viewed_at < _DROP_QUIET:
+        return None
+    pct = max(_play_pct(p) for p in plays)
+    return pct if 0 < pct < _DROP_BELOW_PCT else None
+
+
+def _started_not_finished(db, user_id: int, now: datetime) -> list:
+    """(title, media type) of the unfinished plays in the window, newest first."""
+    rows = (db.query(WatchHistoryEntry.series_title, WatchHistoryEntry.title, WatchHistoryEntry.media_type)
+            .filter(WatchHistoryEntry.user_id == user_id,
+                    WatchHistoryEntry.completed == False,  # noqa: E712 - SQL comparison
+                    WatchHistoryEntry.viewed_at >= now - _DROP_WINDOW,
+                    WatchHistoryEntry.viewed_at <= now - _DROP_QUIET,
+                    WatchHistoryEntry.media_type.in_(["show", "anime", "movie"]))
+            .order_by(WatchHistoryEntry.viewed_at.desc()).limit(200).all())
+    return list(dict.fromkeys((r.title if r.media_type == "movie" else r.series_title, r.media_type)
+                              for r in rows if r.media_type == "movie" or r.series_title))
+
+
+def still_dropped(db, user_id: int, trigger_data: str, now: datetime) -> bool:
+    """False for a stored "you dropped this" question the play history no
+    longer bears out. Every other question stays."""
+    try:
+        trigger = json.loads(trigger_data or "{}").get("trigger") or {}
+        if trigger.get("kind") != "dropped":
+            return True
+        title, media_type = trigger["title"], trigger["media_type"]
+    except (ValueError, KeyError, AttributeError):
+        return True
+    return left_at(title_plays(db, user_id, title, media_type), now) is not None
+
+
+def play_state(user_id: int, title: str, media_type: str, db) -> str:
+    """Where the member stands with a film or series, for the chat."""
+    plays = title_plays(db, user_id, title, media_type)
+    if not plays:
+        return "no plays"
+    last = plays[0]
+    how = "finished" if _play_pct(last) >= 90 else f"stopped at {_play_pct(last)}%"
+    if media_type == "movie":
+        done = sum(_play_pct(p) >= 90 for p in plays)
+        return f"finished {done} time{'s' if done != 1 else ''}, the last play {how}"
+    done = len({(p.season, p.episode) for p in plays if _play_pct(p) >= 90})
+    said = f"{done} episode{'s' if done != 1 else ''} finished" if done else "nothing finished"
+    ep = f"S{last.season}E{last.episode}" if last.season is not None and last.episode is not None else last.title
+    return f"{said}, the last played {ep} ({how})"
+
+
 # ── QUESTION GENERATION ───────────────────────────────────────────────────────
 
 async def generate_verification_questions(user_id: int) -> list:
@@ -133,33 +209,22 @@ def _verification_questions(user_id: int) -> list:
     with get_db_session() as db:
         from sqlalchemy import func as _func
 
-        # 1. Recently abandoned items (dropped < 40%, within last 30 days)
-        recent_cutoff = now - timedelta(days=30)
-        abandoned = db.query(WatchHistoryEntry).filter(
-            WatchHistoryEntry.user_id == user_id,
-            WatchHistoryEntry.completed == False,
-            WatchHistoryEntry.viewed_at >= recent_cutoff,
-            WatchHistoryEntry.media_type.in_(["show", "anime", "movie"]),
-        ).order_by(WatchHistoryEntry.viewed_at.desc()).limit(10).all()
-
-        for item in abandoned:
-            if item.duration_ms and item.view_offset_ms:
-                pct = int(100 * item.view_offset_ms / item.duration_ms)
-                title = item.series_title or item.title
-                if pct < 40:
-                    questions.append({
-                        "type": "dropped",
-                        "priority": 1,
-                        "title": title,
-                        # Pass 45: ``trigger`` carries the structured pattern
-                        # for Stage-2 LLM composition (in user's language).
-                        # ``question`` stays as the English worst-case
-                        # fallback if the rephrase call fails.
-                        "trigger": {"kind": "dropped", "title": title, "pct": pct,
-                                    "media_type": item.media_type},
-                        "question": f"You bailed on {title!r} at {pct}% — what killed it for you? Pacing, characters, or something else?",
-                        "context": {"plex_item_id": item.plex_item_id, "media_type": item.media_type},
-                    })
+        # 1. Titles started and left
+        for title, media_type in _started_not_finished(db, user_id, now):
+            pct = left_at(title_plays(db, user_id, title, media_type), now)
+            if pct is None:
+                continue
+            questions.append({
+                "type": "dropped",
+                "priority": 1,
+                "title": title,
+                # ``trigger`` carries the pattern for the model's wording in
+                # the user's language; ``question`` is the English fallback.
+                "trigger": {"kind": "dropped", "title": title, "pct": pct,
+                            "media_type": media_type},
+                "question": f"You bailed on {title!r} at {pct}% — what killed it for you? Pacing, characters, or something else?",
+                "context": {"media_type": media_type},
+            })
 
         # 2. High-replay EPISODES (specific episodes watched 5+ times)
         high_replay_eps = db.query(

@@ -115,7 +115,7 @@ with conn_mod.get_db_session() as _db:
         user_id=1, plex_user_id="p1", plex_item_id="w1", title="Ep 1",
         series_title="Slow Show", media_type="show", completed=False,
         duration_ms=3_600_000, view_offset_ms=600_000,
-        viewed_at=NOW - timedelta(days=1)))
+        viewed_at=NOW - timedelta(days=20)))
     _db.commit()
 
 _memories = []
