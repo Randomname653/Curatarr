@@ -110,4 +110,38 @@ check("making way for today's snapshot is enough when it frees the room",
 sched._free_bytes = _real_free
 check("the real free-space probe answers", sched._free_bytes(str(tmp)) > 0)
 
+# ── 3. the score log beside it ───────────────────────────────────────────────
+import src.services.score_log as score_log  # noqa: E402
+
+
+def log_copies():
+    return sorted(p.name for p in bdir.glob("score_log_*.db"))
+
+
+score_log.LOG_PATH = live.parent / "score_log.db"
+asyncio.run(sched.job_db_backup())
+check("no score log, no copy of one", log_copies() == [])
+
+score_log._save("recs", 1, "movie", "library", [(1, 1, "k", "Film A", 2001, None, None, None, None, None)])
+for i in range(7):
+    (bdir / f"score_log_2026010{i}_000000.db").write_bytes(b"x")
+res = asyncio.run(sched.job_db_backup())
+newest = bdir / log_copies()[-1]
+con = sqlite3.connect(newest)
+kept_rows = con.execute("SELECT title FROM items").fetchall()
+con.close()
+check("the score log is copied with the database", res is not False and kept_rows == [("Film A",)])
+check("its copies rotate to seven as well",
+      len(log_copies()) == 7 and "score_log_20260100_000000.db" not in log_copies())
+check("... without touching the database's own", len(list(bdir.glob("curatarr_*.db"))) == 7)
+check("a copy is one file", not list(bdir.glob("*-wal")) and not list(bdir.glob("*-shm")))
+if _os.name == "posix":
+    check("a copy of the log is 0600 by default too", _stat.S_IMODE(newest.stat().st_mode) == 0o600)
+
+score_log.LOG_PATH.write_bytes(b"not a database, but long enough to be read as one" * 100)
+have = log_copies()
+res = asyncio.run(sched.job_db_backup())
+check("an unreadable log fails neither the backup nor its older copies",
+      res is not False and log_copies() == have)
+
 check.done()

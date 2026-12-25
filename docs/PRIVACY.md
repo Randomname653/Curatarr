@@ -64,7 +64,7 @@ Everything lives in `data/` and `.env`, in plain files:
 | Uploaded Spotify and Netflix histories | `data/imports/` | kept after the import, so a later version can read them again, in one folder per member: a Netflix export with several profiles keeps only the rows of the profiles you assigned, each member's in their own copy. A Spotify file keeps only what the import reads, not the account name, IP address or client of each play, and a Netflix export not the country of each play |
 | Logs | `data/logs/` | rotating, 5 MB × 3. Keys and tokens in URLs and query strings are blanked before a line is written |
 | Score log, only with `CURATARR_DEV_DETAILS=1` (off by default) | `data/score_log.db` | until you delete it. The owner's deletion scores once a month and what each recommendation run offered, with IMDb's vote counts for anime, to compare rankings later. Never leaves the server |
-| Backups | `data/backups/` | nightly copies, the last seven. Tokens and sessions are blanked in them. The one exception is the copy made right before a switch between Plex and Jellyfin: it keeps them, so you can switch back, and is deleted 30 days after the switch (or its undo) |
+| Backups | `data/backups/` | nightly copies of the database and, if there is one, the score log, the last seven. Tokens and sessions are blanked in them. The one exception is the copy made right before a switch between Plex and Jellyfin: it keeps them, so you can switch back, and is deleted 30 days after the switch (or its undo) |
 
 The app encrypts nothing. On Linux and a NAS the database and `.env` are
 readable only by the user Curatarr runs as (with `BACKUP_GROUP_READABLE=true`

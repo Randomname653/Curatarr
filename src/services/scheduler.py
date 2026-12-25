@@ -1633,12 +1633,12 @@ def _free_bytes(path: str) -> int:
     return shutil.disk_usage(path).free
 
 
-def _prune_snapshots(bdir: str, keep: int) -> int:
+def _prune_snapshots(bdir: str, keep: int, prefix: str = "curatarr") -> int:
     """Keep the newest *keep* daily snapshots (names sort by their UTC
     stamp); returns how many were removed."""
     import glob
     import os
-    snaps = sorted(glob.glob(os.path.join(bdir, "curatarr_*.db")))
+    snaps = sorted(glob.glob(os.path.join(bdir, f"{prefix}_*.db")))
     dropped = 0
     for old in snaps[:-keep] if keep > 0 else snaps:
         try:
@@ -1728,6 +1728,9 @@ async def job_db_backup():
             await asyncio.to_thread(prune_restore_points, Path(bdir))
         except Exception as e:  # noqa: BLE001 - the night's backup stands; retried tomorrow
             logger.warning("[backup] switch restore points not pruned: %s", e)
+
+        from src.services import score_log
+        await asyncio.to_thread(score_log.backup, bdir, stamp, KEEP)
 
         size_mb = os.path.getsize(dest) / (1024 * 1024)
         said = [spec("task.backup.done", file=os.path.basename(dest), size=f"{size_mb:.1f}",
