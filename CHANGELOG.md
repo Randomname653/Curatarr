@@ -76,6 +76,8 @@ Condensed release history, newest first.
   (#221).
 - **Fixed:** old views of episodes simply named "Episode 1" are no longer missing from later seasons
   (#222).
+- New: the nightly backup also copies the score log, if you turned it on with
+  `CURATARR_DEV_DETAILS=1` (#223).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
