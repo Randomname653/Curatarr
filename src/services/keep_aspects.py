@@ -470,6 +470,10 @@ def _people(db, items: list) -> dict:
 # BROAD_SHARE of the titles at hand counts at all (it says nothing about
 # THIS title).
 BROAD_SHARE = 0.10
+_BREADTH_MIN = 20           # fewer titles at hand say nothing about breadth
+# What the last deletion run found too broad, per user and category: one
+# title asked alone is held to the same measure (signals_for).
+_breadth: dict = {}
 _CATEGORY_WORDS = {"anime": {"anime", "animation", "japanese animation"},
                    "show": {"tv", "series", "tv series", "anime"}, "movie": {"movie", "film", "anime"}}
 
@@ -501,6 +505,34 @@ def usable(aspects: list, category: Optional[str]) -> list:
     return out
 
 
+def _breadth_key(user_id: int, category: Optional[str]) -> str:
+    return f"aspect_breadth:{user_id}:{category or '-'}"
+
+
+def _too_broad(user_id: int, category: Optional[str]) -> set:
+    """The reasons the last deletion run found too broad. Blocking."""
+    from src.services.app_state import get_state
+    k = _breadth_key(user_id, category)
+    if k not in _breadth:
+        try:
+            _breadth[k] = set(json.loads(get_state(k) or "[]"))
+        except (TypeError, ValueError):
+            _breadth[k] = set()
+    return _breadth[k]
+
+
+async def store_breadth(user_id: int, category: Optional[str]) -> None:
+    """Keep what the run just measured, for single titles after a restart."""
+    from src.database.runner import run_write
+    from src.services.app_state import set_state
+    k = _breadth_key(user_id, category)
+    if k in _breadth:
+        try:
+            await run_write(set_state, k, json.dumps(sorted(_breadth[k])))
+        except Exception as e:  # noqa: BLE001 - this process still knows them; the run goes on
+            logger.warning("[aspects] breadth not stored: %s", e)
+
+
 def shadow_matches(user_id: int, category: Optional[str], items: list,
                    topics: Optional[dict] = None) -> dict:
     """{item index: [aspect, ...]} for the identity-grade kinds and genre,
@@ -520,8 +552,11 @@ def shadow_matches(user_id: int, category: Optional[str], items: list,
         with get_db_session() as db:
             people = _people(db, items)
     out: dict = {}
+    measured = len(items) >= _BREADTH_MIN
+    broad = set() if measured else _too_broad(user_id, category)
     for a in aspects:
         v = key(a["value"])
+        name = f"{a['kind']}:{v}"
         subj_colls = {coll_of_title.get(key(s)) for s in a["subjects"]} - {None}
         reached = []
         own = {key(s) for s in a["subjects"]}
@@ -547,10 +582,14 @@ def shadow_matches(user_id: int, category: Optional[str], items: list,
             if hit:
                 reached.append(i)
         # a title reason reaches its own title, however few items there are
-        if a["kind"] != "title" and len(items) >= 20 and len(reached) > BROAD_SHARE * len(items):
+        if measured and a["kind"] != "title" and len(reached) > BROAD_SHARE * len(items):
+            broad.add(name)
+        if name in broad:
             continue                                   # too broad to say anything about one title
         for i in reached:
             out.setdefault(i, []).append(a)
+    if measured:
+        _breadth[_breadth_key(user_id, category)] = broad
     return out
 
 

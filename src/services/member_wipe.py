@@ -43,6 +43,7 @@ _STATE_PREFIXES = (
     "soulsync_neighbors",
     "principle_columns",
     "consideration_columns",
+    "aspect_breadth",
     "music_match_cursor",
     "taste_play_marks",
     "mem_extract_cursor",

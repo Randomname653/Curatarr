@@ -1717,11 +1717,12 @@ async def _apply_keep_values(user_id: int, category: str, scored_candidates: lis
     # owner named moves the score (a keep reason down, a delete reason up),
     # and "Why?" says which and where it was said. Memories that became such
     # reasons are skipped by the considerations above (episodic_memory).
-    from src.services.keep_aspects import aspect_points, topic_context
+    from src.services.keep_aspects import aspect_points, store_breadth, topic_context
     try:
         _items = [c["item"] for c in _consider_slice]
         _tp = await topic_context(user_id, category, _items)
         _ap = await run_read(aspect_points, user_id, category, _items, _tp)
+        await store_breadth(user_id, category)
     except Exception as e:  # noqa: BLE001 - no reasons this run: the scan goes on without them
         logger.warning("[deletions] %s: keep reasons not applied: %s", category, e)
         _ap = {}
