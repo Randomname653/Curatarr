@@ -300,9 +300,9 @@ cp = jobs["cache_prune"]
 check("a job that ran: last execution, duration, result + summary, next run, Run now",
       cp["last_run"] and cp["last_result"] == "done" and cp["last_summary"] == "0 expired rows removed"
       and cp["next_run"] and not cp["due"] and cp["can_run"] and cp["cadence"] == "daily")
-check("...the next run is one cadence (× the grace) after the last",
+check("...the next run is when the job is due again",
       abs((datetime.fromisoformat(cp["next_run"]).replace(tzinfo=None)
-           - (stamps["cache_prune"] + timedelta(hours=24 * 1.1))).total_seconds()) < 5)
+           - sched._next_due(stamps["cache_prune"], 24)).total_seconds()) < 5)
 check("a due job says so", jobs["slow_job"]["due"] and jobs["slow_job"]["next_note"].startswith("due"))
 dc._backoff_due = lambda job_id, cadence_h: job_id != "slow_job"
 _slow_row = next(j for g_ in activity.scheduled_overview()["groups"] for j in g_["jobs"]
