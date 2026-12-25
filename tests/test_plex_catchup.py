@@ -187,6 +187,35 @@ check("a series started in two libraries is one row", len({"310", "410"} & set(r
 check("two films of one name are two views", {"202", "203"} <= set(rows), rows.keys())
 check("films without a guid are all kept", {"204", "205"} <= set(rows), rows.keys())
 
+# Every season has its own "Episode 1": the title alone does not name one.
+def named(key, show, season, number, title):
+    return ep(key, show, "s" + show, season, number, title=title)
+
+
+with Session() as db:
+    for n in (1, 2):
+        db.add(row(plex_item_id=f"51{n}", title=f"Episode {n}", series_title="Series M", season=1, episode=n))
+    db.add(row(plex_item_id="520", title="The Harbour", series_title="Series N", season=1, episode=13))
+    # an import without a number; a special, whose season 0 the sync stores as none
+    db.add(row(plex_item_id="530", title="Episode 1", series_title="Series O"))
+    db.add(row(plex_item_id="540", title="Behind the Scenes", series_title="Series P", episode=1))
+    db.commit()
+listing = [named(f"6{s}{n}", "Series M", s, n, f"Episode {n}") for s in (1, 2) for n in (1, 2)] + [
+    named("620", "Series N", 2, 1, "The Harbour"),
+    named("631", "Series O", 1, 1, "Episode 1"), named("632", "Series O", 2, 1, "Episode 1"),
+    named("640", "Series P", 0, 1, "Behind the Scenes")]
+stored = pc._store([("show", [], [], listing)], NOW - pc.RECENT)
+rows = added()
+check("season 2 is stored although season 1 has the same episode titles", {"621", "622"} <= set(rows), rows.keys())
+check("... and both seasons read as played", watch_tag(watched_lookup(1, ["Series M"], "show").get("Series M"))
+      .startswith("4 episodes played"), watched_lookup(1, ["Series M"], "show"))
+check("season 1 is not stored twice", not {"611", "612"} & set(rows), rows.keys())
+check("an episode with a new number is known by its title", "620" not in rows, rows.keys())
+check("a play without a number is known by its title", not {"631", "632"} & set(rows), rows.keys())
+check("a special is known by its title", "640" not in rows, rows.keys())
+check("a second pass stores none of them again", stored == 2
+      and pc._store([("show", [], [], listing)], NOW - pc.RECENT) == 0, stored)
+
 # the sync runs it, and stays finished when it fails
 ran: list = []
 
