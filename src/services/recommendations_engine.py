@@ -3312,6 +3312,7 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
             theme = None
             neighbours = None
             corpus_mean = None
+            centre_length = None
             disliked_lc: set = set()
             encrypted = db.query(EncryptedTasteVector).filter(
                 EncryptedTasteVector.user_id == user_id,
@@ -3338,6 +3339,8 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
                     from src.services.taste_engine import unpack_neighbours
                     neighbours = unpack_neighbours(_blob["neighbours"])
                     corpus_mean = _blob.get("corpus_mean")
+                if category == "movie":
+                    corpus_mean, centre_length = _blob.get("corpus_mean"), _blob.get("pre_norm")
                 # its own step: one odd dislike entry used to throw away the
                 # taste vector parsed just above
                 try:
@@ -3346,10 +3349,11 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
                 except TypeError as e:
                     logger.warning("[recs] %s disliked_titles unreadable — ranking "
                                    "without recorded dislikes: %r", category, e)
-        return type_data, user_vector, user_clusters, disliked_lc, theme, neighbours, corpus_mean
+        return (type_data, user_vector, user_clusters, disliked_lc, theme, neighbours,
+                corpus_mean, centre_length)
 
-    (type_data, user_vector, user_clusters, disliked_lc, theme,
-     neighbours, corpus_mean) = await run_read(_taste)
+    (type_data, user_vector, user_clusters, disliked_lc, theme, neighbours,
+     corpus_mean, centre_length) = await run_read(_taste)
 
     ts = type_data.get(category, {}) if isinstance(type_data, dict) else {}
     genre_affinity = {g.lower(): s for g, s in (ts.get("genre_affinity") or {}).items()}
@@ -3417,6 +3421,17 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
         _un = _normalize_vec(user_vector) if user_vector else None
         user_vecs_n = [_un] if _un is not None else []
 
+    # Films: what all of them share is taken off both sides, so the cosine
+    # reads what sets a film apart. The centre keeps the length its mean had.
+    film_mean = None
+    if category == "movie" and corpus_mean and user_vecs_n and _normalize_vec(corpus_mean) is not None:
+        mean = np.asarray(corpus_mean, dtype=float)
+        if all(u.shape == mean.shape for u in user_vecs_n):
+            length = 1.0 if user_clusters else float(centre_length or 1.0)
+            centred = [v for u in user_vecs_n if (v := _normalize_vec(u * length - mean)) is not None]
+            if centred:
+                user_vecs_n, film_mean = centred, mean
+
     # Bulk-prefetch embeddings — same N+1 rationale as the deletion loop.
     from src.vector_store.chromadb_wrapper import run_chroma
     _prefetched_embeddings = await run_chroma(_chroma_get_by_ids, [
@@ -3468,6 +3483,10 @@ async def score_arr_items(user_id: int, category: str, items: list, top_n: int =
         if any(u.shape != emb_n.shape for u in user_vecs_n):
             _dim_mismatch[0] += 1
             return None
+        if film_mean is not None:
+            emb_n = _normalize_vec(emb_n - film_mean)
+            if emb_n is None:
+                return None
         return max(float(np.dot(u, emb_n)) for u in user_vecs_n)
 
     # Pure CPU (normalize + dot per item, ~100 ms per 5k items) in one worker
