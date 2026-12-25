@@ -26,7 +26,8 @@ conn = app_db()
 import src.services.chat_discuss as cd  # noqa: E402
 import src.services.proactive_messages as pm  # noqa: E402
 import src.services.verification_session as vs  # noqa: E402
-from src.database.models import ProactiveMessage, SessionPoll, User, WatchHistoryEntry as W  # noqa: E402
+from src.database.models import (  # noqa: E402
+    EpisodicMemory, ProactiveMessage, SessionPoll, User, WatchHistoryEntry as W)
 
 NOW = datetime.utcnow().replace(microsecond=0)
 MIN = 60_000
@@ -130,12 +131,25 @@ setup(play("Series A", 14, 12, ep=1), play("Series A", 1, 100, ep=1), play("Seri
       questions=[question(1, "Series A"), question(2, "Series D"),
                  ProactiveMessage(id=3, user_id=1, trigger_type="verification", read=False, message="Broken?",
                                   created_at=NOW, expires_at=NOW + timedelta(days=7), trigger_data="not json")])
+with conn.get_db_session() as db:
+    db.add(question(4, "Series E"))
+    db.add(play("Series E", 90, 12, ep=1))
+    db.add_all([EpisodicMemory(user_id=1, memory_type="verification_asked", content=f"Asked about: {t}",
+                               metadata_json=json.dumps({"title": t, "question_type": kind}))
+                for t, kind in (("Series A", "dropped"), ("Series A", "binge"), ("Series D", "dropped"),
+                                ("Series E", "dropped"))])
+    db.commit()
 out = asyncio.run(pm.get_unread_messages(1))
 check("goes once the title was picked up, the next one shows",
       out["message"] and out["message"]["id"] == 2 and out["total"] == 2, out)
 with conn.get_db_session() as db:
     left = {m.id: m.read for m in db.query(ProactiveMessage)}
-check("...only that one is retired", left == {1: True, 2: False, 3: False}, left)
+    known = {(m["title"], m["question_type"]) for m in
+             (json.loads(r.metadata_json) for r in db.query(EpisodicMemory))}
+check("...so does one from more than three days ago, the others stay",
+      left == {1: True, 2: False, 3: False, 4: True}, left)
+check("the picked up title may be asked about again, an ignored one not",
+      known == {("Series A", "binge"), ("Series D", "dropped"), ("Series E", "dropped")}, known)
 
 print("the chat behind it")
 

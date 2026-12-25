@@ -144,14 +144,21 @@ def _play_pct(play) -> int:
     return int(100 * (play.view_offset_ms or 0) / play.duration_ms) if play.duration_ms else 0
 
 
-def left_at(plays: list, now: datetime) -> Optional[int]:
+def _left_pct(plays: list) -> Optional[int]:
     """The percent at which the newest play of a title was left, None when
-    it was not: watched to 40 %, a rewatch, or longer than three days ago."""
-    if not plays or not plays[0].viewed_at or now - plays[0].viewed_at > _DROP_WINDOW:
+    it was not: watched to 40 %, or a rewatch."""
+    if not plays:
         return None
     last = plays[0]
     pct = max(_play_pct(p) for p in plays if (p.season, p.episode) == (last.season, last.episode))
     return pct if 0 < pct < _DROP_BELOW_PCT else None
+
+
+def left_at(plays: list, now: datetime) -> Optional[int]:
+    """``_left_pct`` within the last three days, else None."""
+    if not plays or not plays[0].viewed_at or now - plays[0].viewed_at > _DROP_WINDOW:
+        return None
+    return _left_pct(plays)
 
 
 def _ended(db, play, now: datetime) -> bool:
@@ -197,17 +204,28 @@ def _dropped_questions(db, user_id: int, now: datetime) -> list:
     return questions
 
 
-def still_dropped(db, user_id: int, trigger_data: str, now: datetime) -> bool:
-    """False for a stored "you dropped this" question the play history no
-    longer bears out. Every other question stays."""
+def outdated_drop(db, user_id: int, trigger_data: str, now: datetime) -> bool:
+    """True for a waiting "you dropped this" question that no longer holds.
+    When the title was picked up again it may be asked about once more, so
+    the note that it was asked goes too. Every other question stays."""
     try:
         trigger = json.loads(trigger_data or "{}").get("trigger") or {}
         if trigger.get("kind") != "dropped":
-            return True
+            return False
         title, media_type = trigger["title"], trigger["media_type"]
     except (ValueError, KeyError, AttributeError):
-        return True
-    return left_at(title_plays(db, user_id, title, media_type), now) is not None
+        return False
+    plays = title_plays(db, user_id, title, media_type)
+    if left_at(plays, now) is not None:
+        return False
+    if plays and _left_pct(plays) is None:
+        for note in db.query(EpisodicMemory).filter(
+                EpisodicMemory.user_id == user_id,
+                EpisodicMemory.memory_type == "verification_asked").all():
+            meta = json.loads(note.metadata_json or "{}")
+            if meta.get("title") == title and meta.get("question_type") == "dropped":
+                db.delete(note)
+    return True
 
 
 def play_state(user_id: int, title: str, media_type: str, db) -> str:

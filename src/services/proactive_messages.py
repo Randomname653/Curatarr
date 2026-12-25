@@ -2268,11 +2268,11 @@ async def get_unread_messages(user_id: int, seen: bool = False,
                 .all()
             )
             # A "you dropped this" question goes once the title was picked up.
-            from src.services.verification_session import still_dropped
+            from src.services.verification_session import outdated_drop
             stale += [m for m in db.query(ProactiveMessage)
                       .filter(ProactiveMessage.user_id == user_id, ProactiveMessage.read == False,  # noqa: E712
                               ProactiveMessage.trigger_type == "verification").all()
-                      if not still_dropped(db, user_id, m.trigger_data, now)]
+                      if outdated_drop(db, user_id, m.trigger_data, now)]
             for m in stale:
                 m.read = True
             if stale:
