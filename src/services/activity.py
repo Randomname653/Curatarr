@@ -269,7 +269,7 @@ def scheduled_overview() -> dict:
     """Every registered background job, grouped by area. Reads app_state
     (the persisted stamps survive restarts): call it off the event loop."""
     from src.services import data_custodian as dc
-    from src.services.scheduler import _job_overdue, _last_job_run, scheduler
+    from src.services.scheduler import _job_overdue, _last_job_run, _next_due, scheduler
 
     now = utc_now_aware()
     running = bool(getattr(scheduler, "running", False))
@@ -303,7 +303,7 @@ def scheduled_overview() -> dict:
             next_at = next_tick
             next_note = blocked or ("due_next_tick" if next_tick else "due_now")
         else:
-            eligible = (last + timedelta(hours=t.cadence_h * 1.1)).replace(tzinfo=timezone.utc)
+            eligible = _next_due(last, t.cadence_h).replace(tzinfo=timezone.utc)
             next_at = _first_tick_after(eligible, next_tick, tick_minutes)
             next_note = ""
         # A partial run stamps nothing: the last execution is the result's

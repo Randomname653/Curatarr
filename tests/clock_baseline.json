@@ -79,7 +79,7 @@
  "src/services/recommendations_engine.py": 7,
  "src/services/rediscover_recs.py": 2,
  "src/services/retention.py": 1,
- "src/services/scheduler.py": 11,
+ "src/services/scheduler.py": 10,
  "src/services/shoko_meta.py": 1,
  "src/services/shoko_pins.py": 1,
  "src/services/shoko_sync.py": 1,

@@ -27,7 +27,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from src.config import settings
 from src.database.loop_guard import sqlite_connect
-from src.services.clock import household_now
+from src.services.clock import household_now, to_household, utc_now
 from src.services.i18n import category as cat_name
 from src.services.i18n import num, spec, word
 
@@ -65,17 +65,30 @@ def _last_job_run(job_id: str) -> datetime | None:
         return None
 
 
-def _job_overdue(job_id: str, interval_hours: float, grace_factor: float = 1.1) -> bool:
-    """True when the job hasn't run within its interval (× grace factor).
+# Daily jobs move towards this hour of the household's clock.
+_NIGHT_RUN = timedelta(hours=4, minutes=3)
 
-    Grace factor of 1.1 means a 24h job is only "overdue" after ~26.4h —
-    avoids firing catch-ups for jobs that were just slightly delayed by a
-    normal restart.
-    """
+
+def _next_due(last: datetime, interval_hours: float, grace_factor: float = 1.1) -> datetime:
+    """When a job that last ran at ``last`` (naive UTC) is due again: after
+    its interval x grace factor. A daily job is due a day later, moved
+    towards _NIGHT_RUN the shorter way round. It starts on the half-hourly
+    tick after that, so these limits put 23 to 25 hours between two runs."""
+    if interval_hours != 24:
+        return last + timedelta(hours=interval_hours * grace_factor)
+    day, half = timedelta(days=1), timedelta(hours=12)
+    local = to_household(last + day)
+    clock = timedelta(hours=local.hour, minutes=local.minute, seconds=local.second)
+    shift = (_NIGHT_RUN - clock + half) % day - half
+    return last + day + max(timedelta(hours=-1.5), min(shift, timedelta(hours=0.5)))
+
+
+def _job_overdue(job_id: str, interval_hours: float, grace_factor: float = 1.1) -> bool:
+    """True when the job never ran or its next run is due (``_next_due``)."""
     last = _last_job_run(job_id)
     if not last:
         return True   # never ran → fire once
-    return (datetime.utcnow() - last) > timedelta(hours=interval_hours * grace_factor)
+    return utc_now() > _next_due(last, interval_hours, grace_factor)
 
 
 def _tracked(job_id: str):
