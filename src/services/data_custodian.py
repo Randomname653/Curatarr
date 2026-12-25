@@ -898,6 +898,10 @@ async def _run_chat_starters(task=None) -> str:
 
 
 _FOLLOWUP_FLAG = "plex_followup_pending"
+# A taste rebuild loads the server for minutes: it starts after this long
+# without a sign of anybody chatting, and after the second at the latest.
+_CHAT_QUIET_S = 300
+_CHAT_WAIT_MAX_S = 900
 
 
 def _active_user_ids() -> list:
@@ -971,6 +975,9 @@ async def _run_plex_followup() -> bool:
     from src.services import scheduler as sched
     if await run_read(sched._gaming):
         return False
+    from src.services import llm_priority
+    await llm_priority.wait_quiet(_CHAT_QUIET_S, _CHAT_WAIT_MAX_S)
+    flag = await run_read(get_state, _FOLLOWUP_FLAG)     # plays that came meanwhile count now
     from src.services.taste_engine import compute_all_taste_vectors
     admin = await run_read(_admin_id)
     users = [u for u in await run_read(_active_user_ids) if u != admin]
