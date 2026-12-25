@@ -1,8 +1,7 @@
 """Tests for the recommendation_followup proactive trigger (Block 4).
 
-Fakes app_state.get_state (the detector imports it lazily per call), so no
-DB is touched: detector peek semantics, asked-subject suppression, runner
-ordering and the disabled-toggle path.
+Detector peek semantics, asked-subject suppression, runner ordering and the
+disabled-toggle path.
 
     python tests/test_recommendation_followup.py
 """
@@ -14,58 +13,32 @@ from datetime import datetime
 
 import src.services.proactive_messages as pm  # noqa: E402
 
-# The SAME normalizer the detector and _load_asked_subjects use
-# (series_progress variant — keeps apostrophes, unlike library_memory's).
-normalize_title = pm.normalize_title
-
+import src.services.watch_followup as wf  # noqa: E402
 from _checks import real_state  # noqa: E402
 
-
-QUEUE = [
-    {"rec_id": 7, "title": "Film KD", "category": "movie",
-     "watched_at": "2026-08-10T20:00:00"},
-    {"rec_id": 9, "title": "Anime A", "category": "anime",
-     "watched_at": "2026-08-11T21:00:00"},
-]
+now = datetime(2026, 8, 11, 12, 0, 0)
 _state = real_state()                       # the real app_state table, not a dict
-_state["rec_watch_hits:user_id=1"] = json.dumps(QUEUE)
+_state["rec_watch_hits:user_id=1"] = json.dumps(
+    [{"rec_id": 7, "title": "Artist A", "category": "music", "watched_at": "2026-08-10T20:00:00"}])
 
-# ── detector ─────────────────────────────────────────────────────────────────
+# ── detector (which play it picks: test_watch_followup.py) ────────────────────
 
-hit = pm.detect_recommendation_followup(1, {})
-check("oldest unasked hit is returned first",
-      hit and hit["title"] == "Film KD" and hit["rec_id"] == 7)
+hit = wf.detect_recommendation(1, {}, now)
 check("payload carries trigger_type + category",
-      hit["trigger_type"] == "recommendation_followup"
-      and hit["category"] == "movie")
-
-hit2 = pm.detect_recommendation_followup(1, {})
-check("peek semantics: second call returns the same hit (never consumes)",
-      hit2 and hit2["rec_id"] == 7)
-
-asked = {"titles": {normalize_title("Film KD")}, "series": {}}
-hit3 = pm.detect_recommendation_followup(1, asked)
-check("asked title is skipped -> next hit", hit3 and hit3["rec_id"] == 9)
-
-asked_series = {"titles": set(),
-                "series": {normalize_title("Film KD"): None,
-                           normalize_title("Anime A"): 3}}
-check("asked series suppress too (show/anime index there)",
-      pm.detect_recommendation_followup(1, asked_series) is None)
-
-check("empty queue -> None (user 2 has no hits)",
-      pm.detect_recommendation_followup(2, {}) is None)
-
+      hit["trigger_type"] == "recommendation_followup" and hit["category"] == "music" and hit["rec_id"] == 7)
+check("peek semantics: a second call returns the same hit (never consumes)",
+      wf.detect_recommendation(1, {}, now) == hit)
+asked = {"titles": {pm.normalize_title("Artist A")}, "series": {}}
+check("an asked title is not asked about again", wf.detect_recommendation(1, asked, now) is None)
+check("empty queue -> None (user 2 has no hits)", wf.detect_recommendation(2, {}, now) is None)
 _state["rec_watch_hits:user_id=3"] = "{not json"
-check("corrupt queue state -> None, no raise",
-      pm.detect_recommendation_followup(3, {}) is None)
+check("corrupt queue state -> None, no raise", wf.detect_recommendation(3, {}, now) is None)
 
 # ── runner ordering + toggle (all other types marked recently_fired, so no
 #    other detector body ever runs -> no DB access) ──────────────────────────
 
 ALL_TYPES = {t["type"] for t in pm.TRIGGER_TYPES}
 others = ALL_TYPES - {"recommendation_followup"}
-now = datetime(2026, 8, 11, 12, 0, 0)
 
 res = pm._run_all_triggers([], now, 1, recently_fired=others,
                            disabled=set(), asked_subjects={})

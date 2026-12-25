@@ -303,6 +303,10 @@ def _progress_phrase(p: dict, now: Optional[datetime] = None) -> str:
     elif finished is True:
         core = (f"finished the whole series (all {total} episodes)"
                 if total else "finished the series")
+    elif distinct <= 1 and p.get("furthest_completed") and now and p.get("last_viewed_at") \
+            and (now - p["last_viewed_at"]).days < 7:
+        core = f"watched {_point()} so far" + (f" (the series has {p['series_episodes']} episodes)"
+                                               if p.get("series_episodes") else "") + ", begun this week"
     elif distinct <= 1:
         # Single episode and stopped — the one-episode case.
         core = f"only watched {_point()} and then stopped — never went further"

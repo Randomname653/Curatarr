@@ -1239,7 +1239,7 @@ def _match_hits_to_recs(hits: list[dict], recs: list[dict]) -> list[dict]:
                 continue
             matched.append({"rec_id": rec.get("id"), "user_id": hit["user_id"],
                             "title": rec.get("title"),
-                            "category": rec.get("category"),
+                            "category": rec.get("category"), "via": rec.get("via"),
                             "watched_at": hit.get("viewed_at")})
             break
     return matched
@@ -1263,13 +1263,17 @@ def _process_rec_watch_hits(hits: list[dict]) -> None:
             "id": r.id, "user_id": r.user_id, "title": r.title,
             "category": r.category, "tmdb_id": r.tmdb_id,
             "plex_rating_key": r.plex_rating_key,
+            "via": "playlist" if r.lane == "library" else r.lane,
         } for r in db.query(CachedRecommendation).filter(
             CachedRecommendation.user_id.in_(user_ids),
-            CachedRecommendation.lane == "library").all()]
-    if not rec_rows:
+            CachedRecommendation.lane.in_(("library", "because"))).all()]
+    from src.services.watch_followup import collection_suggestions
+    shelves = collection_suggestions()
+    shelf_rows = [{**c, "user_id": u} for u in user_ids for c in shelves]
+    if not rec_rows and not shelf_rows:
         return
 
-    matches = _match_hits_to_recs(hits, rec_rows)
+    matches = _match_hits_to_recs(hits, rec_rows + shelf_rows)
     if not matches:
         return
 
@@ -1292,7 +1296,7 @@ def _process_rec_watch_hits(hits: list[dict]) -> None:
         for m in matches:
             if m["user_id"] == uid and (m["title"], m["category"]) not in known:
                 queue.append({k: m[k] for k in
-                              ("rec_id", "title", "category", "watched_at")})
+                              ("rec_id", "title", "category", "watched_at", "via")})
         # prune: 30 days / 50 entries
         queue = [q for q in queue
                  if not q.get("watched_at") or q["watched_at"] >= cutoff][-50:]
@@ -1306,7 +1310,7 @@ def _process_rec_watch_hits(hits: list[dict]) -> None:
         # shields the others) and re-pushes their playlist.
         for cat in {m["category"] for m in matches if m["user_id"] == uid}:
             cat_titles = {normalize_title(r["title"]) for r in rec_rows
-                          if r["user_id"] == uid and r["category"] == cat}
+                          if r["user_id"] == uid and r["category"] == cat and r["via"] == "playlist"}
             if not cat_titles:
                 continue
             seen = seen_index(uid, cat)

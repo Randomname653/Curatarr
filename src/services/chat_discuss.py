@@ -901,21 +901,21 @@ async def _build_discuss_context_block(
                 if tdata.get("media_type"):
                     anchor_category = tdata["media_type"]
 
-        elif ttype == "recommendation_followup":
-            # The user watched something the curator put on their Curatarr-
-            # Recommended playlist; this thread collects their VERDICT, which
-            # is stored with elevated weight (see analyze_recommendation_
+        elif ttype in ("recommendation_followup", "first_episode"):
+            # A suggestion the user played, or a series begun on their own:
+            # this thread collects their VERDICT (analyze_recommendation_
             # feedback). Anchor the title so the dossier attaches.
             t = (tdata.get("title") or "").strip()
             if t:
                 anchor_title = t
                 anchor_category = tdata.get("category") or domain
+                how = ("You suggested this title and they watched into it; what "
+                       "they say here is stored with elevated weight."
+                       if ttype == "recommendation_followup"
+                       else "They just finished the first of this series.")
                 block += (
-                    "\nThis title was on the user's Curatarr Recommended "
-                    "playlist and they watched into it. You are collecting "
-                    "their VERDICT — their feedback here is stored with "
-                    "elevated weight, so pin down what worked or didn't "
-                    "rather than making small talk.\n"
+                    f"\n{how} You are collecting their VERDICT — pin down what "
+                    "worked or didn't rather than making small talk.\n"
                 )
 
         elif ttype == "verification":
