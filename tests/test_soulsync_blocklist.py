@@ -181,6 +181,8 @@ def test_only_liked_songs_count_from_the_wishlist():
             {"artist_name": "Mix", "source_type": "playlist", "source_info": {"playlist_name": "Artist JC — 1980s"}},
         ]}, "pagination": {"has_next": True}},
         "2": {"data": {"tracks": [
+            {"artist_name": "Artist QB", "source_type": "playlist", "source_info": {"playlist_name": "Liked Songs (Qobuz)"}},
+            {"artist_name": "Other List", "source_type": "playlist", "source_info": {"playlist_name": "Songs"}},
             {"artist_name": "Album Req", "source_type": "album", "source_info": {}},
             {"artist_name": "Artist DC", "source_type": "playlist", "source_info": {"playlist_name": "Liked Songs"}},
         ]}, "pagination": {"has_next": False}},
@@ -193,7 +195,7 @@ def test_only_liked_songs_count_from_the_wishlist():
     real = httpx.AsyncClient
     httpx.AsyncClient = lambda *a, **kw: real(*a, transport=httpx.MockTransport(handler), **kw)
     try:
-        assert asyncio.run(ss.liked_song_artists()) == ["Artist BP", "Artist DC"]
+        assert asyncio.run(ss.liked_song_artists()) == ["Artist BP", "Artist QB", "Artist DC"]
         assert seen == ["/api/v1/wishlist", "/api/v1/wishlist"]
     finally:
         httpx.AsyncClient = real

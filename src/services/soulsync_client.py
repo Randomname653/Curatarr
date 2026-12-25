@@ -112,11 +112,15 @@ def _norm_genres(raw, names: bool = False) -> list[str]:
     Artist genres also arrive as a JSON array cut at its commas and merged
     with clean values ('["Genre A',
     'Genre B"]', '"Genre C/Genre D'); every piece loses the brackets and
-    quotes at its ends. ``names`` is for the similar-artists list."""
+    quotes at its ends. One string can also hold several genres ("Pop, Rock").
+    ``names`` is for the similar-artists list, whose entries may be records
+    ({"name": ..., "match": ...})."""
     if isinstance(raw, str):
         raw = [raw]
     out: list[str] = []
     for g in (raw or []):
+        if names and isinstance(g, dict):
+            g = g.get("name")
         if isinstance(g, str) and g.startswith("["):
             try:
                 out.extend(x for x in json.loads(g) if isinstance(x, str))
@@ -127,6 +131,8 @@ def _norm_genres(raw, names: bool = False) -> list[str]:
             piece = _unfragment(g, names)
             if piece:
                 out.append(piece)
+    if not names:                    # "Folk, World, & Country" is one Discogs genre
+        out = [p.strip().removeprefix("& ") for g in out for p in g.split(", ") if p.strip()]
     seen = set()
     return [g for g in out if not (g.lower() in seen or seen.add(g.lower()))]
 
@@ -394,9 +400,10 @@ LIKED_SONGS = "Liked Songs"
 
 
 async def liked_song_artists(max_pages: int = 25) -> Optional[list[str]]:
-    """Artists of the user's Spotify likes that SoulSync still has on its
+    """Artists of the user's likes that SoulSync still has on its
     wishlist (liked, not in the library yet), one name per track, or None
-    when SoulSync did not answer. Only "Liked Songs" counts: the rest of the
+    when SoulSync did not answer. Only "Liked Songs" counts, also from another
+    service ("Liked Songs (Qobuz)"): the rest of the
     wishlist is SoulSync's own retry batches ("Wishlist (Auto - ...)", the
     first source is lost) and its discovery mixes, which are its picks."""
     if not _configured():
@@ -412,7 +419,7 @@ async def liked_song_artists(max_pages: int = 25) -> Optional[list[str]]:
                 body = r.json() or {}
                 for t in (body.get("data") or {}).get("tracks") or []:
                     if (t.get("source_type") == "playlist"
-                            and (t.get("source_info") or {}).get("playlist_name") == LIKED_SONGS
+                            and str((t.get("source_info") or {}).get("playlist_name")).startswith(LIKED_SONGS)
                             and t.get("artist_name")):
                         names.append(t["artist_name"])
                 if not (body.get("pagination") or {}).get("has_next"):

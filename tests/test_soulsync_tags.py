@@ -39,6 +39,13 @@ check("a JSON array cut at its commas comes back clean (a real API shape)",
 check("names keep their own quotes, lose a bracket and its quote",
       sc._norm_genres(['"Person ND" Artist NE', '["Band H', 'Artist 6\'2"', 'Band J"]'], names=True)
       == ['"Person ND" Artist NE', "Band H", 'Artist 6\'2"', "Band J"])
+check("several genres in one string are several genres",
+      sc._norm_genres(["Pop, Rock, Art Rock", "Rock, Electronic"]) == ["Pop", "Rock", "Art Rock", "Electronic"])
+check("...and the one genre with commas in its name leaves no '& Country'",
+      sc._norm_genres(["Folk, World, & Country"]) == ["Folk", "World", "Country"])
+check("similar artists that come as records keep their names, commas and all",
+      sc._norm_genres([{"match": "", "name": "Artist A"}, {"match": "0.8", "name": "Artist B, The"}, {"match": ""}],
+                      names=True) == ["Artist A", "Artist B, The"])
 check("None/empty -> []",
       sc._norm_genres(None) == [] and sc._norm_genres([]) == [])
 check("case-insensitive dedup survives",
