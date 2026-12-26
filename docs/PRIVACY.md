@@ -56,6 +56,7 @@ Everything lives in `data/` and `.env`, in plain files:
 | Raw answers from outside services | metadata cache | 90 days, then deleted daily |
 | TMDB's data in a title's profile and the credits index | metadata cache, SQLite | under six months (TMDB's terms): refreshed after 150 days, unconfirmed credits removed after 180 |
 | Curatarr's own profile of each title (your model writes it from those answers) | metadata cache | until its sources change |
+| Whether something you said fits a title (your model's yes, partly or no, without the words themselves) | metadata cache | 60 to 90 days, then asked again |
 | Library titles as number vectors, made from name, genres and the start of the plot | metadata cache | 60 to 90 days, then made again |
 | Last.fm's answers (only if you switched it on) | metadata cache | temporary, 50 MB at most (Last.fm's terms) |
 | OpenSubtitles | SQLite | only the figures (words per minute, quiet stretches), never the subtitle file |

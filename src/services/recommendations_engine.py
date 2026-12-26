@@ -33,7 +33,7 @@ from src.services.episodic_memory import retrieve_memories, format_memories_for_
 from src.database.models import (
     TasteVectorEntry, EncryptedTasteVector, ProtectedMedia
 )
-from src.services import score_log
+from src.services import saying_fit, score_log
 from src.services.http_client import tls_context
 from src.services.i18n import num, spec, joined, word, category as cat_label
 # Pure deletion scoring lives in deletion_scoring; re-exported for the deletion
@@ -1670,7 +1670,7 @@ async def _apply_keep_values(user_id: int, category: str, scored_candidates: lis
     when the considerations could not be read: no candidate is judged
     without its learned protections.
     """
-    from src.services.episodic_memory import retrieve_considerations_many
+    from src.services.episodic_memory import ask_about_saying, retrieve_considerations_many
     from src.services.title_vectors import title_profile
     _CONSIDER_CAP = 45.0
     _consider_slice = list(scored_candidates)       # stays put while the ranking is re-sorted
@@ -1678,7 +1678,12 @@ async def _apply_keep_values(user_id: int, category: str, scored_candidates: lis
     # One batched lookup: the memories are decoded once.
     try:
         _cons_all = await retrieve_considerations_many(
-            user_id, _profiles, media_category=category, top_k=3)
+            user_id, _profiles, media_category=category, top_k=6)
+        # A saying about something else moves nothing. The slice is ranked, so
+        # the titles nearest to a proposal are asked about first.
+        _cons_all = await saying_fit.fitting(
+            category, [c["item"] for c in _consider_slice], _cons_all,
+            ask=ask_about_saying)
     except Exception as e:
         # No lookup is not "no keep-value": deferred to the next scan.
         logger.warning("[deletions] considerations lookup failed — "

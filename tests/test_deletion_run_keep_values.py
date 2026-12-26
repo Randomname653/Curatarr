@@ -177,7 +177,12 @@ def _aspect_points(user_id, category, items, topics=None):
     return out
 
 
+async def _fits(system, user, schema):
+    return {"applies": "yes"}
+
+
 epm.retrieve_considerations_many = _considerations
+epm.ask_about_saying = _fits
 ka.topic_context = _topics
 ka.aspect_points = _aspect_points
 settings.PILLARS_ENABLED = True
@@ -297,6 +302,28 @@ check("...and the judge order follows the new scores",
                                  "Gamma Film"], [t for t, _ in judged])
 check("...the nudge is logged at INFO",
       log.has(logging.INFO, "learned considerations nudged 2 item(s); 0 fell below the bar"))
+CONSIDER.clear()
+
+# ── a saying about something else ───────────────────────────────────────────
+asked: list = []
+
+
+async def _about_saying(system, user, schema):
+    asked.append(user)
+    return {"applies": "no" if "old trains" in user else "yes"}
+
+
+CONSIDER.update({
+    "Alpha Film": [{"content": "likes old trains", "strength": 1.0},
+                   {"content": "Keep films about work", "strength": 0.2}]})
+epm.ask_about_saying = _about_saying
+props, summary, log = run()
+check("a saying about something else takes no points off, the fitting one does",
+      factors(props["Alpha Film"]).get("keep_rules") == -6.0, factors(props["Alpha Film"]))
+check("...and \"Why?\" quotes the fitting one",
+      "Keep films about work" in json.dumps(props["Alpha Film"]["score_factors"]))
+run()
+check("...asked once, not in every run", len(asked) == 2, asked)
 CONSIDER.clear()
 
 # ── typed keep and delete reasons move the score and the judge order ────────

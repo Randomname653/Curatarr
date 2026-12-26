@@ -38,6 +38,7 @@ from pydantic import (BaseModel, BeforeValidator, ConfigDict, Field,
                       ValidationError, field_validator, model_validator)
 
 from src.database.runner import run_read
+from src.services import saying_fit
 from src.services.llm_utils import curator_payload
 from src.services.pc_guard import ollama_client
 from src.services.viewing_sessions import episode_id
@@ -958,13 +959,13 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
     try:
         from src.services.episodic_memory import retrieve_considerations
         cons = await retrieve_considerations(user_id, item_profile,
-                                             media_category=category, top_k=3)
+                                             media_category=category, top_k=6)
+        # What the scan found to be about something else is no signal here either.
+        cons = (await saying_fit.fitting(category, [item], [cons]))[0]
         # Precision guard (mirrors the visible ⭐ path in recommendations_engine):
-        # retrieve_considerations is recall-leaning, and anisotropic embeddings
-        # let a broad memory bleed cross-domain on pure embedding alone (a car-scenes
-        # memory firing on an unrelated title). A false
-        # signal the JUDGE reasons about is worse than a missed one — require a
-        # lexical anchor or an exact-category match before feeding it in.
+        # a broad memory can match on the embedding alone, and a false signal is
+        # worse for the judge than a missed one — require a lexical anchor or an
+        # exact-category match before feeding it in.
         cons = [c for c in cons
                 if c.get("overlap") or c.get("media_category") == category]
         # The owner's typed reasons that reach this title (a person they
