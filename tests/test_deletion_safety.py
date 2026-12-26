@@ -243,6 +243,27 @@ check("protection rejects the limbo proposal (was still approvable)",
 check("protection still rejects the pending proposal",
       status_of(pid_pend) == "rejected")
 
+
+def chat_keep(title, proposal_id):
+    """The keep check of a proposal's thread, finishing now: (protected, logged as kept)."""
+    asyncio.run(em.handle_protection_intent(
+        1, f"ACTION: PROTECT_MEDIA | TITLE: {title} | REASON: keep | RESOLUTION: consensus",
+        thread_id=f"deletion_proposal:{proposal_id}"))
+    with fake_db_session() as s:
+        return (s.query(ProtectedMedia).filter_by(title=title).count(),
+                s.query(CuratorResolutionLog).filter_by(title=title, outcome="kept").count())
+
+
+for state in ("deleted", "deleting"):
+    name = f"Film A {state}"
+    check(f"a keep check that finishes once the title is {state} protects and logs nothing",
+          chat_keep(name, seed(name, status=state)) == (0, 0))
+pid_done = seed("Film B", status="deleted")
+check("another title kept in a deleted title's thread is still protected",
+      chat_keep("Film C", pid_done) == (1, 1))
+check("a keep in an open proposal's thread is protected and logged",
+      chat_keep("Film D", seed("Film D")) == (1, 1))
+
 # ── HTTP-level fixes (probe / delete timeouts) via MockTransport ─────────────
 
 _RealClient = httpx.AsyncClient
