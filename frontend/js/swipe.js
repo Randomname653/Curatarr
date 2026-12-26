@@ -354,11 +354,34 @@ export function swipeNextDeck() {
   else { _deckMsg(loadingHtml(t('swipe.finding_more'))); _fill(); }
 }
 
+// A redraw of the deck takes the focused button with it (or leaves it on a
+// card that is now inert): hand focus to the button in its place, else to the
+// answers. Those are hidden while the deck shows a message, so a message with
+// no button leaves focus on the deck, for the next redraw to pass on.
+// ``at``: _deckFocus() from before the redraw, -1 when focus was not in the deck.
+const _DECK_BUTTONS = '.swipe-card[data-depth="0"]:not(.is-leaving) button, .swipe-deck-msg button';
+function _deckFocus(deck) {
+  const el = document.activeElement;
+  return deck.contains(el) ? Math.max(0, [...deck.querySelectorAll(_DECK_BUTTONS)].indexOf(el)) : -1;
+}
+function _refocus(deck, at) {
+  if (at < 0) return;
+  const now = deck.querySelectorAll(_DECK_BUTTONS);
+  const answers = deck.querySelector('.swipe-deck-msg') ? null : _el('swipe-reactions')?.querySelector('button');
+  const to = now[at] || now[0] || answers || deck;
+  // only while it holds focus: else every press on a card would focus the deck
+  if (to === deck) deck.tabIndex = -1;
+  to.focus({preventScroll: true});
+  if (to !== deck) deck.removeAttribute('tabindex');
+}
+
 function _deckMsg(html) {
   const deck = _el('swipe-deck');
   if (!deck) return;
+  const at = _deckFocus(deck);
   deck.querySelectorAll('.swipe-card:not(.is-leaving), .swipe-deck-msg').forEach(n => n.remove());
   deck.insertAdjacentHTML('beforeend', `<div class="swipe-deck-msg">${html}</div>`);
+  _refocus(deck, at);
   _el('swipe-view')?.classList.add('swipe-is-empty');
   _ambient(null);
 }
@@ -372,6 +395,7 @@ function _layout(returnFrom) {
     _deckMsg(loadingHtml(t('swipe.finding_more')));
     return;
   }
+  const at = _deckFocus(deck);
   deck.querySelector('.swipe-deck-msg')?.remove();
   _el('swipe-view')?.classList.remove('swipe-is-empty');
   const top = _queue.slice(0, DECK_DEPTH);
@@ -393,6 +417,7 @@ function _layout(returnFrom) {
     n.inert = i > 0;
     n.setAttribute('aria-hidden', i > 0 ? 'true' : 'false');
   });
+  _refocus(deck, at);
   _ambient(top[0]);
   _prefetch();
 }
@@ -455,6 +480,7 @@ function _cardNode(c) {
           : '';
   const full = c.synopsis || t('swipe.no_synopsis');
   const short = c.pitch && c.pitch !== full ? c.pitch : full;
+  const more = short !== full;
   const pct = Math.round(((c.chain_from ? c.likeness : c.fit) || 0) * 100);
   const poster = c.poster_url
     ? `<img class="swipe-poster" src="${esc(proxyImg(c.poster_url))}" alt="" draggable="false">`
@@ -470,7 +496,8 @@ function _cardNode(c) {
       <h2 id="${id}" class="swipe-title">${esc(c.title)}</h2>
       ${meta ? `<div class="swipe-meta">${meta}</div>` : ''}
       ${tags ? `<div class="swipe-tags">${tags}</div>` : ''}
-      <p class="swipe-synopsis" title="${th('swipe.read_all')}">${esc(short)}</p>
+      <p id="${id}-syn" class="swipe-synopsis${more ? '' : ' is-whole'}">${esc(short)}</p>
+      ${more ? `<button type="button" class="btn btn-ghost btn-sm swipe-more" aria-expanded="false" aria-controls="${id}-syn">${th('swipe.full_synopsis')}</button>` : ''}
       ${people ? `<dl class="swipe-people">${people}</dl>` : ''}
       ${c.calibration ? '' : `<div class="swipe-fit"><span>${c.chain_from ? th('swipe.like', {title: c.chain_from}) : th('swipe.taste_fit')}</span>`}
         ${c.calibration ? '' : `<span class="swipe-meter"><i></i></span><b>${pct}%</b></div>`}
@@ -481,14 +508,23 @@ function _cardNode(c) {
   const img = n.querySelector('img.swipe-poster');
   img?.addEventListener('error', () => img.replaceWith(Object.assign(document.createElement('div'),
     {className: 'swipe-poster swipe-poster-ph', textContent: (c.title || '?').slice(0, 1)})));
-  n.querySelector('.swipe-synopsis')?.addEventListener('click', e => {
-    if (n._moved) return;
-    const p = e.currentTarget;
-    const open = p.classList.toggle('open');
-    p.textContent = open ? full : short;      // the one line first, all of it on a tap
-  });
+  if (more) _bindSynopsis(n, short, full);
   _bindDrag(n);
   return n;
+}
+
+// The one line first, all of it on request. The button is the way in for a
+// mouse and a keyboard: the drag captures the pointer on the card, so a mouse
+// click on the text never reaches the text. A tap on it does.
+function _bindSynopsis(n, short, full) {
+  const p = n.querySelector('.swipe-synopsis'), btn = n.querySelector('.swipe-more');
+  const toggle = () => {
+    const open = p.classList.toggle('open');
+    p.textContent = open ? full : short;
+    btn.setAttribute('aria-expanded', String(open));
+  };
+  btn.addEventListener('click', toggle);
+  p.addEventListener('click', () => { if (!n._moved) toggle(); });
 }
 
 // ── reactions ──────────────────────────────────────────────────────────────

@@ -504,6 +504,79 @@ console.log(JSON.stringify({right: press(tabs[0], 'ArrowRight'), left: press(tab
         check("the other shortcuts still work from a tab", out.get("letter") == ["a", ["meh"]])
 
 
+def test_swipe_synopsis_button():
+    """The drag captures the pointer on the card, so a mouse click never
+    reaches the synopsis text, and text takes no keyboard focus: the card
+    offers a real button for the full synopsis, and only when there is more."""
+    src = _read("swipe.js")
+    card, bind = _fn(src, "_cardNode"), _fn(src, "_bindSynopsis")
+    out = _node(r"""
+const ORDER = [], REACT = {}, ICON = {}, _cat = 'movie'; let _uid = 0;
+const esc = s => String(s), t = k => k, th = k => k, proxyImg = u => u, _bindDrag = () => {};
+const el = () => ({on: {}, attrs: {}, open: false, textContent: '',
+  classList: {toggle() { return (this.o.open = !this.o.open); }},
+  setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(e, f) { this.on[e] = f; }});
+globalThis.document = {createElement: () => {
+  const p = el(), b = el(); p.classList.o = p;
+  return {dataset: {}, setAttribute() {}, p, b, querySelector(s) {
+    return s === '.swipe-synopsis' ? p : s === '.swipe-more' && /<button[^>]*swipe-more/.test(this.innerHTML) ? b : null; }};
+}};
+%s
+%s
+const n = _cardNode({title: 'Film A', pitch: 'One.', synopsis: 'One. Two.'});
+const seen = [];
+if (n.querySelector('.swipe-more')) for (let i = 0; i < 2; i++) {
+  n.b.on.click?.(); seen.push([n.p.textContent, n.b.attrs['aria-expanded']]);
+}
+const same = _cardNode({title: 'Film B', pitch: 'One.', synopsis: 'One.'});
+const none = _cardNode({title: 'Film C', pitch: '', synopsis: ''});
+console.log(JSON.stringify({seen, extra: [same, none].map(c => !!c.querySelector('.swipe-more'))}));
+""" % (card, bind or "")) if card else None
+    check("_cardNode exists", bool(card))
+    if out is not None:
+        check("a button opens and closes the full synopsis and says so",
+              out.get("seen") == [["One. Two.", "true"], ["One.", "false"]])
+        check("no button when the card already shows all of it", out.get("extra") == [False, False])
+
+
+def test_swipe_deck_redraw_keeps_focus():
+    """Answering a card or starting the next deck removes the focused button
+    with it: focus goes to the button in its place, not to <body>."""
+    src = _read("swipe.js")
+    msg = _fn(src, "_deckMsg")
+    helpers = [_fn(src, "_deckFocus") or "", _fn(src, "_refocus") or ""]
+    sel = re.search(r"^const _DECK_BUTTONS = .*?;$", src, re.M)
+    out = _node(r"""
+let msg = null;
+const btn = name => ({name, focus() { document.activeElement = this; }});
+const react = btn('react');
+const deck = {name: 'deck', focus() { document.activeElement = this; }, removeAttribute() { delete this.tabIndex; },
+  contains: x => x === deck || !!msg?.includes(x),
+  querySelector: () => msg, querySelectorAll: s => s.includes('button') ? msg || [] :
+    [{remove() { if (msg?.includes(document.activeElement)) document.activeElement = body; msg = null; }}],
+  insertAdjacentHTML: (_, h) => { msg = h.replace(/<[^>]*>/g, '').split(',').filter(Boolean).map(btn); }};
+const body = {name: 'body'};
+const _el = id => id === 'swipe-deck' ? deck : id === 'swipe-reactions' ? {querySelector: () => react} : null;
+const _ambient = () => {};
+globalThis.document = {activeElement: body};
+%s
+%s
+%s
+const at = () => document.activeElement.name;
+_deckMsg('another,done'); const out = {idle: at()};
+msg[1].focus(); _deckMsg('another,done'); out.same = at();
+_deckMsg(''); out.loading = [at(), deck.tabIndex];
+_deckMsg('retry'); out.next = [at(), deck.tabIndex ?? null];
+console.log(JSON.stringify(out));
+""" % (sel.group(0) if sel else "", "\n".join(helpers), msg)) if msg else None
+    check("_deckMsg exists", bool(msg))
+    if out is not None:
+        check("a redraw takes no focus that was elsewhere", out.get("idle") == "body")
+        check("the end screen's redraw keeps focus on the same button", out.get("same") == "done")
+        check("a message without a button leaves focus on the deck", out.get("loading") == ["deck", -1])
+        check("the next redraw passes it on to its button", out.get("next") == ["retry", None])
+
+
 # ── 6. the wizard's "connect again" actions keep keyboard focus ──────────────
 
 def test_setup_connect_redraws_keep_focus():
