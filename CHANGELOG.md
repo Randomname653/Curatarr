@@ -112,6 +112,8 @@ Condensed release history, newest first.
   one shared cache and error path for Radarr, Sonarr and Lidarr (#242).
 - Fixed: Something you once said no longer protects unrelated titles from being proposed for
   deletion just because they share a word (#243).
+- The enrichment run's pre-filter, which decides which titles are still due, is its own set of
+  functions with its own tests (#244).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
