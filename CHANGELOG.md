@@ -108,6 +108,8 @@ Condensed release history, newest first.
 - Fixed: A title you decided to keep in a discussion no longer stays listed under Deletions for
   minutes after you leave (#240).
 - Internal: Tests keep the import structure from getting more tangled (#241).
+- The deletion candidates and the import history behind "Just arrived" are read in one service, with
+  one shared cache and error path for Radarr, Sonarr and Lidarr (#242).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
