@@ -2531,6 +2531,8 @@ async def flush_memories(
     """
     from src.services import rate_limit as _rl
     _rl.enforce("memory-flush", user.id, _rl.MEMORY_FLUSHES_PER_MIN, 60)
+    from src.services import keep_checks
+    keep_checks.release(user.id, req.thread_id)
     try:
         from src.services.episodic_memory import flush_thread_extraction
         ok = await flush_thread_extraction(user.id, req.thread_id)

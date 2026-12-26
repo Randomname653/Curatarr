@@ -371,6 +371,28 @@ export function _setAnalysePulse(on) {
 // re-fill the "All" cache with a proposal an approve/keep had just evicted.
 let _delLoadSeq = 0;
 
+// Keeps said in the chat that the server is still reading (keep_checks): their
+// cards say so, and the list loads again once one of them is decided.
+let _keepTimer = null;
+function _watchKeepChecks(ids, tries = 40) {
+  clearTimeout(_keepTimer);
+  if (!ids?.length || !tries) return;
+  for (const id of ids) {
+    const title = document.querySelector(`#del-cards [data-del-id="${id}"] .panel-item-title`);
+    if (title && !title.querySelector('.keep-checking')) {
+      title.insertAdjacentHTML('beforeend', ` <span class="badge success keep-checking" title="${th('del.keep_checking_title')}">${th('del.keep_checking')}</span>`);
+    }
+  }
+  _keepTimer = setTimeout(async () => {
+    if (document.getElementById('deletions-view')?.offsetParent === null) return;   // opening it loads anew
+    const typing = document.activeElement?.classList.contains('del-comment');
+    const now = typing ? ids : await api('/api/recommendations/deletions?refresh=false&limit=1')
+      .then(r => r.keep_checks || [], () => ids);
+    if (ids.some(id => !now.includes(id))) loadDeletions(state.currentDelCategory);
+    else _watchKeepChecks(ids, tries - 1);
+  }, 3000);
+}
+
 export async function loadDeletions(category=null, btn=null, refresh=false) {
   const seq = ++_delLoadSeq;
   state.currentDelCategory = category;
@@ -458,6 +480,7 @@ export async function loadDeletions(category=null, btn=null, refresh=false) {
     _renderEnrichmentCoverageBanner(r.enrichment_coverage);
 
     _renderDeletionProposals(r.proposals || [], r);
+    _watchKeepChecks(r.keep_checks);
   } catch(e) { if (seq === _delLoadSeq) el.innerHTML = _errHtml(e); }
 }
 

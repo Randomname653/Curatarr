@@ -134,6 +134,41 @@ check("...and the background call re-runs afterwards and returns",
       runs[-1] == "rerun" and result == "done", (runs, result))
 
 
+async def _preempt_with_skip(leave):
+    """Quiet windows asked for by a call whose ``skip`` a leaving user sets."""
+    left, started, windows, runs = asyncio.Event(), asyncio.Event(), [], []
+    real = lp.wait_quiet
+
+    async def quiet(quiet_s=45.0, max_wait=900.0, skip=None):
+        windows.append((quiet_s, skip is not None))
+
+    async def call():
+        runs.append(1)
+        started.set()
+        if len(runs) == 1:
+            await asyncio.sleep(5)
+        return "done"
+
+    lp.wait_quiet = quiet
+    try:
+        bg = asyncio.create_task(lp.background_curator_call("keep", call, quiet_s=240, skip=left))
+        await started.wait()
+        if leave:
+            left.set()
+        await lp.curator_start("chat", priority=lp.INTERACTIVE)
+        lp.curator_done()
+        await asyncio.wait_for(bg, timeout=5)
+    finally:
+        lp.wait_quiet = real
+    return windows
+
+
+check("interrupted while the talk goes on, it waits the whole window again",
+      run(lambda: _preempt_with_skip(False)) == [(240, True), (240, True)])
+check("interrupted after the user left, it only backs off behind the turn",
+      run(lambda: _preempt_with_skip(True)) == [(240, True), (lp.PREEMPT_BACKOFF_S, False)])
+
+
 async def _not_preemptible_by_background():
     hit = []
 

@@ -1009,6 +1009,8 @@
  "del.note_ph.radarr": "z. B. „Behalten – noch nicht gesehen“ oder „Löschen – furchtbarer Film“",
  "del.note_saved": "Notiz gespeichert.",
  "del.open_in": "In {service} öffnen",
+ "del.keep_checking": "Dein „Behalten“ wird geprüft…",
+ "del.keep_checking_title": "Du hast im Chat gesagt, dass du das behalten willst. Curatarr liest das gerade; die Karte verschwindet von selbst.",
  "del.parked": "Geparkt",
  "del.parked_note": "Geparkt: Die Arr-App war nicht erreichbar, ihr Index ist verrutscht oder das Ergebnis des letzten Versuchs ist unbestätigt. „Erneut löschen“ prüft noch einmal, bevor etwas gelöscht wird.",
  "del.parked_title": "Geparkt: Die Arr-App war nicht erreichbar, ihr Index ist verrutscht oder das Ergebnis des letzten Versuchs ist unbestätigt – nichts wurde doppelt gelöscht",
