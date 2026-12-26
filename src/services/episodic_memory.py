@@ -43,7 +43,7 @@ from src.config import settings
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import (
-    parse_llm_json, ollama_options, object_schema,
+    parse_llm_json, ollama_options, object_schema, scrub_untrusted,
     SUMMARIZER_KEEP_ALIVE,
 )
 from src.services.protection_intent import (  # noqa: F401  re-exports
@@ -841,6 +841,12 @@ async def retrieve_considerations(
     # Scored in a worker: a library-sized memory set is a few ms of NumPy.
     return await asyncio.to_thread(_score_considerations, item_emb, item_profile,
                                    loaded, top_k)
+
+
+async def ask_about_saying(system: str, user: str, schema: dict) -> dict:
+    """The model call of services/saying_fit: the curator, behind any chat turn."""
+    from src.services.curator_principles import _curator_json
+    return await _curator_json(system, scrub_untrusted(user), schema, num_predict=20)
 
 
 def _column_key(user_id: int, media_category: Optional[str]) -> str:

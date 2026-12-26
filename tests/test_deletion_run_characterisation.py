@@ -193,7 +193,12 @@ async def _considerations(user_id, profiles, media_category=None, top_k=3):
             if p.startswith("Valued Film") else [] for p in profiles]
 
 
+async def _fits(system, user, schema):
+    return {"applies": "yes"}
+
+
 epm.retrieve_considerations_many = _considerations
+epm.ask_about_saying = _fits
 
 
 async def _no_topics(user_id, category, items):
