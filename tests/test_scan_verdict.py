@@ -198,8 +198,8 @@ async def _fake_fetch(category=None):
     if isinstance(_listing["items"], Exception):
         raise _listing["items"]
     return _listing["items"]
-_saved = (dc._fetch_arr_candidates, pillars.build_evidence, sv.scan_signals)
-dc._fetch_arr_candidates = _fake_fetch
+_saved = (dc.fetch_arr_candidates, pillars.build_evidence, sv.scan_signals)
+dc.fetch_arr_candidates = _fake_fetch
 try:
     it = asyncio.run(sv.judge_item(_proposal()))
     check("Reconsider reads the judge's item: year, imdb id, arr overview, key",
@@ -264,7 +264,7 @@ try:
           bad[-1]["state"] == "fail"
           and bad[-1]["status"] == "chat.status.scan_failed|chat.scan_reason.timeout|", bad)
 finally:
-    dc._fetch_arr_candidates, pillars.build_evidence, sv.scan_signals = _saved
+    dc.fetch_arr_candidates, pillars.build_evidence, sv.scan_signals = _saved
 
 
 from src.services import turn_progress as _tpm  # noqa: E402

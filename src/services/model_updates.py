@@ -333,7 +333,7 @@ async def sample_evidence(user_id: int, n: int = SAMPLE_TITLES, *,
     import random
     from src.database.connection import get_db_session
     from src.database.models import DeletionProposal
-    from src.services.deletion_candidates import _fetch_arr_candidates
+    from src.services.deletion_candidates import fetch_arr_candidates
     from src.services import pillars
     exclude = {t.lower() for t in (exclude or set())}
 
@@ -343,7 +343,7 @@ async def sample_evidence(user_id: int, n: int = SAMPLE_TITLES, *,
                     .order_by(DeletionProposal.created_at.desc()).limit(40)]
 
     recent = await run_read(_recent)
-    items = [i for i in await _fetch_arr_candidates()
+    items = [i for i in await fetch_arr_candidates()
              if (i.get("title") or "").lower() not in exclude]
     by_key = {((i.get("category") or ""), (i.get("title") or "").lower()): i for i in items}
     picked, seen = [], set()
@@ -730,13 +730,13 @@ async def _compare(role, row, endpoint, user_id, pinned, msg) -> dict:
 async def _refill_facts(comparison: dict, user_id: int) -> None:
     """A result from before facts were kept: rebuild them by title (the
     library may have moved since, so the review notes it)."""
-    from src.services.deletion_candidates import _fetch_arr_candidates
+    from src.services.deletion_candidates import fetch_arr_candidates
     from src.services import pillars
     missing = [t["title"] for t in comparison["old"]["titles"]
                if t["title"] not in (comparison.get("facts") or {})]
     if not missing:
         return
-    by_title = {(i.get("title") or "").lower(): i for i in await _fetch_arr_candidates()}
+    by_title = {(i.get("title") or "").lower(): i for i in await fetch_arr_candidates()}
     facts = comparison.setdefault("facts", {})
     for title in missing:
         it = by_title.get(title.lower())

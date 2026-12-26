@@ -93,7 +93,7 @@ async def _enrich(p, item_map, category):
 # and the real ones open ChromaDB at import.
 _saved_dc = sys.modules.get("src.services.deletion_candidates")
 sys.modules["src.services.deletion_candidates"] = types.SimpleNamespace(
-    _fetch_arr_candidates=_candidates, _enrich_proposal=_enrich,
+    fetch_arr_candidates=_candidates, enrich_proposal=_enrich,
     build_proposal_item_map=lambda items: {})
 sys.modules["src.routers.recommendations"] = types.SimpleNamespace(
     _retire_switched_off=_fake_retire,

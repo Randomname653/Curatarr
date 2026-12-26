@@ -278,8 +278,8 @@ def test_small_pages_carry_posters_deduped_and_id_first():
 
     app.dependency_overrides[get_current_user] = get_mock_user
     app.dependency_overrides[get_db] = _poster_db
-    orig = rec_art._fetch_tmdb
-    rec_art._fetch_tmdb = fake_fetch
+    orig = rec_art.fetch_tmdb
+    rec_art.fetch_tmdb = fake_fetch
     try:
         r = client.get("/api/history/recent?limit=8")
         assert r.status_code == 200
@@ -292,7 +292,7 @@ def test_small_pages_carry_posters_deduped_and_id_first():
         assert ("Series AW", "show", 1396, None) in calls
         assert ("Film G", "movie", 800011, None) in calls
     finally:
-        rec_art._fetch_tmdb = orig
+        rec_art.fetch_tmdb = orig
         app.dependency_overrides.clear()
 
 
@@ -306,14 +306,14 @@ def test_large_pages_never_resolve_posters():
 
     app.dependency_overrides[get_current_user] = get_mock_user
     app.dependency_overrides[get_db] = _poster_db
-    orig = rec_art._fetch_tmdb
-    rec_art._fetch_tmdb = explode
+    orig = rec_art.fetch_tmdb
+    rec_art.fetch_tmdb = explode
     try:
         r = client.get("/api/history/recent")          # default limit=100
         assert r.status_code == 200
         assert all(e["poster_url"] is None for e in r.json()["entries"])
     finally:
-        rec_art._fetch_tmdb = orig
+        rec_art.fetch_tmdb = orig
         app.dependency_overrides.clear()
 
 
@@ -325,12 +325,12 @@ def test_a_failed_poster_lookup_never_breaks_the_page():
 
     app.dependency_overrides[get_current_user] = get_mock_user
     app.dependency_overrides[get_db] = _poster_db
-    orig = rec_art._fetch_tmdb
-    rec_art._fetch_tmdb = flaky
+    orig = rec_art.fetch_tmdb
+    rec_art.fetch_tmdb = flaky
     try:
         r = client.get("/api/history/recent?limit=8")
         assert r.status_code == 200
         assert all(e["poster_url"] is None for e in r.json()["entries"])
     finally:
-        rec_art._fetch_tmdb = orig
+        rec_art.fetch_tmdb = orig
         app.dependency_overrides.clear()

@@ -346,9 +346,9 @@ import src.services.rec_art as _rec_art  # noqa: E402
 
 async def _fake_fetch(title, media_type, tmdb_id=None, mbid=None):
     return f"https://img.example/{media_type}.jpg", None
-_real_fetch, _rec_art._fetch_tmdb = _rec_art._fetch_tmdb, _fake_fetch
+_real_fetch, _rec_art.fetch_tmdb = _rec_art.fetch_tmdb, _fake_fetch
 asyncio.run(_attach(facts_p))
-_rec_art._fetch_tmdb = _real_fetch
+_rec_art.fetch_tmdb = _real_fetch
 check("...each kept under its medium, the page's by-name map as before, a row's own picture not fetched again",
       facts_p["posters_mt"] == {"movie:Artist CZ": "https://img.example/movie.jpg",
                                 "music:Artist CZ": "https://img.example/music.jpg",

@@ -94,7 +94,7 @@ async def _arr_delete(p):
     return True
 
 
-dc._probe_arr = _reachable
+dc.probe_arr = _reachable
 da._execute_arr_delete = _arr_delete
 _U = types.SimpleNamespace(id=1, is_admin=True)
 
@@ -151,9 +151,9 @@ async def _enrich(p, item_map, category):
     return dict(p)
 
 
-dc._fetch_arr_candidates = _candidates
-recs._fetch_arr_recent_imports = _no_imports
-dc._enrich_proposal = _enrich
+dc.fetch_arr_candidates = _candidates
+dc.fetch_arr_recent_imports = _no_imports
+dc.enrich_proposal = _enrich
 engine_mod.generate_deletion_proposals = _gen
 out, err, sites = guarded(lambda: recs.get_deletion_proposals(
     category="movie", refresh=True, recent_only=False, recent_days=7, user=_U))

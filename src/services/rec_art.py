@@ -111,7 +111,7 @@ def poster_query(title: str, category: str) -> tuple:
 async def fetch_rec_art(title: str, category: str, year=None) -> tuple:
     """(poster_url, synopsis) for one recommendation title."""
     t, y = poster_query(title, category)
-    return await _fetch_tmdb(t, category, year=year or y)
+    return await fetch_tmdb(t, category, year=year or y)
 
 
 async def textless_poster(title: str, category: str) -> Optional[str]:
@@ -163,7 +163,7 @@ async def _fetch_poster(title: str, category: str) -> Optional[str]:
     return poster
 
 
-async def _fetch_tmdb(
+async def fetch_tmdb(
     title: str,
     category: str,
     tmdb_id: int | None = None,
@@ -251,7 +251,7 @@ async def _fetch_tmdb(
         unrelated drama's plot on its deletion card), so ``year`` checks the
         by-ID answer as well as narrowing the title search — the same delta
         check the enricher makes. Returning nothing here is the right answer:
-        _enrich_proposal then falls back to the ARR overview, which is
+        enrich_proposal then falls back to the ARR overview, which is
         correct for this exact entry by construction.
         """
         if not year:

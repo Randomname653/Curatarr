@@ -167,7 +167,7 @@ async def reconcile_limbo(task=None) -> dict:
     rows = await run_read(_limbo_rows)
     if task is not None:
         task_monitor.update(task, total=len(rows))
-    reachable = {svc: await dc._probe_arr(svc) for svc in {p.service for _, p in rows}}
+    reachable = {svc: await dc.probe_arr(svc) for svc in {p.service for _, p in rows}}
     waiting: dict = {}
     async with httpx.AsyncClient(verify=tls_context(), timeout=15) as client:
         for i, (user_id, p) in enumerate(rows, 1):

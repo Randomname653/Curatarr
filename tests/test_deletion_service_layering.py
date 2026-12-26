@@ -65,7 +65,7 @@ async def fake_execute(p):
     return True
 
 
-dc._probe_arr = fake_probe
+dc.probe_arr = fake_probe
 da._execute_arr_delete = fake_execute
 settings.RADARR_URL, settings.RADARR_API_KEY = "http://radarr.test", "test-key"
 task = task_monitor.create(name="Bulk delete (layering)", category="curation", total=1)

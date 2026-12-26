@@ -59,7 +59,7 @@ def fake_db_session():
         s.close()
 
 
-_real_probe = dc._probe_arr
+_real_probe = dc.probe_arr
 _real_exec = da._execute_arr_delete
 recs.get_db_session = fake_db_session
 da.get_db_session = fake_db_session
@@ -205,7 +205,7 @@ async def fake_probe(svc):
     return True
 
 
-dc._probe_arr = fake_probe
+dc.probe_arr = fake_probe
 pid = seed("Mid Delete", status="deleting")
 
 
@@ -284,7 +284,7 @@ def mock_http(handler):
 # ── 3. Plex probe ────────────────────────────────────────────────────────────
 
 recs_fresh = recs                     # from here on: the REAL http paths
-dc._probe_arr = _real_probe
+dc.probe_arr = _real_probe
 da._execute_arr_delete = _real_exec
 da._DELETE_VERIFY_INTERVAL_S = 0
 da._DELETE_VERIFY_POLLS = 3
@@ -302,7 +302,7 @@ def plex_ok(req):
 
 
 with mock_http(plex_ok):
-    up = asyncio.run(dc._probe_arr("plex"))
+    up = asyncio.run(dc.probe_arr("plex"))
 check("Plex probe: reachable Plex -> True (was always False -> limbo)",
       up is True and seen == [("/identity", "tok")])
 
@@ -312,10 +312,10 @@ def plex_down(req):
 
 
 with mock_http(plex_down):
-    check("Plex probe: unreachable -> False", asyncio.run(dc._probe_arr("plex")) is False)
+    check("Plex probe: unreachable -> False", asyncio.run(dc.probe_arr("plex")) is False)
 settings.PLEX_AUTH_TOKEN = ""
 with mock_http(plex_ok):
-    check("Plex probe: no token -> False", asyncio.run(dc._probe_arr("plex")) is False)
+    check("Plex probe: no token -> False", asyncio.run(dc.probe_arr("plex")) is False)
 
 # ── 4. delete timeouts ───────────────────────────────────────────────────────
 

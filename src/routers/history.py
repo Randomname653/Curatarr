@@ -306,7 +306,7 @@ async def recent_history(
     poster_by_key: dict = {}
     if entries and limit <= _POSTER_PAGE_MAX:
         import asyncio
-        from src.services.rec_art import _fetch_tmdb
+        from src.services.rec_art import fetch_tmdb
 
         lookups = {}
         for e in entries:
@@ -337,7 +337,7 @@ async def recent_history(
         async def _one(key, ids):
             lookup_title, cat = key
             try:
-                poster, _ = await _fetch_tmdb(lookup_title, cat or "movie",
+                poster, _ = await fetch_tmdb(lookup_title, cat or "movie",
                                               tmdb_id=ids[0], mbid=ids[1], tvdb_id=ids[2])
                 return key, poster
             except Exception as _e:

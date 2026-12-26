@@ -122,7 +122,7 @@ async def _none(*a, **k):
     return []
 
 
-dc._fetch_arr_unwatched, dc._fetch_arr_candidates = _pool, _none
+dc.fetch_arr_unwatched, dc.fetch_arr_candidates = _pool, _none
 eng.score_arr_items, eng.generate_recommendations = _rank, _generate
 because.because_recs, rediscover.rediscover_recs = _because, _none
 want = [i["title"] for i in films]

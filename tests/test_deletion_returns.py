@@ -420,15 +420,15 @@ def test_a_successful_music_delete_bans_and_warns_when_the_ban_failed():
 
     async def failed_ban(p):
         p.soulsync_ban = json.dumps({"ok": False, "error": "SoulSync could not be reached (ConnectError)"})
-    real = (dc._probe_arr, da._execute_arr_delete, dr.ban_deleted_artist,
+    real = (dc.probe_arr, da._execute_arr_delete, dr.ban_deleted_artist,
             ds._latest_curator_stance_for_proposal)
-    dc._probe_arr, da._execute_arr_delete, dr.ban_deleted_artist = reachable, deleted, failed_ban
+    dc.probe_arr, da._execute_arr_delete, dr.ban_deleted_artist = reachable, deleted, failed_ban
     ds._latest_curator_stance_for_proposal = lambda *a, **k: ("pitch", "CONFIRMED")
     try:
         with _bound(db):
             out = asyncio.run(recs.approve_deletion(1, user=types.SimpleNamespace(id=1)))
     finally:
-        (dc._probe_arr, da._execute_arr_delete, dr.ban_deleted_artist,
+        (dc.probe_arr, da._execute_arr_delete, dr.ban_deleted_artist,
          ds._latest_curator_stance_for_proposal) = real
     assert out["ok"] and out["status"] == "deleted", out
     from src.services.i18n import word

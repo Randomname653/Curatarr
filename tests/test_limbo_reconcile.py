@@ -70,7 +70,7 @@ async def fake_analyze(user_id, title, comment, media_category="show"):
     return False
 
 
-dc._probe_arr = fake_probe
+dc.probe_arr = fake_probe
 ds._latest_curator_stance_for_proposal = fake_stance
 em.analyze_deletion_comment = fake_analyze
 lyrics.mark_artist_gone = lambda key: None

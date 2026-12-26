@@ -24,7 +24,6 @@ from src.database.models import (
 )
 from src.routers.auth import get_current_user, require_admin
 from src.config import settings
-from src.services.arr_client import ArrHTTPError, LidarrClient, RadarrClient, SonarrClient
 from src.services.debate_outcome import safe_fields_for
 from src.services import deletion_actions, deletion_candidates, deletion_stance, rec_art
 from src.services import keep_checks
@@ -102,7 +101,7 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
     if source == "library":
         from src.services.film_order import library_order
         from src.services.recommendations_engine import generate_recommendations, score_arr_items
-        unwatched = await deletion_candidates._fetch_arr_unwatched(user.id, category)
+        unwatched = await deletion_candidates.fetch_arr_unwatched(user.id, category)
         if not unwatched:
             return {"recommendations": [], "category": category, "source": "library",
                     **said("message", "msg.recs.no_unwatched")}
@@ -682,7 +681,7 @@ async def get_redundancy(_user: User = Depends(require_admin)):
         from src.services.library_memory import normalize_title
         url_map: dict = {}
         for cat in ("movie", "show", "anime"):
-            for c in await deletion_candidates._fetch_arr_candidates(cat):
+            for c in await deletion_candidates.fetch_arr_candidates(cat):
                 u, t = c.get("arr_url"), c.get("title") or ""
                 if u and t:
                     url_map.setdefault((cat, normalize_title(t)), u)
@@ -853,7 +852,7 @@ async def get_deletion_proposals(
         return await _serve_proposals(user.id, category, recent_only, recent_days, offset, limit,
                                       sort, keep_checks=keep_checks.list_opened(user.id))
 
-    arr_items = await deletion_candidates._fetch_arr_candidates(category)
+    arr_items = await deletion_candidates.fetch_arr_candidates(category)
     if not arr_items:
         return {"proposals": [], "total_gb": 0,
                 **said("message", "msg.del.no_arr")}
@@ -877,7 +876,7 @@ async def get_deletion_proposals(
     # Lookup is one history call per arr — runs in parallel.
     services_needed = {i.get("service") for i in arr_items if i.get("service")}
     activity_maps = await asyncio.gather(*[
-        _fetch_arr_recent_imports(svc) for svc in services_needed
+        deletion_candidates.fetch_arr_recent_imports(svc) for svc in services_needed
     ])
     activity_by_svc = dict(zip(services_needed, activity_maps))
     # A None map is an unreadable history: its items' activity is UNKNOWN,
@@ -998,7 +997,7 @@ async def get_deletion_proposals(
         _run_cats = [category] if category else cats_present
         item_map = deletion_candidates.build_proposal_item_map(arr_items)
         enriched = await asyncio.gather(*[
-            deletion_candidates._enrich_proposal(p, item_map, category) for p in proposals])
+            deletion_candidates.enrich_proposal(p, item_map, category) for p in proposals])
         # How each was downloaded (a torrent file may still be seeding)
         from src.services.deletion_facts import grab_protocols
         await grab_protocols(list(enriched))
@@ -1228,7 +1227,7 @@ async def approve_deletion(
         raise UserError(409, "err.recs.already", status=p.status)
 
     # Probe before committing to a destructive, irreversible action.
-    reachable = await deletion_candidates._probe_arr(p.service)
+    reachable = await deletion_candidates.probe_arr(p.service)
     if not reachable and not deletion_actions._service_configured(p.service):
         # Switched off, not unreachable: limbo would keep it for good.
         await run_write(deletion_actions._on_row, p, deletion_actions._transition_if_open, "superseded",
@@ -1682,143 +1681,3 @@ async def _load_activity_unavailable(category: Optional[str]) -> list:
     if category in _CATEGORY_TO_SERVICE:
         svcs = [s for s in svcs if s == _CATEGORY_TO_SERVICE[category]]
     return sorted(svcs)
-
-
-_HISTORY_PAGE = 250
-_HISTORY_MAX_PAGES = 40        # 10,000 imports: past that, 60 days is a library rebuild
-
-
-def _history_oldest(records: list) -> datetime:
-    """The oldest date on a page of arr history (naive UTC); a page without
-    readable dates counts as reaching past any window."""
-    oldest = None
-    for rec in records:
-        try:
-            dt = datetime.fromisoformat(str(rec.get("date")).replace("Z", "+00:00")).replace(tzinfo=None)
-        except (TypeError, ValueError):
-            continue
-        oldest = dt if oldest is None or dt < oldest else oldest
-    return oldest or datetime.min
-
-
-async def _fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[int, str]]:
-    """Return ``{arr_item_id: latest_imported_iso}`` from arr ``/history``.
-
-    Pass 20 (after Sonarr/Radarr/Lidarr OpenAPI sweep):
-      ``eventType`` is ``array<integer>`` per the spec, not a string —
-      that's why the Pass 17 string form ("downloadFolderImported")
-      returned 400. Pass 19 worked around it by dropping the filter and
-      filtering client-side. Now we use the documented integer codes.
-
-      All three arrs use **eventType=3** for "import succeeded":
-
-        Sonarr v3   EpisodeHistoryEventType.DownloadFolderImported = 3
-        Radarr v3   MovieHistoryEventType.DownloadFolderImported   = 3
-        Lidarr v1   EntityHistoryEventType.TrackFileImported       = 3
-
-      Convenient — one server-side filter, all three services. The
-      client-side check stays as a defensive belt-and-braces against
-      version drift (some installs return eventType as enum-int in the
-      response body, others as the enum-string name).
-
-    Returns ``None`` when the history could not be read (HTTP error,
-    unreachable, unparseable) — "unknown", which callers must not treat as
-    "nothing imported recently" — and ``{}`` only when the service is not
-    configured or the history really holds no recent imports.
-    """
-    from datetime import timedelta
-    # event_type_int is what we send; event_type_name is the per-service
-    # string we ALSO accept in the client-side defensive check.
-    if svc == "sonarr":
-        url_base, api_key = settings.SONARR_URL, settings.SONARR_API_KEY
-        client_cls = SonarrClient
-        path = "/api/v3/history"
-        event_type_int, event_type_name = 3, "downloadFolderImported"
-        id_field = "seriesId"
-    elif svc == "radarr":
-        url_base, api_key = settings.RADARR_URL, settings.RADARR_API_KEY
-        client_cls = RadarrClient
-        path = "/api/v3/history"
-        event_type_int, event_type_name = 3, "downloadFolderImported"
-        id_field = "movieId"
-    elif svc == "lidarr":
-        url_base, api_key = settings.LIDARR_URL, settings.LIDARR_API_KEY
-        client_cls = LidarrClient
-        path = "/api/v1/history"
-        event_type_int, event_type_name = 3, "trackFileImported"
-        id_field = "artistId"
-    else:
-        return {}
-
-    if not url_base or not api_key:
-        return {}
-
-    # Server-side eventType filter: the OpenAPI spec defines it as
-    # ``array of integers``, so we pass the integer code that all three
-    # arrs use for "import succeeded" (= 3). Newest first, page by page
-    # until a page reaches past the window: one page of 250 was read as
-    # the whole 60 days, and a busy Lidarr imports a track per record, so
-    # older imports dropped out of "Just arrived" (API audit).
-    cutoff = datetime.utcnow() - timedelta(days=days)
-    records: list = []
-    try:
-        async with client_cls(url_base, api_key) as client:
-            for page in range(1, _HISTORY_MAX_PAGES + 1):
-                body = await client.request(
-                    "GET", path,
-                    params={"pageSize": _HISTORY_PAGE, "page": page, "eventType": event_type_int,
-                            "sortKey": "date", "sortDirection": "descending"},
-                    timeout=30, max_timeout_retries=0,
-                ) or {}
-                got = body.get("records") or []
-                records.extend(got)
-                if len(got) < _HISTORY_PAGE or page * _HISTORY_PAGE >= int(body.get("totalRecords") or 0):
-                    break
-                if _history_oldest(got) < cutoff:
-                    break
-    except ArrHTTPError as e:
-        logger.warning("[deletions] %s history → HTTP %d — activity timestamps "
-                       "unknown this run", svc, e.status)
-        return None
-    except Exception as e:
-        logger.warning("[deletions] %s history unreadable — activity timestamps "
-                       "unknown this run: %r", svc, e)
-        return None
-
-    result: dict[int, str] = {}
-    matched_events = 0
-    for rec in records:
-        # Defensive client-side filter. After server-side filtering
-        # everything SHOULD be the right eventType, but we accept either
-        # the int form (==3) or the per-service string form to survive
-        # API version drift.
-        evt = rec.get("eventType")
-        if evt != event_type_int and evt != event_type_name:
-            continue
-        matched_events += 1
-        item_id  = rec.get(id_field)
-        date_str = rec.get("date")
-        if not item_id or not date_str:
-            continue
-        try:
-            # Strip timezone — arr returns ISO with "Z" or offset, we store
-            # naive UTC to stay consistent with the rest of the schema.
-            dt = datetime.fromisoformat(date_str.replace("Z", "+00:00"))
-            if dt.tzinfo is not None:
-                dt = dt.replace(tzinfo=None)
-        except (TypeError, ValueError, AttributeError):
-            continue
-        if dt < cutoff:
-            continue
-        # Be defensive about ordering — keep the latest per item_id.
-        prev_iso = result.get(item_id)
-        cur_iso  = dt.isoformat()
-        if not prev_iso or cur_iso > prev_iso:
-            result[item_id] = cur_iso
-    logger.info(
-        "[deletions] %s recent-imports map: %d items active in last %dd "
-        "(scanned %d records, %d matched eventType=%s/%d)",
-        svc, len(result), days, len(records), matched_events,
-        event_type_name, event_type_int,
-    )
-    return result

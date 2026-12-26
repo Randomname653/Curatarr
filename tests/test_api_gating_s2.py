@@ -266,7 +266,7 @@ async def _gen(user_id, category, limit, arr_library=None):
 async def _poster(title, cat):
     return None
 
-dc._fetch_arr_unwatched = _unwatched
+dc.fetch_arr_unwatched = _unwatched
 rec_art._fetch_poster = _poster
 eng.score_arr_items = _score
 eng.generate_recommendations = _gen

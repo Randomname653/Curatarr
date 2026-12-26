@@ -87,7 +87,7 @@ async def fetch(category=None):
     return items
 
 
-dcand._fetch_arr_candidates = fetch
+dcand.fetch_arr_candidates = fetch
 asked.clear()
 check("the background run embeds every library title and is through",
       asyncio.run(tv.run_title_vectors()) is True and len(asked) == 6, len(asked))

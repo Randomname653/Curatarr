@@ -9,7 +9,7 @@
  "src/routers/library.py": 2,
  "src/routers/music.py": 3,
  "src/routers/process_monitor.py": 1,
- "src/routers/recommendations.py": 8,
+ "src/routers/recommendations.py": 7,
  "src/routers/setup.py": 1,
  "src/routers/wrapup.py": 8,
  "src/services/activity.py": 1,

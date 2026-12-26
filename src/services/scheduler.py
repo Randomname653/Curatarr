@@ -813,7 +813,7 @@ async def job_arr_sync():
     try:
         from src.database.connection import get_db_session
         from src.database.models import User, DeletionProposal
-        from src.services.deletion_candidates import _fetch_arr_candidates
+        from src.services.deletion_candidates import fetch_arr_candidates
         from src.services.recommendations_engine import generate_deletion_proposals
         from src.services.app_state import set_state
 
@@ -828,7 +828,7 @@ async def job_arr_sync():
             return
 
         task_monitor.update(task, message=spec("task.arr.fetching"))
-        arr_items = await _fetch_arr_candidates()
+        arr_items = await fetch_arr_candidates()
         if not arr_items:
             task_monitor.skip(task, spec("task.arr.none"))
             logger.info("[scheduler] ARR sync: no items or no ARR configured")
@@ -882,10 +882,10 @@ async def job_arr_sync():
             if cat_proposals:
                 import asyncio as _aio
                 from src.services.deletion_candidates import (
-                    _enrich_proposal, build_proposal_item_map)
+                    enrich_proposal, build_proposal_item_map)
                 _imap = build_proposal_item_map(cat_items)
                 cat_proposals = list(await _aio.gather(*[
-                    _enrich_proposal(p, _imap, cat) for p in cat_proposals]))
+                    enrich_proposal(p, _imap, cat) for p in cat_proposals]))
             all_proposals.extend(cat_proposals)
             processed += len(cat_items)
             task_monitor.update(
@@ -1885,7 +1885,7 @@ async def _cache_recommendations(user_id: int):
         from src.services.recommendations_engine import (
             generate_recommendations, score_arr_items,
         )
-        from src.services.deletion_candidates import _fetch_arr_unwatched
+        from src.services.deletion_candidates import fetch_arr_unwatched
         from src.services.film_order import library_order
         from src.services.rec_art import fetch_rec_art
         from src.database.connection import get_db_session
@@ -1923,7 +1923,7 @@ async def _cache_recommendations(user_id: int):
             lane_inputs = [("discovery", None)]
             task_monitor.update(task, message=spec("task.recs.pool", cat=cat_name(cat)))
             try:
-                unwatched = await _fetch_arr_unwatched(user_id, cat)
+                unwatched = await fetch_arr_unwatched(user_id, cat)
                 if unwatched:
                     ranked = await score_arr_items(user_id, cat, unwatched, top_n=len(unwatched))
                     taste_pool = ranked[:50]
@@ -1949,7 +1949,7 @@ async def _cache_recommendations(user_id: int):
                         continue
 
                     # Posters/synopses are network calls — do them BEFORE opening
-                    # the write transaction. _fetch_tmdb awaited while holding
+                    # the write transaction. fetch_tmdb awaited while holding
                     # SQLite's single write lock starved every other writer past
                     # the 60s busy_timeout → the "database is locked" cascade.
                     for rec in recs:
@@ -1993,11 +1993,11 @@ async def _cache_recommendations(user_id: int):
             if task.cancelled:
                 break
             if cat != "music":
-                from src.services.deletion_candidates import _fetch_arr_candidates
+                from src.services.deletion_candidates import fetch_arr_candidates
                 from src.services.because_recs import because_recs
                 from src.services.rediscover_recs import rediscover_recs
                 try:
-                    owned_all = await _fetch_arr_candidates(cat) or []
+                    owned_all = await fetch_arr_candidates(cat) or []
                 except Exception as e:
                     logger.warning("[scheduler] %s owned items unreadable: %s", cat, e)
                     owned_all = None

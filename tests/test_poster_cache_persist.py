@@ -39,7 +39,7 @@ media_enricher._tmdb_get = fake_get
 
 
 def fetch(tmdb_id):
-    return asyncio.run(M._fetch_tmdb("Film A", "movie", tmdb_id=tmdb_id))
+    return asyncio.run(M.fetch_tmdb("Film A", "movie", tmdb_id=tmdb_id))
 
 
 first = fetch(11)
@@ -87,10 +87,10 @@ async def deezer(title, mbid=None):
 
 deezer_calls: list = []
 M._fetch_deezer_artist = deezer
-pic = asyncio.run(M._fetch_tmdb("Artist A", "music"))
+pic = asyncio.run(M.fetch_tmdb("Artist A", "music"))
 M._TMDB_CACHE.clear()
 M.load_persisted()
-again = asyncio.run(M._fetch_tmdb("Artist A", "music"))
+again = asyncio.run(M.fetch_tmdb("Artist A", "music"))
 check("a Deezer picture link is kept across a restart too", again == pic and deezer_calls == ["Artist A"],
       (again, deezer_calls))
 

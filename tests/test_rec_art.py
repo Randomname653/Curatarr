@@ -115,42 +115,42 @@ print("-- Deezer --")
 reset()
 answers["/search/artist"] = ok({"data": [{"picture_medium": PIC}]})
 check("music: name search -> picture_medium, no synopsis",
-      run(M._fetch_tmdb("Artist CK", "music")) == (PIC, None))
+      run(M.fetch_tmdb("Artist CK", "music")) == (PIC, None))
 check("... asked Deezer's search with the name, limit 1",
       calls == [("api.deezer.com", "/search/artist", {"q": "Artist CK", "limit": "1"})])
 check("... kept under title:category", list(M._TMDB_CACHE) == ["Artist CK:music"]
       and M._TMDB_CACHE["Artist CK:music"][:2] == (PIC, None))
 calls.clear()
-check("... the second view is a cache hit", run(M._fetch_tmdb("Artist CK", "music")) == (PIC, None)
+check("... the second view is a cache hit", run(M.fetch_tmdb("Artist CK", "music")) == (PIC, None)
       and calls == [])
 
 reset()
 answers["/search/artist"] = ok({"data": [{"picture_medium": None, "picture": PIC}]})
-check("music: falls back to picture", run(M._fetch_tmdb("Artist CL", "music")) == (PIC, None))
+check("music: falls back to picture", run(M.fetch_tmdb("Artist CL", "music")) == (PIC, None))
 
 reset()
 answers["/search/artist"] = ok({"data": [{"picture_medium": BLANK}]})
 check("music: a blank picture is no picture, and kept",
-      run(M._fetch_tmdb("Artist CM", "music")) == (None, None) and "Artist CM:music" in M._TMDB_CACHE)
+      run(M.fetch_tmdb("Artist CM", "music")) == (None, None) and "Artist CM:music" in M._TMDB_CACHE)
 
 reset()
 answers["/search/artist"] = ok({"data": []})
-check("music: no hit -> None, kept", run(M._fetch_tmdb("Artist CN", "music")) == (None, None)
+check("music: no hit -> None, kept", run(M.fetch_tmdb("Artist CN", "music")) == (None, None)
       and "Artist CN:music" in M._TMDB_CACHE)
 
 reset()
 answers["/search/artist"] = ok({"error": {"code": 800}})
-check("music: Deezer's not-found -> None, kept", run(M._fetch_tmdb("Artist CO", "music")) == (None, None)
+check("music: Deezer's not-found -> None, kept", run(M.fetch_tmdb("Artist CO", "music")) == (None, None)
       and "Artist CO:music" in M._TMDB_CACHE)
 
 reset()
 answers["/search/artist"] = lambda req: httpx.Response(503, json={})
-check("music: Deezer away -> None, not kept", run(M._fetch_tmdb("Artist CP", "music")) == (None, None)
+check("music: Deezer away -> None, not kept", run(M.fetch_tmdb("Artist CP", "music")) == (None, None)
       and not M._TMDB_CACHE)
 
 reset()
 answers["/search/artist"] = lambda req: httpx.Response(200, text="not json")
-check("music: an unreadable answer is away too", run(M._fetch_tmdb("Artist CQ", "music")) == (None, None)
+check("music: an unreadable answer is away too", run(M.fetch_tmdb("Artist CQ", "music")) == (None, None)
       and not M._TMDB_CACHE)
 
 mbids = []
@@ -166,28 +166,28 @@ try:
     reset()
     answers["/artist/7001"] = ok({"picture_medium": PIC})
     check("music by MBID: the exact Deezer artist",
-          run(M._fetch_tmdb("Artist CR", "music", mbid="mbid-1")) == (PIC, None)
+          run(M.fetch_tmdb("Artist CR", "music", mbid="mbid-1")) == (PIC, None)
           and calls == [("api.deezer.com", "/artist/7001", {})] and mbids == ["mbid-1"])
     check("... kept under mbid:", list(M._TMDB_CACHE) == ["mbid:mbid-1:music"])
 
     reset()
     answers["/search/artist"] = ok({"data": [{"picture_medium": PIC}]})
     check("music by MBID without a Deezer link -> name search",
-          run(M._fetch_tmdb("Artist CS", "music", mbid="mbid-2")) == (PIC, None)
+          run(M.fetch_tmdb("Artist CS", "music", mbid="mbid-2")) == (PIC, None)
           and [c[1] for c in calls] == ["/search/artist"])
 
     reset()
     answers["/artist/7003"] = ok({"picture_medium": BLANK})
     answers["/search/artist"] = ok({"data": [{"picture_medium": PIC}]})
     check("music by MBID with a blank picture -> name search",
-          run(M._fetch_tmdb("Artist CT", "music", mbid="mbid-3")) == (PIC, None)
+          run(M.fetch_tmdb("Artist CT", "music", mbid="mbid-3")) == (PIC, None)
           and [c[1] for c in calls] == ["/artist/7003", "/search/artist"])
 
     reset()
     answers["/artist/7001"] = lambda req: httpx.Response(500, json={})
     answers["/search/artist"] = ok({"data": [{"picture_medium": PIC}]})
     check("music by MBID, Deezer away on the id -> name search still asked",
-          run(M._fetch_tmdb("Artist CU", "music", mbid="mbid-1")) == (PIC, None))
+          run(M.fetch_tmdb("Artist CU", "music", mbid="mbid-1")) == (PIC, None))
 
     reset()
     answers["/search/artist"] = ok({"data": []})
@@ -209,8 +209,8 @@ print("-- TMDB --")
 _key = settings.TMDB_API_KEY
 settings.TMDB_API_KEY = None
 reset()
-check("no title -> nothing asked", run(M._fetch_tmdb("", "movie", tmdb_id=1)) == (None, None) and calls == [])
-check("no TMDB key -> nothing asked", run(M._fetch_tmdb("Film CA", "movie")) == (None, None) and calls == [])
+check("no title -> nothing asked", run(M.fetch_tmdb("", "movie", tmdb_id=1)) == (None, None) and calls == [])
+check("no TMDB key -> nothing asked", run(M.fetch_tmdb("Film CA", "movie")) == (None, None) and calls == [])
 
 settings.TMDB_API_KEY = "tmdb-test-key"
 auth = []
@@ -227,7 +227,7 @@ try:
     answers["/3/movie/4242"] = ok({"poster_path": "/p.jpg", "overview": "  Plot CA.  ",
                                    "release_date": "2001-05-01"})
     check("movie by id -> w500 poster and the stripped overview",
-          run(M._fetch_tmdb("Film CA", "movie", tmdb_id=4242, year=2003))
+          run(M.fetch_tmdb("Film CA", "movie", tmdb_id=4242, year=2003))
           == ("https://image.tmdb.org/t/p/w500/p.jpg", "Plot CA."))
     check("... one call, to /movie/{id}", calls == [("api.themoviedb.org", "/3/movie/4242", {})])
     check("... kept under id:", list(M._TMDB_CACHE) == ["id:4242:movie"])
@@ -235,23 +235,23 @@ try:
     reset()
     answers["/3/movie/4243"] = ok({"title": "Film CZ", "poster_path": "/q.jpg", "release_date": "1980-01-01"})
     check("movie by id, the year is off by more than 5 -> refused, not kept",
-          run(M._fetch_tmdb("Film CB", "movie", tmdb_id=4243, year=2010)) == (None, None)
+          run(M.fetch_tmdb("Film CB", "movie", tmdb_id=4243, year=2010)) == (None, None)
           and not M._TMDB_CACHE)
 
     reset()
     answers["/3/movie/4244"] = ok({"poster_path": None, "overview": "", "release_date": ""})
     check("movie by id, no poster and no date -> (None, None) kept",
-          run(M._fetch_tmdb("Film CC", "movie", tmdb_id=4244, year=2010)) == (None, None)
+          run(M.fetch_tmdb("Film CC", "movie", tmdb_id=4244, year=2010)) == (None, None)
           and "id:4244:movie" in M._TMDB_CACHE)
 
     reset()
     check("movie by id, TMDB says 404 -> nothing, not kept",
-          run(M._fetch_tmdb("Film CD", "movie", tmdb_id=4245)) == (None, None) and not M._TMDB_CACHE)
+          run(M.fetch_tmdb("Film CD", "movie", tmdb_id=4245)) == (None, None) and not M._TMDB_CACHE)
 
     reset()
     answers["/3/tv/9001"] = ok({"poster_path": "/t.jpg", "overview": "Plot CE", "first_air_date": "2015-01-01"})
     check("show: the tvdb authority picks the tmdb id",
-          run(M._fetch_tmdb("Show CE", "show", tmdb_id=8000, tvdb_id=501, year=2016))
+          run(M.fetch_tmdb("Show CE", "show", tmdb_id=8000, tvdb_id=501, year=2016))
           == ("https://image.tmdb.org/t/p/w500/t.jpg", "Plot CE")
           and auth == [(501, 8000)] and [c[1] for c in calls] == ["/3/tv/9001"])
     check("... kept under the arr's tmdb id", list(M._TMDB_CACHE) == ["id:8000:show"])
@@ -260,7 +260,7 @@ try:
     auth.clear()
     answers["/3/find/502"] = ok({"tv_results": [{"poster_path": "/f.jpg", "overview": "Plot CF"}]})
     check("anime with only a tvdb id -> /find",
-          run(M._fetch_tmdb("Anime CF", "anime", tvdb_id=502))
+          run(M.fetch_tmdb("Anime CF", "anime", tvdb_id=502))
           == ("https://image.tmdb.org/t/p/w500/f.jpg", "Plot CF")
           and calls == [("api.themoviedb.org", "/3/find/502", {"external_source": "tvdb_id"})])
     check("... kept under tvdb:", list(M._TMDB_CACHE) == ["tvdb:502:anime"])
@@ -269,7 +269,7 @@ try:
     answers["/3/find/502"] = ok({"tv_results": []})
     answers["/3/search/tv"] = ok({"results": [{"poster_path": "/s.jpg", "overview": "Plot CG"}]})
     check("/find empty -> title search with first_air_date_year",
-          run(M._fetch_tmdb("Show CG", "show", tvdb_id=502, year=2012))
+          run(M.fetch_tmdb("Show CG", "show", tvdb_id=502, year=2012))
           == ("https://image.tmdb.org/t/p/w500/s.jpg", "Plot CG")
           and calls[-1] == ("api.themoviedb.org", "/3/search/tv",
                             {"query": "Show CG", "page": "1", "first_air_date_year": "2012"}))
@@ -278,7 +278,7 @@ try:
     answers["/3/search/movie"] = ok({"results": [{"poster_path": "/m.jpg", "overview": "Plot CH"},
                                                  {"poster_path": "/x.jpg"}]})
     check("movie title search with year -> the first result",
-          run(M._fetch_tmdb("Film CH", "movie", year=1999))
+          run(M.fetch_tmdb("Film CH", "movie", year=1999))
           == ("https://image.tmdb.org/t/p/w500/m.jpg", "Plot CH")
           and calls == [("api.themoviedb.org", "/3/search/movie",
                          {"query": "Film CH", "page": "1", "year": "1999"})])
@@ -287,27 +287,27 @@ try:
     reset()
     answers["/3/search/tv"] = ok({"results": []})
     check("no search hit -> nothing, not kept",
-          run(M._fetch_tmdb("Show CI", "show")) == (None, None) and not M._TMDB_CACHE
+          run(M.fetch_tmdb("Show CI", "show")) == (None, None) and not M._TMDB_CACHE
           and calls == [("api.themoviedb.org", "/3/search/tv", {"query": "Show CI", "page": "1"})])
 
     reset()
     answers["/3/search/movie"] = lambda req: httpx.Response(429, json={}, headers={"Retry-After": "1"})
-    check("throttled -> nothing, not kept", run(M._fetch_tmdb("Film CJ", "movie")) == (None, None)
+    check("throttled -> nothing, not kept", run(M.fetch_tmdb("Film CJ", "movie")) == (None, None)
           and not M._TMDB_CACHE)
 
     reset()
     answers["/3/search/movie"] = lambda req: httpx.Response(200, text="not json")
-    check("an unreadable answer -> nothing, not kept", run(M._fetch_tmdb("Film CK", "movie")) == (None, None)
+    check("an unreadable answer -> nothing, not kept", run(M.fetch_tmdb("Film CK", "movie")) == (None, None)
           and not M._TMDB_CACHE)
 
     reset()
     M._TMDB_CACHE["Film CL:movie"] = ("old", "stale", time.monotonic() - M._TMDB_CACHE_TTL - 1)
     answers["/3/search/movie"] = ok({"results": [{"poster_path": "/n.jpg", "overview": "Plot CL"}]})
     check("an entry older than the TTL is asked again",
-          run(M._fetch_tmdb("Film CL", "movie")) == ("https://image.tmdb.org/t/p/w500/n.jpg", "Plot CL"))
+          run(M.fetch_tmdb("Film CL", "movie")) == ("https://image.tmdb.org/t/p/w500/n.jpg", "Plot CL"))
     M._TMDB_CACHE["Film CL:movie"] = ("fresh", "kept", time.monotonic())
     calls.clear()
-    check("... a fresh one is not", run(M._fetch_tmdb("Film CL", "movie")) == ("fresh", "kept") and calls == [])
+    check("... a fresh one is not", run(M.fetch_tmdb("Film CL", "movie")) == ("fresh", "kept") and calls == [])
     check("the cache lives 14 days", M._TMDB_CACHE_TTL == 14 * 86_400)
 
     reset()

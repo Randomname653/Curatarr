@@ -251,7 +251,7 @@ def _watch_filters(item: dict, category: str):
             title_conds.append(
                 func.lower(WatchHistoryEntry.series_title).in_(_artist_variants(title)))
     # Lidarr deletion candidates carry the artist MBID as "musicbrainz_id"
-    # (recommendations._fetch_arr_candidates) — the old artist_mbid/mbid-only
+    # (deletion_candidates.fetch_arr_candidates) — the old artist_mbid/mbid-only
     # lookup was always None on the automated scan path.
     _mbid = (item.get("musicbrainz_id") or item.get("artist_mbid")
              or item.get("mbid"))
