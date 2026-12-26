@@ -87,36 +87,7 @@ check("a run stopped before it started is recorded, with nothing judged",
       and eng.deletion_run_summary("show")["failed"] == 0)
 eng.DELETION_RUN_SUMMARY.clear()
 
-# ── the loop, in order ──────────────────────────────────────────────────────
-
-src = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-block = src.split("if getattr(settings, \"PILLARS_ENABLED\", False):")[1]
-block = block.split("# ── LEGACY taste-mismatch pitch path")[0]
-loop = block.split("for _ci, cand in enumerate(scored_candidates):")[1]
-# where this candidate's evidence is taken up (built here, or ahead of time)
-EV = "_ev_ahead.pop(_ci"
-
-# (before the warm-up too: test_deletion_run_warmup.py)
-check("a closed lane is seen before the gate is taken",
-      block.index("_judge_lane()") < block.index("= await curator_start(_gate_label"))
-check("the loop re-checks after yielding to a chat, before the next verdict",
-      loop.index("if gate_contested(_run_lane):") < loop.index("_judge_lane()")
-      < loop.index(EV))
-check("the outage breaker is checked before any new work",
-      loop.index("consecutive_outages >= _OUTAGE_STOP_AFTER") < loop.index(EV))
-check("...and no evidence is built ahead while an outage streak runs",
-      "if (consecutive_outages == 0 and _nx < len(scored_candidates)" in loop)
-outage = loop.split("if outage:")[1].split("else:")[0]
-check("an outage does not spend the 60-title cap", "judged -= 1" in outage
-      and "consecutive_outages += 1" in outage)
-check("a real verdict resets the outage streak",
-      "consecutive_outages = 0\n                v = (verdict or {}).get(\"verdict\")" in loop)
-check("the household floor runs before the CUT becomes a proposal",
-      loop.index('if v == "CUT" and _claim:') < loop.index('if v in ("CUT", "STAGNANT"):'))
-check("...and turns it into the owner's call, not a keep",
-      '"verdict": "STAGNANT"' in loop and '"_guard": "household_floor"' in loop)
-check("the gate is still released by the finally after any break",
-      "if _holds_gate:" in block.split("finally:")[1])
+# The loop itself (yields, lane, outages, floors, the gate): test_deletion_run_judge_loop.py
 
 # ── the pitch for a floored CUT ─────────────────────────────────────────────
 

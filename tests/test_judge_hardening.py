@@ -14,7 +14,6 @@ Each block reproduces a failure found in a pipeline audit:
 * the Wikipedia fallback reached the judge unfenced.
 """
 import asyncio
-import re
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -208,18 +207,7 @@ check("the thin arr synopsis is fenced too",
 check("...with role markers neutralised", "system:" not in ev["facts"])
 check("...and it is still the thin-evidence case", ev["flags"]["evidence_thin"])
 
-# ── 6. the deletion loop defers instead of judging ──────────────────────────
-
-eng = (Path(__file__).resolve().parents[1]
-       / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-loop = eng.split("watch_unknown_skipped = 0")[1].split("return final_proposals")[0]
-check("the loop defers unreadable watch data BEFORE any judge call",
-      loop.index('get("household_unknown")') < loop.index("await adjudicate("))
-check("the loop no longer holds a session across build_evidence",
-      re.search(r"build_evidence\(item, user_id, category,\s*host=judge_host\)", loop)
-      and "user_id, category, db" not in loop and "_jdb" not in loop)
-check("deferred titles land in the run summary",
-      "+ watch_unknown_skipped)" in loop)
+# The deletion loop defers unreadable watch data instead of judging: test_deletion_run_judge_loop.py
 
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

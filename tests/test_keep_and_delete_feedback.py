@@ -149,19 +149,7 @@ check("an arr delete dialog offers the import list exclusion as a box",
 bulk = ui.split("export async function bulkDelete")[1][:1500]
 check("bulk delete lists every selected title", "boxes.map(b => b.closest('.card')?.dataset.title" in bulk)
 
-# ── A failed judge call is counted, not silent ───────────────────────────────
-
-src = Path(eng.__file__).read_text(encoding="utf-8")
-loop = src.split("fail_kinds: Counter = Counter()")[1].split("return final_proposals")[0]
-check("an exception in the judge loop counts as a failure",
-      re.search(r"pillar judge failed for %r: %s\",\s*item\.get\(\"title\"\), e\)\s*fail_kinds\[\"unknown\"\] \+= 1", loop) is not None)
-check("...and so does an exception assembling the evidence, under its own cause",
-      "fail_kinds[LLMFailure.EVIDENCE.value] += 1" in loop)
-check("adjudicate's own EVALUATE-with-_error fallback counts as a failure, by kind",
-      'get("_error")' in loop and 'verdict.get("_error_kind")' in loop
-      and loop.index('get("_error")') < loop.index('if v in ("CUT", "STAGNANT")'))
-check("the run summary records failures per category",
-      "_record_deletion_run(" in loop and "fail_kinds=dict(fail_kinds)" in loop)
+# ── The run summary (what the loop counts as a failure: test_deletion_run_judge_loop.py) ──
 
 eng.DELETION_RUN_SUMMARY.clear()
 check("no run yet → no summary", eng.deletion_run_summary() is None)
@@ -175,7 +163,8 @@ check("the All tab sums every category and takes the latest time",
 check("the Deletions view renders the run banner from last_run",
       "_renderRunBanner(r.last_run)" in ui and "del.run.failed_pre" in ui)
 check("the engine's Keep comment names this suite",
-      "tests/test_keep_and_delete_feedback.py pins the two together" in src)
+      "tests/test_keep_and_delete_feedback.py pins the two together"
+      in Path(eng.__file__).read_text(encoding="utf-8"))
 
 # ── delete-target: the four services a proposal can carry, each once ───────
 # Every name costs an arr round trip and the list comes from the query
