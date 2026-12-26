@@ -96,6 +96,7 @@ Condensed release history, newest first.
 - Fixed: genres, similar artists and mirrored likes from newer SoulSync versions are read correctly
   again (#232).
 - **Fixed:** a mouse or the keyboard can open a Swipe card's full synopsis (#233).
+- **Fixed:** Reclassify says what Sonarr answered when Sonarr returns an error (#234).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
