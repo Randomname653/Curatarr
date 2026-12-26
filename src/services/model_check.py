@@ -30,9 +30,14 @@ def expected_models() -> List[str]:
     return list(dict.fromkeys(m.strip() for m in models if m and m.strip()))
 
 
+# Only the exit code is read. No pipes: ``ollama list`` may start the Ollama
+# app, which would keep them open, and run() would wait for it without end.
+_NO_OUTPUT = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+
+
 def ollama_answers(run: Callable = subprocess.run, **kw) -> bool:
     try:
-        return run(["ollama", "list"], capture_output=True, timeout=20, **kw).returncode == 0
+        return run(["ollama", "list"], **_NO_OUTPUT, timeout=20, **kw).returncode == 0
     except Exception:  # noqa: BLE001 - no binary, no daemon, timeout
         return False
 
@@ -47,7 +52,7 @@ def missing_models(run: Callable = subprocess.run, models: Optional[List[str]] =
     missing = []
     for model in (models if models is not None else expected_models()):
         try:
-            if run(["ollama", "show", model], capture_output=True, timeout=20, **kw).returncode != 0:
+            if run(["ollama", "show", model], **_NO_OUTPUT, timeout=20, **kw).returncode != 0:
                 missing.append(model)
         except Exception:  # noqa: BLE001
             missing.append(model)
