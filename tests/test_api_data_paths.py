@@ -40,7 +40,7 @@ check("every entry still maps back to its series",
 
 # ── C2: the arr history, page by page ───────────────────────────────────────
 print("\n-- arr recent imports --")
-from src.routers import recommendations as recs  # noqa: E402
+from src.services import deletion_candidates as dc  # noqa: E402
 
 settings.SONARR_URL, settings.SONARR_API_KEY = "http://sonarr.test:8989", "sonarr-test-key"
 now = datetime.utcnow()
@@ -67,7 +67,7 @@ import src.services.arr_client as ac  # noqa: E402
 _Real = ac.MediaService.request
 ac.MediaService.request = sonarr
 try:
-    got = asyncio.run(recs._fetch_arr_recent_imports("sonarr", days=60))
+    got = asyncio.run(dc._fetch_arr_recent_imports("sonarr", days=60))
 finally:
     ac.MediaService.request = _Real
 check("the walk goes on past the first page", len(asked) >= 3)

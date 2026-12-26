@@ -78,7 +78,7 @@ app_state.acquire_state_lock = _acquire
 app_state.release_state_lock = _release
 engine.generate_deletion_proposals = _gen
 dc._fetch_arr_candidates = _candidates
-recs._fetch_arr_recent_imports = _no_imports
+dc._fetch_arr_recent_imports = _no_imports
 dc._enrich_proposal = _enrich_boom
 
 

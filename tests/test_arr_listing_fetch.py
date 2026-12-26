@@ -29,7 +29,6 @@ from aiohttp import web
 app_db()
 
 from src.config import settings
-import src.routers.recommendations as recs
 import src.services.deletion_candidates as dc
 import src.services.arr_client as ac
 
@@ -278,7 +277,7 @@ for svc, path in (("sonarr", "/api/v3/history"), ("radarr", "/api/v3/history"),
                   ("lidarr", "/api/v1/history")):
     MODE["status"] = 200
     SEEN.clear()
-    got = asyncio.run(_with_server(lambda: recs._fetch_arr_recent_imports(svc, days=60), svc=svc))
+    got = asyncio.run(_with_server(lambda: dc._fetch_arr_recent_imports(svc, days=60), svc=svc))
     pages = [q for p, _k, q in SEEN]
     check(f"{svc}: pages newest first with the import event filter",
           [q.get("page") for q in pages] == ["1", "2", "3"]
@@ -292,28 +291,28 @@ for svc, path in (("sonarr", "/api/v3/history"), ("radarr", "/api/v3/history"),
 for status in (500, 404):
     MODE["status"] = status
     log = _Capture()
-    recs.logger.addHandler(log)
+    dc.logger.addHandler(log)
     try:
-        got = asyncio.run(_with_server(lambda: recs._fetch_arr_recent_imports("sonarr")))
+        got = asyncio.run(_with_server(lambda: dc._fetch_arr_recent_imports("sonarr")))
     finally:
-        recs.logger.removeHandler(log)
+        dc.logger.removeHandler(log)
     check(f"history HTTP {status} is unknown (None)", got is None)
     check("... logged with the status", log.warned(f"sonarr history → HTTP {status}"))
 MODE["status"] = 200
 _point(f"http://127.0.0.1:{_closed_port()}")
 log = _Capture()
-recs.logger.addHandler(log)
+dc.logger.addHandler(log)
 try:
-    got = asyncio.run(recs._fetch_arr_recent_imports("radarr"))
+    got = asyncio.run(dc._fetch_arr_recent_imports("radarr"))
 finally:
-    recs.logger.removeHandler(log)
+    dc.logger.removeHandler(log)
 check("an unreachable history is unknown (None), logged", got is None and log.warned("radarr history unreadable"))
 MODE["empty"] = True
-got = asyncio.run(_with_server(lambda: recs._fetch_arr_recent_imports("lidarr"), svc="lidarr"))
+got = asyncio.run(_with_server(lambda: dc._fetch_arr_recent_imports("lidarr"), svc="lidarr"))
 MODE.pop("empty")
 check("an empty history is {}", got == {})
 settings.SONARR_API_KEY = ""
-check("an unconfigured arr is {}", asyncio.run(recs._fetch_arr_recent_imports("sonarr")) == {})
-check("an unknown service is {}", asyncio.run(recs._fetch_arr_recent_imports("plex")) == {})
+check("an unconfigured arr is {}", asyncio.run(dc._fetch_arr_recent_imports("sonarr")) == {})
+check("an unknown service is {}", asyncio.run(dc._fetch_arr_recent_imports("plex")) == {})
 
 check.done()

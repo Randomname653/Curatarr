@@ -81,7 +81,7 @@ async def _no_grabs(proposals, concurrency=4):
 
 
 dc._fetch_arr_candidates = _candidates
-recs._fetch_arr_recent_imports = _no_imports
+dc._fetch_arr_recent_imports = _no_imports
 dc._enrich_proposal = _enrich
 engine.generate_deletion_proposals = _gen
 deletion_facts.grab_protocols = _no_grabs

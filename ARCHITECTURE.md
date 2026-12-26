@@ -1605,8 +1605,9 @@ note the claim, and no real delete lasts a day.
 - `src/services/deletion_candidates.py`: what the deletion scan and the
   library lane pick from: the Radarr / Sonarr / Lidarr listings as one
   candidate shape with a per-service stale-on-error cache (or the media
-  server's music index without Lidarr), the card details per proposal, and
-  the reachability probe before a delete.
+  server's music index without Lidarr), the card details per proposal,
+  the reachability probe before a delete, and the recent imports of each
+  arr for "Just arrived".
 - `src/services/deletion_actions.py`: the DELETE an approved proposal sends
   to its arr or media server, the media-id check before it, and the
   follow-up read that tells deleted, refused and unknown (limbo) apart; and

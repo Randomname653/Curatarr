@@ -4,12 +4,15 @@ Curatarr - Deletion candidates
 What the deletion engine and the library lane pick from: the Radarr, Sonarr
 and Lidarr listings as one candidate shape (or the Plex / Jellyfin music
 index when Lidarr is not configured), the card details attached to each
-proposal, and the reachability probe a delete waits for.
+proposal, the reachability probe a delete waits for, and what each arr
+imported lately.
 """
 
 import asyncio
 import logging
 import time
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Optional
 
 import httpx
@@ -19,6 +22,7 @@ from src.database.runner import run_read, run_write
 from src.services.arr_client import (
     ArrHTTPError, LidarrClient, MediaService, RadarrClient, SonarrClient, listing_timeout,
 )
+from src.services.clock import utc_now
 from src.services.enrichment_state import log_topup_failure
 from src.services import sync_health
 from src.services.http_client import tls_context
@@ -170,6 +174,127 @@ async def _refused(service: str, path: str, status: int, hit: dict, age: float) 
     return []
 
 
+def _radarr_items(body: list) -> list:
+    items = []
+    for m in body:
+        if not m.get("hasFile"): continue
+        items.append({
+            "title": m.get("title", ""), "year": m.get("year"),
+            "genres": ", ".join((m.get("genres") or [])[:4]),
+            "size_mb": (m.get("sizeOnDisk") or 0) / (1024 * 1024),
+            "service": "radarr", "arr_id": m.get("id"),
+            "plex_rating_key": f"radarr:{m.get('id')}",
+            "arr_url": f"{settings.effective_radarr_url}/movie/{m.get('titleSlug', '')}",
+            "path": m.get("path"), "added": m.get("added"),
+            "category": "movie",
+            "tmdb_id": m.get("tmdbId"),
+            "imdb_id": m.get("imdbId"),
+            "overview": m.get("overview", ""),
+            "ratings": m.get("ratings", {}),
+            "monitored": m.get("monitored", True),
+            # TMDB collection: the franchise a keep-reason
+            # names (services/keep_aspects)
+            "collection_id": (m.get("collection") or {}).get("tmdbId"),
+            "collection": (m.get("collection") or {}).get("title") or "",
+        })
+    return items
+
+
+def _sonarr_items(body: list) -> list:
+    from src.services.arr_client import classify_sonarr_category
+    items = []
+    for s in body:
+        size = (s.get("statistics") or {}).get("sizeOnDisk", 0) or 0
+        genres = s.get("genres") or []
+        # The classifier enrichment uses too, so a series is cached and
+        # looked up under the same category.
+        cat = classify_sonarr_category(s)
+        items.append({
+            "title": s.get("title", ""), "year": s.get("year"),
+            "genres": ", ".join(genres[:4]),
+            "size_mb": size / (1024 * 1024),
+            "service": "sonarr", "arr_id": s.get("id"),
+            "plex_rating_key": f"sonarr:{s.get('id')}",
+            "arr_url": f"{settings.effective_sonarr_url}/series/{s.get('titleSlug', '')}",
+            "path": s.get("path"), "added": s.get("added"),
+            "category": cat,
+            "tvdb_id": s.get("tvdbId"),
+            # None only for poorly matched series, which then
+            # take _fetch_tmdb's year-aware title search.
+            "tmdb_id": s.get("tmdbId"),
+            "imdb_id": s.get("imdbId"),
+            "overview": s.get("overview", ""),
+            "ratings": s.get("ratings", {}),
+            "sonarr_series_type": s.get("seriesType", "standard"),
+            "monitored": s.get("monitored", True),
+        })
+    return items
+
+
+def _lidarr_items(body: list) -> list:
+    """SOURCE-OF-TRUTH note: Lidarr stays the structural source for music:
+    sizes, the lidarr:{id} identity of embeddings and proposals, monitored
+    state and every write path. SoulSync only adds metadata
+    (music_metadata.enrich_artist)."""
+    items = []
+    for a in body:
+        size = (a.get("statistics") or {}).get("sizeOnDisk", 0) or 0
+        items.append({
+            "title": a.get("artistName", ""), "year": None,
+            "genres": ", ".join((a.get("genres") or [])[:4]),
+            "size_mb": size / (1024 * 1024),
+            "service": "lidarr", "arr_id": a.get("id"),
+            "plex_rating_key": f"lidarr:{a.get('id')}",
+            "arr_url": f"{settings.effective_lidarr_url}/artist/{a.get('foreignArtistId', '')}",
+            "path": a.get("path"), "added": a.get("added"),
+            "category": "music",
+            "musicbrainz_id": a.get("foreignArtistId"),
+            "monitored": a.get("monitored", True),
+        })
+    return items
+
+
+async def _listing(service: str, client_cls: Callable[[str, str], MediaService], path: str,
+                   to_items: Callable[[list], list], now: float) -> list:
+    """One arr's items: from the cache while it is fresh, else its full
+    listing at ``path`` turned into candidates by ``to_items``. An answer
+    that cannot be read counts as no answer."""
+    name = service.capitalize()
+    hit = _ARR_CACHE.get(service, {})
+    age = now - hit.get("at", 0)
+    if hit and age < _ARR_CACHE_TTL:
+        logger.debug("%s: serving %d items from cache (%.0fs old)", name, len(hit["items"]), age)
+        return hit["items"]
+    try:
+        client = client_cls(getattr(settings, f"{service.upper()}_URL"),
+                            getattr(settings, f"{service.upper()}_API_KEY"))
+        # Lidarr computes statistics across the whole library for its
+        # listing and can take minutes, so the listing budget applies.
+        status, body = await _arr_get(client, path, listing_timeout())
+        if status != 200:
+            return await _refused(service, path, status, hit, age)
+        items = to_items(body)
+        _ARR_CACHE[service] = {"items": items, "at": now}
+        await _health(sync_health.ok, service)
+        size_zero = 0 if service == "radarr" else sum(i["size_mb"] <= 0 for i in items)
+        if size_zero:
+            # All of them at size 0 means the statistics field is missing
+            # wholesale, not a few items without files.
+            logger.info("%s: cached %d items (%d with size 0 — kept, won't score on size)",
+                        name, len(items), size_zero)
+        else:
+            logger.debug("%s: cached %d items", name, len(items))
+        return items
+    except Exception as e:
+        if service == "lidarr":
+            # The exception class names the cause: a timeout str()s to "".
+            logger.warning("Lidarr fetch failed: %s: %s",
+                           type(e).__name__, e or "(no message — likely timeout)")
+        else:
+            logger.warning("%s fetch failed: %s", name, e)
+        return await _unreachable(service, e, hit, age)
+
+
 async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
     """
     Fetch all items from the arr services.
@@ -187,171 +312,12 @@ async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
     """
     now = time.monotonic()
     candidates = []
-
-    # ── RADARR ────────────────────────────────────────────────────────────────
     if (not category or category == "movie") and settings.RADARR_URL and settings.RADARR_API_KEY:
-        hit = _ARR_CACHE.get("radarr", {})
-        age = now - hit.get("at", 0)
-        if hit and age < _ARR_CACHE_TTL:
-            logger.debug("Radarr: serving %d items from cache (%.0fs old)", len(hit["items"]), age)
-            candidates.extend(hit["items"])
-        else:
-            try:
-                status, body = await _arr_get(
-                    RadarrClient(settings.RADARR_URL, settings.RADARR_API_KEY), "/api/v3/movie",
-                    listing_timeout())
-                if status == 200:
-                    items = []
-                    for m in body:
-                        if not m.get("hasFile"): continue
-                        items.append({
-                            "title": m.get("title", ""), "year": m.get("year"),
-                            "genres": ", ".join((m.get("genres") or [])[:4]),
-                            "size_mb": (m.get("sizeOnDisk") or 0) / (1024 * 1024),
-                            "service": "radarr", "arr_id": m.get("id"),
-                            "plex_rating_key": f"radarr:{m.get('id')}",
-                            "arr_url": f"{settings.effective_radarr_url}/movie/{m.get('titleSlug', '')}",
-                            "path": m.get("path"), "added": m.get("added"),
-                            "category": "movie",
-                            "tmdb_id": m.get("tmdbId"),
-                            "imdb_id": m.get("imdbId"),
-                            "overview": m.get("overview", ""),
-                            "ratings": m.get("ratings", {}),
-                            "monitored": m.get("monitored", True),
-                            # TMDB collection: the franchise a keep-reason
-                            # names (services/keep_aspects)
-                            "collection_id": (m.get("collection") or {}).get("tmdbId"),
-                            "collection": (m.get("collection") or {}).get("title") or "",
-                        })
-                    _ARR_CACHE["radarr"] = {"items": items, "at": now}
-                    await _health(sync_health.ok, "radarr")
-                    logger.debug("Radarr: cached %d items", len(items))
-                    candidates.extend(items)
-                else:
-                    candidates.extend(await _refused("radarr", "/api/v3/movie", status, hit, age))
-            except Exception as e:
-                logger.warning("Radarr fetch failed: %s", e)
-                candidates.extend(await _unreachable("radarr", e, hit, age))
-
-    # ── SONARR ────────────────────────────────────────────────────────────────
+        candidates += await _listing("radarr", RadarrClient, "/api/v3/movie", _radarr_items, now)
     if (not category or category in ("show", "anime")) and settings.SONARR_URL and settings.SONARR_API_KEY:
-        hit = _ARR_CACHE.get("sonarr", {})
-        age = now - hit.get("at", 0)
-        if hit and age < _ARR_CACHE_TTL:
-            logger.debug("Sonarr: serving %d items from cache (%.0fs old)", len(hit["items"]), age)
-            candidates.extend(hit["items"])
-        else:
-            try:
-                status, body = await _arr_get(
-                    SonarrClient(settings.SONARR_URL, settings.SONARR_API_KEY), "/api/v3/series",
-                    listing_timeout())
-                if status == 200:
-                    from src.services.arr_client import classify_sonarr_category
-                    items = []
-                    size_zero = 0
-                    for s in body:
-                        stats = s.get("statistics") or {}
-                        size = stats.get("sizeOnDisk", 0) or 0
-                        if size <= 0:
-                            size_zero += 1
-                        genres = s.get("genres") or []
-                        # The classifier enrichment uses too, so a series is
-                        # cached and looked up under the same category.
-                        cat = classify_sonarr_category(s)
-                        items.append({
-                            "title": s.get("title", ""), "year": s.get("year"),
-                            "genres": ", ".join(genres[:4]),
-                            "size_mb": size / (1024 * 1024),
-                            "service": "sonarr", "arr_id": s.get("id"),
-                            "plex_rating_key": f"sonarr:{s.get('id')}",
-                            "arr_url": f"{settings.effective_sonarr_url}/series/{s.get('titleSlug', '')}",
-                            "path": s.get("path"), "added": s.get("added"),
-                            "category": cat,
-                            "tvdb_id": s.get("tvdbId"),
-                            # None only for poorly matched series, which then
-                            # take _fetch_tmdb's year-aware title search.
-                            "tmdb_id": s.get("tmdbId"),
-                            "imdb_id": s.get("imdbId"),
-                            "overview": s.get("overview", ""),
-                            "ratings": s.get("ratings", {}),
-                            "sonarr_series_type": s.get("seriesType", "standard"),
-                            "monitored": s.get("monitored", True),
-                        })
-                    _ARR_CACHE["sonarr"] = {"items": items, "at": now}
-                    await _health(sync_health.ok, "sonarr")
-                    if size_zero:
-                        # All of them at size 0 means the statistics field
-                        # is missing wholesale, not a few file-less series.
-                        logger.info(
-                            "Sonarr: cached %d items (%d with size 0 — kept, "
-                            "won't score on size)", len(items), size_zero,
-                        )
-                    else:
-                        logger.debug("Sonarr: cached %d items", len(items))
-                    candidates.extend(items)
-                else:
-                    candidates.extend(await _refused("sonarr", "/api/v3/series", status, hit, age))
-            except Exception as e:
-                logger.warning("Sonarr fetch failed: %s", e)
-                candidates.extend(await _unreachable("sonarr", e, hit, age))
-
-    # ── LIDARR ────────────────────────────────────────────────────────────────
+        candidates += await _listing("sonarr", SonarrClient, "/api/v3/series", _sonarr_items, now)
     if (not category or category == "music") and settings.LIDARR_URL and settings.LIDARR_API_KEY:
-        hit = _ARR_CACHE.get("lidarr", {})
-        age = now - hit.get("at", 0)
-        if hit and age < _ARR_CACHE_TTL:
-            logger.debug("Lidarr: serving %d items from cache (%.0fs old)", len(hit["items"]), age)
-            candidates.extend(hit["items"])
-        else:
-            try:
-                # /api/v1/artist computes statistics across the whole library
-                # and can take minutes on a large one, so the listing budget
-                # applies.
-                status, body = await _arr_get(
-                    LidarrClient(settings.LIDARR_URL, settings.LIDARR_API_KEY), "/api/v1/artist",
-                    listing_timeout())
-                if status == 200:
-                    items = []
-                    size_zero = 0
-                    for a in body:
-                        # SOURCE-OF-TRUTH note: Lidarr stays the structural
-                        # source for music: sizes, the lidarr:{id} identity of
-                        # embeddings and proposals, monitored state and every
-                        # write path. SoulSync only adds metadata
-                        # (music_metadata.enrich_artist).
-                        stats = a.get("statistics") or {}
-                        size = stats.get("sizeOnDisk", 0) or 0
-                        if size <= 0:
-                            size_zero += 1
-                        items.append({
-                            "title": a.get("artistName", ""), "year": None,
-                            "genres": ", ".join((a.get("genres") or [])[:4]),
-                            "size_mb": size / (1024 * 1024),
-                            "service": "lidarr", "arr_id": a.get("id"),
-                            "plex_rating_key": f"lidarr:{a.get('id')}",
-                            "arr_url": f"{settings.effective_lidarr_url}/artist/{a.get('foreignArtistId', '')}",
-                            "path": a.get("path"), "added": a.get("added"),
-                            "category": "music",
-                            "musicbrainz_id": a.get("foreignArtistId"),
-                            "monitored": a.get("monitored", True),
-                        })
-                    _ARR_CACHE["lidarr"] = {"items": items, "at": now}
-                    await _health(sync_health.ok, "lidarr")
-                    if size_zero:
-                        logger.info(
-                            "Lidarr: cached %d items (%d with size 0 — kept, "
-                            "won't score on size)", len(items), size_zero,
-                        )
-                    else:
-                        logger.debug("Lidarr: cached %d items", len(items))
-                    candidates.extend(items)
-                else:
-                    candidates.extend(await _refused("lidarr", "/api/v1/artist", status, hit, age))
-            except Exception as e:
-                # The exception class names the cause: a timeout str()s to "".
-                logger.warning("Lidarr fetch failed: %s: %s",
-                               type(e).__name__, e or "(no message — likely timeout)")
-                candidates.extend(await _unreachable("lidarr", e, hit, age))
+        candidates += await _listing("lidarr", LidarrClient, "/api/v1/artist", _lidarr_items, now)
 
     # ── PLEX MUSIC (Lidarr optional) ──────────────────
     if (not category or category == "music") and not (settings.LIDARR_URL and settings.LIDARR_API_KEY):
@@ -439,3 +405,118 @@ async def _probe_arr(service: str) -> bool:
     except Exception as e:
         log_topup_failure(logger, "[deletions] probe", service, e)
         return False
+
+
+_HISTORY_PAGE = 250
+_HISTORY_MAX_PAGES = 40        # 10,000 imports: past that, 60 days is a library rebuild
+
+
+def _history_oldest(records: list) -> datetime:
+    """The oldest date on a page of arr history (naive UTC); a page without
+    readable dates counts as reaching past any window."""
+    oldest = None
+    for rec in records:
+        try:
+            dt = datetime.fromisoformat(str(rec.get("date")).replace("Z", "+00:00")).replace(tzinfo=None)
+        except (TypeError, ValueError):
+            continue
+        oldest = dt if oldest is None or dt < oldest else oldest
+    return oldest or datetime.min
+
+
+async def _fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[int, str]]:
+    """Return ``{arr_item_id: latest_imported_iso}`` from arr ``/history``.
+
+    ``eventType`` is an ``array<integer>`` in the arrs' OpenAPI specs, and 3
+    means "import succeeded" in all three. The answer carries it as the
+    number or as the enum's name, depending on the version, so both count.
+
+    Returns ``None`` when the history could not be read (HTTP error,
+    unreachable, unparseable) — "unknown", which callers must not treat as
+    "nothing imported recently" — and ``{}`` only when the service is not
+    configured or the history really holds no recent imports.
+    """
+    client_cls: Callable[[str, str], MediaService]
+    if svc == "sonarr":
+        url_base, api_key = settings.SONARR_URL, settings.SONARR_API_KEY
+        client_cls = SonarrClient
+        path = "/api/v3/history"
+        event_type_int, event_type_name = 3, "downloadFolderImported"
+        id_field = "seriesId"
+    elif svc == "radarr":
+        url_base, api_key = settings.RADARR_URL, settings.RADARR_API_KEY
+        client_cls = RadarrClient
+        path = "/api/v3/history"
+        event_type_int, event_type_name = 3, "downloadFolderImported"
+        id_field = "movieId"
+    elif svc == "lidarr":
+        url_base, api_key = settings.LIDARR_URL, settings.LIDARR_API_KEY
+        client_cls = LidarrClient
+        path = "/api/v1/history"
+        event_type_int, event_type_name = 3, "trackFileImported"
+        id_field = "artistId"
+    else:
+        return {}
+
+    if not url_base or not api_key:
+        return {}
+
+    # Newest first, page by page until one reaches past the window: a busy
+    # Lidarr writes one record per track, so one page is not the window.
+    cutoff = utc_now() - timedelta(days=days)
+    records: list = []
+    try:
+        async with client_cls(url_base, api_key) as client:
+            for page in range(1, _HISTORY_MAX_PAGES + 1):
+                body = await client.request(
+                    "GET", path,
+                    params={"pageSize": _HISTORY_PAGE, "page": page, "eventType": event_type_int,
+                            "sortKey": "date", "sortDirection": "descending"},
+                    timeout=30, max_timeout_retries=0,
+                ) or {}
+                got = body.get("records") or []
+                records.extend(got)
+                if len(got) < _HISTORY_PAGE or page * _HISTORY_PAGE >= int(body.get("totalRecords") or 0):
+                    break
+                if _history_oldest(got) < cutoff:
+                    break
+    except ArrHTTPError as e:
+        logger.warning("[deletions] %s history → HTTP %d — activity timestamps "
+                       "unknown this run", svc, e.status)
+        return None
+    except Exception as e:
+        logger.warning("[deletions] %s history unreadable — activity timestamps "
+                       "unknown this run: %r", svc, e)
+        return None
+
+    result: dict[int, str] = {}
+    matched_events = 0
+    for rec in records:
+        evt = rec.get("eventType")
+        if evt != event_type_int and evt != event_type_name:
+            continue
+        matched_events += 1
+        item_id  = rec.get(id_field)
+        date_str = rec.get("date")
+        if not item_id or not date_str:
+            continue
+        try:
+            # Naive, like every stored time.
+            dt = datetime.fromisoformat(date_str.replace("Z", "+00:00"))
+            if dt.tzinfo is not None:
+                dt = dt.replace(tzinfo=None)
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if dt < cutoff:
+            continue
+        prev_iso = result.get(item_id)
+        cur_iso  = dt.isoformat()
+        if not prev_iso or cur_iso > prev_iso:
+            result[item_id] = cur_iso
+    logger.info(
+        "[deletions] %s recent-imports map: %d items active in last %dd "
+        "(scanned %d records, %d matched eventType=%s/%d)",
+        svc, len(result), days, len(records), matched_events,
+        event_type_name, event_type_int,
+    )
+    return result

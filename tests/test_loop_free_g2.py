@@ -152,7 +152,7 @@ async def _enrich(p, item_map, category):
 
 
 dc._fetch_arr_candidates = _candidates
-recs._fetch_arr_recent_imports = _no_imports
+dc._fetch_arr_recent_imports = _no_imports
 dc._enrich_proposal = _enrich
 engine_mod.generate_deletion_proposals = _gen
 out, err, sites = guarded(lambda: recs.get_deletion_proposals(
