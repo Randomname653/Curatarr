@@ -1,4 +1,9 @@
-"""The deletion services run without the recommendations router.
+"""Imports go one way: routers use services, services use the database.
+
+The database package imports neither services nor routers. The services
+that still import a router are counted, and the count only goes down.
+
+The deletion services run without the recommendations router.
 
 The router imports the deletion services; a service that imports the
 router back only works once the router happens to be loaded. Here the
@@ -93,6 +98,63 @@ for path in modules:
                     found.setdefault(a.name, []).append("*")
     check(f"{path.name} imports from src.routers only what is known ({found})",
           found == KNOWN.get(path.name, {}))
+
+# ── every service, and the database package ──────────────────────────────────
+# Only ever lowered: a service that needs something from a router gets it
+# moved into a service instead.
+SERVICES_TO_ROUTERS = 31
+
+
+def imports_of(source: str, package: str, layers: tuple) -> list[int]:
+    """Lines whose import reaches ``src.<layer>``, also inside a function.
+    ``package``: the dotted package the file is in, for relative imports."""
+    lines = []
+    for n in ast.walk(ast.parse(source)):
+        if isinstance(n, ast.Import):
+            names = [a.name for a in n.names]
+        elif isinstance(n, ast.ImportFrom):
+            base = n.module or ""
+            if n.level:
+                parts = package.split(".")
+                base = ".".join(parts[:len(parts) - n.level + 1] + ([base] if base else []))
+            names = [f"{base}.{a.name}" for a in n.names]
+        else:
+            continue
+        if any(name == f"src.{x}" or name.startswith(f"src.{x}.") for name in names for x in layers):
+            lines.append(n.lineno)
+    return sorted(lines)
+
+
+def imports_in(folder: str, layers: tuple) -> list[str]:
+    src = services.parent
+    return [f"{path.relative_to(src).as_posix()}:{line}"
+            for path in sorted((src / folder).rglob("*.py"))
+            for line in imports_of(path.read_text(encoding="utf-8"),
+                                   ".".join(path.relative_to(src.parent).parent.parts), layers)]
+
+
+SAMPLE = """
+import src.routers.chat
+from src.routers.chat import a, b
+from src import routers
+from ..routers import chat
+from src.services import routers_of_the_past
+def f():
+    from src.routers import chat
+"""
+check("every way to write the import is found, and nothing else",
+      imports_of(SAMPLE, "src.services", ("routers",)) == [2, 3, 4, 5, 8])
+check("...also from a package below the services",
+      imports_of("from ...routers import chat", "src.services.media_server", ("routers",)) == [1])
+
+back = imports_in("services", ("routers",))
+check(f"services import routers in at most {SERVICES_TO_ROUTERS} places, now {len(back)}: move what "
+      f"is needed into a service ({back if len(back) > SERVICES_TO_ROUTERS else 'ok'})",
+      len(back) <= SERVICES_TO_ROUTERS)
+check(f"the ceiling follows a drop: set SERVICES_TO_ROUTERS to {len(back)}",
+      len(back) >= SERVICES_TO_ROUTERS)
+up = imports_in("database", ("services", "routers"))
+check(f"the database package imports no service and no router ({up})", up == [])
 
 # ── one name per function: the router keeps no copy ──────────────────────────
 # A name the router imported from a service would be a second binding: a
