@@ -105,6 +105,8 @@ Condensed release history, newest first.
 - Fixed: In deletion chats the curator now knows when another title with the same name is in your
   library (#238).
 - Fixed: The tray icon no longer goes missing when Windows starts Curatarr before Ollama (#239).
+- Fixed: A title you decided to keep in a discussion no longer stays listed under Deletions for
+  minutes after you leave (#240).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
