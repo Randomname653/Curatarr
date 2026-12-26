@@ -107,6 +107,7 @@ Condensed release history, newest first.
 - Fixed: The tray icon no longer goes missing when Windows starts Curatarr before Ollama (#239).
 - Fixed: A title you decided to keep in a discussion no longer stays listed under Deletions for
   minutes after you leave (#240).
+- Internal: Tests keep the import structure from getting more tangled (#241).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
