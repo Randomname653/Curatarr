@@ -299,15 +299,10 @@ def test_media_enricher_merge_pin_jikan_topups():
 
 # ── 4. routers/enrichment (deep inside the runners: source pins) ─────────────
 
-def test_enrichment_router_prefilter_and_audit_pins():
+def test_enrichment_router_audit_pins():
     src = "".join((ROOT / f).read_text(encoding="utf-8") for f in (
         "src/routers/enrichment.py", "src/services/enrichment_pipeline.py"))
-    seg = src[src.index("kept, n_dead, n_changed, n_skipped"):
-              src.index('"Pre-filter: %d -> %d items')]
-    exc = seg[seg.index("except Exception"):]
-    check("pre-filter: a failed freshness check keeps the item (not counted as live)",
-          "kept.append(i)" in exc[:exc.index("n_skipped += 1")]
-          and "pass\n                        n_skipped" not in seg)
+    # The pre-filter's failed freshness check runs in tests/test_enrichment_prefilter.py.
     pin = src[src.index("pins: dict = {}"):src.index("mc = MetadataCache()", src.index("pins: dict = {}"))]
     check("audit: an unreadable pin table skips the entity check this run",
           'logger.warning("[audit] pin lookup failed' in pin and "truth = {}" in pin)

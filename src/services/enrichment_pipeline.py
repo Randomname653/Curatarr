@@ -73,6 +73,133 @@ def _abort_reason(pcat: str, ratio: float, window: int) -> tuple[str, dict]:
             spec("task.enrich.abort_no_source", cat=cat, pct=pct, n=window))
 
 
+def _load_prefilter() -> tuple[set, dict]:
+    """What the status rows say about the pre-filter: the (title, category)
+    pairs enriched by the LLM, and the held-back keys as {key: (kind, due)}.
+    Blocking: run it on a worker thread."""
+    with get_db_session() as db:
+        # Only a row without an error counts: a rule-based profile
+        # (enriched=True, error set) is retried for an LLM upgrade.
+        enriched_set = {
+            (r.title, r.media_category)
+            for r in db.query(EnrichmentStatus.title, EnrichmentStatus.media_category)
+            .filter(
+                EnrichmentStatus.enriched == True,
+                EnrichmentStatus.error.is_(None),
+            ).all()
+        }
+        # Not-found rows whose wait is not over and rows the owner ignored.
+        # Keyed by plex_rating_key: arr items and their rows share the
+        # "svc:id" shape.
+        _now = datetime.utcnow()
+        held_keys: dict = {}
+        for _prk, _err, _nra in db.query(
+                EnrichmentStatus.plex_rating_key, EnrichmentStatus.error,
+                EnrichmentStatus.next_retry_at,
+        ).filter(EnrichmentStatus.error.isnot(None)).all():
+            _el = (_err or "").lower()
+            if _el.startswith("ignored"):
+                held_keys[_prk] = ("ignored", None)
+            elif _el.startswith("not found") and not _ES.is_due(_nra, _now):
+                held_keys[_prk] = ("waiting", _nra)
+    return enriched_set, held_keys
+
+
+def _drop_live_enriched(items: list, enriched_set: set) -> tuple[list, int, int, int]:
+    """(items still due, skipped, revived with a dead cache, revived with
+    changed metadata).
+
+    The enriched flag alone is not enough to skip: the cached profile can
+    expire while the flag stays. An item is skipped only when a live profile
+    exists under any key shape and its source metadata still has the hash the
+    profile was written from. Blocking: reads every live profile key."""
+    from src.cache.metadata_cache import MetadataCache
+    _pc = MetadataCache()
+    try:
+        _live = _pc.live_key_set("enriched:")
+
+        def _live_enriched_key(it):
+            mt = it["media_type"]
+            mts = ("show", "anime") if mt in ("show", "anime") else (mt,)
+            cands = [
+                it.get("plex_rating_key"), it.get("tmdb_id"),
+                it.get("tvdb_id"), it.get("anilist_id"),
+                (it.get("series_title") or it.get("title") or "")[:40],
+                (it.get("title") or "")[:40],
+            ]
+            for m in mts:
+                for k in cands:
+                    if k and f"enriched:{m}:{k}" in _live:
+                        return f"enriched:{m}:{k}"
+            return None
+
+        kept, n_dead, n_changed, n_skipped, n_check_err = [], 0, 0, 0, 0
+        for i in items:
+            fkey = ((i.get("series_title") or i["title"]), i["media_type"])
+            if fkey not in enriched_set:
+                kept.append(i)
+                continue
+            lk = _live_enriched_key(i)
+            if lk is None:
+                n_dead += 1          # flag says enriched, cache is gone
+                kept.append(i)
+                continue
+            try:
+                prof = (_pc.get_cache(lk) or {}).get("response") or {}
+                sh = prof.get("_source_hash")
+                if sh:
+                    _, _cat, _key = lk.split(":", 2)
+                    cur = _raw_source_hash(_pc, _cat, [_key])
+                    if cur and cur != sh:
+                        n_changed += 1   # source metadata changed
+                        kept.append(i)
+                        continue
+            except Exception as _pe:
+                # An unreadable profile or hash check is no proof
+                # the item is live-enriched: keep it in the run.
+                n_check_err += 1
+                if n_check_err == 1:
+                    logger.warning(
+                        "Pre-filter: freshness check failed for %r — keeping "
+                        "it in the run: %r", i.get("title"), _pe, exc_info=True)
+                kept.append(i)
+                continue
+            n_skipped += 1
+        if n_check_err > 1:
+            logger.warning("Pre-filter: freshness check failed for %d items "
+                           "(kept in the run)", n_check_err)
+    finally:
+        _pc.close()
+    return kept, n_skipped, n_dead, n_changed
+
+
+async def _due_items(items: list) -> list:
+    """The pre-filter: the collected items this run still has to work on,
+    without the live-enriched ones and the ones held back."""
+    enriched_set, held_keys = await run_read(_load_prefilter)
+    before = len(items)
+    items, n_skipped, n_dead, n_changed = await asyncio.to_thread(
+        _drop_live_enriched, items, enriched_set)
+    logger.info(
+        "Pre-filter: %d -> %d items (skipped %d live-enriched; revived "
+        "%d dead-cache + %d metadata-changed; kept rule-based/failed)",
+        before, len(items), n_skipped, n_dead, n_changed)
+    if held_keys:
+        _n0 = len(items)
+        items = [i for i in items if i.get("plex_rating_key") not in held_keys]
+        _held = [held_keys[k] for k in held_keys]
+        _due_times = [t for kind, t in _held if kind == "waiting" and t]
+        logger.info(
+            "Pre-filter: held back %d items (%d ignored, %d waiting on the "
+            "not-found backoff%s)",
+            _n0 - len(items),
+            sum(1 for kind, _ in _held if kind == "ignored"),
+            sum(1 for kind, _ in _held if kind == "waiting"),
+            f"; earliest due {min(_due_times):%Y-%m-%d %H:%M}" if _due_times else "",
+        )
+    return items
+
+
 async def _run_enrichment(user_id: int, categories: list, source: str,
                           limit: Optional[int], force: bool = False,
                           fast_only: bool = False,
@@ -344,129 +471,9 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     if ids.get("tmdb_id"):
                         item["tmdb_id"] = ids["tmdb_id"]
 
-            # Step 5: pre-filter already-enriched (single bulk DB query)
-            # Only skip items that are FULLY LLM-enriched (enriched=True AND error IS NULL).
-            # Rule-based items (enriched=True, error set) are kept for LLM upgrade retries.
-            # Items with no data (enriched=False) are always retried.
+            # Step 5: pre-filter already-enriched (a forced run takes every item)
             if not force:
-                def _load_prefilter():
-                    with get_db_session() as db:
-                        enriched_set = {
-                            (r.title, r.media_category)
-                            for r in db.query(EnrichmentStatus.title, EnrichmentStatus.media_category)
-                            .filter(
-                                EnrichmentStatus.enriched == True,
-                                EnrichmentStatus.error.is_(None),
-                            ).all()
-                        }
-                        # Healing: hold back not-found rows whose backoff wait is
-                        # not over and rows the owner ignored (force=True bypasses
-                        # both). Keyed by plex_rating_key — arr items and their
-                        # rows share the "svc:id" shape.
-                        _now = datetime.utcnow()
-                        held_keys: dict = {}
-                        for _prk, _err, _nra in db.query(
-                                EnrichmentStatus.plex_rating_key, EnrichmentStatus.error,
-                                EnrichmentStatus.next_retry_at,
-                        ).filter(EnrichmentStatus.error.isnot(None)).all():
-                            _el = (_err or "").lower()
-                            if _el.startswith("ignored"):
-                                held_keys[_prk] = ("ignored", None)
-                            elif _el.startswith("not found") and not _ES.is_due(_nra, _now):
-                                held_keys[_prk] = ("waiting", _nra)
-                    return enriched_set, held_keys
-
-                enriched_set, held_keys = await run_read(_load_prefilter)
-                # The enriched flag alone is NOT enough to skip: for months the
-                # 90d cache TTL silently killed enriched:* entries while the
-                # flag stayed True, so every run skipped exactly the items
-                # whose profile had rotted ("no synopsis" at "100% enriched").
-                # Skip only when a LIVE cache entry exists
-                # under ANY historic key shape AND its source metadata hasn't
-                # changed since the polish (_source_hash, user decision:
-                # change-based invalidation instead of time-based).
-                from src.cache.metadata_cache import MetadataCache as _PMC
-                # Reads every live profile key: in a worker, off the loop.
-                def _prefilter_live(items):
-                    _pc = _PMC()
-                    try:
-                        _live = _pc.live_key_set("enriched:")
-
-                        def _live_enriched_key(it):
-                            mt = it["media_type"]
-                            mts = ("show", "anime") if mt in ("show", "anime") else (mt,)
-                            cands = [
-                                it.get("plex_rating_key"), it.get("tmdb_id"),
-                                it.get("tvdb_id"), it.get("anilist_id"),
-                                (it.get("series_title") or it.get("title") or "")[:40],
-                                (it.get("title") or "")[:40],
-                            ]
-                            for m in mts:
-                                for k in cands:
-                                    if k and f"enriched:{m}:{k}" in _live:
-                                        return f"enriched:{m}:{k}"
-                            return None
-
-                        before = len(items)
-                        kept, n_dead, n_changed, n_skipped, n_check_err = [], 0, 0, 0, 0
-                        for i in items:
-                            fkey = ((i.get("series_title") or i["title"]), i["media_type"])
-                            if fkey not in enriched_set:
-                                kept.append(i)
-                                continue
-                            lk = _live_enriched_key(i)
-                            if lk is None:
-                                n_dead += 1          # flag says enriched, cache is gone
-                                kept.append(i)
-                                continue
-                            try:
-                                prof = (_pc.get_cache(lk) or {}).get("response") or {}
-                                sh = prof.get("_source_hash")
-                                if sh:
-                                    _, _cat, _key = lk.split(":", 2)
-                                    cur = _raw_source_hash(_pc, _cat, [_key])
-                                    if cur and cur != sh:
-                                        n_changed += 1   # source metadata changed
-                                        kept.append(i)
-                                        continue
-                            except Exception as _pe:
-                                # An unreadable profile or hash check is no proof
-                                # the item is live-enriched: keep it in the run.
-                                n_check_err += 1
-                                if n_check_err == 1:
-                                    logger.warning(
-                                        "Pre-filter: freshness check failed for %r — keeping "
-                                        "it in the run: %r", i.get("title"), _pe, exc_info=True)
-                                kept.append(i)
-                                continue
-                            n_skipped += 1
-                        items = kept
-                        if n_check_err > 1:
-                            logger.warning("Pre-filter: freshness check failed for %d items "
-                                           "(kept in the run)", n_check_err)
-                    finally:
-                        _pc.close()
-                    return items, before, n_skipped, n_dead, n_changed
-
-                items, before, n_skipped, n_dead, n_changed = await asyncio.to_thread(
-                    _prefilter_live, items)
-                logger.info(
-                    "Pre-filter: %d -> %d items (skipped %d live-enriched; revived "
-                    "%d dead-cache + %d metadata-changed; kept rule-based/failed)",
-                    before, len(items), n_skipped, n_dead, n_changed)
-                if held_keys:
-                    _n0 = len(items)
-                    items = [i for i in items if i.get("plex_rating_key") not in held_keys]
-                    _held = [held_keys[k] for k in held_keys]
-                    _due_times = [t for kind, t in _held if kind == "waiting" and t]
-                    logger.info(
-                        "Pre-filter: held back %d items (%d ignored, %d waiting on the "
-                        "not-found backoff%s)",
-                        _n0 - len(items),
-                        sum(1 for kind, _ in _held if kind == "ignored"),
-                        sum(1 for kind, _ in _held if kind == "waiting"),
-                        f"; earliest due {min(_due_times):%Y-%m-%d %H:%M}" if _due_times else "",
-                    )
+                items = await _due_items(items)
 
         # Priority sort — fresh imports (never enriched) go to the
         # front of the queue, then TTL-refresh re-queues by oldest-first.
