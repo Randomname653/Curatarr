@@ -100,6 +100,8 @@ Condensed release history, newest first.
 - ARCHITECTURE.md: the chat and proactive message chapters match the code (triggers, repeat
   horizons, follow-up questions, left-off series, routes, module list) (#235).
 - Fixed: A title you delete right after talking about keeping it no longer ends up protected (#236).
+- Fixed: Animated signs in anime subtitles no longer count as dialogue, so words per minute and
+  vocabulary are right again (#237).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
