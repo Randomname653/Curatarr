@@ -52,6 +52,23 @@ def test_expected_models_come_from_the_runtime_not_the_env_default():
     del real
 
 
+def test_an_ollama_started_by_the_check_does_not_hold_it():
+    """``ollama list`` starts the Ollama app when none runs; that app outlives
+    the command and inherits its output."""
+    import subprocess
+    import time
+    app = "import time; time.sleep(6)"
+    command = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {app!r}])"
+
+    def run(_cmd, **kw):
+        return subprocess.run([sys.executable, "-c", command], **kw)
+
+    t = time.monotonic()
+    assert mc.ollama_answers(run)
+    assert mc.missing_models(run=run, models=["a-model"]) == []
+    assert time.monotonic() - t < 5, "waited for the app the command had started"
+
+
 def test_missing_models_asks_ollama_show_for_each_expected_model():
     run, calls = _runner(present={"curatarr-curator", "nomic-embed-text-v2-moe"})
     missing = mc.missing_models(run=run, models=["curatarr-curator", "curatarr-summarizer",
