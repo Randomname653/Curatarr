@@ -1709,8 +1709,9 @@ note the claim, and no real delete lasts a day.
   `protection_intent.py` + `llm_utils.py` are INTENTIONAL: they recognise a
   German-speaking user's "behalten / nicht löschen" directives. Do not
   "translate" those to English.
-- **German keyboard typo handling** (chat.py): `ß → 0` near digits (a fast
-  typist hits ß instead of 0 in years like "202ß" → "2020"). Intentional.
+- **German keyboard typo handling** (`chat_title_detect._normalize_typos`):
+  `ß → 0` next to a digit (a fast typist hits ß instead of 0 in years like
+  "202ß" → "2020"). Intentional.
 
 ### Batch language
 
@@ -1775,13 +1776,16 @@ answered; the bell's background poll is not an impression (2026-09-25).
 "What should I watch tonight?" searched the vector store for that sentence.
 The chat prompt now carries a `[TONIGHT CANDIDATES]` block from data already
 kept, no model call: the series the member is in the middle of (three plays,
-the last within a week, the openers' own rule) with how far they are
-(`series_progress`), at most four stored picks in the library lanes in turn
-(because, library, rediscover; the because lane names its three anchors; the
-stored reason cut to 160 characters) and at most two Swipe "want to watch"
-answers from the last half year. A title played since it was stored drops
-out (rediscover: a play since it was stored). Films, series and anime; music
-only when the turn's domain is music. It rides only the turn the UI starts
+the last within a week, the openers' own rule; at most two) with how far
+they are (`series_progress`), at most two they left off (three or more plays,
+the last one three weeks to a year ago, and Sonarr shows aired episodes past
+where they stopped; without that count nothing is offered), at most four
+stored picks in the library lanes in turn (because, library, rediscover; the
+because lane names its three anchors; the stored reason cut to 160
+characters) and at most two Swipe "want to watch" answers from the last half
+year. A title played since it was stored drops out (rediscover: a play
+since it was stored). Films, series and anime; music only when the turn's
+domain is music. It rides only the turn the UI starts
 as the evening question, `discuss_context` kind `tonight`, sent by the
 clock chips (`chat_starters.user_chips` marks them) and the Tonight card's
 "Ask the curator" (`tonight_card` gives its question), which is free chat
@@ -1852,6 +1856,15 @@ link and watchlist add.
   recommendation-feedback analysers that end in the same protection write.
 - `src/services/chat_starters.py`: the pooled, expiring conversation openers
   (Conversation starters above).
+- `src/services/app_help.py`: which page's help joins the system prompt when
+  a message asks about the app: by the page's name, by a short curator call,
+  by meaning when that call cannot run; two pages at most.
+- `src/services/turn_progress.py`: what a turn is doing before and while it
+  answers (context, queue, load, read, write), as frames on the stream.
+- `src/services/tone_examples.py`: the example answer per voice in Settings →
+  Account → Tone, the start card and the setup wizard, written once per
+  curator model by `scripts/tone_examples.py` and shipped in
+  `frontend/examples/tone_examples.json`.
 - `src/services/tonight.py`: what the member could start tonight, from data
   already kept (Tonight candidates above; the Tonight card is in chapter
   10).
@@ -1867,8 +1880,11 @@ link and watchlist add.
   plus the next one ("you stopped at S1E9, next up …").
 - `src/services/watch_status.py`: per-user watch status from Plex-synced
   `watch_history` (NOT Tautulli): "unseen but curious" vs "watched and moved on".
-- `src/services/verification_session.py`: post-enrichment one-at-a-time
-  taste-verification questions (abandoned items, conflicting signals, outliers).
+- `src/services/verification_session.py`: taste-verification questions, one
+  at a time, after an enrichment run or a taste rebuild (a title just left, a
+  series finished, something replayed often, a genre with conflicting
+  signals). For admins the half-hourly message job also asks about a title
+  just left; that question goes once they pick it up again.
 - `src/services/stream_tickets.py`: short-lived one-time tickets for SSE
   streams, so JWTs never ride in URL query strings.
 - `src/schemas/chat.py`: Pydantic shapes for the chat; `DiscussContext`
@@ -1886,9 +1902,10 @@ Swipe.
 
 ### Proactive messages (`src/services/proactive_messages.py`)
 
-The curator polls for triggers (new season of a binged anime, idle-user
-picks, long-break check-ins), writes `proactive_messages` rows, the frontend
-shows a badge. Per-trigger toggles in Settings → Notifications.
+Every 30 minutes the detectors look for something to say (`TRIGGER_TYPES`:
+how a suggestion landed, a binge, a song on repeat, a genre gone quiet and
+more), the curator writes it into `proactive_messages`, the frontend shows a
+badge. Per-trigger toggles in Settings → Notifications.
 **Gotcha**: `created_at` is forward-dated (`now + timedelta(seconds=…)`) to
 force ordering: filters using `created_at <= now` would skip them until
 wall-clock catches up.
@@ -1912,16 +1929,20 @@ model obliged).
 **Subject memory and the pick.** `_load_asked_subjects` indexes every
 pattern type's subject (`"new_genre:latin"`, a night-owl title, each
 dropped show, an artist) with the date it was last the message, and the
-detectors skip a subject inside its horizon (30 days for genres, titles and
-drops; 14 for attention lapses; 7 for a marathon); before this, one genre
-could be the bell's news again and again within a few weeks. `_run_all_triggers`
-now runs every detector and `_pick_trigger` draws among the hits weighted
-by how long each type has been quiet (1 + days, capped at 15); a watched
-recommendation still wins outright. Guard: `tests/test_viewing_sessions.py`.
+detectors skip a subject inside its horizon (90 days for a new genre, a drop
+or a guilty pleasure; 60 for a genre gone quiet; 30 for a genre rut or a
+night-owl title; 14 for attention lapses; 7 for a marathon); before this,
+one genre could be the bell's news again and again within a few weeks.
+`_run_all_triggers` now runs every detector and `_pick_trigger` draws among
+the hits weighted by how long each type has been quiet (1 + days, capped at
+15); a follow-up on something just watched (`watch_followup`) still wins
+outright.
+Guard: `tests/test_viewing_sessions.py`.
 
 **One curator, several registers; the thread continues; a morning line**
 (same day, `tests/test_proactive_alive.py`). Every message draws a register
-by weight; provocative 3, curious 3, dry 2, warm 2, analytic 2; never
+by weight among those the member's voice allows (`curator_voice.REGISTERS`);
+provocative 3, curious 3, dry 2, warm 2, analytic 2; never
 the same as the previous message's (read back from its `trigger_data`),
 and `_compose_prompt` (sync, testable) ends every prompt with that one
 register line; the per-type prompts carry the facts and the ask only, the
@@ -1934,7 +1955,7 @@ asked, what they said and what it replied, and tells the model to build on
 it. `last_night`: between 05:00 and 11:00 local, once per day, the plays
 between 17:00 yesterday and 04:00 today (series with their sitting rhythm,
 films, minutes of an artist) become one morning line; it outranks every
-trigger but a watched recommendation and expires at local noon
+trigger but those follow-ups and expires at local noon
 (`_expiry_for`). Settings → Notifications lists it as "Morning line".
 
 ### Swipe
@@ -1977,15 +1998,16 @@ five plays plus seen answers.
 
 ### Post-watch verdicts
 
-**Code:** `src/services/post_watch.py`, table `post_watch_verdicts`, `POST
-/api/messages/{id}/verdict` (the member's own messages),
-`proactive_messages.followup_card`, `taste_engine` (`factors_for` /
+**Code:** `src/services/post_watch.py`, `src/services/watch_followup.py`,
+table `post_watch_verdicts`, `POST /api/messages/{id}/verdict` (the member's
+own messages), `proactive_messages.followup_card`, `taste_engine` (`factors_for` /
 `factor_of`, `_series_entries(..., verdicts)`), `frontend/js/chat.js` (the
 landing card)
 
 The landing's follow-up card asks "how did it land?" about ONE film or
-series the member played: a watched recommendation, or a morning line about
-exactly one title (`detect_last_night` stores `parts`, `titles`, `subject`;
+series the member played: a watched recommendation, a series they just began
+on their own (`first_episode`), or a morning line about exactly one title
+(`detect_last_night` stores `parts`, `titles`, `subject`;
 music follow-ups and lines about several things stay in the bell). A tap
 stores Loved / Liked / Okay / Not for me. **A verdict is a weight on the
 play that is already in the history, never a row of its own**, so nothing
@@ -1998,17 +2020,24 @@ retires the message and rebuilds that category's vector in the background
 without LLM summaries. `swipe_ratings` stays the record of what was seen
 outside the server.
 
+`watch_followup` decides which play the first two ask about: the newest of
+the last seven days, for a suggestion films and series before music, a
+series only once an episode is finished. They share one budget: two a day,
+and none while one still waits. A suggestion is a title from the playlist,
+the because lane or one of Curatarr's collections.
+
 ### Tonight card
 
 **Code:** `src/routers/home.py` (`GET /api/home/tonight`, `POST
-/api/home/tonight/watchlist`, every signed-in member),
+/api/home/watchlist`, every signed-in member),
 `tonight.tonight_card` / `_moment` / `headline` / `member_why`,
 `frontend/js/chat.js` (`#tonight-panel`)
 
 The same candidates as the chat block, ordered for the member's moment
 (their zone): weeknight evening a series in progress, Friday/Saturday
-evening a film, Sunday day a rediscover pick, late a series, daytime a Swipe
-want. The lines are templates whose every slot is a fact, in en/de by
+evening a film, Sunday day and evening a rediscover pick, late a series,
+otherwise a Swipe want (`_FIRST` has the full order, left-off series
+included). The lines are templates whose every slot is a fact, in en/de by
 `user_language`; the second line (`member_why`) is facts only: anchors,
 year, genres, Rediscover's own fact line, never the stored pitch or the
 candidates' model-facing wording. A series in progress links its ledger key
@@ -2023,7 +2052,10 @@ write.
 
 - `src/services/proactive_messages.py`: the curator's unasked messages
   (above) and the landing's follow-up card.
-- `src/routers/messages.py`: proactive-messages API (list unread, mark read).
+- `src/routers/messages.py`: proactive-messages API: the next unread one, mark
+  read, the landing's follow-up card and its verdict.
+- `src/services/watch_followup.py`: which play "how did it land?" asks about,
+  and how often (Post-watch verdicts above).
 - `src/services/post_watch.py`: the member's verdict on something they
   played (Post-watch verdicts above).
 - `src/services/play_digest.py`: the long view of a member's plays for the
@@ -2032,11 +2064,13 @@ write.
   and undo, `load_swipe_entries` for the taste rebuild.
 - `src/routers/swipe.py`: `/api/swipe`: next, answer (the watchlist write
   and the background rebuild), undo, stats.
-- `src/routers/home.py`: `/api/home`: the Tonight card, the Wrap-Up moments
-  and the one-tap actions (watchlist, keep) every member surface shares.
-- `src/services/notifications.py`: the system notices for the bell, beside
-  the curator's messages and learned principles.
-- `src/services/key_health.py`, `sync_health.py`: bell notices for refused
+- `src/routers/home.py`: `/api/home`: the Tonight card and its pictures, the
+  Wrap-Up moments and the one-tap actions (watchlist, keep) every member
+  surface shares.
+- `src/services/notifications.py`: the system notices. Each has a place: the
+  bell, beside the curator's messages and learned principles, or Settings →
+  Health for what needs a fix or an update.
+- `src/services/key_health.py`, `sync_health.py`: Health notices for refused
   keys and for services that keep failing.
 - `src/services/season_calendar.py`: the household's moment of the year,
   for the shelves.
