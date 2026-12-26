@@ -56,7 +56,10 @@ from src.database.runner import run_read, run_write  # noqa: E402
 from src.services.http_client import USER_AGENT_SHORT, declared_length, tls_context
 
 # Bump when a formula below changes, so stamped rows re-offer themselves.
-METRICS_VERSION = "1"
+METRICS_VERSION = "2"
+# Version 2 changed only what ASS files measure: these v1 rows are redone,
+# the others keep their numbers (a public download costs daily quota).
+_V1_KEPT_SOURCES = ("opensubtitles",)
 
 # A dialogue gap longer than this counts as "no dialogue". Twenty seconds is
 # long enough that ordinary conversational pauses never qualify, short enough
@@ -80,6 +83,14 @@ _MIN_COVERAGE = 0.5
 # A little slack above 1.0 is normal (end cards, timing drift, a track that
 # runs past the last frame); 30% is not.
 _MAX_COVERAGE = 1.3
+
+# No real track averages more words per minute than this over its whole
+# runtime; above it something other than speech was counted.
+_MAX_WORDS_PER_MIN = 220.0
+
+# An animated sign is one event per frame. The same text again within this
+# gap is the same sign, not a second line.
+_REPEAT_GAP_S = 0.5
 
 _TS = re.compile(
     r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*"
@@ -114,11 +125,12 @@ _ASS_TIME = re.compile(r"^(\d+):(\d{2}):(\d{2})[.,](\d{1,3})$")
 # it, leaving too few cues to pass the forced-track check. The result would
 # have been a talkative episode reported as having no subtitles at all. Same
 # trap for "sign" inside "Design". (Found on the serving side first; the same
-# pattern was in here.)
+# pattern was in here.) Only letters bound a word here: "ED_English" and
+# "OP1" are songs too.
 _ASS_NON_DIALOGUE = re.compile(
-    r"\bsigns?\b|\bsongs?\b|\bkaraoke?\b|\blyrics?\b|\bop\b|\bed\b|"
-    r"\bopening\b|\bending\b|\bcredits?\b|\btitles?\b|\btypeset\w*\b|"
-    r"\bnotes?\b|\bcaptions?\b|\bstaff\b", re.I)
+    r"(?<![a-z])(?:signs?|songs?|karaoke?|lyrics?|op|ed|opening|ending|"
+    r"credits?|titles?|typeset[a-z]*|notes?|captions?|staff|romaji|kanji|"
+    r"insert)(?![a-z])", re.I)
 # Vector drawing commands ({\p1}m 0 0 l 100 0 …) are graphics, not words.
 _ASS_DRAWING = re.compile(r"\{[^}]*\\p[1-9][^}]*\}[^{]*")
 _ASS_BREAKS = re.compile(r"\\[Nnh]")
@@ -149,6 +161,21 @@ def _ass_seconds(v: str):
     return int(h) * 3600 + int(mi) * 60 + int(sec) + int(frac) / scale
 
 
+def _merge_repeats(cues: list) -> list:
+    """Sorted cues with the frames of one animated sign merged into one cue."""
+    out: list = []
+    last: dict = {}                       # text -> its latest cue in ``out``
+    for start, end, text in cues:
+        key = " ".join(_TAGS.sub("", text).split()).lower()
+        i = last.get(key)
+        if i is not None and start - out[i][1] <= _REPEAT_GAP_S:
+            out[i] = (out[i][0], max(out[i][1], end), out[i][2])
+            continue
+        last[key] = len(out)
+        out.append((start, end, text))
+    return out
+
+
 def parse_ass(text: str) -> list:
     """Parse the dialogue events of an ASS/SSA file.
 
@@ -156,7 +183,7 @@ def parse_ass(text: str) -> list:
     assumed — groups do reorder it, and a hardcoded index would silently read
     the style name as a timestamp. ``Comment:`` events are skipped (they are
     not rendered), as are styles whose name marks them as signs, karaoke or
-    credits.
+    credits. The frames of one animated sign come back as one cue.
     """
     out = []
     fields = ["layer", "start", "end", "style", "name", "marginl", "marginr",
@@ -191,7 +218,7 @@ def parse_ass(text: str) -> list:
             continue
         out.append((start, end, body_txt.strip()))
     out.sort(key=lambda c: c[0])
-    return out
+    return _merge_repeats(out)
 
 
 def looks_binary(text: str) -> bool:
@@ -402,6 +429,10 @@ def subtitle_metrics(cues: list, duration_min: float,
     # being tokenised as language at all — or the track is signage.
     if len(toks) / len(cues) < 1.0:
         return {}
+    if len(toks) / duration_min > _MAX_WORDS_PER_MIN:
+        logger.info("[subtitles] %.0f words/min is not speech - no dialogue numbers",
+                    len(toks) / duration_min)
+        return {}
 
     gaps = 0.0
     for (s1, e1, _), (s2, _e2, _t) in zip(cues, cues[1:]):
@@ -543,6 +574,14 @@ def _resolve_plex_key(media_type: str, tmdb_id=None, tvdb_id=None):
     return (prof or {}).get("plex_rating_key"), (prof or {}).get("duration_min")
 
 
+def _is_current(row) -> bool:
+    """Whether a stored row's numbers still hold under the current formula."""
+    if row.metrics_v == METRICS_VERSION:
+        return True
+    return row.metrics_v == "1" and (row.media_type != "anime" or row.words_per_min is None
+                                     or row.source in _V1_KEPT_SOURCES)
+
+
 async def topup_subtitle_metrics(title: str, media_type: str, *,
                                  tmdb_id=None, tvdb_id=None) -> bool:
     """Fetch and persist metrics for one title. True only when numbers landed.
@@ -566,7 +605,7 @@ async def topup_subtitle_metrics(title: str, media_type: str, *,
             with get_db_session() as db:
                 row = (db.query(MediaSubtitleProfile)
                        .filter(MediaSubtitleProfile.plex_rating_key == rk).first())
-                return rk, bool(row and row.checked and row.metrics_v == METRICS_VERSION)
+                return rk, bool(row and row.checked and _is_current(row))
 
         rk, done = await run_read(_due)
         if not rk or done:
@@ -591,17 +630,11 @@ async def topup_subtitle_metrics(title: str, media_type: str, *,
                 row.tvdb_id = tvdb_id
                 row.checked = True
                 row.metrics_v = METRICS_VERSION
-                if m:
-                    row.source = m.get("source")
-                    row.language = m.get("language")
-                    row.is_sdh = bool(m.get("is_sdh"))
-                    row.words_per_min = m.get("words_per_min")
-                    row.silent_min = m.get("silent_min")
-                    row.silent_share = m.get("silent_share")
-                    row.mattr = m.get("mattr")
-                    row.total_words = m.get("total_words")
-                    row.coverage = m.get("coverage")
-                    row.duration_min = m.get("duration_min")
+                # Also without a result: numbers of an earlier formula go.
+                row.is_sdh = bool(m.get("is_sdh"))
+                for field in ("source", "language", "words_per_min", "silent_min", "silent_share",
+                              "mattr", "total_words", "coverage", "duration_min"):
+                    setattr(row, field, m.get(field))
                 db.commit()
 
         await run_write(_save)
@@ -629,7 +662,7 @@ def subtitle_facts(item: dict, media_type: str) -> str:
             row = (db.query(MediaSubtitleProfile)
                    .filter(MediaSubtitleProfile.plex_rating_key == str(rk))
                    .first())
-            if not row or not row.words_per_min:
+            if not row or not row.words_per_min or not _is_current(row):
                 return ""
             return format_dialogue_line({
                 "words_per_min": row.words_per_min,
