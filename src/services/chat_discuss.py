@@ -192,6 +192,55 @@ async def _arr_titles(acache_get) -> list:
     return out
 
 
+def _same_title_line(proposal) -> str:
+    """Other library entries with the proposal's title (an anime next to its
+    live-action series, a remake), or "" for music or before the first walk."""
+    import re
+    from src.database.connection import get_db_session
+    from src.database.models import LibraryItem as I
+    if proposal.category not in ("movie", "show", "anime"):
+        return ""
+
+    def norm(title):
+        return re.sub(r"\W+", " ", re.sub(r"\s*\(\d{4}\)\s*$", "", title or "").lower()).strip()
+
+    def own(row):
+        # A film's TMDB id and a series' are different number ranges.
+        if (row.media_type == "movie") != (proposal.category == "movie"):
+            return False
+        return any(a and a == b for a, b in ((row.tmdb_id, proposal.tmdb_id),
+                                             (row.tvdb_id, proposal.tvdb_id)))
+
+    with get_db_session() as db:
+        rows = db.query(I.title, I.media_type, I.tmdb_id, I.tvdb_id).filter(I.gone_at.is_(None)).all()
+    if not rows:
+        return ""
+    name = norm(proposal.title)
+    others = sorted({f"{r.title} [{r.media_type}]" for r in rows
+                     if name and norm(r.title) == name and not own(r)})
+    return (f"SAME TITLE ELSEWHERE IN THE LIBRARY: {', '.join(others) or 'none'}. "
+            "(Looked up by the app; you cannot search the library yourself.)\n")
+
+
+async def _stored_title_lines(proposal) -> str:
+    """Lines read from the database on every turn of a deletion talk: the
+    measured dialogue numbers and same-named library entries."""
+    from src.services.subtitle_signals import subtitle_facts
+    out = ""
+    for what, read in (
+        ("dialogue", lambda: subtitle_facts({"tmdb_id": proposal.tmdb_id, "tvdb_id": proposal.tvdb_id},
+                                            proposal.category or "movie")),
+        ("same title", lambda: _same_title_line(proposal)),
+    ):
+        try:
+            line = await run_read(read)
+            if line:
+                out += line if line.endswith("\n") else line + "\n"
+        except Exception as e:
+            logger.warning("[chat] %s line failed: %s", what, e)
+    return out
+
+
 async def _question_subject(tdata: dict, user_id: int, domain: str | None) -> tuple[str, str | None, str]:
     """(anchor title, category, prompt lines) of a verification question:
     a film or series with what the play history says now, a track by its artist."""
@@ -315,21 +364,7 @@ async def _build_discuss_context_block(
         except Exception as _e:
             logger.warning("[chat] size context failed: %s", _e)
 
-        # The measured DIALOGUE line — a pure DB read, so it rides on EVERY
-        # discussion turn, as it does for the batch judge. The full transcript
-        # is reevaluate-gated, quota-bound and slow (45s); without this line a
-        # failed fetch let the curator claim it had "no subtitle word rates"
-        # for a title whose words/min rate sat measured in the DB — and deduce
-        # the pacing from mood tags instead.
-        try:
-            from src.services.subtitle_signals import subtitle_facts
-            _dline = await run_read(subtitle_facts,
-                {"tmdb_id": proposal.tmdb_id, "tvdb_id": proposal.tvdb_id},
-                proposal.category or "movie")
-            if _dline:
-                block += _dline if _dline.endswith("\n") else _dline + "\n"
-        except Exception as _e:
-            logger.warning("[chat] dialogue line failed: %s", _e)
+        block += await _stored_title_lines(proposal)
 
         # Attach the FULL verified dataset (creator/writer, extended plot,
         # themes, keywords, awards) — assembled cache-only with NO LLM and no
