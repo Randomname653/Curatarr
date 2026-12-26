@@ -13,8 +13,10 @@ from types import SimpleNamespace  # noqa: E402
 import src.routers.chat as chat  # noqa: E402
 import src.routers.recommendations as recs  # noqa: E402
 import src.services.episodic_memory as em  # noqa: E402
+import src.services.llm_lane as llm_lane  # noqa: E402
 import src.services.llm_priority as lp  # noqa: E402
 import src.services.protection_intent as pi  # noqa: E402
+from src.database.connection import SessionLocal  # noqa: E402
 from src.services import keep_checks  # noqa: E402
 
 ran = []
@@ -44,6 +46,7 @@ async def _flush(user_id, thread_id):
 lp.curator_resident, lp.background_curator_call, lp.make_room_for_summarizer = _resident, _call, _room
 lp.seconds_since_interactive = lambda: 0.0          # the user has only just written
 em.flush_thread_extraction = _flush
+llm_lane.curator_available = lambda: (False, "GPU held")   # a message ends in the busy notice
 settings_kw = dict(anchor_title="Film A", anchor_category="movie")
 
 
@@ -56,7 +59,7 @@ def talk(leave, message="please keep it", thread="deletion_proposal:7"):
         await asyncio.sleep(0.3)
         before, listed = list(ran), keep_checks.pending(1)
         got = await leave()
-        for _ in range(30):
+        for _ in range(12):
             if ran:
                 break
             await asyncio.sleep(0.05)
@@ -81,6 +84,22 @@ async def _other_exit():
                                      user=SimpleNamespace(id=1))
 
 
+def _switch_to(thread):
+    """Another conversation opened in the chat: its history is loaded, on a pool thread."""
+    async def go():
+        def load():
+            with SessionLocal() as db:
+                return chat.get_chat_history(thread_id=thread, user=SimpleNamespace(id=1), db=db)
+        return await asyncio.to_thread(load)
+    return go
+
+
+async def _write_in_general():
+    """After "+ New" no history is loaded; the next message is the sign."""
+    await chat.send_message(SimpleNamespace(content="hello", discuss_context=None),
+                            user=SimpleNamespace(id=1))
+
+
 async def _open_list():
     return await recs.get_deletion_proposals(category=None, refresh=False, recent_only=False,
                                              recent_days=7, user=SimpleNamespace(id=1))
@@ -91,6 +110,10 @@ check("while the talk goes on the check waits", before == [] and after == [])
 check("...and its proposal is listed as being checked", listed == [7])
 check("leaving the discussion runs it at once", talk(_exit)[1] == ["curator"])
 check("leaving another discussion does not", talk(_other_exit)[1] == [])
+check("switching straight to another conversation runs it at once",
+      talk(_switch_to("deletion_proposal:8"))[1] == ["curator"])
+check("reloading the same discussion does not", talk(_switch_to("deletion_proposal:7"))[1] == [])
+check("writing in another conversation runs it at once", talk(_write_in_general)[1] == ["curator"])
 before, after, _, page = talk(_open_list)
 check("opening the Deletions list runs it at once", before == [] and after == ["curator"])
 check("...and the answer names the proposal being checked", page["keep_checks"] == [7])
