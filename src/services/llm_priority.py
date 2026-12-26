@@ -323,20 +323,30 @@ def seconds_since_interactive() -> float:
     return time.monotonic() - _last_interactive
 
 
-async def wait_quiet(quiet_s: float = 45.0, max_wait: float = 900.0) -> None:
+async def wait_quiet(quiet_s: float = 45.0, max_wait: float = 900.0,
+                     skip: Optional[asyncio.Event] = None) -> None:
     """Return once the user has been idle for ``quiet_s`` seconds with no
     interactive turn held or queued. Gives up after ``max_wait`` so a user
     chatting for an hour cannot starve background learning for ever (the
-    work then still queues BEHIND interactive turns on the priority gate)."""
+    work then still queues BEHIND interactive turns on the priority gate).
+    ``skip``: once set, there is nothing to wait for any more."""
     if quiet_s <= 0:
         return
     deadline = time.monotonic() + max_wait
     while time.monotonic() < deadline:
         idle = seconds_since_interactive()
+        if skip is not None and skip.is_set():
+            return
         if idle >= quiet_s and not interactive_active() and not interactive_waiting():
             return
-        step = quiet_s - idle if idle < quiet_s else 1.0
-        await asyncio.sleep(max(0.5, min(step, deadline - time.monotonic())))
+        step = max(0.5, min(quiet_s - idle if idle < quiet_s else 1.0, deadline - time.monotonic()))
+        if skip is None:
+            await asyncio.sleep(step)
+        else:
+            try:
+                await asyncio.wait_for(skip.wait(), timeout=step)
+            except asyncio.TimeoutError:
+                pass
     logger.info("[gate] quiet window of %.0fs never came within %.0fs — proceeding",
                 quiet_s, max_wait)
 
@@ -887,13 +897,15 @@ async def curator_priority(owner: str = "curator request", *,
 
 async def background_curator_call(owner: str, call, *, exclusive_model: Optional[str] = None,
                                   quiet_s: float = 0.0, max_preempts: int = 3,
+                                  skip: Optional[asyncio.Event] = None,
                                   role: str = "curator"):
     """Run ``call()`` — a coroutine FACTORY doing curator-model requests — on
     the curator slot at BACKGROUND priority, and return its result.
 
     * ``quiet_s`` first waits for the user to have been idle that long
       (``wait_quiet``), so post-turn work never takes the GPU in the gap
-      between a reply and the user's follow-up.
+      between a reply and the user's follow-up. ``skip`` ends that wait
+      early; a re-run then only backs off behind the turn.
     * An interactive turn arriving while ``call()`` runs preempts it: the
       request task is cancelled (closing the connection stops Ollama's
       decode), the slot goes to the turn, and ``call()`` is re-run from the
@@ -905,7 +917,9 @@ async def background_curator_call(owner: str, call, *, exclusive_model: Optional
     see: a chat that got the slot then queued INSIDE Ollama behind it.
     """
     for _ in range(max_preempts + 1):
-        await wait_quiet(quiet_s)
+        await wait_quiet(quiet_s, skip=skip)
+        if skip is not None and skip.is_set():
+            quiet_s, skip = 0.0, None
         ln = await curator_start(owner, exclusive_model=exclusive_model, priority=BACKGROUND,
                                  role=role)
         if interactive_waiting(ln):
@@ -928,6 +942,8 @@ async def background_curator_call(owner: str, call, *, exclusive_model: Optional
             curator_done(priority=BACKGROUND, lane=ln)
         if task in _preempted:
             _preempted.discard(task)
+            if skip is not None and skip.is_set():
+                quiet_s, skip = 0.0, None
             # Back off behind the turn that preempted us, not just the gate.
             quiet_s = max(quiet_s, PREEMPT_BACKOFF_S)
             continue

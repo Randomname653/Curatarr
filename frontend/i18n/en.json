@@ -1009,6 +1009,8 @@
  "del.note_ph.radarr": "e.g. 'Keep — haven't watched it yet' or 'Delete — awful film'",
  "del.note_saved": "Note saved.",
  "del.open_in": "Open in {service}",
+ "del.keep_checking": "Checking your keep…",
+ "del.keep_checking_title": "You said in the chat that you want to keep this. Curatarr is reading that now; the card goes away by itself.",
  "del.parked": "Parked",
  "del.parked_note": "Parked: the Arr app was unreachable, its index drifted, or the last attempt's outcome is unconfirmed. Retry delete checks again before it deletes anything.",
  "del.parked_title": "Parked: the Arr app was unreachable, its index drifted, or the last attempt's outcome is unconfirmed — nothing was deleted twice",

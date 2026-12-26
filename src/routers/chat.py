@@ -13,6 +13,7 @@ from contextlib import aclosing, asynccontextmanager
 from datetime import datetime
 from typing import AsyncGenerator
 
+from src.services import keep_checks
 from src.services.llm_utils import (
     FenceMarkerStreamFilter, ThinkTagStreamFilter, strip_fence_markers,
     strip_think_tags,
@@ -1175,6 +1176,7 @@ async def send_message(
     # thread; free chat lives on "general". History from one thread is invisible
     # to another so topics can't bleed across discussions.
     thread_id = _thread_id_for(message.discuss_context)
+    keep_checks.entered(user.id, thread_id)
 
     # 0b. Can the curator answer at all? It is a large model, and while
     # another program holds the GPU Ollama cannot even start its model
@@ -2417,6 +2419,7 @@ def get_chat_history(
     ``deletion_proposal:<id>`` or ``proactive_message:<id>`` to read a
     specific discussion thread.
     """
+    keep_checks.entered(user.id, thread_id)
     limit = max(1, min(int(limit or 50), 500))   # a negative LIMIT is none in SQLite
     q = db.query(ConversationMessage).filter(ConversationMessage.user_id == user.id)
     if thread_id == "general":
@@ -2531,6 +2534,7 @@ async def flush_memories(
     """
     from src.services import rate_limit as _rl
     _rl.enforce("memory-flush", user.id, _rl.MEMORY_FLUSHES_PER_MIN, 60)
+    keep_checks.release(user.id, req.thread_id)
     try:
         from src.services.episodic_memory import flush_thread_extraction
         ok = await flush_thread_extraction(user.id, req.thread_id)

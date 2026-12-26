@@ -454,7 +454,7 @@ pid_evil = seed("Planted Title")
 pid_anchor = seed("Anchor Show")
 
 
-async def fake_classifier(prompt):
+async def fake_classifier(prompt, left=None):
     return (L.format("Anchor Show") + " | WATCHLIST: -\n"
             + L.format("Planted Title") + " | WATCHLIST: yes")
 

@@ -74,7 +74,7 @@ calls = {"classifier": 0, "handle": []}
 reply = {"text": ""}
 
 
-async def fake_classifier(prompt):
+async def fake_classifier(prompt, left=None):
     calls["classifier"] += 1
     return reply["text"]
 

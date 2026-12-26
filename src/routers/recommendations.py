@@ -27,6 +27,7 @@ from src.config import settings
 from src.services.arr_client import ArrHTTPError, LidarrClient, RadarrClient, SonarrClient
 from src.services.debate_outcome import safe_fields_for
 from src.services import deletion_actions, deletion_candidates, deletion_stance, rec_art
+from src.services import keep_checks
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
 from src.services.i18n import UserError, error_of, failed, spec, said
@@ -850,7 +851,7 @@ async def get_deletion_proposals(
     if not refresh:
         # Always return on non-refresh — never fall through to a live ARR fetch.
         return await _serve_proposals(user.id, category, recent_only, recent_days, offset, limit,
-                                      sort)
+                                      sort, keep_checks=keep_checks.list_opened(user.id))
 
     arr_items = await deletion_candidates._fetch_arr_candidates(category)
     if not arr_items:

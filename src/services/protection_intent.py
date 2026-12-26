@@ -8,6 +8,7 @@ delete-intent backstops, and the write of the protection itself
 (ProtectedMedia row, open deletion proposals rejected, resolution log).
 """
 
+import asyncio
 import logging
 import re
 from datetime import datetime, timedelta
@@ -666,7 +667,8 @@ _PROTECTION_SYSTEM = ("You are a precise intent classifier. Follow the instructi
                       "in the user message exactly and output only the lines they ask for.")
 
 
-async def _call_protection_classifier(prompt: str) -> Optional[str]:
+async def _call_protection_classifier(prompt: str,
+                                      left: Optional[asyncio.Event] = None) -> Optional[str]:
     """
     Runs right after a chat reply, so the curator the user is talking to is
     resident. Loading the summariser for this scan can unload it where the
@@ -679,8 +681,8 @@ async def _call_protection_classifier(prompt: str) -> Optional[str]:
     It waits until the user has been quiet for most of CURATOR_IDLE_KEEP_S: Ollama
     keeps one prompt cache per slot, and a scan between two chat turns
     overwrites the chat's, so the next turn would read its whole prompt
-    again. A keep lands a few minutes later; nothing is deleted without
-    the owner's click in the meantime.
+    again. ``left`` ends that wait: set once the user has left the talk
+    (services/keep_checks), so the keep is there when the list opens.
     """
     from src.services import llm_priority as lp
     host = host_for("chat")
@@ -708,7 +710,7 @@ async def _call_protection_classifier(prompt: str) -> Optional[str]:
             # before background summarising takes its place
             data = await lp.background_curator_call("protection check", _post,
                                                     quiet_s=max(CURATOR_IDLE_KEEP_S - 60, 30),
-                                                    role="chat")
+                                                    skip=left, role="chat")
             return strip_think_tags((data.get("message") or {}).get("content", "").strip())
         except Exception as e:
             logger.error("💥 [PROTECTION CHECK ERROR] (curator): %s: %s",
@@ -716,7 +718,8 @@ async def _call_protection_classifier(prompt: str) -> Optional[str]:
             return None
 
     try:
-        await lp.make_room_for_summarizer()
+        await lp.wait_quiet(skip=left)
+        await lp.make_room_for_summarizer(quiet_s=0)
     except Exception as e:
         logger.warning("[protection] curator priority wait failed: %s", e)
 
@@ -936,7 +939,10 @@ async def detect_and_handle_protection(
                     if thread_id else "")
     prompt = _build_protection_prompt(user_message, assistant_response, anchor_title, recent_block)
 
-    llm_output = await _call_protection_classifier(prompt)
+    from src.services import keep_checks
+    with keep_checks.waiting(user_id, thread_id,
+                             shown=protection_worth_checking(user_message, anchor_title)) as left:
+        llm_output = await _call_protection_classifier(prompt, left)
     if not llm_output:
         return None
     llm_output = _ground_protection_actions(llm_output, user_message, anchor_title)
