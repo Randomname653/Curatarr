@@ -386,8 +386,11 @@ body { background: var(--bg); color: var(--text); font-family: system-ui, -apple
 .swipe-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .swipe-tags .is-yours { border-color: var(--amber-line); color: var(--amber2); background: var(--amber-dim); }
 .swipe-tags .is-yours::before { content: '●'; font-size: 7px; margin-right: 5px; }
-.swipe-synopsis { color: var(--text2); font-size: var(--fs-md); line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
-.swipe-synopsis.open { -webkit-line-clamp: unset; cursor: text; user-select: text; }
+.swipe-synopsis { color: var(--text2); font-size: var(--fs-md); line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.swipe-synopsis.is-whole { -webkit-line-clamp: unset; }
+.swipe-more { align-self: flex-start; flex-shrink: 0; }
+.swipe-more[aria-expanded="true"] { border-color: var(--amber); color: var(--amber); }
+.swipe-synopsis.open { -webkit-line-clamp: unset; flex-shrink: 0; cursor: text; user-select: text; }
 .swipe-people { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: var(--fs-sm); margin: 0; }
 .swipe-people dt { color: var(--text3); }
 .swipe-people dd { margin: 0; color: var(--text2); }
