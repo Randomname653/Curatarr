@@ -152,6 +152,19 @@ def _split_action_line(text: str) -> list:
 
 
 
+def _deleted_title_of(db, user_id: int, thread_id: Optional[str]) -> str:
+    """The title of the thread's proposal when it is deleted or being deleted, or ""."""
+    from src.database.models import DeletionProposal
+    from src.services.debate_outcome import proposal_id_of
+    pid = proposal_id_of(thread_id)
+    if not pid:
+        return ""
+    row = (db.query(DeletionProposal.title)
+           .filter(DeletionProposal.id == pid, DeletionProposal.user_id == user_id,
+                   DeletionProposal.status.in_(("deleting", "deleted"))).first())
+    return row[0] if row else ""
+
+
 async def handle_protection_intent(
     user_id: int,
     llm_output: str,
@@ -171,6 +184,9 @@ async def handle_protection_intent(
     separate. Synthetic callers that don't classify (``analyze_deletion_comment``)
     omit those fields and simply get no log row — their ProtectedMedia write
     is the same.
+
+    A title whose own proposal (``thread_id``) is deleted or being deleted by
+    now is skipped: the check can wait minutes for the model.
 
     ``category`` is the anchor's media category, threaded onto the log row.
     ``assistant_held_delete_line`` is the curator delete-stance backstop: a
@@ -192,6 +208,7 @@ async def handle_protection_intent(
             with get_db_session() as db:
                 # Split on line breaks for multi-title support
                 lines = llm_output.strip().split("\n")
+                gone = _deleted_title_of(db, user_id, thread_id).casefold()
             
                 for line in lines:
                     line = line.strip()
@@ -203,6 +220,10 @@ async def handle_protection_intent(
                     reason = parts[2].replace("REASON:", "").strip() if len(parts) > 2 else "User requested"
 
                     if not title:
+                        continue
+                    if title.casefold() == gone:
+                        logger.info("[protection] '%s' was deleted before this keep check "
+                                    "finished — not protected", title)
                         continue
 
                     # Extended classification fields. Absent on synthetic
