@@ -160,11 +160,20 @@ def _anime_library_mapped() -> bool:
 
 
 async def _fetch_sonarr(client: httpx.AsyncClient, sonarr: str, key: str) -> tuple[list, list, list]:
-    headers = {"X-Api-Key": key}
-    series = (await client.get(f"{sonarr}/api/v3/series", headers=headers)).json()
-    rootfolders = (await client.get(f"{sonarr}/api/v3/rootfolder", headers=headers)).json()
-    qps = (await client.get(f"{sonarr}/api/v3/qualityprofile", headers=headers)).json()
-    return series, rootfolders, qps
+    """Series, root folders and quality profiles; raises on an HTTP error.
+    Sonarr sends errors as JSON too, and those must not pass for a list."""
+    async def read(what: str) -> list:
+        r = await client.get(f"{sonarr}/api/v3/{what}", headers={"X-Api-Key": key})
+        r.raise_for_status()
+        return r.json()
+    return await read("series"), await read("rootfolder"), await read("qualityprofile")
+
+
+def _fetch_error(e: Exception) -> dict:
+    """What the page says about a failed ``_fetch_sonarr``."""
+    if isinstance(e, httpx.HTTPStatusError):
+        return error_of("err.svc.http", service="Sonarr", code=e.response.status_code)
+    return error_of("err.svc.unreachable", service="Sonarr")
 
 
 # The sidebar asks on every admin page load; the answer needs Sonarr's whole
@@ -210,7 +219,7 @@ async def reclassify_layout() -> dict:
                 series, rootfolders, qps = await _fetch_sonarr(client, sonarr, key)
         except Exception as e:  # noqa: BLE001 - unknown, said in the log and the answer
             logger.warning("[lib-sort] Sonarr fetch for the layout failed: %s", e)
-            return {"applicable": None, **error_of("err.svc.unreachable", service="Sonarr")}
+            return {"applicable": None, **_fetch_error(e)}
         shape = layout(series, rootfolders, qps, saved)
         if gen == _layout_gen[0]:
             _remember_layout(k, shape)
@@ -288,7 +297,7 @@ async def scan_misclassified() -> dict:
             series, rootfolders, qps = await _fetch_sonarr(client, sonarr, key)
         except Exception as e:
             logger.warning("[lib-sort] Sonarr fetch failed: %s", e)
-            return {**error_of("err.svc.unreachable", service="Sonarr")}
+            return _fetch_error(e)
 
         saved = await run_read(saved_anime_defaults)
         shape = layout(series, rootfolders, qps, saved)

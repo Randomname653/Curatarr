@@ -43,11 +43,14 @@ def patched(obj, **attrs):
 
 
 @contextmanager
-def fake_sonarr(series, roots, qps, down=False):
+def fake_sonarr(series, roots, qps, down=False, errors=None):
     def handler(req):
         if down:
             raise httpx.ConnectError("down", request=req)
         path = req.url.path
+        status = (errors or {}).get(path.rsplit("/", 1)[-1])
+        if status:
+            return httpx.Response(status, json={"message": "no", "description": "an error, as JSON"})
         if path.endswith("/series"):
             return httpx.Response(200, json=series)
         if path.endswith("/rootfolder"):
@@ -150,5 +153,17 @@ with fake_sonarr([], [], [], down=True):
 check("Sonarr down: unknown, the entry stays", down["applicable"] is None and down.get("error"), down)
 with fake_sonarr(split, ["/tv", "/media/anime"], [ANY]):
     check("Sonarr with a split: applicable", asyncio.run(ls.reclassify_layout())["applicable"] is True)
+
+# ── Sonarr answers with an error, as JSON ────────────────────────────────────
+for what, status in (("series", 401), ("rootfolder", 500), ("qualityprofile", 503)):
+    for name, ask in (("sidebar", ls.reclassify_layout), ("scan", ls.scan_misclassified)):
+        with fake_sonarr(split, ["/tv", "/media/anime"], [ANY], errors={what: status}):
+            try:
+                res = asyncio.run(ask())
+            except Exception as e:  # noqa: BLE001 - the page would get a 500
+                res = {"raised": repr(e)}
+        check(f"{name}, HTTP {status} on {what}: the answer names the status",
+              str(status) in (res.get("error") or "") and res.get("applicable") is None, res)
+        check(f"{name}, HTTP {status} on {what}: no layout is remembered", not ls._layout_memo)
 
 check.done()
