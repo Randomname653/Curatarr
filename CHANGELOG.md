@@ -97,6 +97,8 @@ Condensed release history, newest first.
   again (#232).
 - **Fixed:** a mouse or the keyboard can open a Swipe card's full synopsis (#233).
 - **Fixed:** Reclassify says what Sonarr answered when Sonarr returns an error (#234).
+- ARCHITECTURE.md: the chat and proactive message chapters match the code (triggers, repeat
+  horizons, follow-up questions, left-off series, routes, module list) (#235).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
