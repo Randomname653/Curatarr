@@ -140,4 +140,76 @@ check("forced-only track: stamped checked without numbers",
 check("a stamped empty row is not asked again",
       _topup(tmdb_id=703) is False and asked == [])
 
+
+# -- animated signs and impossible rates ---------------------------------------
+def _ass(events):
+    def ts(s):
+        return f"{int(s) // 3600}:{int(s) // 60 % 60:02d}:{s % 60:05.2f}"
+    return ("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            + "".join(f"Dialogue: 0,{ts(a)},{ts(b)},{style},,0,0,0,,{text}\n"
+                      for a, b, style, text in events))
+
+
+def _rate(events, minutes=40.0):
+    return ss.subtitle_metrics(ss.parse_cues(_ass(events)), minutes).get("words_per_min")
+
+
+spoken = [(i * 4.0, i * 4.0 + 2, "Main", f"we keep talking about plan {chr(97 + i % 26)}x")
+          for i in range(600)]
+frames = [(100 + i * 0.04, 100 + (i + 1) * 0.04, "board",
+           f"{{\\pos({i},5)}}Old Harbour Festival") for i in range(3000)]
+plain = _rate(spoken)
+check("a sign drawn frame by frame counts once, not once per frame",
+      plain and abs(_rate(spoken + frames) - plain) < 1)
+check("two people saying the same line later on still count twice",
+      len(ss.parse_cues(_ass([(1, 2, "Main", "Yes."), (9, 10, "Main", "Yes.")]))) == 2)
+check.table("a style name marks signs and songs also when glued to _ or a digit", [
+    ("ED_English", "ED_English", True), ("OP1", "OP1", True),
+    ("sign_120_Shop", "sign_120_Shop", True), ("op_romaji", "op_romaji", True),
+    ("Subtitles", "Subtitles", False), ("Design", "Design", False),
+    ("Default", "Default", False), ("Red_Top", "Red_Top", False),
+], lambda name: bool(ss._ASS_NON_DIALOGUE.search(name)))
+many = [(i * 1.0, i * 1.0 + 0.9, "Main", f"nobody can ever talk this fast {chr(97 + i % 26)}x")
+        for i in range(2400)]
+check("a rate nobody can speak is no number at all", _rate(many) is None)
+
+
+# -- rows measured before that -------------------------------------------------
+def _old_row(key, tmdb_id, media_type, source, wpm):
+    with conn.get_db_session() as db:
+        db.add(MediaTechProfile(plex_rating_key=key, media_type=media_type, title=key, tmdb_id=tmdb_id,
+                                resolution="1080", codec="h264", mb_per_min=50.0,
+                                duration_min=40.0, size_mb=2000.0))
+        db.add(MediaSubtitleProfile(plex_rating_key=key, media_type=media_type, tmdb_id=tmdb_id,
+                                    source=source, checked=True, metrics_v="1", words_per_min=wpm,
+                                    silent_min=1.0, duration_min=40.0, mattr=0.5))
+        db.commit()
+
+
+def _facts(tmdb_id, media_type):
+    return ss.subtitle_facts({"tmdb_id": tmdb_id}, media_type)
+
+
+def _again(tmdb_id, media_type):
+    asked.clear()
+    asyncio.run(ss.topup_subtitle_metrics("A title", media_type, tmdb_id=tmdb_id))
+    return len(asked) == 1
+
+
+_old_row("8101", 901, "anime", "provider", 190.0)
+_old_row("8102", 902, "anime", "opensubtitles", 90.0)
+_old_row("8103", 903, "movie", "plex_sidecar", 90.0)
+_old_row("8104", 904, "anime", None, None)
+check("an anime file's old numbers are not shown", _facts(901, "anime") == "")
+check("old numbers of a public download or a film stay",
+      "90 words" in _facts(902, "anime") and "90 words" in _facts(903, "movie"))
+check("an anime without a usable track is not asked for again", not _again(904, "anime"))
+check("only the anime file is measured again",
+      _again(901, "anime") and not _again(902, "anime") and not _again(903, "movie"))
+answers["8101"] = ""
+_again(901, "anime")
+check("measured again without a usable result: the old numbers are cleared",
+      _row("8101") == {"checked": True, "metrics_v": ss.METRICS_VERSION,
+                       "words_per_min": None, "coverage": None})
+
 check.done()
