@@ -29,6 +29,7 @@ conn = app_db()
 import src.services.deletion_actions as da  # noqa: E402
 import src.services.deletion_candidates as dc  # noqa: E402
 from _checks import with_users  # noqa: E402
+from _import_graph import package_of, statements  # noqa: E402
 from src.config import settings  # noqa: E402
 from src.database.models import ConversationMessage, DeletionProposal  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
@@ -106,23 +107,9 @@ SERVICES_TO_ROUTERS = 31
 
 
 def imports_of(source: str, package: str, layers: tuple) -> list[int]:
-    """Lines whose import reaches ``src.<layer>``, also inside a function.
-    ``package``: the dotted package the file is in, for relative imports."""
-    lines = []
-    for n in ast.walk(ast.parse(source)):
-        if isinstance(n, ast.Import):
-            names = [a.name for a in n.names]
-        elif isinstance(n, ast.ImportFrom):
-            base = n.module or ""
-            if n.level:
-                parts = package.split(".")
-                base = ".".join(parts[:len(parts) - n.level + 1] + ([base] if base else []))
-            names = [f"{base}.{a.name}" for a in n.names]
-        else:
-            continue
-        if any(name == f"src.{x}" or name.startswith(f"src.{x}.") for name in names for x in layers):
-            lines.append(n.lineno)
-    return sorted(lines)
+    """Lines whose import reaches ``src.<layer>``, also inside a function."""
+    return [s.line for s in statements(source, package)
+            if any(n == f"src.{x}" or n.startswith(f"src.{x}.") for n in s.names for x in layers)]
 
 
 def imports_in(folder: str, layers: tuple) -> list[str]:
@@ -130,7 +117,7 @@ def imports_in(folder: str, layers: tuple) -> list[str]:
     return [f"{path.relative_to(src).as_posix()}:{line}"
             for path in sorted((src / folder).rglob("*.py"))
             for line in imports_of(path.read_text(encoding="utf-8"),
-                                   ".".join(path.relative_to(src.parent).parent.parts), layers)]
+                                   package_of(path), layers)]
 
 
 SAMPLE = """
