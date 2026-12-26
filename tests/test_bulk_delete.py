@@ -77,7 +77,7 @@ async def fake_analyze(user_id, title, comment, media_category="show"):
 
 recs.get_db_session = fake_db_session
 da.get_db_session = fake_db_session
-dc._probe_arr = fake_probe
+dc.probe_arr = fake_probe
 # "Unreachable" means set up but not answering: an arr with no URL at all is
 # switched off and retires its proposals instead, so the
 # scenario sets sonarr up, the same on every machine.
@@ -162,11 +162,11 @@ async def probe_while_kept(service):
     return True
 
 
-dc._probe_arr = probe_while_kept
+dc.probe_arr = probe_while_kept
 task = task_monitor.create(name="Bulk delete (closed)", category="curation", total=1)
 asyncio.run(da._run_bulk_delete_bg(task, 1, [50], ""))
 skip = next((l for l in task.logs if "Closed Meanwhile" in l.message), None)
-dc._probe_arr = fake_probe
+dc.probe_arr = fake_probe
 check("a proposal closed meanwhile is skipped with its reason in English",
       skip is not None and "skipped" in skip.message and "proposal is rejected" in skip.message)
 check("...and the reason is German in the German UI, not an English sentence",

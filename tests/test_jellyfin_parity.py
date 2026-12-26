@@ -256,7 +256,7 @@ try:
     check("a proposal's server picks the adapter, not the active one",
           type(real_get(conf, kind="jellyfin")).__name__ == "JellyfinAdapter"
           and type(real_get(conf)).__name__ == "PlexAdapter"
-          and "get_adapter(kind=\"jellyfin\")" in inspect.getsource(dc._probe_arr))
+          and "get_adapter(kind=\"jellyfin\")" in inspect.getsource(dc.probe_arr))
 
     print("\n-- hand-over --")
     check("lyrics, music tags and subtitles hand over on Jellyfin",

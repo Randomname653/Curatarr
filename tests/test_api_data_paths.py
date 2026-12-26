@@ -67,7 +67,7 @@ import src.services.arr_client as ac  # noqa: E402
 _Real = ac.MediaService.request
 ac.MediaService.request = sonarr
 try:
-    got = asyncio.run(dc._fetch_arr_recent_imports("sonarr", days=60))
+    got = asyncio.run(dc.fetch_arr_recent_imports("sonarr", days=60))
 finally:
     ac.MediaService.request = _Real
 check("the walk goes on past the first page", len(asked) >= 3)

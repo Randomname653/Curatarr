@@ -766,7 +766,7 @@ async def _run_bulk_delete_bg(task, user_id: int, ids: list[int], comment: str,
         task_monitor.update(task, total=len(props))
 
         # ONE reachability probe per distinct arr, not per item.
-        reachable = {svc: await deletion_candidates._probe_arr(svc)
+        reachable = {svc: await deletion_candidates.probe_arr(svc)
                      for svc in {p.service for p in props}}
 
         for i, p in enumerate(props, 1):

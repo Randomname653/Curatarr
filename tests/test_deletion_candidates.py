@@ -59,7 +59,7 @@ def probe(service):
     SEEN.clear()
     httpx.AsyncClient = _Mocked
     try:
-        return asyncio.run(dc._probe_arr(service))
+        return asyncio.run(dc.probe_arr(service))
     finally:
         httpx.AsyncClient = _RealClient
 
@@ -111,10 +111,10 @@ seed_cache()
 _real_get = dc._arr_get
 dc._arr_get = no_http
 try:
-    all_items = asyncio.run(dc._fetch_arr_candidates())
-    anime = asyncio.run(dc._fetch_arr_candidates("anime"))
-    shows = asyncio.run(dc._fetch_arr_candidates("show"))
-    music = asyncio.run(dc._fetch_arr_candidates("music"))
+    all_items = asyncio.run(dc.fetch_arr_candidates())
+    anime = asyncio.run(dc.fetch_arr_candidates("anime"))
+    shows = asyncio.run(dc.fetch_arr_candidates("show"))
+    music = asyncio.run(dc.fetch_arr_candidates("music"))
 finally:
     dc._arr_get = _real_get
 check("fresh cache serves every service in order",
@@ -149,7 +149,7 @@ async def null_get(client, endpoint, timeout):
 dc._ARR_CACHE.clear()
 dc._arr_get = null_get
 try:
-    got = asyncio.run(dc._fetch_arr_candidates())
+    got = asyncio.run(dc.fetch_arr_candidates())
 finally:
     dc._arr_get = _real_get
     dc._ARR_CACHE.clear()
@@ -176,11 +176,11 @@ with get_db_session() as db:
 seed_cache()
 dc._arr_get = no_http
 try:
-    show_lane = asyncio.run(dc._fetch_arr_unwatched(1, "show"))
-    movie_lane = asyncio.run(dc._fetch_arr_unwatched(1, "movie"))
+    show_lane = asyncio.run(dc.fetch_arr_unwatched(1, "show"))
+    movie_lane = asyncio.run(dc.fetch_arr_unwatched(1, "movie"))
     dc._ARR_CACHE.clear()
     settings.RADARR_URL = settings.SONARR_URL = settings.LIDARR_URL = ""
-    empty = asyncio.run(dc._fetch_arr_unwatched(1, "movie"))
+    empty = asyncio.run(dc.fetch_arr_unwatched(1, "movie"))
 finally:
     dc._arr_get = _real_get
 check("a watched show leaves the show lane", show_lane == [])

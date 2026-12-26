@@ -1,7 +1,7 @@
 """Proposals of a switched-off service are retired, not parked in limbo.
 
 When Lidarr has been switched off, a proposal from its last scan ("Album F")
-can still be approved in chat; _probe_arr found
+can still be approved in chat; probe_arr found
 no Lidarr URL, reported "Lidarr is currently unreachable" and parked it in
 limbo, where it would have stayed: the daily scan only supersedes pending
 rows of the categories it proposes again. Nothing was deleted, and the
@@ -102,13 +102,13 @@ def test_a_delete_says_switched_off_and_retires_the_proposal():
     async def never(*a, **k):
         raise AssertionError("nothing may be deleted")
 
-    real = (dc._probe_arr, da._delete_one_and_log)
-    dc._probe_arr, da._delete_one_and_log = unreachable, never
+    real = (dc.probe_arr, da._delete_one_and_log)
+    dc.probe_arr, da._delete_one_and_log = unreachable, never
     try:
         out = _with_settings(lambda: asyncio.run(recs.approve_deletion(
             2, user=types.SimpleNamespace(id=1))), db)
     finally:
-        dc._probe_arr, da._delete_one_and_log = real
+        dc.probe_arr, da._delete_one_and_log = real
     p = db.query(DeletionProposal).get(2)
     assert out["ok"] is False and out["limbo"] is False and out["status"] == "superseded"
     assert "switched off" in out["error"] and "Nothing was deleted" in out["error"]
@@ -124,13 +124,13 @@ def test_a_set_up_but_unreachable_arr_still_parks_in_limbo():
     async def unreachable(service):
         return False
 
-    real = dc._probe_arr
-    dc._probe_arr = unreachable
+    real = dc.probe_arr
+    dc.probe_arr = unreachable
     try:
         out = _with_settings(lambda: asyncio.run(recs.approve_deletion(
             4, user=types.SimpleNamespace(id=1))), db)
     finally:
-        dc._probe_arr = real
+        dc.probe_arr = real
     assert out["ok"] is False and out["limbo"] is True and out["status"] == "limbo"
     assert "unreachable" in out["error"]
 

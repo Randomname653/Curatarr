@@ -108,16 +108,16 @@ check("guard released after the run", GUARD._bulk_delete_running is False)
 # The real runner releases the guard even when the run itself fails.
 GUARD._bulk_delete_running = True
 broken = task_monitor.create(name="Bulk delete (route test)", category="curation", total=1)
-real_probe = dc._probe_arr
+real_probe = dc.probe_arr
 
 
 async def boom(service):
     raise RuntimeError("probe exploded")
 
 
-dc._probe_arr = boom
+dc.probe_arr = boom
 asyncio.run(GUARD._run_bulk_delete_bg(broken, 1, [1], ""))
-dc._probe_arr = real_probe
+dc.probe_arr = real_probe
 check("a failed run ends its card and releases the guard",
       broken.status.value == "done" and GUARD._bulk_delete_running is False)
 with Session() as s:

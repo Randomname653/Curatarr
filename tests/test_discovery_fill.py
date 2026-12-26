@@ -52,7 +52,7 @@ async def _none(*a, **kw):
     return []
 
 eng._chroma_get_by_ids = lambda ids: {"kB": {"embedding": [0.9, 0.1]}, "kC": {"embedding": [0.1, 0.9]}}
-dc._fetch_arr_candidates = _arr
+dc.fetch_arr_candidates = _arr
 lm.owned_index = _owned
 eng._get_trending = _none
 epm.retrieve_considerations = _none
@@ -110,7 +110,7 @@ check("a refill the model botches keeps the first round's picks", got == ["New 1
 async def _arr_down(category=None):
     raise RuntimeError("arr unreachable")
 
-dc._fetch_arr_candidates = _arr_down
+dc.fetch_arr_candidates = _arr_down
 answers[:] = [pick("New 11", "New 12", "New 13", "New 14")]
 got = run()
 check("an unreadable library: no owned line, the lane still works",

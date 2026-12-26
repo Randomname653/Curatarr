@@ -147,7 +147,7 @@ async def _with_server(fn, svc="sonarr"):
 
 def candidates(category=None):
     dc._ARR_CACHE.clear()
-    return asyncio.run(_with_server(lambda: dc._fetch_arr_candidates(category)))
+    return asyncio.run(_with_server(lambda: dc.fetch_arr_candidates(category)))
 
 
 # ── listings → candidates ────────────────────────────────────────────────────
@@ -205,7 +205,7 @@ for status in (401, 500):
     try:
         dc._ARR_CACHE.clear()
         dc._ARR_CACHE["radarr"] = dict(STALE)
-        got = asyncio.run(_with_server(lambda: dc._fetch_arr_candidates("movie")))
+        got = asyncio.run(_with_server(lambda: dc.fetch_arr_candidates("movie")))
     finally:
         dc.logger.removeHandler(log)
     if status == 401:
@@ -221,7 +221,7 @@ log = _Capture()
 dc.logger.addHandler(log)
 try:
     dc._ARR_CACHE.clear()
-    got = asyncio.run(_with_server(lambda: dc._fetch_arr_candidates()))
+    got = asyncio.run(_with_server(lambda: dc.fetch_arr_candidates()))
 finally:
     dc.logger.removeHandler(log)
 check("HTTP 500 on all three: each one logged",
@@ -236,7 +236,7 @@ try:
     dc._ARR_CACHE.clear()
     dc._ARR_CACHE["radarr"] = dict(STALE)
     dc._ARR_CACHE["lidarr"] = {"items": [{"title": "Stale Band", "category": "music"}], "at": -1e9}
-    got = asyncio.run(dc._fetch_arr_candidates())
+    got = asyncio.run(dc.fetch_arr_candidates())
 finally:
     dc.logger.removeHandler(log)
 check("an unreachable arr falls back to its stale cache",
@@ -277,7 +277,7 @@ for svc, path in (("sonarr", "/api/v3/history"), ("radarr", "/api/v3/history"),
                   ("lidarr", "/api/v1/history")):
     MODE["status"] = 200
     SEEN.clear()
-    got = asyncio.run(_with_server(lambda: dc._fetch_arr_recent_imports(svc, days=60), svc=svc))
+    got = asyncio.run(_with_server(lambda: dc.fetch_arr_recent_imports(svc, days=60), svc=svc))
     pages = [q for p, _k, q in SEEN]
     check(f"{svc}: pages newest first with the import event filter",
           [q.get("page") for q in pages] == ["1", "2", "3"]
@@ -293,7 +293,7 @@ for status in (500, 404):
     log = _Capture()
     dc.logger.addHandler(log)
     try:
-        got = asyncio.run(_with_server(lambda: dc._fetch_arr_recent_imports("sonarr")))
+        got = asyncio.run(_with_server(lambda: dc.fetch_arr_recent_imports("sonarr")))
     finally:
         dc.logger.removeHandler(log)
     check(f"history HTTP {status} is unknown (None)", got is None)
@@ -303,16 +303,16 @@ _point(f"http://127.0.0.1:{_closed_port()}")
 log = _Capture()
 dc.logger.addHandler(log)
 try:
-    got = asyncio.run(dc._fetch_arr_recent_imports("radarr"))
+    got = asyncio.run(dc.fetch_arr_recent_imports("radarr"))
 finally:
     dc.logger.removeHandler(log)
 check("an unreachable history is unknown (None), logged", got is None and log.warned("radarr history unreadable"))
 MODE["empty"] = True
-got = asyncio.run(_with_server(lambda: dc._fetch_arr_recent_imports("lidarr"), svc="lidarr"))
+got = asyncio.run(_with_server(lambda: dc.fetch_arr_recent_imports("lidarr"), svc="lidarr"))
 MODE.pop("empty")
 check("an empty history is {}", got == {})
 settings.SONARR_API_KEY = ""
-check("an unconfigured arr is {}", asyncio.run(dc._fetch_arr_recent_imports("sonarr")) == {})
-check("an unknown service is {}", asyncio.run(dc._fetch_arr_recent_imports("plex")) == {})
+check("an unconfigured arr is {}", asyncio.run(dc.fetch_arr_recent_imports("sonarr")) == {})
+check("an unknown service is {}", asyncio.run(dc.fetch_arr_recent_imports("plex")) == {})
 
 check.done()

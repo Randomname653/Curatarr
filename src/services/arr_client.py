@@ -25,7 +25,7 @@ def classify_sonarr_category(series: dict) -> str:
 
     Pass 59: single source of truth. Two pipelines used to disagree —
     ``_collect_arr_items`` (enrichment) keyed only on Sonarr's
-    ``seriesType``, while ``_fetch_arr_candidates`` (deletion proposals)
+    ``seriesType``, while ``fetch_arr_candidates`` (deletion proposals)
     ALSO checked for an "Anime" genre tag. The drift meant the same
     series got cached under ``enriched:show:*`` by one path and looked
     up under ``enriched:anime:*`` by the other — so a deletion

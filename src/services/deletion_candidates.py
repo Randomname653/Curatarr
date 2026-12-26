@@ -27,7 +27,7 @@ from src.services.enrichment_state import log_topup_failure
 from src.services import sync_health
 from src.services.http_client import tls_context
 from src.services.media_server.plex_http import plex_headers
-from src.services.rec_art import _fetch_tmdb
+from src.services.rec_art import fetch_tmdb
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ _ARR_CACHE_TTL = 300               # arr libraries don't change minute to minute
 
 
 def build_proposal_item_map(arr_items: list) -> dict:
-    """Item lookup for _enrich_proposal with two key shapes per item:
+    """Item lookup for enrich_proposal with two key shapes per item:
     ("id", service, str(arr_id)) — unique, wins — plus the (title, category)
     fallback for anything without an arr_id."""
     item_map: dict = {}
@@ -50,7 +50,7 @@ def build_proposal_item_map(arr_items: list) -> dict:
     return item_map
 
 
-async def _enrich_proposal(p: dict, item_map: dict, fallback_category: Optional[str] = None) -> dict:
+async def enrich_proposal(p: dict, item_map: dict, fallback_category: Optional[str] = None) -> dict:
     """Attach poster / synopsis / genres to one proposal dict from TMDB + the
     arr item. Shared by the Analyse endpoint and the scheduler's nightly scan.
 
@@ -63,7 +63,7 @@ async def _enrich_proposal(p: dict, item_map: dict, fallback_category: Optional[
     genres = orig.get("genres", "")
     # Every stable id the arr item carries, so the exact entry is resolved
     # instead of a title search.
-    poster, synopsis = await _fetch_tmdb(
+    poster, synopsis = await fetch_tmdb(
         p["title"], cat,
         tmdb_id=orig.get("tmdb_id"),
         year=orig.get("year"),
@@ -220,7 +220,7 @@ def _sonarr_items(body: list) -> list:
             "category": cat,
             "tvdb_id": s.get("tvdbId"),
             # None only for poorly matched series, which then
-            # take _fetch_tmdb's year-aware title search.
+            # take fetch_tmdb's year-aware title search.
             "tmdb_id": s.get("tmdbId"),
             "imdb_id": s.get("imdbId"),
             "overview": s.get("overview", ""),
@@ -295,7 +295,7 @@ async def _listing(service: str, client_cls: Callable[[str, str], MediaService],
         return await _unreachable(service, e, hit, age)
 
 
-async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
+async def fetch_arr_candidates(category: Optional[str] = None) -> list:
     """
     Fetch all items from the arr services.
 
@@ -330,7 +330,7 @@ async def _fetch_arr_candidates(category: Optional[str] = None) -> list:
     return candidates
 
 
-async def _fetch_arr_unwatched(user_id: int, category: Optional[str] = None) -> list:
+async def fetch_arr_unwatched(user_id: int, category: Optional[str] = None) -> list:
     """
     Arr items downloaded but not yet watched: the candidate pool for the
     library recommendation lane.
@@ -339,7 +339,7 @@ async def _fetch_arr_unwatched(user_id: int, category: Optional[str] = None) -> 
     title, scoped to this category), so a track named like a film never hides
     the film.
     """
-    all_items = await _fetch_arr_candidates(category)
+    all_items = await fetch_arr_candidates(category)
     if not all_items:
         return []
 
@@ -351,7 +351,7 @@ async def _fetch_arr_unwatched(user_id: int, category: Optional[str] = None) -> 
     return unwatched
 
 
-async def _probe_arr(service: str) -> bool:
+async def probe_arr(service: str) -> bool:
     """
     Quick reachability check before a destructive delete: the service's
     cheapest read-only endpoint with a tight timeout. True only on HTTP 200.
@@ -424,7 +424,7 @@ def _history_oldest(records: list) -> datetime:
     return oldest or datetime.min
 
 
-async def _fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[int, str]]:
+async def fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[int, str]]:
     """Return ``{arr_item_id: latest_imported_iso}`` from arr ``/history``.
 
     ``eventType`` is an ``array<integer>`` in the arrs' OpenAPI specs, and 3

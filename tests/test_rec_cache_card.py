@@ -83,8 +83,8 @@ async def _no_owned(cat):
     raise RuntimeError("arr offline")
 
 
-dc._fetch_arr_unwatched = _unwatched
-dc._fetch_arr_candidates = _no_owned
+dc.fetch_arr_unwatched = _unwatched
+dc.fetch_arr_candidates = _no_owned
 engine.score_arr_items = _score
 engine.generate_recommendations = _generate
 rec_art.fetch_rec_art = _art

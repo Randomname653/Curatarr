@@ -85,7 +85,7 @@ def listing(category=None, cache=None):
         dc._ARR_CACHE.update(cache)
     for seen in (ASKED, HEALTH, LOG):
         seen.clear()
-    return asyncio.run(dc._fetch_arr_candidates(category))
+    return asyncio.run(dc.fetch_arr_candidates(category))
 
 
 def titles(items):
@@ -220,7 +220,7 @@ def history(svc, *pages, **kw):
     PAGES[:] = pages
     real, ac.MediaService.request = ac.MediaService.request, fake_request
     try:
-        return asyncio.run(dc._fetch_arr_recent_imports(svc, **kw))
+        return asyncio.run(dc.fetch_arr_recent_imports(svc, **kw))
     finally:
         ac.MediaService.request = real
 

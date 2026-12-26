@@ -365,12 +365,12 @@ async def judge_item(proposal) -> dict:
     if service in _ARR_SERVICES and key:
         import asyncio
 
-        from src.services.deletion_candidates import _fetch_arr_candidates
+        from src.services.deletion_candidates import fetch_arr_candidates
         fetch_cat = _ARR_SERVICES[service] or category
         try:
             # A listing is cached for minutes; a cold one is one GET. Lidarr's
             # can take long on a big library, so the wait is capped either way.
-            listed = await asyncio.wait_for(_fetch_arr_candidates(fetch_cat), timeout=20)
+            listed = await asyncio.wait_for(fetch_arr_candidates(fetch_cat), timeout=20)
         except Exception as e:  # noqa: BLE001 - the proposal's own fields still go in
             logger.info("[scan] %s listing unavailable for %r: %s", service, proposal.title, e)
             listed = []

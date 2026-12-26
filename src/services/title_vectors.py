@@ -140,7 +140,7 @@ async def title_vectors(texts: list, budget_s: Optional[float] = None, progress=
 async def run_title_vectors(task=None) -> bool:
     """The custodian job: vectors for new and changed titles, so the deletion
     scan finds them ready. True when none is missing."""
-    from src.services.deletion_candidates import _fetch_arr_candidates
+    from src.services.deletion_candidates import fetch_arr_candidates
     from src.services.i18n import num, spec
     from src.services.task_monitor import task_monitor
 
@@ -149,6 +149,6 @@ async def run_title_vectors(task=None) -> bool:
             task_monitor.update(task, processed=done, total=total,
                                 message=spec("task.title_vectors.running", done=num(done), total=num(total)))
 
-    texts = [p for p in map(title_profile, await _fetch_arr_candidates()) if p]
+    texts = [p for p in map(title_profile, await fetch_arr_candidates()) if p]
     vecs = await title_vectors(texts, budget_s=RUN_BUDGET_S, progress=progress, give_way=True)
     return all(vecs)

@@ -125,7 +125,7 @@ async def owned_index(category: str | None = None) -> dict:
     """Everything the user already owns, from the live ARR libraries.
 
     Returns ``{"titles": set[str], "tmdb_ids": set[int], "tvdb_ids": set[int]}``.
-    Reuses the router's cached ``_fetch_arr_candidates`` (5-min TTL, stale-on-
+    Reuses the cached ``fetch_arr_candidates`` (5-min TTL, stale-on-
     error) so this adds no extra ARR load on a warm cache. Imported lazily to
     avoid the ``engine → library_memory → router → engine`` import cycle.
     """
@@ -133,8 +133,8 @@ async def owned_index(category: str | None = None) -> dict:
     tmdb_ids: set[int] = set()
     tvdb_ids: set[int] = set()
     try:
-        from src.services.deletion_candidates import _fetch_arr_candidates
-        items = await _fetch_arr_candidates(category)
+        from src.services.deletion_candidates import fetch_arr_candidates
+        items = await fetch_arr_candidates(category)
     except Exception as e:
         # Same guarantee for owned titles: an empty index lets discovery
         # pitch what is already in the library.

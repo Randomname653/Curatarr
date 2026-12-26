@@ -531,7 +531,7 @@ ac.MediaService.request = _movies
 rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY, rr.settings.SONARR_URL = "http://radarr:7878", "k", ""
 dc._ARR_CACHE.pop("radarr", None)
 try:
-    got = run(dc._fetch_arr_candidates("movie"))
+    got = run(dc.fetch_arr_candidates("movie"))
 finally:
     ac.MediaService.request, rr.settings.RADARR_URL, rr.settings.RADARR_API_KEY, rr.settings.SONARR_URL = saved
     dc._ARR_CACHE.pop("radarr", None)

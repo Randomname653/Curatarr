@@ -1607,7 +1607,7 @@ async def generate_wrapup(user_id: int, scope: str, period_key: str, is_admin: b
         drift = await taste_drift(user_id, scope, period_key)
         facts["drift"] = drift
         step(3)
-        await attach_posters(facts)                      # bounded _fetch_tmdb gather, 24 h cache
+        await attach_posters(facts)                      # bounded fetch_tmdb gather, 24 h cache
         await run_write(save_facts, user_id, scope, period_key, facts)
         step(4)
         sheet, idx = render_fact_sheet(facts, drift)

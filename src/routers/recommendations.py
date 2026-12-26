@@ -101,7 +101,7 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
     if source == "library":
         from src.services.film_order import library_order
         from src.services.recommendations_engine import generate_recommendations, score_arr_items
-        unwatched = await deletion_candidates._fetch_arr_unwatched(user.id, category)
+        unwatched = await deletion_candidates.fetch_arr_unwatched(user.id, category)
         if not unwatched:
             return {"recommendations": [], "category": category, "source": "library",
                     **said("message", "msg.recs.no_unwatched")}
@@ -681,7 +681,7 @@ async def get_redundancy(_user: User = Depends(require_admin)):
         from src.services.library_memory import normalize_title
         url_map: dict = {}
         for cat in ("movie", "show", "anime"):
-            for c in await deletion_candidates._fetch_arr_candidates(cat):
+            for c in await deletion_candidates.fetch_arr_candidates(cat):
                 u, t = c.get("arr_url"), c.get("title") or ""
                 if u and t:
                     url_map.setdefault((cat, normalize_title(t)), u)
@@ -852,7 +852,7 @@ async def get_deletion_proposals(
         return await _serve_proposals(user.id, category, recent_only, recent_days, offset, limit,
                                       sort, keep_checks=keep_checks.list_opened(user.id))
 
-    arr_items = await deletion_candidates._fetch_arr_candidates(category)
+    arr_items = await deletion_candidates.fetch_arr_candidates(category)
     if not arr_items:
         return {"proposals": [], "total_gb": 0,
                 **said("message", "msg.del.no_arr")}
@@ -876,7 +876,7 @@ async def get_deletion_proposals(
     # Lookup is one history call per arr — runs in parallel.
     services_needed = {i.get("service") for i in arr_items if i.get("service")}
     activity_maps = await asyncio.gather(*[
-        deletion_candidates._fetch_arr_recent_imports(svc) for svc in services_needed
+        deletion_candidates.fetch_arr_recent_imports(svc) for svc in services_needed
     ])
     activity_by_svc = dict(zip(services_needed, activity_maps))
     # A None map is an unreadable history: its items' activity is UNKNOWN,
@@ -997,7 +997,7 @@ async def get_deletion_proposals(
         _run_cats = [category] if category else cats_present
         item_map = deletion_candidates.build_proposal_item_map(arr_items)
         enriched = await asyncio.gather(*[
-            deletion_candidates._enrich_proposal(p, item_map, category) for p in proposals])
+            deletion_candidates.enrich_proposal(p, item_map, category) for p in proposals])
         # How each was downloaded (a torrent file may still be seeding)
         from src.services.deletion_facts import grab_protocols
         await grab_protocols(list(enriched))
@@ -1227,7 +1227,7 @@ async def approve_deletion(
         raise UserError(409, "err.recs.already", status=p.status)
 
     # Probe before committing to a destructive, irreversible action.
-    reachable = await deletion_candidates._probe_arr(p.service)
+    reachable = await deletion_candidates.probe_arr(p.service)
     if not reachable and not deletion_actions._service_configured(p.service):
         # Switched off, not unreachable: limbo would keep it for good.
         await run_write(deletion_actions._on_row, p, deletion_actions._transition_if_open, "superseded",

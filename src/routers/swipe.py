@@ -40,7 +40,7 @@ def _skip_ids(skip: str) -> set:
 
 
 async def _posters(cards: list, cat: str) -> None:
-    from src.services.rec_art import _fetch_tmdb
+    from src.services.rec_art import fetch_tmdb
     # One round for a full stack (n <= 8): two rounds of TMDB
     # round-trips behind a limit of 4 made /next slow.
     sem = asyncio.Semaphore(8)
@@ -48,7 +48,7 @@ async def _posters(cards: list, cat: str) -> None:
     async def _poster(c):
         async with sem:
             try:
-                poster, synopsis = await _fetch_tmdb(c["title"], cat, tmdb_id=c.get("tmdb_id"),
+                poster, synopsis = await fetch_tmdb(c["title"], cat, tmdb_id=c.get("tmdb_id"),
                                                      year=c.get("year"))
             except Exception as e:  # noqa: BLE001 - a missing poster never costs the card
                 logger.warning("[swipe] poster for %r failed: %s", c["title"], e)

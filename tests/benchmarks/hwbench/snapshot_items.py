@@ -16,7 +16,7 @@ adjudicate -> write_monologue. This script calls build_evidence itself.
 Item pool = the titles of the earlier pipeline run (continuity with
 model_baselines.csv). Each is re-checked against today's standards and
 dropped with a reason when it fails:
-  * still in the library (_fetch_arr_candidates finds it),
+  * still in the library (fetch_arr_candidates finds it),
   * evidence not thin / not mismatched / significance checked,
   * watch data readable (owner + household).
 The 40-item screening subset takes 10 per category: the earlier owner
@@ -107,7 +107,7 @@ async def _snapshot(profile: str, pool: list[tuple[str, str]], user_id: int) -> 
     os.chdir(REPO)
     from src.config import settings
     from src.database.connection import get_db_session
-    from src.services.deletion_candidates import _fetch_arr_candidates
+    from src.services.deletion_candidates import fetch_arr_candidates
     from src.services import pillars
     from src.services.llm_utils import (CURATOR_NUM_CTX, detect_user_language,
                                         language_directive, llm_profile)
@@ -116,7 +116,7 @@ async def _snapshot(profile: str, pool: list[tuple[str, str]], user_id: int) -> 
     with get_db_session() as db:
         lang = language_directive(detect_user_language(user_id, db))
     library = defaultdict(dict)
-    for it in await _fetch_arr_candidates():
+    for it in await fetch_arr_candidates():
         library[it.get("category")].setdefault(_norm(it.get("title")), it)
 
     items, rejected = [], []

@@ -38,29 +38,29 @@ async def _fake_tmdb(title, category, tmdb_id=None, year=None,
     seen["tmdb_id"] = tmdb_id
     return None, f"synopsis-of-{tmdb_id}"
 
-_real_fetch = dc._fetch_tmdb
-dc._fetch_tmdb = _fake_tmdb
+_real_fetch = dc.fetch_tmdb
+dc.fetch_tmdb = _fake_tmdb
 try:
     p = {"title": "Film B", "category": "movie", "service": "radarr",
          "arr_id": 31001, "pitch": "pitch tropes", "confidence": 0.8}
-    out = asyncio.run(dc._enrich_proposal(p, imap, "movie"))
+    out = asyncio.run(dc.enrich_proposal(p, imap, "movie"))
     check("same-title same-service twins resolve by arr_id "
           "(the first proposal fetches the first tmdb id)",
           seen["tmdb_id"] == 900001 and out["genres"] == "Drama"
           and out["synopsis"] == "synopsis-of-900001")
 
     p2 = {**p, "arr_id": 31002}
-    out2 = asyncio.run(dc._enrich_proposal(p2, imap, "movie"))
+    out2 = asyncio.run(dc.enrich_proposal(p2, imap, "movie"))
     check("the twin gets ITS own id and genres",
           seen["tmdb_id"] == 900002
           and out2["genres"].startswith("Comedy"))
 
     p3 = {"title": "Film B", "category": "movie"}
-    out3 = asyncio.run(dc._enrich_proposal(p3, imap, "movie"))
+    out3 = asyncio.run(dc.enrich_proposal(p3, imap, "movie"))
     check("proposal without arr_id still resolves via the legacy title key",
           seen["tmdb_id"] in (900001, 900002) and out3["synopsis"])
 finally:
-    dc._fetch_tmdb = _real_fetch
+    dc.fetch_tmdb = _real_fetch
 
 # The scheduler path must use the same builder — a hand-rolled dict there
 # would silently reintroduce the collision.

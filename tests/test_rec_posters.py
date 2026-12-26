@@ -37,7 +37,7 @@ async def fake(title, category, **kw):
     return "poster", "synopsis"
 
 
-rec_art._fetch_tmdb = fake
+rec_art.fetch_tmdb = fake
 asyncio.run(rec_art.fetch_rec_art("Film B (2026)", "movie"))
 asyncio.run(rec_art.fetch_rec_art("Film C", "movie", 1977))
 check("the lookup gets the bare title and the year", seen == [("Film B", "movie", 2026), ("Film C", "movie", 1977)])

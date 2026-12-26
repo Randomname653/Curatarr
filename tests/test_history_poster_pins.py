@@ -67,7 +67,7 @@ async def fake_fetch(title, category, tmdb_id=None, year=None, tvdb_id=None, mbi
     calls[title] = (category, tmdb_id, tvdb_id)
     return f"https://img/{title}.jpg", None
 
-rec_art._fetch_tmdb = fake_fetch
+rec_art.fetch_tmdb = fake_fetch
 out = asyncio.run(history.recent_history(limit=8, offset=0, category=None, user=User(id=1)))
 
 check("the pinned show answers with the pin's ids, not a title search",
@@ -111,7 +111,7 @@ with _session() as db:
     db.commit()
 
 calls.clear()
-rec_art._fetch_tmdb = fake_fetch
+rec_art.fetch_tmdb = fake_fetch
 asyncio.run(history.recent_history(limit=8, offset=0, category=None, user=User(id=1)))
 check("a show without a pin takes Plex's own ids for the library item",
       calls.get("Film BN") == ("show", 918001, 918003), calls)

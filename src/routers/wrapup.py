@@ -141,7 +141,7 @@ async def attach_posters(facts: dict) -> None:
     """facts["posters"] = {title: url} through the recommendations poster path
     (14-day in-memory cache, id-first). Rows that already carry a poster (a
     deletion proposal, a cached recommendation) keep their own."""
-    from src.services.rec_art import _fetch_tmdb
+    from src.services.rec_art import fetch_tmdb
     from src.services.enrichment_state import log_topup_failure
 
     from src.database.runner import run_read
@@ -170,7 +170,7 @@ async def attach_posters(facts: dict) -> None:
     async def one(title, media_type, tmdb_id):
         async with sem:
             try:
-                poster, _ = await _fetch_tmdb(title, media_type, tmdb_id=tmdb_id,
+                poster, _ = await fetch_tmdb(title, media_type, tmdb_id=tmdb_id,
                                               mbid=mbids.get(title) if media_type == "music" else None)
                 return title, media_type, poster
             except Exception as e:

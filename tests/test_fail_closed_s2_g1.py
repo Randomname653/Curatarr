@@ -94,14 +94,14 @@ try:
     def _500():
         raise ac.ArrHTTPError(500, "")
     mock_arr(_500)
-    got_500 = asyncio.run(dc._fetch_arr_recent_imports("sonarr"))
+    got_500 = asyncio.run(dc.fetch_arr_recent_imports("sonarr"))
 
     def _down():
         raise aiohttp.ClientConnectionError("refused")
     mock_arr(_down)
-    got_down = asyncio.run(dc._fetch_arr_recent_imports("sonarr"))
+    got_down = asyncio.run(dc.fetch_arr_recent_imports("sonarr"))
     mock_arr(lambda: {"records": []})
-    got_empty = asyncio.run(dc._fetch_arr_recent_imports("sonarr"))
+    got_empty = asyncio.run(dc.fetch_arr_recent_imports("sonarr"))
 finally:
     ac.MediaService.request = _RealRequest
 check("HTTP 500 history is unknown (None), not 'no imports'", got_500 is None)
@@ -135,9 +135,9 @@ async def _enrich(p, item_map, category):
     return dict(p)
 
 
-dc._fetch_arr_candidates = _candidates
-dc._fetch_arr_recent_imports = _unreadable
-dc._enrich_proposal = _enrich
+dc.fetch_arr_candidates = _candidates
+dc.fetch_arr_recent_imports = _unreadable
+dc.enrich_proposal = _enrich
 engine_mod.generate_deletion_proposals = _gen
 
 out = asyncio.run(recs.get_deletion_proposals(
@@ -177,7 +177,7 @@ check("the cached Just-arrived read keeps the row and says the history was unrea
 
 async def _readable(svc):
     return {}
-dc._fetch_arr_recent_imports = _readable
+dc.fetch_arr_recent_imports = _readable
 out = asyncio.run(recs.get_deletion_proposals(
     category="show", refresh=True, recent_only=True, recent_days=7, user=_U))
 check("once readable, an empty history is the real 'No items imported' answer",

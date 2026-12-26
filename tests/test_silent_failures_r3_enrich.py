@@ -329,7 +329,7 @@ def test_memory_indexes_and_watched_lookup_warn():
 
     async def arr_down(category=None):
         raise httpx.ConnectError("radarr down")
-    with patched(dc, _fetch_arr_candidates=arr_down), capture(lm.logger) as recs:
+    with patched(dc, fetch_arr_candidates=arr_down), capture(lm.logger) as recs:
         owned = asyncio.run(lm.owned_index("movie"))
     check("owned index: WARNING on an unreadable library",
           owned["titles"] == set() and warned(recs, "owned_index fetch failed"))
