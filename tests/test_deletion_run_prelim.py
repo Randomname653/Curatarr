@@ -250,9 +250,13 @@ def run(items, category="movie"):
     return log
 
 
+def _day(ago):
+    return (_now - timedelta(days=ago)).strftime("%Y-%m-%d")
+
+
 # ── movies: the skip filters, the rating sources, the cosines ──────────────
 MOVIES = [
-    item(1, "Plain"),
+    item(1, "Plain", released=_day(32)),
     item(2, "Arr Rated", ratings={"tmdb": {"value": 8.0, "votes": 100}}),
     item(3, "Cache Rated"),
     item(4, "Both Rated", ratings={"imdb": {"value": 3.0, "votes": 50}}),
@@ -270,6 +274,8 @@ MOVIES = [
     item(16, "No Embedding", vec=None),
     item(17, "Wrong Shape", vec=[1.0, 0.0, 0.0]),
     item(18, "Like Dropped", vec=2),
+    item(19, "Premiered Lately", released=_day(5)),
+    item(20, "Not Out Yet", released=_day(-3)),
 ]
 CACHED.update({"enriched:movie:803": (None, 7.25, []),
                "enriched:movie:804": (None, 9.0, [])})
@@ -288,9 +294,12 @@ check("movies: exactly the unfiltered titles are scored",
       sorted(SCORED))
 for t in ("Protected Title", "Protected Id", "Zero Bytes", "No Size", "Kept Lately",
           "Kept Id", "Discussed", "Seen Lately", "Family Night", "Kids List",
-          "Kids Upper"):
+          "Kids Upper", "Premiered Lately", "Not Out Yet"):
     check(f"...{t!r} is skipped", t not in SCORED)
-check("...the pass keeps 7 of 18: 5 with an embedding, the two others without",
+check("...the run says how many wait for reviews and scores",
+      log.has(logging.INFO, "[deletions] 2 title(s) released under 31 days ago wait: "
+                            "Not Out Yet, Premiered Lately"))
+check("...the pass keeps 7 of 20: 5 with an embedding, the two others without",
       log.has(logging.INFO, "[deletions] movie: 5/7 candidates have embeddings; "
                             "cosine anchors p10=0.000 p90=0.900 (global)"))
 check("...'No Embedding' and 'Wrong Shape' have no taste cosine: not scored from an embedding",

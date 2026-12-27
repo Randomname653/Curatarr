@@ -3,9 +3,9 @@
   * imdb_ratings: the gzipped TSV becomes a local table, a short or broken
     download keeps the old one, lookups never download
   * verified data: the IMDb rating and vote count print as their own line
-  * pillars: no reception of any kind is recognised, the unwatched line says
-    how long the title has sat in the library, and the law calls missing
-    stature neutral in both profiles
+  * pillars: no reception of any kind is recognised, the unwatched line does
+    not say how long the title waited, and the law calls missing stature
+    neutral in both profiles
   * the Level-2 owner call weighs the owner's record, never lists gaps
 
     python tests/test_thin_data_verdicts.py
@@ -18,6 +18,7 @@ import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from src.services import embed_service
 from src.services import imdb_ratings as ir
 from src.services import pillars
 from src.services.chat_discuss import _LEVEL_2_REEVAL_FRAMING
@@ -69,56 +70,20 @@ check.table("no reception of any kind is recognised", [
     ("AniList lists", {"anilist_popularity": 900}, False),
 ], pillars._reception_unknown)
 
-since = (datetime.utcnow() - timedelta(days=95)).strftime("%Y-%m-%dT%H:%M:%SZ")
-line = pillars._library_since(since)
-check("the unwatched line says how long the title has sat in the library",
-      line.endswith("(3 months)") and len(line.split()) == 4, line)
-check("no added date, no library line", pillars._library_since(None) == "")
-
 def ago(days):
     return (datetime.utcnow() - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-st = pillars.library_age_stats([{"added": ago(d)} for d in (31, 95, 400, 700, 1500)] + [{}])
-check("the library's age yardstick: median, shortest, longest, how many",
-      st == {"median": 13, "min": 1, "max": 50, "n": 5}, st)
-check("too few dated items, no yardstick",
-      pillars.library_age_stats([{"added": ago(10)}] * 4) is None)
-
 conn = app_db()
-from src.database.models import User, WatchHistoryEntry  # noqa: E402
+from src.database.models import LibraryItem, User  # noqa: E402
 
 with conn.get_db_session() as db:
     db.add(User(id=1, plex_user_id="1", plex_username="owner", is_admin=True))
-    db.flush()
-    for i, (t, s, days) in enumerate([("Film B", None, 10), ("Film C", None, 20),
-                                      ("Film B", None, 30), ("Film D", None, 200),
-                                      ("Ep 1", "Series A", 5)]):
-        db.add(WatchHistoryEntry(user_id=1, plex_user_id="1", plex_item_id=str(i), title=t,
-                                 series_title=s, media_type="show" if s else "movie",
-                                 viewed_at=datetime.utcnow() - timedelta(days=days)))
+    db.add(LibraryItem(plex_rating_key="k1", media_type="movie", title="Film B", tmdb_id=77,
+                       added_at=datetime(2025, 3, 9)))
+    db.add(LibraryItem(plex_rating_key="k2", media_type="show", title="Series A", tmdb_id=77,
+                       added_at=datetime(2024, 5, 9)))
     db.commit()
-    seen = pillars._owner_titles_since(db, 1, {"added": ago(60)}, "movie")
-    seen_show = pillars._owner_titles_since(db, 1, {"added": ago(60)}, "show")
-    no_date = pillars._owner_titles_since(db, 1, {}, "movie")
-check("other titles played since it was added: distinct, this category only",
-      (seen, seen_show, no_date) == (2, 1, None), (seen, seen_show, no_date))
-
-from src.database.models import LibraryItem  # noqa: E402
-
-with conn.get_db_session() as db:
-    for i, d in enumerate((30, 60, 90, 120, 400, 900)):
-        db.add(LibraryItem(plex_rating_key=f"k{i}", media_type="movie",
-                           added_at=datetime.utcnow() - timedelta(days=d)))
-    db.add(LibraryItem(plex_rating_key="gone", media_type="movie", gone_at=datetime.utcnow(),
-                       added_at=datetime.utcnow() - timedelta(days=3000)))
-    db.commit()
-    pillars._AGES_CACHE.clear()
-    ages_db = pillars._library_ages_db(db, "movie")
-    ages_show = pillars._library_ages_db(db, "show")
-check("without an attached yardstick the ledger gives one; titles gone do not count",
-      ages_db == {"median": 3, "min": 1, "max": 30, "n": 6} and ages_show is None,
-      (ages_db, ages_show))
 
 _rated = {"imdb_score": {"rating": 6.1, "votes": 1234}}
 check.table("an acclaim-free record gets a neutral fact line", [
@@ -148,6 +113,18 @@ import src.services.recommendations_engine as eng  # noqa: E402
 
 me.ensure_verified_data = _vd
 eng.FILL_DEFERRED_MAX = 2
+
+
+async def _no_vector(*a, **k):
+    return None
+
+embed_service.embed_query = _no_vector
+_facts = asyncio.run(pillars.build_evidence(
+    {"title": "Film B", "tmdb_id": 77, "added": ago(570), "genres": "Drama"}, 1, "movie"))["facts"]
+_owner = next(ln for ln in _facts.splitlines() if ln.startswith("OWNER:"))
+check("an unwatched title is just that: how long it waited is no evidence",
+      _owner.rstrip(".") == "OWNER: not watched by the owner", _owner)
+_Stub.asked.clear()
 n = asyncio.run(eng.fill_deferred("movie", [{"title": "Film B", "size_mb": 100},
                                             {"title": "Film C", "size_mb": 9000},
                                             {"title": "Film D", "size_mb": 5000}]))

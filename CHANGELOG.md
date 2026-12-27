@@ -159,6 +159,16 @@ Condensed release history, newest first.
 - Move the album a chat message names into the album dossier service (#269).
 - What a chat reply is written from besides the title (taste, library items, memories, the
   conversation, learned rules) is gathered in its own service (#270).
+- **Fixed:** In a deletion discussion the curator can tell two versions of the same title apart by
+  their year (#272).
+- **Fixed:** The review summary of a remade title is told which version it is about (#273).
+- **Fixed:** "is the film any good?" in the chat no longer switches to a title called "any good"
+  (#271).
+- **Fixed:** How long a title has been waiting in the library is no longer an argument for deleting
+  it (#274).
+- **Fixed:** A few small awards are no longer enough for Reconsider to keep a title (#275).
+- **New:** Films and series are only proposed for deletion once they have been out for 31 days
+  (#276).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.

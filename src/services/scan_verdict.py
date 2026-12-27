@@ -19,6 +19,8 @@ import logging
 import re
 
 from src.services.ollama_hosts import host_for
+from src.services.wikidata import MAJOR_AWARDS
+from src.services.wikidata_music_facts import MAJOR as MAJOR_MUSIC
 
 logger = logging.getLogger(__name__)
 
@@ -71,13 +73,18 @@ _PROSE_FENCE = re.compile(r"<<<UNTRUSTED_SOURCE:(?!metadata>>>)[^<>\n]*>>>.*?"
                           r"(?:<<<END_UNTRUSTED_SOURCE>>>|\Z)", re.S)
 _WS = re.compile(r"\s+")
 
-# Two tiers per keep signal. Strong acclaim: a win, an Oscar nomination, a
-# high critic score. Strong record: finished, seen more than once, or the
-# owner said they liked it. A strong signal keeps on its own; a thin one (a
-# single nomination, a middling score, an unfinished watch) only weighs
-# against what is on record for deleting.
+# Two tiers per keep signal. Strong acclaim: a big prize won (the lists in
+# wikidata and wikidata_music_facts), an Oscar nomination, a high critic score.
+# Strong record: finished, seen more than once, or the owner said they liked it.
+# A strong signal keeps on its own; a thin one (a nomination for a big prize, a
+# middling score, an unfinished watch) only weighs against what is on record
+# for deleting. A bare count ("2 wins & 5 nominations total") is a small prize:
+# it neither keeps nor counts as stature, it only stops a DELETE.
 STRONG_RT, STRONG_MC = 85, 75
-_WIN = re.compile(r"\b(?:\d+\s+wins?|won|winner)\b", re.I)
+_BIG = "(?:" + "|".join(map(re.escape, (*MAJOR_AWARDS, *MAJOR_MUSIC, "oscar"))) + ")"
+_BIG_WIN = re.compile(rf"\b(?:won|wins?|winner|winning|received|awarded)\b(?:(?!nominat)[^.|\n]){{0,160}}?{_BIG}"
+                      rf"|{_BIG}s?[\s-]+(?:winning|winner)\b", re.I)
+_COUNT = re.compile(r"\b\d+ (?:wins?|nominations?)\b|\brecorded awards\b", re.I)
 _OSCAR_NOM = re.compile(r"nominated for (?:\d+|an?|the|two|three|four|five|six|seven|eight|nine|ten)"
                         r"(?: [\w-]+){0,2} (?:oscars?|academy awards?)\b"
                         r"|\b(?:oscar|academy award)[- ]nominated\b"
@@ -96,10 +103,16 @@ _DONE = re.compile(r"(?<!not )(?<!never )(?<!not yet )\bcompleted\b|\bwatched\s+
 
 
 def acclaim_strong(line: str) -> bool:
-    if _WIN.search(line) or _OSCAR_NOM.search(line):
+    if _BIG_WIN.search(line) or _OSCAR_NOM.search(line):
         return True
     rt, mc = _RT.search(line), _MC.search(line)
     return bool((rt and int(rt.group(1)) >= STRONG_RT) or (mc and int(mc.group(1)) >= STRONG_MC))
+
+
+def small_prizes(line: str) -> str:
+    """The parts of an acclaim line that only count prizes and name no big one."""
+    return " | ".join(p for p in line.split(" | ") if _COUNT.search(p)
+                      and not re.search(_BIG, p, re.I) and not _RT.search(p) and not _MC.search(p))
 
 
 def _own_lines(facts: str) -> str:
@@ -192,11 +205,12 @@ def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
     """(verdict, keep reasons, delete reasons) from the signals and facts.
 
     KEEP when strong acclaim or a strong household record is on record. Thin
-    keep signals (a single nomination, a middling critic score, an unfinished
+    keep signals (a nomination for a big prize, a middling critic score, an unfinished
     watch, a strong IMDb score) keep only when nothing speaks against them,
     and make it the owner's call when something does. DELETE needs a weak
     score, weak reception or a taste clash quoted on BOTH sides, and nothing
-    for keeping. A field left none is no vote either way."""
+    for keeping. Small prizes are no reason to keep, but with one on record it
+    is the owner's call. A field left none is no vote either way."""
     s = signals or {}
     # Acclaim quoted from anywhere is a thin keep signal; it is strong only
     # when it stands in a critic, award or significance line.
@@ -206,6 +220,9 @@ def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
     if not acclaim_is_strong:
         found = facts_acclaim(facts)
         acclaim, acclaim_is_strong = (found, True) if found else (acclaim, False)
+    small = "" if acclaim_is_strong else small_prizes(acclaim)
+    if small:
+        acclaim = " | ".join(p for p in acclaim.split(" | ") if p not in small.split(" | "))
     record = quoted(s.get("owner_record_line", ""), _record_lines(facts))
     if record:
         record = _drop_negated(record)
@@ -229,14 +246,17 @@ def decide(signals: dict, facts: str) -> tuple[str, list[str], list[str]]:
         verdict = "KEEP"
     elif keep and not delete:
         verdict = "KEEP"
-    elif delete and not keep:
+    elif delete and not keep and not small:
         verdict = "DELETE"
     else:
         verdict = "OWNER CALL"
     return verdict, keep, delete
 
 
-def result_block(verdict: str, keep: list[str], delete: list[str]) -> str:
+_SMALL = "Small prizes only (no sign of stature, never argue with them): "
+
+
+def result_block(verdict: str, keep: list[str], delete: list[str], small: str = "") -> str:
     """The scan result the chat turn explains. Each side lists what is on
     record; an empty side is not mentioned as a finding."""
     lines = ["", "[SCAN RESULT — decided by Curatarr from the data above]",
@@ -245,7 +265,9 @@ def result_block(verdict: str, keep: list[str], delete: list[str]) -> str:
         lines.append("On record for keeping: " + " | ".join(keep))
     if delete:
         lines.append("On record against it: " + " | ".join(delete))
-    if not keep and not delete:
+    if small:
+        lines.append(_SMALL + small)
+    if not keep and not delete and not small:
         lines.append("The data does not decide it either way; hand it to the owner.")
     lines.append("Explain this result from these lines in your own voice. Do not "
                  "change the verdict and do not add reasons that are not listed. "
@@ -260,7 +282,7 @@ def carried_block(stored: str) -> str:
     where the verdict came from."""
     lines = [ln for ln in (stored or "").splitlines()
              if ln.startswith(("VERDICT:", "On record for keeping:", "On record against it:",
-                               "The data does not decide"))]
+                               _SMALL, "The data does not decide"))]
     if not lines:
         return ""
     return ("\n[EARLIER SCAN RESULT — Curatarr decided this verdict from the data when the owner "
@@ -426,10 +448,11 @@ async def scan_result(proposal) -> str:
             facts = (await build_evidence(item, proposal.user_id, category, host=again))["facts"]
             signals = await scan_signals(facts, host=again)
         verdict, keep, delete = decide(signals, facts)
+        small = "" if verdict == "KEEP" else small_prizes(quoted(signals.get("acclaim_line", ""), facts))
         logger.info("[scan] %r: %s (keep %d, against %d)", proposal.title, verdict,
                     len(keep), len(delete))
         step("scan", "done", "chat.status.scan_done")
-        return result_block(verdict, keep, delete)
+        return result_block(verdict, keep, delete, small)
     except ScanFailed as e:
         code = e.code
     except Exception as e:  # noqa: BLE001 - no verdict without the check

@@ -13,7 +13,6 @@ import asyncio
 import logging
 
 import src.services.ollama_hosts as oh  # noqa: E402
-import src.services.pillars as pillars  # noqa: E402
 import src.services.recommendations_engine as eng  # noqa: E402
 import src.services.size_norms as sn  # noqa: E402
 from src.config import settings  # noqa: E402
@@ -89,7 +88,6 @@ eng._judge_setup = _setup
 eng._judge_order = lambda c: c["score"]
 eng.score_log.log_deletion = lambda *a: None
 sn.load_tech_index = lambda: {}
-pillars.library_age_stats = lambda items: {"n": 3}
 oh.routed_host = lambda role: None
 task_monitor.update = lambda task, message=None, **kw: CARD.append(message)
 task_monitor.substep = lambda *a, **k: None

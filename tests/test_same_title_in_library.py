@@ -50,6 +50,30 @@ line = _line("Series C", "show", tvdb_id=301)
 check("an entry that left the library does not count: none is stated plainly",
       "none" in line and "[anime]" not in line)
 check("the line says who looked", "you cannot search the library yourself" in line)
+
+def _listing(*items):
+    async def get(category=None):
+        return list(items)
+    return get
+
+
+saved = cd.fetch_arr_candidates
+cd.fetch_arr_candidates = _listing(
+    {"category": "movie", "tmdb_id": 21, "year": 1997}, {"category": "movie", "tmdb_id": 22, "year": 1962},
+    {"category": "anime", "tmdb_id": 21, "tvdb_id": 401, "year": 2011})
+line = _line("Film B", "movie", tmdb_id=21)
+check("each namesake is named with its year, so two versions can be told apart",
+      "Film B (1962) [movie]" in line and "Film B (2011) [anime]" in line and "1997" not in line, line)
+
+
+async def _down(category=None):
+    raise OSError("fake outage")
+
+
+cd.fetch_arr_candidates = _down
+line = _line("Film B", "movie", tmdb_id=21)
+check("without the arr listing the namesakes are still named", "Film B [movie]" in line, line)
+cd.fetch_arr_candidates = saved
 check("music has no such line", "SAME TITLE" not in _line("Series A", "music"))
 
 check.done()

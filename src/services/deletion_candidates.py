@@ -174,6 +174,11 @@ async def _refused(service: str, path: str, status: int, hit: dict, age: float) 
     return []
 
 
+def _first_day(*dates) -> str:
+    """The earliest of an arr's release dates as YYYY-MM-DD; "" when it has none."""
+    return min((str(d)[:10] for d in dates if d), default="")
+
+
 def _radarr_items(body: list) -> list:
     items = []
     for m in body:
@@ -187,6 +192,8 @@ def _radarr_items(body: list) -> list:
             "arr_url": f"{settings.effective_radarr_url}/movie/{m.get('titleSlug', '')}",
             "path": m.get("path"), "added": m.get("added"),
             "category": "movie",
+            "released": _first_day(m.get("inCinemas"), m.get("digitalRelease"),
+                                   m.get("physicalRelease")),
             "tmdb_id": m.get("tmdbId"),
             "imdb_id": m.get("imdbId"),
             "overview": m.get("overview", ""),
@@ -218,6 +225,7 @@ def _sonarr_items(body: list) -> list:
             "arr_url": f"{settings.effective_sonarr_url}/series/{s.get('titleSlug', '')}",
             "path": s.get("path"), "added": s.get("added"),
             "category": cat,
+            "released": _first_day(s.get("firstAired")),
             "tvdb_id": s.get("tvdbId"),
             # None only for poorly matched series, which then
             # take fetch_tmdb's year-aware title search.

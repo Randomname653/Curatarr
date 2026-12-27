@@ -277,10 +277,6 @@ check("...one batched lookup over the profiles, a list of genres joined",
 check("...the keep reasons see the same slice", topics_seen == [ALL], topics_seen)
 check("...and no keep factor on any proposal",
       all("keep_rules" not in factors(p) for p in props.values()))
-ages = judged[0][1].get("_library_ages")
-check(f"each judged title carries the library-age yardstick ({ages})",
-      ages == {"median": 13, "min": 1, "max": 53, "n": 5}
-      and all(it.get("_library_ages") == ages for _, it in judged))
 base_scores = {t: p["score_factors"]["total"] for t, p in props.items()}
 
 # ── learned considerations: capped points, a new judge order ───────────────

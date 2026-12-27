@@ -576,7 +576,6 @@
   "pc_host -> ollama_hosts",
   "pc_host -> process_monitor",
   "pillars -> curator_principles",
-  "pillars -> deletion_returns",
   "pillars -> episodic_memory",
   "pillars -> keep_aspects",
   "pillars -> lidarr_discography",

@@ -55,7 +55,7 @@ def choose(text, *, detect=None, library=None, artist=None, artists=(), anchored
 
     async def fake_detect(query):
         read.append(query)
-        return (detect or {}).get(query, (None, None))
+        return (*(detect or {}).get(query, (None, None)), False)[:3]
 
     table = [(choice, "_detect_media_in_query", fake_detect),
              (choice, "_match_library_title", library if callable(library) else lambda t: library),
@@ -70,7 +70,7 @@ def choose(text, *, detect=None, library=None, artist=None, artists=(), anchored
     finally:
         for obj, name, value in saved:
             setattr(obj, name, value)
-    return got, status, read
+    return got and (got if got.guess else got[:3]), status, read
 
 
 # ── does the message name a title at all ────────────────────────────────────
@@ -191,5 +191,21 @@ check("category: the enrichment status last",
       == ("Show E", "anime"))
 check("category: also for a proposal without one",
       scan("show e", proposal("Show E"), *played("show", 1)) == ("Show E", "show"))
+
+# ── a guess in a thread that has a title ────────────────────────────────────
+
+GOOD = "Is the film copper tide any good?"
+guessed = {GOOD: ("copper tide any good", None, True)}
+seed()
+check("a guess does not replace the thread's title, it goes along",
+      choose(GOOD, detect=guessed, anchored=True)[0] == (None, None, None, "copper tide any good"))
+check("...without a title in the thread it is looked up",
+      choose(GOOD, detect=guessed)[0] == ("copper tide any good", None, None))
+check("a household artist in the message beats the guess",
+      choose(GOOD, detect=guessed, anchored=True, artist="Copper Tide", artists=("Copper Tide",))[0]
+      == ("Copper Tide", None, "music"))
+seed(proposal("Copper Tide", "movie"))
+check("a title with a decision on it beats the guess",
+      choose(GOOD, detect=guessed, anchored=True)[0] == ("Copper Tide", None, "movie"))
 
 check.done()

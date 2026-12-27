@@ -17,7 +17,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import partial
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Callable, Counter as CounterT, Optional
 
 import httpx
@@ -36,6 +36,7 @@ from src.database.models import (
     TasteVectorEntry, EncryptedTasteVector, ProtectedMedia
 )
 from src.services import saying_fit, score_log
+from src.services.clock import utc_now
 from src.services.http_client import tls_context
 from src.services.i18n import num, spec, joined, word, category as cat_label
 # Pure deletion scoring lives in deletion_scoring; re-exported for the deletion
@@ -1828,6 +1829,21 @@ def _comparison_space(ctx: dict, category: str) -> tuple[
     return user_cmps, drop_cmp, _cmp_vec, cal_anchors, drop_anchors
 
 
+# Reviews, votes and scores of a new title need about a month to appear.
+NEW_RELEASE_DAYS = 31
+
+
+def _released_long_enough(arr_items: list) -> list:
+    """The items without the works that came out less than NEW_RELEASE_DAYS ago;
+    one without a release date stays in."""
+    cutoff = (utc_now() - timedelta(days=NEW_RELEASE_DAYS)).strftime("%Y-%m-%d")
+    new = sorted(str(it.get("title")) for it in arr_items if (it.get("released") or "") > cutoff)
+    if new:
+        logger.info("[deletions] %d title(s) released under %d days ago wait: %s",
+                    len(new), NEW_RELEASE_DAYS, ", ".join(new[:8]))
+    return [it for it in arr_items if (it.get("released") or "") <= cutoff]
+
+
 async def _prelim_candidates(ctx: dict, category: str, arr_items: list, followed: set[str],
                              user_cmps: list, drop_cmp, cmp_vec: Callable,
                              step: Callable) -> list[dict]:
@@ -1860,7 +1876,7 @@ async def _prelim_candidates(ctx: dict, category: str, arr_items: list, followed
         asyncio.to_thread(_bulk_cached_ratings, arr_items, category),
     )
 
-    for _idx, item in enumerate(arr_items):
+    for _idx, item in enumerate(_released_long_enough(arr_items)):
         # Pure CPU from here (filters, one NumPy dot per item) — yield now and
         # then so a library of thousands never holds the loop in one stretch.
         # No transaction is open across this await.
@@ -3043,14 +3059,6 @@ async def _plan_deletion_run(user_id: int, arr_items: list, category: str,
         _plays_by_name, _plays_by_mbid, _variants_fn)
 
     scored_candidates.sort(key=_judge_order, reverse=True)
-    # The yardstick for "N months in the library": the judge reads one
-    # title's age against the whole category's.
-    from src.services.pillars import library_age_stats
-    _ages = library_age_stats(arr_items)
-    if _ages:
-        for _c in scored_candidates:
-            _c["item"]["_library_ages"] = _ages
-
     _kv_scored = await _apply_keep_values(user_id, category, scored_candidates)
     if _kv_scored is None:
         _why = spec("task.del.why.considerations")

@@ -1830,7 +1830,10 @@ link and watchlist add.
   regex detector with its filler, anaphora and spelling rules.
 - `src/services/chat_title_choice.py`: which title a free-chat turn is about:
   the detected one, the last reply's for "more about that", or the one in the
-  message the user has a decision on; with its year and known category.
+  message the user has a decision on; with its year and known category. In a
+  thread that has a title, a regex guess that is neither quoted nor starts with
+  a capital does not switch the topic: the title stays, and the context says
+  that the message may mean another one.
 - `src/services/chat_title_knowledge.py`: what this household knows about that
   title (`title_knowledge`): the stance already taken on it, the viewing
   pattern and stop point, Sonarr's stock, the season's ratings, and for the

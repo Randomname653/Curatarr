@@ -48,8 +48,8 @@ def _has_reception(raw: dict) -> bool:
 
 
 def _has_wikidata(raw: dict) -> bool:
-    from src.services.wikidata import _LOGIC_VERSION
-    if raw.get("wikidata_v") == _LOGIC_VERSION:
+    from src.services.wikidata import is_current
+    if is_current(raw):
         return True
     # Both Wikidata and OMDb are keyed on the IMDb id. A title without one can
     # never gain either, so counting it as outstanding would hold coverage
