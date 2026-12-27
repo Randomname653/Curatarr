@@ -131,6 +131,8 @@ Condensed release history, newest first.
   judge loop (#251).
 - **Fixed:** a library keeps its collection shelves when the curator model has no new ones for it
   (#252).
+- **Fixed:** on Jellyfin, a collection shelf that could not be written no longer costs the household
+  last week's shelf (#254).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
