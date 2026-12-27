@@ -236,6 +236,19 @@ def _verified_block_for(title: str, domain: str | None,
     return ""
 
 
+def _cached_title_context(cached: tuple) -> str:
+    """The context of the title a thread already talks about, from its
+    remembered (title, record, domain): the record with the full dossier, or
+    the note not to invent anything when there is no record."""
+    title = cached[0]
+    record = cached[1] if len(cached) > 1 else None
+    if not record:
+        return _build_no_metadata_anchor(title)
+    domain = cached[2] if len(cached) > 2 else "movie"
+    full = _verified_block_for(title, domain, record)
+    return _build_hidden_context(title, record, domain=domain, full_follows=bool(full)) + full
+
+
 def _build_hidden_context(
     title: str, data: dict, domain: str = "movie",
     year_hint: int | None = None, full_follows: bool = False,
