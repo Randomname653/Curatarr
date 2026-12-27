@@ -137,17 +137,12 @@ def test_a_misfiled_profile_is_detected_but_romanisations_are_not():
                                         {"title": "Film KP", "year": 1998})
 
 
-def test_the_misfiled_record_gate_skips_instead_of_judging():
-    """A judge handed another work's plot will notice — and then reason from
-    the contradiction. It must never get the chance."""
+def test_the_evidence_flags_a_misfiled_record():
+    """A judge handed another work's plot would reason from the
+    contradiction. The run skipping the title: test_deletion_run_judge_loop.py."""
     pil = _read("services/pillars.py")
     assert '"evidence_mismatched": False' in pil
     assert "_profile_is_another_work(item, vd)" in pil
-    eng = _read("services/recommendations_engine.py")
-    assert 'if (ev.get("flags") or {}).get("evidence_mismatched"):' in eng
-    gate = eng[eng.index('.get("evidence_mismatched"):'):]
-    assert "continue" in gate[:700]
-    assert "misfiled_skipped" in gate[:700]
 
 
 def test_the_law_forbids_deleting_a_work_over_our_own_filing_error():

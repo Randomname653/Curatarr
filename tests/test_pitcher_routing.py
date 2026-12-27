@@ -182,10 +182,7 @@ check("_call_llm override only for pitches",
 check("build_evidence flags thin evidence",
       '"evidence_thin": False' in pil
       and 'flags["evidence_thin"] = True' in pil)
-check("deletion loop skips thin candidates before the judge call",
-      '("evidence_thin")' in eng and "thin_skipped" in eng)
-check("thin skip happens BEFORE adjudicate (no LLM spent)",
-      eng.index('("evidence_thin")') < eng.index('verdict = await adjudicate'))
+# The loop skipping them unjudged: test_deletion_run_judge_loop.py.
 
 cfg = (root / "src/config.py").read_text(encoding="utf-8")
 check("config: PITCHER_MODEL default empty (split off)",
