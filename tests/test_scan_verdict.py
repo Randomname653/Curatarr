@@ -110,6 +110,14 @@ check("with a result the weighing steps give way to explaining it",
       "EVIDENCE BOTH WAYS" not in framed and "4. VERDICT" not in framed
       and framed.endswith(block) and "CLAIM CHECK" in framed and "UNVERIFIED TESTIMONY" in framed)
 
+for verdict, says in (("KEEP", "TAKES BACK your deletion proposal"),
+                      ("OWNER CALL", "no longer stands as a verdict"),
+                      ("DELETE", "CONFIRMS your deletion proposal")):
+    text = level2_framing(sv.result_block(verdict, ["Awards: 2 wins"], ["Metacritic 40"]))
+    check(f"{verdict}: the turn is told what the result means for its own proposal", says in text)
+    check(f"{verdict}: nothing asks the turn to judge the proposal again",
+          "still holds" not in text and "CONFIRM it" not in text and "REVISE it" not in text)
+
 carried = sv.carried_block(sv.result_block(v, keep, delete))
 check("the carried result keeps the verdict and its lines, not the one-turn instruction",
       "VERDICT: DELETE" in carried and "tires of courtroom drama" in carried

@@ -12,6 +12,7 @@ import logging
 import re
 
 from src.database.runner import run_read, run_write
+from src.services import scan_verdict
 from src.services.chat_context import _verified_block_for, _verified_for_chat
 from src.services.chat_timing import mark as _tmark
 from src.services.chat_title_knowledge import season_shape_line
@@ -164,18 +165,34 @@ Pillar-0 verdict, and you concede to them rather than audit them.
 """
 
 
+# What the scan's verdict means for the proposal the curator wrote.
+_RESULT_MEANS = {
+    "KEEP": "This TAKES BACK your deletion proposal: say so, name what the proposal missed, "
+            "and make no case for deleting the title.",
+    "OWNER CALL": "Your deletion proposal no longer stands as a verdict: the owner decides.",
+    "DELETE": "This CONFIRMS your deletion proposal: say briefly why.",
+}
+
+
 def level2_framing(result: str) -> str:
     """The Reconsider framing. With a SCAN RESULT (scan_verdict), Curatarr
     has decided from quoted data lines and the curator explains instead of
     weighing. The chat turn only calls it with one; the weighing text without
-    a result stays for the framing's head and tail."""
+    a result stays for the claim check and the framing's tail."""
     if not result:
         return _LEVEL_2_REEVAL_FRAMING
-    head = _LEVEL_2_REEVAL_FRAMING.split("2. EVIDENCE BOTH WAYS")[0]
-    tail = _LEVEL_2_REEVAL_FRAMING[_LEVEL_2_REEVAL_FRAMING.index("\nReason ONLY from"):]
-    return (head + "2. SCAN RESULT: Curatarr decided the verdict below from quoted "
-            "data lines; explain it from them and close with its VERDICT line.\n"
-            + tail + result)
+    claims = _LEVEL_2_REEVAL_FRAMING[_LEVEL_2_REEVAL_FRAMING.index("0. CLAIM CHECK"):
+                                     _LEVEL_2_REEVAL_FRAMING.index("1. Creator")]
+    testimony = _LEVEL_2_REEVAL_FRAMING[_LEVEL_2_REEVAL_FRAMING.index("If the USER then"):]
+    return ("\n\n[LEVEL 2 RE-EVALUATION REQUESTED BY USER]\n"
+            "The user asked for your deletion proposal above to be checked against the "
+            "VERIFIED DATA. Curatarr did that and decided the verdict in the SCAN RESULT "
+            "below. You explain it; you do not judge again.\n"
+            f"{_RESULT_MEANS[scan_verdict.verdict_of(result)]}\n\n{claims}"
+            "2. SCAN RESULT: explain the verdict from its lines and close with its VERDICT line.\n\n"
+            "Reason ONLY from the VERIFIED DATA above. Do NOT invent facts, awards, people, "
+            "release years, or plot points that are not listed.\n\n"
+            + testimony + result)
 
 
 def _store_scan_result(proposal_id: int, user_id: int, result: str) -> None:
@@ -632,14 +649,13 @@ async def _build_discuss_context_block(
         block += _OWNER_TESTIMONY_RULES
         _tmark("d:wikipedia+rest")
         if getattr(ctx, "reevaluate", False):
-            from src.services.scan_verdict import failed_block, is_verdict, scan_result
-            _result = await scan_result(proposal)
-            if is_verdict(_result):
+            _result = await scan_verdict.scan_result(proposal)
+            if scan_verdict.is_verdict(_result):
                 block += level2_framing(_result)
                 await run_write(_store_scan_result, proposal.id, proposal.user_id, _result)
             else:
                 # The check did not run: the turn says so, never weighs alone.
-                block += _result or failed_block("failed")
+                block += _result or scan_verdict.failed_block("failed")
             if getattr(proposal, "scanned_at", None):
                 # The owner asked for another one after being told: the
                 # last answer is in the thread history.
@@ -648,8 +664,7 @@ async def _build_discuss_context_block(
                           f"is in this thread. Open with one line on what changed since "
                           f"then, or that nothing did.\n")
         elif getattr(proposal, "scan_result", None):
-            from src.services.scan_verdict import carried_block
-            block += carried_block(proposal.scan_result)
+            block += scan_verdict.carried_block(proposal.scan_result)
 
         _tmark("d:scan")
         return block, proposal.title, proposal.category or domain

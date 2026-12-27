@@ -392,6 +392,12 @@ def failed_block(reason: str) -> str:
             "proposal stays as it was.\n")
 
 
+def verdict_of(block: str) -> str:
+    """KEEP, DELETE or OWNER CALL: the verdict line of a SCAN RESULT block."""
+    m = re.search(r"^VERDICT: (KEEP|DELETE|OWNER CALL)$", block or "", re.M)
+    return m.group(1) if m else "OWNER CALL"
+
+
 def is_verdict(block: str) -> bool:
     """True for a SCAN RESULT block (one worth keeping for later turns)."""
     return "[SCAN RESULT" in (block or "")

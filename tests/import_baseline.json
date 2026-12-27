@@ -973,7 +973,6 @@
   "chat_discuss -> music_metadata": 1,
   "chat_discuss -> reception": 1,
   "chat_discuss -> recommendations_engine": 1,
-  "chat_discuss -> scan_verdict": 2,
   "chat_discuss -> size_norms": 2,
   "chat_discuss -> subtitle_signals": 2,
   "chat_discuss -> user_language": 2,
