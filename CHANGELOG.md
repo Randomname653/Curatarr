@@ -172,6 +172,8 @@ Condensed release history, newest first.
 - **Fixed:** The reply to Reconsider no longer contradicts the verdict of the check (#277).
 - **Fixed:** A nomination alone (except for an Oscar) no longer turns a deletion proposal into "your
   call" (#278).
+- **Fixed:** Deletion notes no longer hold missing episodes, few awards or missing reviews against a
+  title (#279).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
