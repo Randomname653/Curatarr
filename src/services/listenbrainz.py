@@ -31,7 +31,6 @@ Raw responses run 100-500 KB; only a digest is ever cached.
 
 import asyncio
 import logging
-import re
 import time
 from typing import Optional
 
@@ -43,6 +42,7 @@ from src.config import settings
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.services.http_client import tls_context, USER_AGENT
+from src.services.name_script import name_key
 
 LB_BASE = "https://api.listenbrainz.org/1"
 LB_HEADERS = {
@@ -81,7 +81,6 @@ async def _lb_request(client: httpx.AsyncClient, url: str,
         return await client.get(url, headers=headers)
 
 
-_DASHES = str.maketrans({c: "-" for c in "‐‑‒–—−"})
 
 
 def norm_album_title(s: str) -> str:
@@ -92,7 +91,7 @@ def norm_album_title(s: str) -> str:
     the codebase's other ``_norm`` helpers stay module-private because
     nothing else needs to match against their output.
     """
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower().translate(_DASHES)).strip()
+    return name_key(s)
 
 
 def _digest(artist_mbid: str, entries: list) -> dict:

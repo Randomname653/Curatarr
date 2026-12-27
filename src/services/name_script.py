@@ -1,4 +1,4 @@
-"""Name keys for names without a Latin letter.
+"""Name keys that work in every script.
 
 Most name keys here keep a-z and 0-9 only. A Cyrillic, Japanese or
 symbol-only name came out empty (or as its bare number), so it matched no
@@ -10,6 +10,19 @@ import re
 import unicodedata
 
 _LATIN = re.compile(r"[a-z]")
+
+
+def drop_accents(text: str) -> str:
+    """``text`` in lower case, letters without their accents."""
+    text = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in text if not unicodedata.combining(c)).lower()
+
+
+def name_key(name: str | None, *, accents: bool = True) -> str:
+    """One key per name: a-z and 0-9, everything else a space. With
+    ``accents`` off, an accented letter counts as its plain one."""
+    text = (name or "").lower() if accents else drop_accents(name or "")
+    return with_own_script(re.sub(r"[^a-z0-9]+", " ", text).strip(), name)
 
 
 def with_own_script(key: str, name: str | None) -> str:

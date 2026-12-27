@@ -13,12 +13,6 @@
    "src/routers/auth.py::login_with_plex_token._user_info"
   ],
   [
-   "src/services/album_dossier.py::_norm",
-   "src/services/episode_context.py::_norm",
-   "src/services/listenbrainz.py::norm_album_title",
-   "src/services/lyrics.py::_norm"
-  ],
-  [
    "src/services/anime_mapping.py::_get_load_lock",
    "src/services/anime_offline.py::_get_load_lock",
    "src/services/imdb_ratings.py::_get_load_lock"
@@ -100,30 +94,21 @@
  "ascii_folds": {
   "src/routers/chat.py": 1,
   "src/routers/enrichment.py": 2,
-  "src/services/album_dossier.py": 1,
   "src/services/anime_offline.py": 1,
   "src/services/chat_discuss.py": 1,
   "src/services/chat_starters.py": 1,
-  "src/services/credits_index.py": 1,
-  "src/services/discogs_offline.py": 1,
   "src/services/embedding_migration.py": 2,
   "src/services/enrichment_state.py": 1,
-  "src/services/episode_context.py": 1,
-  "src/services/keep_aspects.py": 1,
-  "src/services/listenbrainz.py": 1,
-  "src/services/lyrics.py": 1,
   "src/services/media_enricher.py": 1,
   "src/services/music_metadata.py": 1,
+  "src/services/name_script.py": 1,
   "src/services/netflix_import.py": 1,
   "src/services/pillars.py": 1,
   "src/services/plex_watchlist.py": 1,
   "src/services/raw_refresh.py": 1,
   "src/services/shoko_sync.py": 1,
-  "src/services/soulsync_client.py": 1,
   "src/services/studio_notes.py": 1,
-  "src/services/title_actions.py": 1,
   "src/services/wikipedia_client.py": 1,
-  "src/services/wrapup_claims.py": 1,
-  "src/vector_store/chromadb_wrapper.py": 1
+  "src/services/wrapup_claims.py": 1
  }
 }

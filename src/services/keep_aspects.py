@@ -34,10 +34,10 @@ from __future__ import annotations
 import json
 import logging
 import re
-import unicodedata
 from datetime import datetime
 from typing import Optional
 from src.services.i18n import num, spec, word
+from src.services.name_script import name_key
 
 logger = logging.getLogger(__name__)
 
@@ -126,10 +126,8 @@ _ROLE_ONLY = re.compile(r"^(?:the\s+)?(?:lead|main|supporting|secondary)?\s*"
 
 
 def key(text: str) -> str:
-    """Lower-case ASCII words, for comparing names and phrases."""
-    s = unicodedata.normalize("NFKD", text or "")
-    s = "".join(ch for ch in s if not unicodedata.combining(ch)).lower()
-    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+    """Lower-case words without accents, for comparing names and phrases."""
+    return name_key(text, accents=False)
 
 
 def _enum(value, allowed: tuple, default: str) -> str:

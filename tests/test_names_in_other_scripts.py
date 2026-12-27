@@ -8,11 +8,13 @@ as the same one. All names here are made up.
 
     python tests/test_names_in_other_scripts.py
 """
-from _harness import app_db, check  # noqa: I001 - first: temp stores
+from _harness import TMP, app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
 from datetime import datetime
 from types import SimpleNamespace as NS
+
+import httpx
 
 app_db()
 
@@ -107,5 +109,48 @@ lib = {chat_discuss._title_key(t) for t in ("見本の映画", "Film A")}
 check("a relation in another script is in the library only when it is",
       chat_discuss._title_key("Пример Фильма") not in lib and chat_discuss._title_key("見本の映画") in lib)
 check("...a Latin one as before", chat_discuss._title_key("Film  A!") in lib)
+
+# ── music facts: artists and albums by name ─────────────────────────────────
+from src.services import (album_dossier, credits_index, discogs_offline, episode_context,  # noqa: E402
+                          keep_aspects, listenbrainz, soulsync_client as ss, title_actions)
+from src.services.chat_entity import _norm_for_match  # noqa: E402
+
+albums = [{"title": "Пример Альбома"}, {"title": "見本アルバム"}, {"title": "Album A"}]
+check("an album in another script is found by its own title only",
+      album_dossier.find_album(albums, "見本アルバム") is albums[1]
+      and album_dossier.find_album(albums, "別のアルバム") is None)
+con = lyrics._connect(TMP / "names_lyrics.db")
+con.executemany("INSERT INTO plex_artists (artist_key, name, tracks, updated_at) VALUES (?,?,5,'x')",
+                [("1", CYR), ("2", JAP)])
+con.commit()
+con.close()
+look = lambda n: (lyrics.plex_artist_lookup(name=n, db_path=TMP / "names_lyrics.db") or {}).get("artist_key")  # noqa: E731
+check("the music index gives such an artist, not another one", look(JAP.strip("。")) == "2" and look(CYR2) is None)
+
+for what, fold in (("Lidarr / album", album_dossier._norm), ("lyrics", lyrics._norm),
+                   ("ListenBrainz", listenbrainz.norm_album_title), ("Sonarr series", episode_context._norm),
+                   ("Discogs", discogs_offline._norm), ("SoulSync", ss.norm_name),
+                   ("credits", credits_index.name_key), ("keep reasons", keep_aspects.key)):
+    check(f"{what}: two names in other scripts differ, each has a key, Latin ones as before",
+          fold(CYR) and fold(JAP) and fold(CYR) != fold(CYR2) and fold(CYR) == fold(CYR.upper())
+          and fold("Artist-A!") == "artist a" and fold("") == "", (fold(CYR), fold(CYR2)))
+check("Discogs: the number behind a namesake still goes", discogs_offline._norm(CYR + " (2)") == discogs_offline._norm(CYR))
+check("SoulSync answers are cached per artist", ss._artist_key(CYR) != ss._artist_key(JAP))
+
+
+async def _listed(name):
+    entries = {"entries": [{"id": 7, "name": CYR}]}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=entries)),
+                                 base_url="http://soulsync.test") as c:
+        return (await ss._banned_artist_id(c, name))[0]
+ss._root = lambda: "http://soulsync.test"
+check("an artist on SoulSync's blocklist does not stand in for another",
+      asyncio.run(_listed(CYR)) == 7 and asyncio.run(_listed(JAP)) is None)
+
+# ── the buttons under a chat reply ──────────────────────────────────────────
+index = [(_norm_for_match(t), t, "movie") for t in ("見本の映画", "Fílm É", "Film A")]
+check("a bold title in another script or with accents gets its buttons",
+      title_actions.match(["見本の映画", "Fílm É", "Film A", "別の映画"], index)
+      == [(t, "movie") for t in ("見本の映画", "Fílm É", "Film A")], title_actions.match(["見本の映画", "Fílm É"], index))
 
 check.done()

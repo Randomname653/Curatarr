@@ -44,6 +44,7 @@ from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import ollama_client
 from src.database.loop_guard import sqlite_connect
 from src.services.http_client import tls_context
+from src.services.name_script import name_key
 from src.services.media_server.plex_http import plex_headers
 
 logger = logging.getLogger(__name__)
@@ -1041,11 +1042,7 @@ async def run_lyrics_profiles(task=None, *, db_path: Optional[Path] = None, call
 
 # ── step 3: what the curator sees ───────────────────────────────────────────
 
-_DASHES = str.maketrans({c: "-" for c in "‐‑‒–—−"})
-
-
-def _norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower().translate(_DASHES)).strip()
+_norm = name_key
 
 
 def album_lyrics_line(artist_name: str, album_title: str, db_path: Optional[Path] = None) -> Optional[str]:

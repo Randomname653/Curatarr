@@ -16,13 +16,15 @@ library does not hold, gets no row.
 import re
 from typing import Callable
 
+from src.services.chat_entity import _norm_for_match
+
 MAX_TITLES = 4
 _BOLD = re.compile(r"\*\*([^*\n]{2,160})\*\*")
 
 
 def _norm(s: str) -> str:
-    s = re.sub(r"[‐‑‒–—−]", "-", (s or "").lower())
-    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+    """As the library's title index is keyed (chat_entity)."""
+    return _norm_for_match(s)
 
 
 def bold_titles(reply: str) -> list[str]:
