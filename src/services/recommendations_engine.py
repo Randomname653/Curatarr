@@ -2714,6 +2714,47 @@ def _deferral_gate(flags: dict) -> Optional[_DeferralGate]:
     return next((g for g in _DEFERRAL_GATES if any(flags.get(f) for f in g.flags)), None)
 
 
+@dataclass(frozen=True)
+class _Floor:
+    """How a run counts and logs a verdict it turned into the owner's call."""
+    counter: str                   # the _JudgeRun field that counts it
+    level: int
+    log: str                       # takes category, verdict, title and detail
+
+
+# By the guard the floored verdict carries.
+_FLOORS = {
+    "household_floor": _Floor(
+        "household_floored", logging.WARNING,
+        "[deletions] %s: %s on %r overruled — %s engaged with it (household floor)"),
+    "stature_floor": _Floor(
+        "stature_floored", logging.INFO,
+        "[deletions] %s: %s on %r turned into the owner's call - %s (stature floor)"),
+    "owner_rating": _Floor(
+        "owner_floored", logging.INFO,
+        "[deletions] %s: %s on %r turned into the owner's call - rated %s by the "
+        "owner (owner-rating floor)"),
+}
+
+
+def _apply_floors(verdict: dict, cand: dict, flags: dict) -> Optional[dict]:
+    """The verdict as the owner's call (STAGNANT, with the guard that made it
+    so) when a floor overrules the judge, else None. Never a keep either: the
+    owner decides."""
+    claim, honours = flags.get("household_claim"), flags.get("major_honours")
+    if (verdict or {}).get("verdict") == "CUT":
+        # A model can miss the sacred pillar under a strong taste mismatch:
+        # another member's genuine engagement never ends in a CUT.
+        if claim:
+            return {**verdict, "verdict": "STAGNANT",
+                    "_guard": "household_floor", "_guard_detail": claim}
+        # Nor does a major honour in the evidence (Emmy, Grammy, Oscar, ...).
+        if honours:
+            return {**verdict, "verdict": "STAGNANT",
+                    "_guard": "stature_floor", "_guard_detail": ", ".join(honours)}
+    return owner_rating_floor(verdict, cand, claim)
+
+
 @dataclass
 class _JudgeRun:
     """What the judge loop of one deletion run has counted so far; the run
@@ -3093,44 +3134,13 @@ async def generate_deletion_proposals(
                 run.consecutive_outages = 0
                 v = (verdict or {}).get("verdict")
                 _model_v = v
-                # HOUSEHOLD FLOOR: Pillar III decided in Python
-                # (pillars._household_claim). A model — above all a small
-                # one — can miss the sacred pillar under a strong taste
-                # mismatch; another household member's genuine engagement
-                # never ends in a CUT. Not a keep either: the owner decides.
-                _claim = (ev.get("flags") or {}).get("household_claim")
-                if v == "CUT" and _claim:
-                    run.household_floored += 1
-                    logger.warning("[deletions] %s: CUT on %r overruled — %s "
-                                   "engaged with it (household floor)",
-                                   category, item.get("title"), _claim)
-                    verdict = {**verdict, "verdict": "STAGNANT",
-                               "_guard": "household_floor",
-                               "_guard_detail": _claim}
-                    v = "STAGNANT"
-                # STATURE FLOOR: a major honour in the evidence (Emmy, Grammy,
-                # Oscar, ...) never ends in a CUT. Replayed over many benchmarked
-                # judges on frozen evidence, nearly every such
-                # CUT was a title the strongest judge keeps (an Emmy winner, a
-                # Grammy winner, and so on). Not a keep either: the owner decides.
-                _honours = (ev.get("flags") or {}).get("major_honours")
-                if v == "CUT" and _honours:
-                    run.stature_floored += 1
-                    logger.info("[deletions] %s: CUT on %r turned into the owner's "
-                                "call - %s (stature floor)",
-                                category, item.get("title"), ", ".join(_honours))
-                    verdict = {**verdict, "verdict": "STAGNANT",
-                               "_guard": "stature_floor",
-                               "_guard_detail": ", ".join(_honours)}
-                    v = "STAGNANT"
-                # OWNER-RATING FLOOR (owner_rating_floor): a keep of an artist
-                # the owner rated one star or less becomes the owner's call.
-                elif (_floored := owner_rating_floor(verdict, cand, _claim)) is not None:
-                    run.owner_floored += 1
-                    logger.info("[deletions] %s: %s on %r turned into the owner's call - "
-                                "rated %s by the owner (owner-rating floor)",
-                                category, v, item.get("title"), _floored["_guard_detail"])
-                    verdict, v = _floored, "STAGNANT"
+                floored = _apply_floors(verdict, cand, ev.get("flags") or {})
+                if floored is not None:
+                    floor = _FLOORS[floored["_guard"]]
+                    setattr(run, floor.counter, getattr(run, floor.counter) + 1)
+                    logger.log(floor.level, floor.log, category, v, item.get("title"),
+                               floored["_guard_detail"])
+                    verdict, v = floored, "STAGNANT"
                 # Kept past the verdict cache's 30 days (services/judge_record):
                 # the Wrap-Up's court record reads the whole year.
                 await judge_record.keep_verdict(

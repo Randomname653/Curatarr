@@ -138,13 +138,7 @@ check("lifting deletes the live row and archives what it was",
       and h[-1].granted_at is not None and h[-1].protection_id == pid
       and h[-1].verdict == "HARD_KEEP")
 
-# ── 3. the judge loop keeps every verdict ────────────────────────────────────
-print("\n-- the judge loop keeps every verdict --")
-src_eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-loop = src_eng[src_eng.index("_model_v = v"):src_eng.index('if v in ("CUT", "STAGNANT"):')]
-check("after the household floor, before the verdict is acted on",
-      "HOUSEHOLD FLOOR" in loop and "judge_record.keep_verdict(" in loop
-      and "model_verdict=_model_v" in loop and "verdict_key=_vkey" in loop)
+# 3. The judge loop keeps every verdict: tests/test_deletion_run_judge_loop.py.
 
 # ── 4. plays of removed media ────────────────────────────────────────────────
 print("\n-- the plays of removed media are hidden, not deleted --")
