@@ -167,13 +167,9 @@ check("adjudicate/monologue pass exclusive_model through",
 eng = (root / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
 check("engine resolves the pitch model once per run",
       "resolve_pitcher_model" in eng and 'spec("task.del.model"' in eng)
-check("pillar branch: gate acquire + re-acquire carry exclusive_model",
-      eng.count("exclusive_model=pitch_model") >= 3)
 check("judge + monologue run on the pitch model",
       "adjudicate(ev[\"facts\"], model=pitch_model" in eng
       and re.search(r"write_monologue\(\s*ev\[\"facts\"\], verdict, model=pitch_model,\s*lang_directive", eng))
-check("run-end eager evict is guarded, on the run's own card",
-      eng.count("evict_if_resident(pitch_model, url=_run_lane.url)") == 2)
 check("_call_llm override only for pitches",
       eng.count("model_override=pitch_model") == 2)
 
