@@ -1306,17 +1306,32 @@ def _fact_guards(out: dict, facts: str) -> dict:
     return out
 
 
+# What says nothing about the title itself: files missing from this library, a
+# bare count of prizes, and that no acclaim is on record.
+_NOT_THE_TITLE = (
+    (re.compile(r"^(OWNER: .*?\.) Availability: .*$", re.M), r"\1"),
+    (re.compile(r"(?<=: )Awards: [^|\n]*\(a count only, no big prize named\)(?: \| )?"), ""),
+    (re.compile(r" \| Awards: [^|\n]*\(a count only, no big prize named\)"), ""),
+    (re.compile(r"(?:; )?\d+ recorded awards \(none major\)"), ""),
+    (re.compile(r"^\s*(?:(?:Notable|On record):[ \t]*|Acclaim on record: none.*)(?:\n|\Z)", re.M), ""),
+)
+
+
 def _lean_facts(facts: str) -> str:
     """Strip the parrot/bloat sources before the prose pass: the OWNER TASTE blob
     and the OWNER SIGNAL lines (the model lifts their words verbatim → every pitch
-    sounds identical) and the TECH line (a CUT shouldn't be padded with file-size).
+    sounds identical), the TECH line (a CUT shouldn't be padded with file-size)
+    and _NOT_THE_TITLE.
     Keeps the title,
     watch status, and the ACCLAIM & METADATA block (themes / plot / significance)
     — the title's OWN specifics, which is exactly what we want it to argue from."""
-    return "\n".join(
+    lean = "\n".join(
         ln for ln in facts.splitlines()
         if not ln.lstrip().startswith(("OWNER TASTE:", "TECH:", "OWNER SIGNAL:"))
     )
+    for pattern, kept in _NOT_THE_TITLE:
+        lean = pattern.sub(kept, lean)
+    return lean
 
 
 _PILLAR_FIELD = {
@@ -1374,9 +1389,9 @@ def major_honours(facts: str) -> list:
 
 # A verdict the deletion loop changed after the judge spoke. The judge's own
 # stance would argue the CUT it no longer is. GUARD_STANCE_VERSION rides in
-# the pitch cache's variant: bump it with the wording, or cached notes keep
-# the old one.
-GUARD_STANCE_VERSION = 3
+# the pitch cache's variant: bump it with the wording or the facts a note
+# reads, or cached notes keep the old one.
+GUARD_STANCE_VERSION = 4
 _GUARD_STANCE = {
     "household_floor": "The judge would cut this title, but another member of "
                        "the household has genuinely watched it or asked to keep "
