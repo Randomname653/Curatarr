@@ -2815,6 +2815,39 @@ def _judged_proposal(cand: dict, verdict: dict, pitch: Optional[str], category: 
     }
 
 
+def _report_judge_run(category: str, run: _JudgeRun, flagged: int, *, kept: set,
+                      degraded: "str | dict", fallback: str,
+                      msg: Callable[["str | dict"], None]) -> None:
+    """The end of a judged run: the card's closing line, the summary for the
+    Deletions banner, and the background fill of the titles deferred for want
+    of data."""
+    more = [spec(key, n=n) for key, n in (
+        ("task.del.done.reused", run.reused), ("task.del.done.thin", run.thin_skipped),
+        ("task.del.done.misfiled", run.misfiled_skipped),
+        ("task.del.done.unchecked", run.unchecked_skipped),
+        ("task.del.done.watch_unknown", run.watch_unknown_skipped),
+        ("task.del.done.signal_unknown", run.signal_unknown_skipped),
+        ("task.del.done.household", run.household_floored),
+        ("task.del.done.stature", run.stature_floored),
+        ("task.del.done.owner", run.owner_floored)) if n]
+    if run.fill_later:
+        from src.services.bg_tasks import track_task
+        track_task(fill_deferred(category, run.fill_later), name=f"deletions-fill-{category}")
+    if run.fail_kinds:
+        more.append(spec("task.del.done.failed", n=sum(run.fail_kinds.values()),
+                         why=_failure_sentence(dict(run.fail_kinds))))
+    if run.stopped:
+        more.append(spec("task.del.done.stopped", why=run.stopped))
+    if degraded:
+        more.append(spec("task.del.done.degraded", what=degraded))
+    msg(spec("task.del.done_more" if more else "task.del.done", cat=cat_label(category),
+             flagged=flagged, judged=run.judged, more=more))
+    _record_deletion_run(
+        category, judged=run.judged, flagged=flagged, deferred=run.deferred,
+        fail_kinds=dict(run.fail_kinds), stopped=run.stopped, degraded=degraded,
+        kept=kept, fallback=fallback)
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -3231,32 +3264,8 @@ async def generate_deletion_proposals(
                     except Exception as _ee:  # noqa: BLE001 - teardown; keep_alive frees VRAM anyway
                         logger.debug("[deletions] pitcher evict failed: %s", _ee)
                 curator_done(lane=_run_lane)
-        _more = [spec(key, n=n) for key, n in (
-            ("task.del.done.reused", run.reused), ("task.del.done.thin", run.thin_skipped),
-            ("task.del.done.misfiled", run.misfiled_skipped),
-            ("task.del.done.unchecked", run.unchecked_skipped),
-            ("task.del.done.watch_unknown", run.watch_unknown_skipped),
-            ("task.del.done.signal_unknown", run.signal_unknown_skipped),
-            ("task.del.done.household", run.household_floored),
-            ("task.del.done.stature", run.stature_floored),
-            ("task.del.done.owner", run.owner_floored)) if n]
-        if run.fill_later:
-            from src.services.bg_tasks import track_task
-            track_task(fill_deferred(category, run.fill_later), name=f"deletions-fill-{category}")
-        if run.fail_kinds:
-            _more.append(spec("task.del.done.failed", n=sum(run.fail_kinds.values()),
-                              why=_failure_sentence(dict(run.fail_kinds))))
-        if run.stopped:
-            _more.append(spec("task.del.done.stopped", why=run.stopped))
-        if taste_degraded:
-            _more.append(spec("task.del.done.degraded", what=taste_degraded))
-        _msg(spec("task.del.done_more" if _more else "task.del.done", cat=cat_label(category),
-                  flagged=len(final_proposals), judged=run.judged, more=_more))
-        _record_deletion_run(
-            category, judged=run.judged, flagged=len(final_proposals),
-            deferred=run.deferred,
-            fail_kinds=dict(run.fail_kinds), stopped=run.stopped, degraded=taste_degraded,
-            kept=kept, fallback=_fallback)
+        _report_judge_run(category, run, len(final_proposals), kept=kept,
+                          degraded=taste_degraded, fallback=_fallback, msg=_msg)
         return final_proposals
 
     return await _legacy_pitches(user_id, category, scored_candidates, pitch_model,
