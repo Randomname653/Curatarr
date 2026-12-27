@@ -194,10 +194,10 @@ import src.services.plex_collections as pc  # noqa: E402
 
 
 async def _design():
-    return [{"title": "A shelf"}]
+    return [{"title": "A shelf"}], set()
 
 
-async def _push_shelves(designs):
+async def _push_shelves(designs, keep=()):
     return {"created": len(designs)}
 
 

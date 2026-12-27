@@ -807,11 +807,11 @@ async def _run_collections(deep: bool = False, task=None) -> bool:
         logger.info("[custodian] collections wait: %d of %d video titles enriched", have, need)
         return False
     _prog(task, message=spec("task.cust.shelves_design"))
-    designs = await design_collections()
+    designs, undesigned = await design_collections()
     if not designs:
         raise TaskFailed(spec("task.cust.shelves_none"))
     _prog(task, message=spec("task.cust.shelves_push", n=len(designs)))
-    res = await push_collections(designs)
+    res = await push_collections(designs, keep=undesigned)
     _prog(task, message=spec("task.cust.shelves_pushed", res=str(res)))
     # push_collections deletes the old shelves before it creates new ones, so
     # a run whose creates failed (Plex down mid-push) left the household with

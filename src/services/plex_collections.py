@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime
+from typing import Collection
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,12 @@ def poster_items(design: dict) -> list:
     return [(t, cat) for t in design.get("titles") or []]
 
 
-async def push_collections(designs: list[dict], *, adapter=None) -> dict:
+def kept_designs(prev: dict, keep: Collection[str]) -> list:
+    """The last snapshot's shelves in the ``keep`` sections."""
+    return [d for d in prev.get("designs", []) if str(d.get("section_key")) in keep]
+
+
+async def push_collections(designs: list[dict], *, keep: Collection[str] = (), adapter=None) -> dict:
     """The designer's shelves into Plex, each library's shelves edited in
     place.
 
@@ -59,7 +65,9 @@ async def push_collections(designs: list[dict], *, adapter=None) -> dict:
     one with more gains new ones. Nothing is deleted before the new shelves
     are written, so a failed push leaves last week's in place. Sections
     named in the previous snapshot are cleaned too, so an emptied category
-    strands no shelves. Snapshot in app_state "curatarr_collections"."""
+    strands no shelves. ``keep``: sections without a new design whose shelves
+    stay as they are, in the snapshot too. Snapshot in app_state
+    "curatarr_collections"."""
     from src.config import settings
     from src.database.runner import run_read, run_write
     from src.services.app_state import get_state, set_state
@@ -68,16 +76,18 @@ async def push_collections(designs: list[dict], *, adapter=None) -> dict:
     from src.services.plex_playlists import _owner_token, push_poster
     if active_kind() == "jellyfin":
         from src.services.media_server import jellyfin_writes
-        return await jellyfin_writes.push_collections(designs)
+        return await jellyfin_writes.push_collections(designs, keep=keep)
     adapter = adapter or get_adapter()
 
     sections = {str(d["section_key"]) for d in designs}
     posters: dict = {}
+    results: list = []
     try:
         prev = json.loads(await run_read(get_state, "curatarr_collections") or "{}")
         sections |= {str(d.get("section_key")) for d in prev.get("designs", [])
                      if d.get("section_key")}
         posters = {str(d.get("rating_key")): d.get("poster") for d in prev.get("designs", [])}
+        results = kept_designs(prev, keep)
     except (ValueError, TypeError, AttributeError):
         pass   # no usable snapshot: the sections passed in only
     except Exception as e:
@@ -88,8 +98,7 @@ async def push_collections(designs: list[dict], *, adapter=None) -> dict:
     flags = {"own_home": home in ("all", "owner"), "shared_home": home == "all",
              "recommended": home != "off"}
     created = edited = failed = deleted = 0
-    results = []
-    for sec in sorted(sections):
+    for sec in sorted(sections - set(keep)):
         mine = [d for d in designs if str(d["section_key"]) == sec]
         try:
             slots = await adapter.collections(COLLECTION_PREFIX, library_key=sec)

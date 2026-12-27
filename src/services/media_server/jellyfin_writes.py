@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime
-from typing import Optional
+from typing import Collection, Optional
 
 from src.services.media_server.base import ServerUser, is_jellyfin_key
 from src.services.i18n import failed, table
@@ -235,26 +235,31 @@ def _owner_language() -> str:
     return user_language(owner[0]) if owner else "en"
 
 
-async def push_collections(designs: list, *, adapter=None) -> dict:
+async def push_collections(designs: list, *, keep: Collection[str] = (), adapter=None) -> dict:
     """The designer's shelves as Jellyfin collections: each one created or
     edited in place, its overview the designer's line plus where to find it
     (JELLYFIN_SHELF_NOTE); our earlier shelves not in this rotation removed
-    (the titles in them stay). Same snapshot as the Plex push."""
+    (the titles in them stay), except those of the ``keep`` sections. Same
+    snapshot as the Plex push."""
     from src.database.runner import run_write
     from src.services.app_state import set_state
     from src.services.app_state import get_state
-    from src.services.plex_collections import COLLECTION_PREFIX, poster_items, shelf_items, sort_title
+    from src.services.plex_collections import (COLLECTION_PREFIX, kept_designs, poster_items,
+                                               shelf_items, sort_title)
     from src.services.plex_playlists import push_poster
     adapter = _adapter(adapter)
     from src.database.runner import run_read
     note = JELLYFIN_SHELF_NOTES.get(await run_read(_owner_language), JELLYFIN_SHELF_NOTE)
+    posters: dict = {}
+    results: list = []
     try:
         prev = json.loads(await run_read(get_state, "curatarr_collections") or "{}")
         posters = {str(d.get("rating_key")): d.get("poster") for d in prev.get("designs", [])}
+        results = kept_designs(prev, keep)
     except (ValueError, TypeError, AttributeError):
-        posters = {}
+        pass   # no usable snapshot: no posters to reuse, no shelf known by section
     created = failed = deleted = 0
-    results, keep = [], set()
+    stay = {d.get("title") for d in results}
     for i, d in enumerate(designs):
         try:
             line = (d.get("description") or "").strip()
@@ -267,14 +272,14 @@ async def push_collections(designs: list, *, adapter=None) -> dict:
             logger.warning("[collections] %r not written to Jellyfin: %s", d.get("title"), e)
             continue
         created += 1
-        keep.add(d["title"])
+        stay.add(d["title"])
         poster = await push_poster(None, cid, d["title"], poster_items(d), posters.get(str(cid)),
                                    upload=lambda _t, k, j: adapter.set_primary_image(k, j))
         results.append({"title": d["title"], "section_key": str(d.get("section_key")),
                         "count": len(d["keys"]), "rating_key": cid, "poster": poster,
                         "category": d.get("category"), "items": shelf_items(d)})
     for coll in await adapter.collections(COLLECTION_PREFIX):
-        if coll["title"] not in keep:
+        if coll["title"] not in stay:
             await adapter.remove_collection(coll["key"])
             deleted += 1
     if created:

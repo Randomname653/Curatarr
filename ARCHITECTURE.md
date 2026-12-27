@@ -3153,6 +3153,7 @@ so it has no ledger.
 - `src/services/collection_designer.py` + `src/services/plex_collections.py` -
   LLM-designed rotating themed collections from owned candidates; the Plex
   write layer is prefix-scoped so it never touches Kometa's collections.
+  A library the model gave no usable design for keeps its last shelves.
 - `src/services/size_norms.py`: size outliers: MB per minute per media class
   from `MediaTechProfile`, so real bloat is flagged rather than file size
   alone.

@@ -44,19 +44,24 @@ def map_designs(themes: list, by_title: dict, by_norm: dict,
 
     Titles resolve exact-first then normalized; unknown titles are dropped
     silently (the LLM occasionally reformats punctuation or hallucinates),
-    and a theme that keeps fewer than MIN_ITEMS resolved keys is discarded.
+    and a theme that keeps fewer than MIN_ITEMS resolved keys, or is not in
+    the asked shape, is discarded.
     """
     from src.services.library_memory import normalize_title
     from src.services.plex_collections import COLLECTION_PREFIX
 
     designs = []
     for t in themes or []:
-        name = (t.get("title") or "").strip()
+        if not isinstance(t, dict) or not isinstance(t.get("title"), str):
+            continue
+        name = t["title"].strip()
         items = t.get("items") or []
         if not name or not isinstance(items, list):
             continue
         keys, names, seen = [], [], set()
         for title in items[:MAX_ITEMS * 2]:
+            if isinstance(title, (dict, list)):
+                continue
             item = by_title.get(title) or by_norm.get(normalize_title(str(title)))
             key = item and str(item.get("plex_rating_key") or "")
             if key and key not in seen:
@@ -127,8 +132,10 @@ def same_month_before(user_id: int, category: str, today: date, years: int = 3) 
     return out[:8]
 
 
-async def design_collections() -> list:
-    """One design pass over all video categories → pushable design list."""
+async def design_collections() -> tuple[list, set]:
+    """One design pass over all video categories: (pushable designs, the
+    section keys the model was asked about and gave no usable design for).
+    The push leaves the shelves of those sections as they are."""
     from src.database.connection import get_db_session
     from src.database.models import LibraryConfig, MediaTechProfile, TasteVectorEntry, User
     from src.services.app_state import get_state
@@ -174,7 +181,8 @@ async def design_collections() -> list:
         prev_names = []
 
     from src.services.library_memory import normalize_title
-    designs = []
+    designs: list = []
+    undesigned: set = set()
     for cat, n in THEMES_PER_CATEGORY.items():
         section = sections.get(cat)
         pool = cands.get(cat) or []
@@ -187,6 +195,7 @@ async def design_collections() -> list:
         season = {"label": now["label"], "before": before}
         prompt = _design_prompt(cat, n, taste, [c["title"] for c in pool],
                                 prev_names, season=season, language=language_name(lang))
+        undesigned.add(str(section))      # until the answer holds a shelf
         raw = await _call_llm(prompt, max_tokens=900)
         if not raw:
             logger.warning("[collections] designer LLM returned nothing for %s", cat)
@@ -199,6 +208,11 @@ async def design_collections() -> list:
             continue
         by_title = {c["title"]: c for c in pool}
         by_norm = {normalize_title(c["title"]): c for c in pool}
-        designs.extend(map_designs(themes if isinstance(themes, list) else [],
-                                   by_title, by_norm, section, PLEX_TYPE[cat], cat))
-    return designs
+        mapped = map_designs(themes if isinstance(themes, list) else [],
+                             by_title, by_norm, section, PLEX_TYPE[cat], cat)
+        if not mapped:
+            logger.warning("[collections] no usable theme in the designer's answer for %s", cat)
+            continue
+        undesigned.discard(str(section))
+        designs.extend(mapped)
+    return designs, undesigned
