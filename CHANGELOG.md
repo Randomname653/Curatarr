@@ -147,6 +147,7 @@ Condensed release history, newest first.
 - A whole chat turn is pinned by a characterisation test (#261).
 - Fixed: the curator is told not to invent facts about a title without data, also when you name it a
   second time (#262).
+- Move the choice of a chat turn's title into its own service (#263).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
