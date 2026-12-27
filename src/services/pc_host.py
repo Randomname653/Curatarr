@@ -19,6 +19,8 @@ import logging
 import time
 from typing import Optional
 
+from src.services import node_pace
+
 logger = logging.getLogger(__name__)
 
 POLL_S = 5
@@ -56,6 +58,11 @@ def busy() -> bool:
     """A game runs on the PC or something else holds its card (judged on
     the NAS from the PC's report, every poll - process_monitor.pc_busy)."""
     return bool(_state["busy"])
+
+
+def gone_key() -> str:
+    """What a chat turn says when it moves to the server."""
+    return "chat.status.node_slow" if node_pace.holding() else "chat.status.node_gone"
 
 
 def off_hours() -> bool:
@@ -237,6 +244,8 @@ _VRAM_KEY = "node_vram_mb"
 # Its system RAM the same way (newer agents report it; an older
 # agent leaves it 0 = unknown, and the node's advice skips the RAM check).
 _RAM_KEY = "node_ram_mb"
+# How fast its card usually answers (services/node_pace).
+_PACE_KEY = "node_pace"
 _card: dict = {"vram_mb": 0, "stored": 0, "ram_mb": 0, "ram_stored": 0, "loaded": False}
 
 
@@ -259,12 +268,23 @@ async def _load_card() -> None:
         _card["ram_stored"] = _card["ram_mb"] = int(float(await aget_state(_RAM_KEY) or 0))
     except Exception as e:  # noqa: BLE001 - unreadable: the next report sets it
         logger.debug("[node] card size not read: %s", e)
+    try:
+        node_pace.restore(await aget_state(_PACE_KEY))
+    except Exception as e:  # noqa: BLE001 - unreadable: it is learned anew
+        logger.debug("[node] pace not read: %s", e)
     _card["loaded"] = True
 
 
 async def _note_card(report: dict) -> None:
     from src.services.app_state import aset_state
     await _note_ram(report)
+    pace = node_pace.unsaved()
+    if pace is not None:
+        try:
+            await aset_state(_PACE_KEY, pace)
+            node_pace.saved()
+        except Exception as e:  # noqa: BLE001 - kept in memory, written next time
+            logger.debug("[node] pace not stored: %s", e)
     gpu = report.get("gpu") if isinstance(report, dict) else None
     if not (isinstance(gpu, (list, tuple)) and len(gpu) >= 2):
         return

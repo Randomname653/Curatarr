@@ -89,6 +89,12 @@ On the PC it's the `.env` in the Curatarr folder. Restart both afterwards
 program's share of the 3D engine. The server asks every 5 seconds. A game
 on the node takes it out of the rotation and the models leave its card.
 
+**When the card is too full.** Browser, desktop and other programs share the
+card's memory with the model. If it no longer fits, replies slow to a crawl
+while everything still looks fine. Curatarr knows how fast the node usually
+answers: a call that takes far longer moves to the server, and the node is
+left alone for 15 minutes, longer each time it is still slow.
+
 **When the node goes away.** A node that shuts down says so right away. One
 that doesn't answer for two polls counts as gone. Either way, nothing is
 sent to it any more.

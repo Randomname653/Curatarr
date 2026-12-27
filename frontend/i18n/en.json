@@ -760,6 +760,7 @@
  },
  "chat.status.no_data": " No verified data for '{title}' — anchor mode",
  "chat.status.node_gone": "{node} went away - answering on this server…",
+ "chat.status.node_slow": "{node}'s graphics card is overloaded - answering on this server…",
  "chat.status.proactive_message": "(proactive message)",
  "chat.status.redirecting": "Redirecting anchor: '{title}' → '{alt}' (has prior stance)",
  "chat.status.reusing": "Reusing cached metadata for '{title}'",
