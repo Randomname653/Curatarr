@@ -129,6 +129,8 @@ Condensed release history, newest first.
   (#250).
 - The deletion run writes its closing report in one named function instead of at the end of the
   judge loop (#251).
+- **Fixed:** a library keeps its collection shelves when the curator model has no new ones for it
+  (#252).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
