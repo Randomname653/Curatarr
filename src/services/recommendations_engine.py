@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from functools import partial
 from datetime import datetime
-from typing import Callable, Counter as CounterT, Optional
+from typing import TYPE_CHECKING, Callable, Counter as CounterT, Optional
 
 import httpx
 import numpy as np
@@ -52,6 +52,9 @@ from src.services.deletion_scoring import (  # noqa: F401
     _rating_from_cached, _get_cached_rating, _bulk_cached_ratings,
     _aggregate_arr_rating,
 )
+
+if TYPE_CHECKING:
+    from src.services.task_monitor import Task
 
 logger = logging.getLogger(__name__)
 
@@ -2755,6 +2758,37 @@ def _apply_floors(verdict: dict, cand: dict, flags: dict) -> Optional[dict]:
     return owner_rating_floor(verdict, cand, claim)
 
 
+class _RunCard:
+    """The caller's Activity card as one deletion run writes to it. Does
+    nothing without a card, and an error of the card never reaches the run."""
+
+    def __init__(self, task: "Optional[Task]") -> None:
+        self.task = task
+
+    def message(self, text: "str | dict") -> None:
+        if self.task is None:
+            return
+        try:
+            from src.services.task_monitor import task_monitor as _tm
+            _tm.update(self.task, message=text)
+        except Exception:  # noqa: BLE001 - progress card only; the run is unaffected
+            pass
+
+    def step(self, done: int, total: int, phase: str = "judge") -> None:
+        """Inner progress of this category within the card, in thousandths:
+        scoring fills the first _SCORE_SHARE of them, judging the rest."""
+        if self.task is None:
+            return
+        frac = min(1.0, max(0, done) / max(1, total))
+        units = (int(_SCORE_SHARE * frac) if phase == "score"
+                 else _SCORE_SHARE + int((1000 - _SCORE_SHARE) * frac))
+        try:
+            from src.services.task_monitor import task_monitor as _tm
+            _tm.substep(self.task, units, 1000)
+        except Exception:  # noqa: BLE001 - progress card only
+            pass
+
+
 @dataclass
 class _JudgeRun:
     """What the judge loop of one deletion run has counted so far; the run
@@ -2856,38 +2890,11 @@ async def generate_deletion_proposals(
 ) -> list:
     """Surgical Deletion: Identifies trash, protects classics, respects whitelists.
 
-    Pass 99-fu5: optional ``monitor_task`` enables intra-function progress
-    reporting via task_monitor. Without it, the function ran for 1-3
-    minutes per category showing "Analysing N items" with no inner movement
-    — and ~80% of the time was actually phase B (LLM pitch generation for
-    the top 10 candidates), invisible to the user. Now the message updates
-    at phase boundaries and per-pitch so it's obvious what's happening.
+    ``monitor_task`` is the caller's Activity card: the run names its phase
+    and the title it is on there. Without one it runs the same, unseen.
     """
-    def _msg(text: "str | dict") -> None:
-        """Best-effort task_monitor message update; no-op when called outside the scheduler/API task path."""
-        if monitor_task is None:
-            return
-        try:
-            from src.services.task_monitor import task_monitor as _tm
-            _tm.update(monitor_task, message=text)
-        except Exception:  # noqa: BLE001 - progress card only; the run is unaffected
-            pass
-
-    def _step(done: int, total: int, phase: str = "judge") -> None:
-        """Inner progress of this category within the caller's card, in
-        thousandths: scoring fills the first _SCORE_SHARE of them, judging
-        the rest. The bar sat at 0% through both (e.g. "0 / 9,000" for a
-        minute of "scoring 3,000 candidates")."""
-        if monitor_task is None:
-            return
-        frac = min(1.0, max(0, done) / max(1, total))
-        units = (int(_SCORE_SHARE * frac) if phase == "score"
-                 else _SCORE_SHARE + int((1000 - _SCORE_SHARE) * frac))
-        try:
-            from src.services.task_monitor import task_monitor as _tm
-            _tm.substep(monitor_task, units, 1000)
-        except Exception:  # noqa: BLE001 - progress card only
-            pass
+    card = _RunCard(monitor_task)
+    _msg, _step = card.message, card.step
 
     # The pool's open proposals, and the most this run could have to fill:
     # what it really fills is known once the candidates are scored (below).

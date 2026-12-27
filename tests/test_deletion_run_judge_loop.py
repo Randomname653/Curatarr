@@ -18,6 +18,8 @@ gate to the run report), driven through the public entry point.
   the text for a pitch that could not be written (shown, never kept on file),
 * the run report: every line with its number, in order, next to the summary
   the banner keeps; the after-run fill waits for the gate to be free,
+* the caller's card: how far its bar is while scoring and while judging; a run
+  without a card, or with one that fails, ends the same,
 * the next title's evidence is built during this verdict, and is cancelled
   and reaped before the gate is freed.
 
@@ -79,6 +81,9 @@ class S:
     contested = staticmethod(lambda: False)
     closed = staticmethod(lambda: False)
     regain = None            # raised when the run takes the gate a second time
+    scored: list = []        # what the scoring pass reports: (done, total)
+    card = "card"            # the caller's task
+    card_fails = False       # whether every call to the card raises
 
 
 T: list = []                 # what happened, in order
@@ -90,6 +95,7 @@ RECORDS: list = []           # what the court record was given
 PITCHED: list = []           # the verdicts the pitches were written for
 KEPT: list = []              # the pitches put on file
 MSGS: list = []
+BAR: list = []               # (card, done, total) of every move of the bar
 CARDS: list = []             # the proposals of the last run, whole
 
 
@@ -102,6 +108,12 @@ def titles(kind):
 
 
 async def _nothing(*a, **k):
+    return []
+
+
+async def _prelim(*args):
+    for done, total in S.scored:
+        args[-1](done, total, "score")
     return []
 
 
@@ -135,7 +147,7 @@ async def _fill(category, items):
 eng._load_deletion_inputs = lambda user_id, category, arr_items: {
     **CTX, "taste_unreadable": S.unreadable}
 eng._soulsync_follows = _nobody
-eng._prelim_candidates = _nothing
+eng._prelim_candidates = _prelim
 eng._score_candidates = _shortlist
 eng._apply_keep_values = _same
 eng._pool_plan = lambda scored, pooled, profile=None: ({"900"}, scored, S.slots, S.cap)
@@ -225,12 +237,22 @@ vc.put_pitch = lambda k, variant, text: KEPT.append((k, text))
 
 
 def _update(task, message=None, **kw):
+    assert task == S.card, task
     MSGS.append(message)
     T.append(("card", message["i18n"]))
+    if S.card_fails:
+        raise RuntimeError("no card")
+
+
+def _substep(task, done, total, **kw):
+    BAR.append((task, done, total))
+    T.append(("bar", done))
+    if S.card_fails:
+        raise RuntimeError("no card")
 
 
 task_monitor.update = _update
-task_monitor.substep = lambda *a, **k: None
+task_monitor.substep = _substep
 
 
 class _Logs(logging.Handler):
@@ -261,13 +283,13 @@ def run(n=3, category="movie", cands=None, raises=None, **scenario):
         setattr(S, k, v)
     S.cands = cands or [film(i) for i in range(1, n + 1)]
     for lst in (T, PROTECTED, FILLED, FILL_TASKS, EV_ARGS, RECORDS, PITCHED, KEPT, MSGS,
-                logs.lines):
+                BAR, logs.lines):
         lst.clear()
     eng.DELETION_RUN_SUMMARY.clear()
 
     async def go():
         out = await eng.generate_deletion_proposals(1, [], category=category,
-                                                    monitor_task="card")
+                                                    monitor_task=S.card)
         await asyncio.sleep(0)          # the after-run fill's task
         return out
     if raises:
@@ -278,7 +300,7 @@ def run(n=3, category="movie", cands=None, raises=None, **scenario):
         raise AssertionError(f"expected {raises}")
     out = asyncio.run(go())
     CARDS[:] = out
-    more = {m["i18n"]: m.get("vars") for m in MSGS[-1]["vars"].get("more", [])}
+    more = {m["i18n"]: m.get("vars") for m in (MSGS[-1]["vars"].get("more", []) if MSGS else [])}
     return [p["title"] for p in out], eng.deletion_run_summary(category), more
 
 
@@ -719,6 +741,37 @@ check("a signal it scored without is a line of its own and no stop",
 props, summary, more = run(1, fallback="Node A")
 check("the node it judged without is in the summary, not in the report",
       summary["fallback"] == "Node A" and more == {}, (more, summary))
+
+# ── the caller's card ──────────────────────────────────────────────────────
+def bar(*scored, n=0, **scenario):
+    """Where the bar stood after each report, in thousandths."""
+    run(n, scored=list(scored), **scenario)
+    assert all((task, total) == ("card", 1000) for task, _, total in BAR), BAR
+    return [done for _, done, _ in BAR]
+
+
+check.table("scoring fills the first 300 thousandths of the bar", [
+    ("not begun", (0, 7), [0]), ("one of seven", (1, 7), [42]), ("all", (7, 7), [300]),
+    ("more than there are", (9, 7), [300]), ("a count below zero", (-1, 7), [0]),
+    ("nothing to score", (0, 0), [0]), ("one, of an unknown total", (1, 0), [300]),
+], bar)
+check("judging fills the rest, a step per title", bar((7, 7), n=3) == [300, 533, 766, 1000], BAR)
+check("...measured against the verdict cap when that is what ends the run",
+      bar(n=5, cap=4, verdicts={f"Film {i}": UNSURE for i in range(1, 6)})
+      == [475, 650, 825, 1000], BAR)
+check("...a deferred title gives its step back",
+      bar(n=2, flags={F1: {"evidence_thin": True}}) == [650, 650], BAR)
+run(1)
+check("...and the bar moves before the card names the title",
+      T.index(("bar", 1000)) + 1 == T.index(("card", "task.del.judging")), T)
+with_card = run(3, flags={F1: CLAIM}, scored=[(1, 1)])[0], list(CARDS)
+for name, scenario in (("without a card", {"card": None}),
+                       ("whose card fails every time", {"card_fails": True})):
+    props, summary, _ = run(3, flags={F1: CLAIM}, scored=[(1, 1)], **scenario)
+    check(f"a run {name} proposes the same", (props, CARDS) == with_card
+          and counts(summary) == (3, 3, 0, 0), (props, summary))
+    check("...and touches a card only when it has one",
+          (bool(MSGS), len(BAR)) == ((False, 0) if S.card is None else (True, 4)), (MSGS, BAR))
 
 # ── evidence built ahead ───────────────────────────────────────────────────
 run(2)
