@@ -84,6 +84,24 @@ def _extract_year_hint(query: str) -> int | None:
 
 _re = __import__("re")
 
+_MEDIA_NOUN = (r"(?:film|movie|show|series|serie|anime|album|song|track|band|artist|"
+               r"director|studio)")
+# "the film" with no name behind it, because the sentence goes on: "is the film
+# any good?", "what is the movie about?", "the show was great". A capital after
+# the noun is a name. "What is the film ..." can be followed by a name in lower
+# case, so only the words that end such a question count there.
+_BE = r"(?:is|was|are|were)(?:n['’]t)?"
+_NO_NAME_AFTER_NOUN_RE = _re.compile(
+    rf"(?i:(?:^|[,.?!;:]\s*|\b(?:and|but|so)\s+)"
+    rf"(?!(?:what|who|which)\s+{_BE}\s+the\b)"
+    rf"(?:(?:how|why|when|where|what|which|who)\b[^\",.?!;:]*?\s)?"
+    rf"(?:{_BE}|(?:does|did|has|had|would|could|should)(?:n['’]t)?|will|won['’]t|can|can['’]t)"
+    rf"\s+the\s+{_MEDIA_NOUN})\s+(?!by\b)[a-zäöüß]\w*"
+    rf"|(?i:\bwhat(?:['’]s|\s+{_BE})\s+the\s+{_MEDIA_NOUN})"
+    r"\s+(?:about|based|rated|called|like|worth|doing|going|supposed|made|set)\b"
+    rf"|(?i:\bthe\s+{_MEDIA_NOUN})\s+{_BE}(?!\w)"
+)
+
 # Title patterns by intent, used when the LLM finds nothing. Most specific
 # first; captures may be lowercase ("tell me about artist za").
 _TITLE_REGEX_FALLBACKS = [
@@ -122,6 +140,7 @@ def _extract_title_via_regex(query: str) -> str | None:
     beats none. Trailing years, "by Y" and filler words are trimmed."""
     if not query or len(query) < 4:
         return None
+    query = _NO_NAME_AFTER_NOUN_RE.sub(" ", query)
     for pat in _TITLE_REGEX_FALLBACKS:
         m = pat.search(query)
         if m:
@@ -244,8 +263,6 @@ def _looks_anaphoric(title: str) -> bool:
                            r"(?:it|that|this|them|those)$", t))
 
 
-_MEDIA_NOUN = (r"(?:film|movie|show|series|serie|anime|album|song|track|band|artist|"
-               r"director|studio)")
 # "that" and "this" need a neighbour that makes them a pointer: "a film that is
 # funny" and "a movie for this evening" ask for something new.
 _POINTS_BACK_RE = _re.compile(
@@ -262,7 +279,8 @@ _POINTS_BACK_RE = _re.compile(
 def points_back(message: str) -> bool:
     """True for a message that means the title already talked about ("who
     directed that film?"), False for one that asks for something new."""
-    return bool(_POINTS_BACK_RE.search(message or ""))
+    message = message or ""
+    return bool(_POINTS_BACK_RE.search(message) or _NO_NAME_AFTER_NOUN_RE.search(message))
 
 
 def _extract_title_from_dict(parsed) -> str | None:

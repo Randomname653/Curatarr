@@ -435,7 +435,7 @@ def a_follow_up_that_names_no_title():
               cascade={"Film A": (FILM_A, "movie")}) as t:
         t.say(ASK_A)
         for text in ("Tell me about the director of it", "Tell me more about that movie",
-                     "who directed that film?"):
+                     "who directed that film?", "What is the movie about?", "Is the film any good?"):
             b = t.say(text).blocks
             check(f"follow-up {text!r}: the model still reads the thread's title and record",
                   b["active_title"] == "Film A" and "Director A" in b["hidden_metadata_context"],

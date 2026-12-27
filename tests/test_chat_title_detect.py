@@ -77,6 +77,27 @@ for q, want in (
     ("erzähl mir über lantern row", "lantern row"),
     ("hmm", None),
     ("I am tired", None),
+    # what follows "the film" is the rest of the sentence, not a name
+    ("What is the movie about?", None),
+    ("What's the movie about?", None),
+    ("What is the film rated?", None),
+    ("Is the film any good?", None),
+    ("Is the show still running?", None),
+    ("Isn't the show finished?", None),
+    ("Did the movie win anything?", None),
+    ("How long is the film going to be?", None),
+    ("What year was the movie released?", None),
+    ("The show was great", None),
+    ("I think the film is boring", None),
+    # ... and a name in the same message is still found
+    ('Is the movie like "Grey Harbour"?', "Grey Harbour"),
+    ("Is the show still called Lantern Row?", "Lantern Row"),
+    ("The show was great, like the film Copper Tide", "Copper Tide"),
+    ("What is the film copper tide?", "copper tide"),
+    ("who is the band copper tide", "copper tide"),
+    ("What is the movie About Copper?", "About Copper"),
+    ("my favourite is the film copper tide", "copper tide"),
+    ("Did you see the film copper tide?", "copper tide"),
 ):
     check(f"regex fallback {q!r} -> {want!r}", td._extract_title_via_regex(q) == want)
 
@@ -146,6 +167,10 @@ for text, want in (
         ("What awards did they win?", True), ("Other films by the director", True),
         ("Tell me about that", True), ("Wie viele Staffeln hat die Serie?", True),
         ("Wer spielt in diesem Film mit?", True), ("Welche Preise hat er gewonnen?", True),
+        ("What is the movie about?", True), ("Is the film any good?", True),
+        ("Is the show still running?", True), ("The show was great", True),
+        ("What is the film copper tide?", False), ("Is the film Copper Tide any good?", False),
+        ("Is the album by Artist QV any good?", False),
         ("Recommend me a good movie", False), ("I want a film that is funny", False),
         ("A movie for this evening", False), ("Is there a good show on this weekend?", False),
         ("Any more films like the ones I own?", False), ("Welchen Film soll ich sehen?", False),
