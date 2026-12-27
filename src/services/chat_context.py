@@ -2,17 +2,139 @@
 metadata block the curator reads (domain guess, enrichment cascade, the
 cache-only verified dossier, the per-domain block or the no-metadata anchor,
 and the Shoko / band-member top-ups). The deletion discussion builds its own
-block in ``chat_discuss`` from these same pieces.
+block in ``chat_discuss`` from these same pieces. ``title_context`` is the
+way in for a free-chat turn.
 """
 import asyncio
 import logging
+from typing import Callable, NamedTuple
 
 from src.database.runner import run_read
+from src.services import bg_tasks, llm_priority, media_enricher
+from src.services.chat_title_choice import TitleChoice
 from src.services.enrichment_state import log_topup_failure
 from src.services.llm_utils import fence_untrusted, scrub_untrusted
 from src.services.media_enricher import enrich_media_item
 
 logger = logging.getLogger(__name__)
+
+
+class TitleContext(NamedTuple):
+    title: str = ""                 # what the turn is about, "" for no title
+    block: str = ""                 # what the curator reads about it
+    remember: tuple | None = None   # (title, record, domain) for the thread, None: nothing new
+    switched: bool = False          # the thread was about another title
+
+
+async def title_context(text: str, thread_id: str, choice: TitleChoice | None,
+                        cached: tuple | None, *, say: Callable[..., str], status: list[str]) -> TitleContext:
+    """The title a free-chat turn is about and what the curator reads about it.
+
+    ``choice``: what the message names (chat_title_choice). ``cached``: the
+    thread's (title, record, domain); it is reused without a lookup when the
+    message names no title or the same one. Every step the user should read is
+    added to ``status``."""
+    if choice is None:
+        if not cached:
+            logger.debug("[chat] No title hint + no cache — proceeding without metadata anchor")
+            return TitleContext()
+        block = await asyncio.to_thread(_cached_title_context, cached)
+        logger.debug("[chat] Reusing cached context for thread %s: %s", thread_id, cached[0])
+        return TitleContext(cached[0], block)
+
+    if not choice.title:
+        logger.info("ℹ️ [CHAT] Title hint detected but no entity extracted.")
+        return TitleContext()
+
+    if not cached:
+        return await _look_up_title(text, choice, say=say, status=status)
+    if cached[0].lower() == choice.title.lower():
+        block = await asyncio.to_thread(_cached_title_context, cached)
+        logger.debug("[chat] Reusing cached title for thread %s: %s", thread_id, cached[0])
+        status.append(say("chat.status.reusing", title=cached[0]))
+        return TitleContext(cached[0], block)
+    status.append(say("chat.status.switched", old=cached[0], new=choice.title))
+    found = await _look_up_title(text, choice, say=say, status=status)
+    return found._replace(switched=True)
+
+
+async def _look_up_title(text: str, choice: TitleChoice, *, say: Callable[..., str],
+                         status: list[str]) -> TitleContext:
+    """The record of a title the thread does not know yet, or the note not to
+    invent anything. Both are remembered: a follow-up stays on the title."""
+    asked, year, known_domain = choice
+    logger.info("🔍 [LIVE SEARCH] Attempting fetch for: '%s' (year=%s)", asked, year)
+    status.append(say("chat.status.looking_up", title=asked, year=f" ({year})" if year else ""))
+    domains = _domain_cascade(text, year_hint=year)
+    # A known category goes first: a title poorly indexed in its own domain
+    # would end at a same-named music entry.
+    if known_domain and known_domain in domains:
+        domains = [known_domain] + [d for d in domains if d != known_domain]
+        logger.info("[chat] cascade order overridden by DB category: %r → starts with %r",
+                    asked, known_domain)
+    record, matched = await _enrich_with_cascade(asked, year, domains)
+    if not record:
+        logger.warning("⚠️ [NO METADATA] Anchor for: '%s' (cascade=%s)", asked, domains)
+        status.append(say("chat.status.no_data", title=asked))
+        return TitleContext(asked, _build_no_metadata_anchor(asked), (asked, None, None))
+
+    title = record.get("title") or asked
+    domain = matched or "movie"
+    # The cascade does not fetch the OMDb and Wikipedia data; what needs no
+    # model is topped up now.
+    verified = None
+    try:
+        verified = await _verified_for_chat(
+            title, domain, tmdb_id=record.get("tmdb_id"), tvdb_id=record.get("tvdb_id"),
+            anilist_id=record.get("anilist_id"), year=record.get("year"))
+    except Exception as e:
+        log_topup_failure(logger, "[chat] significance pre-warm", title, e)
+    if domain == "music":
+        record = await _with_members(record, record.get("artist") or record.get("name") or title)
+    elif domain == "anime":
+        record = await _with_shoko_tags(record, title)
+    block = _build_hidden_context(title, record, domain=domain, year_hint=year)
+    if verified and verified.get("title"):
+        try:
+            full = await run_read(media_enricher.format_verified_block, verified)
+            if full:
+                block += "\n" + full + "\n"
+        except Exception as e:
+            logger.warning("[chat] verified block append failed: %s", e, exc_info=True)
+    logger.info("💉 [INJECTED CONTEXT (Live)]: %s (domain=%s)", title, matched)
+    status.append(say("chat.status.found", where=matched or say("chat.status.catalog"), title=title))
+    return TitleContext(title, block, (title, record, domain))
+
+
+# Titles whose summariser top-ups wait for a quiet moment, so a thread that
+# names the same title every turn queues it once.
+_deferred_topups: set = set()
+
+
+async def _verified_for_chat(title: str, media_type: str, **ids):
+    """``ensure_verified_data`` before a reply, without its summariser steps
+    (Wikipedia significance, reception, studio and director notes).
+
+    Loading the summariser can unload the curator this turn is about to need.
+    A background task runs those steps once the user has gone quiet, and the
+    cache carries them on a later turn."""
+    payload = await media_enricher.ensure_verified_data(
+        title, media_type, allow_summarizer=False, **ids)
+    key = (title or "").strip().lower(), media_type
+    if key[0] and key not in _deferred_topups:
+        _deferred_topups.add(key)
+
+        async def _later():
+            try:
+                await llm_priority.make_room_for_summarizer()
+                await media_enricher.ensure_verified_data(title, media_type, **ids)
+            except Exception as e:
+                log_topup_failure(logger, "[chat] deferred verified top-up", title, e)
+            finally:
+                _deferred_topups.discard(key)
+
+        bg_tasks.track_task(_later(), name="chat_verified_topup")
+    return payload
 
 
 _DOMAIN_SIGNALS: dict[str, list[str]] = {
@@ -213,7 +335,6 @@ def _verified_block_for(title: str, domain: str | None,
     critics, reception, franchise, AniDB tags, staff, music fields). Sync
     and cheap: build_verified_data reads the warm cache, no LLM, no network."""
     try:
-        from src.services.media_enricher import build_verified_data, format_verified_block
         # The raw doc lives under ONE category and the caller's domain can be
         # wrong (an anime that cascaded to domain=show): try the caller's
         # domain first, then the sibling video categories.
@@ -221,14 +342,14 @@ def _verified_block_for(title: str, domain: str | None,
         if (domain or "movie") in ("movie", "show", "anime"):
             tried += [d for d in ("anime", "show", "movie") if d not in tried]
         for dom in tried:
-            vd = build_verified_data(
+            vd = media_enricher.build_verified_data(
                 title, dom,
                 tmdb_id=(data or {}).get("tmdb_id"),
                 tvdb_id=(data or {}).get("tvdb_id"),
                 anilist_id=(data or {}).get("anilist_id"),
             )
             if vd and vd.get("title"):
-                fvb = format_verified_block(vd)
+                fvb = media_enricher.format_verified_block(vd)
                 if fvb:
                     return "\n" + fvb + "\n"
     except Exception as e:

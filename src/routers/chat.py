@@ -49,8 +49,9 @@ from src.services.chat_entity import (
 from src.services.chat_title_choice import choose_title
 from src.services.chat_title_detect import _normalize_typos  # noqa: F401 - hwbench calls it through the router
 from src.services.chat_context import (
-    _build_hidden_context, _build_no_metadata_anchor, _cached_title_context, _domain_cascade,
-    _enrich_with_cascade, _get_rag_context, _infer_domain, _season_shape_line, _with_members, _with_shoko_tags,
+    _build_hidden_context, _build_no_metadata_anchor,  # noqa: F401 - chat_discuss and tone_examples import them from here
+    _get_rag_context, _infer_domain, _season_shape_line, title_context,
+    _with_members,  # noqa: F401 - chat_discuss imports it from here
 )
 
 logger =logging.getLogger(__name__)
@@ -68,42 +69,6 @@ def _chat_predict(host) -> int:
 
 
 # ── HELPERS ───────────────────────────────────────────────────────────────────
-
-# Titles whose summariser top-ups are queued behind the quiet window, so a
-# thread that names the same title every turn queues it once.
-_deferred_topups: set = set()
-
-
-async def _verified_for_chat(title: str, media_type: str, **ids):
-    """``ensure_verified_data`` for the chat pre-stream, WITHOUT its summariser
-    steps (Wikipedia significance, reception, studio / director notes).
-
-    Those load the 8B, and on a 24 GB card that unloads the idle-resident
-    curator the turn is about to need — media_enricher's own docstring puts
-    the reload at 60-120 s, and the judge has passed allow_summarizer=False
-    for that reason all along; chat never did. The top-ups still happen: a
-    background task runs them once the user has gone quiet
-    (make_room_for_summarizer), so the cache carries them on the next turn."""
-    from src.services.media_enricher import ensure_verified_data
-    payload = await ensure_verified_data(title, media_type, allow_summarizer=False, **ids)
-    key = (title or "").strip().lower(), media_type
-    if key[0] and key not in _deferred_topups:
-        _deferred_topups.add(key)
-
-        async def _later():
-            try:
-                from src.services.llm_priority import make_room_for_summarizer
-                await make_room_for_summarizer()
-                await ensure_verified_data(title, media_type, **ids)
-            except Exception as e:
-                log_topup_failure(logger, "[chat] deferred verified top-up", title, e)
-            finally:
-                _deferred_topups.discard(key)
-
-        from src.services.bg_tasks import track_task
-        track_task(_later(), name="chat_verified_topup")
-    return payload
-
 
 def _row_copy(row):
     """The columns of an ORM row as a plain object (None stays None): the
@@ -1108,9 +1073,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     hidden_metadata_context = ""
     discuss_block = ""
     discuss_domain: str | None = None
-    # Pass 14.10: True when the user pivoted to a new title in this turn
-    # (i.e. detected_title differs from cached active_title). Triggers a
-    # smaller conversation-window load + a status note for the user.
+    # True when this turn left the thread's title for another one: a smaller
+    # conversation window is loaded then.
     topic_changed = False
 
     # Pre-stream status events get accumulated here and emitted by the
@@ -1144,125 +1108,12 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         choice = await choose_title(
             message.message, user.id, thread_id, anchored=bool(cached),
             stance=_get_user_stance_block, say=_say, status=pre_stream_status)
-
-        if choice is not None:
-            detected_title, year_hint, forced_domain = choice
-            if detected_title:
-                # If the detected title matches the cached one, no need to re-fetch
-                # — the previous metadata is still valid for this thread.
-                if cached and cached[0].lower() == detected_title.lower():
-                    active_title = cached[0]
-                    hidden_metadata_context = await asyncio.to_thread(_cached_title_context, cached)
-                    logger.debug("[chat] Reusing cached title for thread %s: %s",
-                                 thread_id, active_title)
-                    pre_stream_status.append(_say("chat.status.reusing", title=active_title))
-                else:
-                    # Pass 14.10: detected_title differs from any cached title
-                    # for this thread → topic pivot. Smaller conversation
-                    # window will be loaded below.
-                    if cached:
-                        topic_changed = True
-                        pre_stream_status.append(
-                            _say("chat.status.switched", old=cached[0], new=detected_title)
-                        )
-                    logger.info(
-                        "🔍 [LIVE SEARCH] Attempting fetch for: '%s' (year=%s)",
-                        detected_title, year_hint,
-                    )
-                    pre_stream_status.append(
-                        _say("chat.status.looking_up", title=detected_title,
-                             year=f" ({year_hint})" if year_hint else "")
-                    )
-                    domains = _domain_cascade(message.message, year_hint=year_hint)
-                    # A known category goes first: a title poorly indexed in
-                    # its own domain would end at a same-named music entry.
-                    if forced_domain and forced_domain in domains:
-                        domains = [forced_domain] + [d for d in domains if d != forced_domain]
-                        logger.info(
-                            "[chat] cascade order overridden by DB category: %r → starts with %r",
-                            detected_title, forced_domain,
-                        )
-                    enrichment_data, matched_domain = await _enrich_with_cascade(
-                        detected_title, year_hint, domains
-                    )
-
-                    if enrichment_data:
-                        active_title = enrichment_data.get("title") or detected_title
-                        # Honour the verified-data DEMAND for general chat too: the
-                        # cascade enriches but does NOT fetch the on-demand OMDb /
-                        # Wikipedia data — top up what needs no model now (cached,
-                        # time-boxed); the summariser-distilled parts follow in
-                        # the background once the user is quiet (_verified_for_chat).
-                        verified_payload = None
-                        try:
-                            verified_payload = await _verified_for_chat(
-                                active_title, matched_domain or "movie",
-                                tmdb_id=enrichment_data.get("tmdb_id"),
-                                tvdb_id=enrichment_data.get("tvdb_id"),
-                                anilist_id=enrichment_data.get("anilist_id"),
-                                year=enrichment_data.get("year"),
-                            )
-                        except Exception as _e:
-                            log_topup_failure(logger, "[chat] significance pre-warm",
-                                              active_title, _e)
-                        if matched_domain == "music":
-                            enrichment_data = await _with_members(
-                                enrichment_data, enrichment_data.get("artist")
-                                or enrichment_data.get("name") or active_title)
-                        elif matched_domain == "anime":
-                            enrichment_data = await _with_shoko_tags(enrichment_data, active_title)
-                        hidden_metadata_context = _build_hidden_context(
-                            active_title, enrichment_data,
-                            domain=matched_domain or "movie",
-                            year_hint=year_hint,
-                        )
-                        # The FULL verified block (format, studio + note,
-                        # critics, reception, franchise, AniDB tags, staff…)
-                        # — the return value used to be thrown away and the
-                        # "raw metadata dump" honestly showed a thin context
-                        # while the rich raw-doc sat in the cache.
-                        if verified_payload and verified_payload.get("title"):
-                            try:
-                                from src.services.media_enricher import format_verified_block
-                                _fvb = await run_read(format_verified_block, verified_payload)
-                                if _fvb:
-                                    hidden_metadata_context += "\n" + _fvb + "\n"
-                            except Exception as _e:
-                                logger.warning("[chat] verified block append failed: %s",
-                                               _e, exc_info=True)
-                        # Cache the new active title + data for follow-up turns.
-                        _set_thread_active_title(user.id, thread_id, (
-                            active_title, enrichment_data, matched_domain or "movie",
-                        ))
-                        logger.info("💉 [INJECTED CONTEXT (Live)]: %s (domain=%s)",
-                                    active_title, matched_domain)
-                        pre_stream_status.append(
-                            _say("chat.status.found", where=matched_domain or _say("chat.status.catalog"),
-                                 title=active_title)
-                        )
-                    else:
-                        # No enrichment data: anchor the curator into "I don't know"
-                        # mode instead of letting it fall back to training-data
-                        # hallucination. Cache the anchor so follow-up "yes"/"tell
-                        # me more" replies still know which title we're stuck on.
-                        active_title = detected_title
-                        hidden_metadata_context = _build_no_metadata_anchor(detected_title)
-                        _set_thread_active_title(user.id, thread_id, (active_title, None, None))
-                        logger.warning("⚠️ [NO METADATA] Anchor for: '%s' (cascade=%s)",
-                                       detected_title, domains)
-                        pre_stream_status.append(
-                            _say("chat.status.no_data", title=detected_title)
-                        )
-            else:
-                logger.info("ℹ️ [CHAT] Title hint detected but no entity extracted.")
-        elif cached:
-            # No title hint in this turn — reuse what we cached for this thread.
-            active_title = cached[0]
-            hidden_metadata_context = await asyncio.to_thread(_cached_title_context, cached)
-            logger.debug("[chat] Reusing cached context for thread %s: %s",
-                         thread_id, active_title)
-        else:
-            logger.debug("[chat] No title hint + no cache — proceeding without metadata anchor")
+        about = await title_context(message.message, thread_id, choice, cached,
+                                    say=_say, status=pre_stream_status)
+        active_title, hidden_metadata_context = about.title, about.block
+        topic_changed = about.switched
+        if about.remember:
+            _set_thread_active_title(user.id, thread_id, about.remember)
 
         # Pass 28: append the user's prior stance on this title (pending
         # deletion proposal, protected status) so a free-chat answer stays

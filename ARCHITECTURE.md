@@ -1830,9 +1830,10 @@ link and watchlist add.
 - `src/services/chat_title_choice.py`: which title a free-chat turn is about:
   the detected one, the last reply's for "more about that", or the one in the
   message the user has a decision on; with its year and known category.
-- `src/services/chat_context.py`: the hidden metadata block for a recognised
-  title: the domain guess and enrichment cascade, the cache-only verified
-  dossier, the per-domain block or the no-metadata anchor, and the Shoko and
+- `src/services/chat_context.py`: what the curator reads about the title of a
+  free-chat turn (`title_context`): the thread's remembered record, or a
+  lookup with the domain guess and enrichment cascade, the verified dossier,
+  the per-domain block or the no-metadata anchor, and the Shoko and
   band-member top-ups.
 - `src/services/chat_prompt.py`: the chat's system prompt in one place; it
   replaced the baked persona, so what the curator says in chat is shaped
