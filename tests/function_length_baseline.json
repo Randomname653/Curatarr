@@ -1,10 +1,10 @@
 {
   "src/database/connection.py::_migrate_columns": 306,
-  "src/routers/chat.py::_send_message_guarded": 773,
+  "src/routers/chat.py::_send_message_guarded": 728,
   "src/routers/chat.py::_send_message_guarded.generate": 417,
   "src/routers/enrichment.py::_audit_enrichments": 458,
   "src/routers/recommendations.py::get_deletion_proposals": 307,
-  "src/services/chat_discuss.py::_build_discuss_context_block": 810,
+  "src/services/chat_discuss.py::_build_discuss_context_block": 809,
   "src/services/enrichment_pipeline.py::_run_enrichment": 895,
   "src/services/media_enricher.py::fetch_and_prepare_raw": 397,
   "src/services/music_matcher.py::enrich_music_genres_lastfm": 305,

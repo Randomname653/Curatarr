@@ -49,17 +49,14 @@ def say(key, **values):
 
 
 def choose(text, *, detect=None, library=None, artist=None, artists=(), anchored=False,
-           thread="general", stance=None):
+           thread="general"):
     """(the choice, the status lines, the texts the detector read)."""
-    read, status, asked = [], [], []
+    read, status = [], []
 
     async def fake_detect(query):
         read.append(query)
         return (detect or {}).get(query, (None, None))
 
-    def fake_stance(user_id, title, db):
-        asked.append((user_id, title))
-        return "STANCE" if title == stance else ""
     table = [(choice, "_detect_media_in_query", fake_detect),
              (choice, "_match_library_title", library if callable(library) else lambda t: library),
              (choice, "music_artist_in", lambda t: artist),
@@ -69,7 +66,7 @@ def choose(text, *, detect=None, library=None, artist=None, artists=(), anchored
         setattr(obj, name, value)
     try:
         got = asyncio.run(choice.choose_title(
-            text, 1, thread, anchored=anchored, stance=fake_stance, say=say, status=status))
+            text, 1, thread, anchored=anchored, say=say, status=status))
     finally:
         for obj, name, value in saved:
             setattr(obj, name, value)
@@ -127,8 +124,12 @@ check("the decided title wins, with its category and without the other one's yea
       == (("Show E", None, "show"), ["identifying", "redirecting title=Film A alt=Show E"]))
 check("the decision's category beats the library's",
       choose(BOTH, detect=quoted, library=("Show E", "anime"))[0] == ("Show E", None, "show"))
+seed(proposal("Show E", "show"), protected("Film A"))
 check("not when the detected title has a decision itself",
-      choose(BOTH, detect=quoted, stance="Film A")[:2] == (("Film A", 2001, None), ["identifying"]))
+      choose(BOTH, detect=quoted)[:2] == (("Film A", 2001, None), ["identifying"]))
+seed(proposal("Show E", "show"), protected("Film A", user=2))
+check("...by this user: another member's decision does not count",
+      choose(BOTH, detect=quoted)[0] == ("Show E", None, "show"))
 check("no detected title: no scan", choose(BOTH)[0] == (None, None, None))
 seed(protected("Show E"))
 check("a decided title without a known category: the library's",

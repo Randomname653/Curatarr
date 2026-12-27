@@ -28,6 +28,7 @@ import src.services.bg_tasks as bg_tasks
 import src.services.chat_context as chat_context
 import src.services.chat_prompt as chat_prompt
 import src.services.chat_title_choice as chat_title_choice
+import src.services.chat_title_knowledge as chat_title_knowledge
 import src.services.curator_principles as curator_principles
 import src.services.episode_context as episode_context
 import src.services.episodic_memory as episodic_memory
@@ -139,7 +140,7 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
         saved = [(obj, name, getattr(obj, name)) for obj, name, _ in table]
         for obj, name, value in table:
             setattr(obj, name, value)
-        logs = [(log, log.level) for log in (chat.logger, chat_context.logger)]
+        logs = [(log, log.level) for log in (chat.logger, chat_context.logger, chat_title_knowledge.logger)]
         grab = Lines()
         for log, _ in logs:
             log.addHandler(grab)
@@ -187,6 +188,13 @@ FILM_A = {"title": "Film A", "year": 2001, "tmdb_id": 11, "tvdb_id": 12, "anilis
 # ── the plain turn ──────────────────────────────────────────────────────────
 
 def plain():
+    looked = []
+
+    async def available(title):
+        looked.append(title)
+    with talk([(episode_context, "series_availability", available)]) as t:
+        t.say("hi", admin=True)
+        check("plain turn: without a title nothing is asked about one", looked == [], looked)
     with talk() as t:
         turn = t.say("hi")
         check("plain turn: the client reads three status lines", turn.status == [TASTE, *THINKING], turn.status)
@@ -567,7 +575,7 @@ def title_knowledge():
     check("knowledge: a member's turn does not", extra == "", extra)
     extra, _, _ = anchored(admin=True)
     check("knowledge: the owner alone on a title: no household line", extra == "", extra)
-    extra, turn, t = anchored([(chat, "_household_use_block", down), shape], admin=True)
+    extra, turn, t = anchored([(chat_title_knowledge, "household_use_block", down), shape], admin=True)
     check("knowledge: a failing household read costs its line only",
           extra == N and turn.data[-1] == {"done": True}
           and any(x.startswith("[chat] household use top-up crashed") for x in t.log), (extra, t.log))
