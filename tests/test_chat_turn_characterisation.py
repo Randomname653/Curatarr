@@ -118,7 +118,7 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
     with _stream_rig(lines, **rig_options) as rig:
         table = [
             (chat_title_choice, "_detect_media_in_query", fake_detect),
-            (chat, "_enrich_with_cascade", fake_cascade),
+            (chat_context, "_enrich_with_cascade", fake_cascade),
             (chat_title_choice, "_match_library_title", library.get),
             (chat_title_choice, "music_artist_in", lambda text: None),
             (chat, "get_user_taste_context", fake_taste),
@@ -139,12 +139,13 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
         saved = [(obj, name, getattr(obj, name)) for obj, name, _ in table]
         for obj, name, value in table:
             setattr(obj, name, value)
-        log, level = logging.getLogger("src.routers.chat"), logging.getLogger("src.routers.chat").level
+        logs = [(log, log.level) for log in (chat.logger, chat_context.logger)]
         grab = Lines()
-        log.addHandler(grab)
-        log.setLevel(logging.INFO)
+        for log, _ in logs:
+            log.addHandler(grab)
+            log.setLevel(logging.INFO)
         chat._clear_thread_active_titles(_UID)
-        chat._deferred_topups.clear()
+        chat_context._deferred_topups.clear()
 
         def say(text, **kw):
             start = len(rig.events)
@@ -159,12 +160,13 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
                 say=say, seen=seen, rig=rig, log=grab.seen, seed=seed, detect=detect,
                 anchor=lambda: chat._get_thread_active_title(_UID, "general"))
         finally:
-            log.removeHandler(grab)
-            log.setLevel(level)
+            for log, level in logs:
+                log.removeHandler(grab)
+                log.setLevel(level)
             for obj, name, value in reversed(saved):
                 setattr(obj, name, value)
             chat._clear_thread_active_titles(_UID)
-            chat._deferred_topups.clear()
+            chat_context._deferred_topups.clear()
 
 
 def seed(*rows):
@@ -327,6 +329,12 @@ def not_found():
         check("not found, named again: no second lookup, still told not to invent",
               len(t.seen.cascades) == 1 and named.blocks["hidden_metadata_context"] == anchor
               and named.blocks["active_title"] == "Film A", named.blocks["hidden_metadata_context"])
+
+    ask = 'Is the anime "Title T" any good?'   # "film" in the name would count too
+    with talk(detect={ask: ("Title T", None)}) as t:
+        t.say(ask)
+        check("the message's own words say where to look first",
+              t.seen.cascades == [("Title T", None, ["anime", "movie", "show", "music"])], t.seen.cascades)
 
     with talk() as t:
         turn = t.say(ASK_A)

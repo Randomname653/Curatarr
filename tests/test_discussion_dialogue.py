@@ -21,7 +21,6 @@ from types import SimpleNamespace
 
 conn = app_db()
 
-import src.routers.chat as chat  # noqa: E402
 import src.services.chat_discuss as cd  # noqa: E402
 import src.services.dialogue_findings as dfm  # noqa: E402
 import src.services.media_enricher as me  # noqa: E402
@@ -90,10 +89,10 @@ async def fake_scan_result(proposal):
     return ""
 
 
-saved = (chat._verified_for_chat, me.fetch_wikipedia_summary, me.topup_significance,
+saved = (cd._verified_for_chat, me.fetch_wikipedia_summary, me.topup_significance,
          reception.topup_reception, sv.scan_result, sn.tech_profile_for,
          ss.subtitle_facts, ss.fetch_subtitle_transcript, dfm.dialogue_findings)
-chat._verified_for_chat = fake_verified
+cd._verified_for_chat = fake_verified
 me.fetch_wikipedia_summary = fake_wiki
 me.topup_significance = fake_topup
 reception.topup_reception = fake_topup
@@ -170,7 +169,7 @@ try:
           and LINE + "\n" in nokey)
     state["rk"] = "5501"
 finally:
-    (chat._verified_for_chat, me.fetch_wikipedia_summary, me.topup_significance,
+    (cd._verified_for_chat, me.fetch_wikipedia_summary, me.topup_significance,
      reception.topup_reception, sv.scan_result, sn.tech_profile_for,
      ss.subtitle_facts, ss.fetch_subtitle_transcript, dfm.dialogue_findings) = saved
 

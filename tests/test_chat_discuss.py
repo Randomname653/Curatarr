@@ -80,9 +80,9 @@ def fake_format(vd):
     return "VERIFIED: " + vd["title"] + (" | plot: " + vd["plot"] if vd.get("plot") else "")
 
 
-saved = (chat._verified_for_chat, me.fetch_wikipedia_summary, me.format_verified_block,
+saved = (cd._verified_for_chat, me.fetch_wikipedia_summary, me.format_verified_block,
          me.topup_significance, reception.topup_reception)
-chat._verified_for_chat = fake_verified
+cd._verified_for_chat = fake_verified
 me.fetch_wikipedia_summary = fake_wiki
 me.format_verified_block = fake_format
 me.topup_significance = fake_topup
@@ -304,7 +304,7 @@ try:
           run(ctx(kind="wrapup", wrapup_scope="movie", wrapup_period="2026",
                   category="movie")) == ("", "", "movie"))
 finally:
-    (chat._verified_for_chat, me.fetch_wikipedia_summary, me.format_verified_block,
+    (cd._verified_for_chat, me.fetch_wikipedia_summary, me.format_verified_block,
      me.topup_significance, reception.topup_reception) = saved
 
 check.done()

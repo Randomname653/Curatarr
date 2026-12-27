@@ -1164,6 +1164,7 @@ def test_one_failing_post_turn_step_does_not_skip_the_others():
 def _cascade_for(text, artist, *, detected=None):
     """The domains a turn tries for ``text`` when the household has ``artist``."""
     import src.routers.chat as chat
+    import src.services.chat_context as chat_context
     import src.services.chat_entity as ce
     import src.services.chat_title_choice as choice
     seen = []
@@ -1175,9 +1176,9 @@ def _cascade_for(text, artist, *, detected=None):
     async def detect(q):
         return detected, None
 
-    saved = (chat._enrich_with_cascade, choice._detect_media_in_query, choice.music_artist_in,
+    saved = (chat_context._enrich_with_cascade, choice._detect_media_in_query, choice.music_artist_in,
              ce.is_music_artist)
-    chat._enrich_with_cascade, choice._detect_media_in_query = cascade, detect
+    chat_context._enrich_with_cascade, choice._detect_media_in_query = cascade, detect
     choice.music_artist_in = lambda m: artist if artist and artist in m else None
     ce.is_music_artist = lambda t: bool(artist) and t.lower() == artist.lower()
     chat._clear_thread_active_titles(_UID)      # each case is a fresh thread
@@ -1185,7 +1186,7 @@ def _cascade_for(text, artist, *, detected=None):
         with _stream_rig(_OK) as rig:
             _frames(rig, text)
     finally:
-        (chat._enrich_with_cascade, choice._detect_media_in_query, choice.music_artist_in,
+        (chat_context._enrich_with_cascade, choice._detect_media_in_query, choice.music_artist_in,
          ce.is_music_artist) = saved
     return seen
 

@@ -12,7 +12,7 @@ import logging
 import re
 
 from src.database.runner import run_read, run_write
-from src.services.chat_context import _verified_block_for
+from src.services.chat_context import _verified_block_for, _verified_for_chat
 from src.services.chat_timing import mark as _tmark
 from src.services.enrichment_state import log_topup_failure
 from src.services.name_script import with_own_script
@@ -293,7 +293,6 @@ async def _build_discuss_context_block(
         _season_shape_line,
         _set_thread_active_title,
         _thread_id_for,
-        _verified_for_chat,
         _with_members,
     )
 
