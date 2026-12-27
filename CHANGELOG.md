@@ -133,6 +133,8 @@ Condensed release history, newest first.
   (#252).
 - **Fixed:** on Jellyfin, a collection shelf that could not be written no longer costs the household
   last week's shelf (#254).
+- The deletion run writes its progress to the Activity card through one small class instead of two
+  nested functions (#253).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
