@@ -107,6 +107,7 @@ check("a raw row is classified by the category it is FILED under (TMDB says 'tv'
 
 cache.set_cache("raw:movie:radarr:7", {"title": "Twin", "media_type": "movie", "imdb_id": "tt2000002",
                                        "wikidata_checked": True, "wikidata_v": wd._LOGIC_VERSION,
+                                       "wikidata_awards_v": wd._AWARDS_V,
                                        "wikidata": {"award_count": 3}}, days=30)
 cache.set_cache("raw:movie:Twin", {"title": "Twin", "media_type": "movie", "imdb_id": "tt2000002"},
                 days=30)
@@ -136,6 +137,15 @@ try:
           and asked == ["tt1000001"])
     check("...so coverage counts nothing outstanding",
           ab.pending("wikidata", cache=cache) == [])
+    _stamp = {"wikidata_checked": True, "wikidata_v": wd._LOGIC_VERSION}
+    check.table("a longer prize list asks again only where no big prize was named", [
+        ("only a count, old list", {**_stamp, "wikidata": {"award_count": 3}}, False),
+        ("only a count, this list", {**_stamp, "wikidata": {"award_count": 3},
+                                     "wikidata_awards_v": wd._AWARDS_V}, True),
+        ("big prizes named, old list", {**_stamp, "wikidata": {"awards": ["Hugo Award"]}}, True),
+        ("no prizes, old list", _stamp, True),
+        ("never asked", {}, False),
+    ], wd.is_current)
 finally:
     wd.fetch_wikidata_facts = saved_fetch
     cache.close()

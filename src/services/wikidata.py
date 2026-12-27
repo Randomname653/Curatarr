@@ -64,18 +64,39 @@ _LOGIC_VERSION = hashlib.sha1(_QUERY.encode("utf-8"), usedforsecurity=False).hex
 # Awards worth naming to a judge weighing objective stature. Wikidata lists
 # everything from the Palme d'Or to local festival prizes; an unfiltered dump
 # would drown the signal it exists to provide.
-_MAJOR_AWARDS = (
+MAJOR_AWARDS = (
     "academy award", "palme d'or", "golden globe", "bafta", "primetime emmy",
     "emmy award", "cannes", "golden bear", "golden lion", "grammy",
     "peabody", "hugo award", "nebula award", "césar", "goya",
     "critics' choice", "screen actors guild", "directors guild",
     "writers guild", "national board of review", "sundance",
+    "silver bear", "silver lion", "golden leopard", "european film award", "annie award",
+    "annecy", "japan academy film prize", "tokyo anime award", "japan media arts festival",
+    "mainichi film", "seiun award", "crunchyroll anime award",
 )
+# Raise with the list: an answer that named no big prize is asked for again.
+_AWARDS_V = 2
 
 
 def _is_major(award: str) -> bool:
     a = (award or "").lower()
-    return any(marker in a for marker in _MAJOR_AWARDS)
+    return any(marker in a for marker in MAJOR_AWARDS)
+
+
+_ONLY_COUNTED = re.compile(r"(Awards: \d+ (?:wins?|nominations?)\b[^|]*?)(?=\s*(?:\||$))")
+
+
+def mark_counted_prizes(text: str) -> str:
+    """OMDb's bare "2 wins & 5 nominations total", marked as naming no big prize."""
+    return _ONLY_COUNTED.sub(r"\1 (a count only, no big prize named)", text)
+
+
+def is_current(raw: dict) -> bool:
+    """The entry's Wikidata answer came from this query and this prize list."""
+    if not raw.get("wikidata_checked") or raw.get("wikidata_v") != _LOGIC_VERSION:
+        return False
+    unnamed = (raw.get("wikidata") or {}).get("award_count")
+    return not unnamed or raw.get("wikidata_awards_v") == _AWARDS_V
 
 
 WD_API = "https://www.wikidata.org/w/api.php"
@@ -338,8 +359,7 @@ async def topup_wikidata(
                     continue
                 raw = hit["response"]
                 imdb = imdb or raw.get("imdb_id")
-                if (raw.get("wikidata_checked")
-                        and raw.get("wikidata_v") == _LOGIC_VERSION):
+                if is_current(raw):
                     if known is None:
                         known = raw.get("wikidata") or {}
                     continue
@@ -363,7 +383,8 @@ async def topup_wikidata(
         def _write(cache):
             added = False
             for key, raw in targets:
-                fields = {"wikidata_checked": True, "wikidata_v": _LOGIC_VERSION}
+                fields = {"wikidata_checked": True, "wikidata_v": _LOGIC_VERSION,
+                          "wikidata_awards_v": _AWARDS_V}
                 drop = ()
                 if facts:
                     fields["wikidata"] = facts
