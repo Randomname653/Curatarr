@@ -14,6 +14,7 @@ import re
 from src.database.runner import run_read, run_write
 from src.services.chat_context import _verified_block_for, _verified_for_chat
 from src.services.chat_timing import mark as _tmark
+from src.services.chat_title_knowledge import season_shape_line
 from src.services.enrichment_state import log_topup_failure
 from src.services.name_script import with_own_script
 from src.services.watch_status import (
@@ -290,7 +291,6 @@ async def _build_discuss_context_block(
         _build_no_metadata_anchor,
         _in_session,
         _row_copy,
-        _season_shape_line,
         _set_thread_active_title,
         _thread_id_for,
         _with_members,
@@ -487,7 +487,7 @@ async def _build_discuss_context_block(
             except Exception as _e:
                 log_topup_failure(logger, "[chat] viewing pattern", proposal.title, _e)
             if proposal.category in ("show", "anime"):
-                block += await _season_shape_line(proposal.user_id, proposal.title)
+                block += await season_shape_line(proposal.user_id, proposal.title)
                 try:
                     from src.services.episode_context import series_availability
                     _av = await series_availability(proposal.title)

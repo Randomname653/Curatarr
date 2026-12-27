@@ -21,6 +21,7 @@ from src.services.chat_entity import (
 from src.services.chat_title_detect import (
     _detect_media_in_query, _looks_like_title_introduction, _normalize_typos,
 )
+from src.services.chat_title_knowledge import stance_block
 
 logger = logging.getLogger(__name__)
 
@@ -32,13 +33,11 @@ class TitleChoice(NamedTuple):
 
 
 async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: bool,
-                       stance: Callable[..., str], say: Callable[..., str],
-                       status: list[str]) -> TitleChoice | None:
+                       say: Callable[..., str], status: list[str]) -> TitleChoice | None:
     """The title ``text`` names, or None when it does not look like naming one.
 
     ``anchored``: the thread already has a title, so a pointer back means that
-    one. ``stance(user_id, title, db=)`` is the user's decision on a title, ""
-    without one. Every step the user should read is added to ``status``."""
+    one. Every step the user should read is added to ``status``."""
     # The library scan is cheap and runs on every message: a title written in
     # lower case matches no hint pattern. The hint only saves the model call.
     lib_match = await asyncio.to_thread(_match_library_title, _normalize_typos(text))
@@ -59,7 +58,7 @@ async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: boo
                 status.append(say("chat.status.anchoring", title=title))
 
     domain: str | None = None
-    if title and not await run_read(in_session, stance, user_id, title):
+    if title and not await run_read(in_session, stance_block, user_id, title):
         # The detector prefers a quoted title, which may only be a comparison.
         decided = await run_read(
             in_session, _find_state_bearing_title_in_message,

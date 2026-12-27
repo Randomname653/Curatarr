@@ -281,11 +281,11 @@ check("the chat's line says it with the numbers",
 note = sm.season_note(1, "Anime BD")
 check("...and for a stop at a weak episode, which episode",
       note and note.startswith("left at episode 3 'Ep 3', the weakest of 5") and "episodes after it" in note, note)
-from src.routers import chat as chat_router  # noqa: E402
-line = asyncio.run(chat_router._season_shape_line(1, "Anime BP"))
+from src.services.chat_title_knowledge import season_shape_line  # noqa: E402
+line = asyncio.run(season_shape_line(1, "Anime BP"))
 check("the chat context carries it as one labelled line",
       line.startswith("SEASON SHAPE (AniDB episode ratings via Shoko): left after episode 1") and line.endswith("\n"), line)
-check("...and nothing for a series without it", asyncio.run(chat_router._season_shape_line(1, "Series NE")) == "")
+check("...and nothing for a series without it", asyncio.run(season_shape_line(1, "Series NE")) == "")
 facts = cs.collect_facts(1, now=now, zone=ZoneInfo("Europe/Berlin"))
 wf = next((f for f in facts if f["kind"] == "weak_opener"), None)
 check("an opener fact: left after episode 1, episode 1 the season's weakest, the rating after it",

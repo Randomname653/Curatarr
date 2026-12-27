@@ -1830,6 +1830,10 @@ link and watchlist add.
 - `src/services/chat_title_choice.py`: which title a free-chat turn is about:
   the detected one, the last reply's for "more about that", or the one in the
   message the user has a decision on; with its year and known category.
+- `src/services/chat_title_knowledge.py`: what this household knows about that
+  title (`title_knowledge`): the stance already taken on it, the viewing
+  pattern and stop point, Sonarr's stock, the season's ratings, and for the
+  owner who else watches it.
 - `src/services/chat_context.py`: what the curator reads about the title of a
   free-chat turn (`title_context`): the thread's remembered record, or a
   lookup with the domain guess and enrichment cascade, the verified dossier,

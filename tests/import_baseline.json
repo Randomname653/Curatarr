@@ -963,7 +963,7 @@
   "chat_context -> chat_entity": 1,
   "chat_context -> music_metadata": 2,
   "chat_context -> semantic_search": 1,
-  "chat_context -> shoko_meta": 2,
+  "chat_context -> shoko_meta": 1,
   "chat_discuss -> app_context": 2,
   "chat_discuss -> dialogue_findings": 1,
   "chat_discuss -> episode_context": 2,

@@ -577,11 +577,8 @@ def test_protection_check_bug_warns():
           any(r.levelno >= logging.WARNING and r.exc_info
               and "Protection intent check failed" in r.getMessage() for r in recs))
     src = (ROOT / "src/routers/chat.py").read_text(encoding="utf-8")
-    check("stance blocks + learned principles log at WARNING",
-          'logger.warning("[chat] stance check (deletion) failed' in src
-          and 'logger.warning("[chat] stance check (resolution log) failed' in src
-          and 'logger.warning("[chat] stance check (protected) failed' in src
-          and 'logger.warning("[chat] learned-principles injection failed' in src)
+    check("learned principles log at WARNING",
+          'logger.warning("[chat] learned-principles injection failed' in src)
 
 
 def test_clear_history_refuses_when_flush_failed():

@@ -567,6 +567,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     import src.database.connection as conn
     import src.routers.chat as chat
     import src.services.chat_title_choice as chat_title_choice
+    import src.services.shoko_meta as shoko_meta
     import src.services.chat_title_detect as ctd
     import src.services.episodic_memory as em
     from src.services import rate_limit as rl
@@ -644,6 +645,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     real_client = httpx.AsyncClient
     patches = [
         (conn, "get_db_session", db_session),
+        (shoko_meta, "get_db_session", db_session),   # bound when it is imported
         (chat, "get_user_taste_context", none),
         (chat, "_get_rag_context", none),
         (app_help, "help_for", lambda *a: _empty_str()),   # retrieval, like the RAG above

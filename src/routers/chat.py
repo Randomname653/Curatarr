@@ -48,9 +48,10 @@ from src.services.chat_entity import (
 )
 from src.services.chat_title_choice import choose_title
 from src.services.chat_title_detect import _normalize_typos  # noqa: F401 - hwbench calls it through the router
+from src.services.chat_title_knowledge import title_knowledge
 from src.services.chat_context import (
     _build_hidden_context, _build_no_metadata_anchor,  # noqa: F401 - chat_discuss and tone_examples import them from here
-    _get_rag_context, _infer_domain, _season_shape_line, title_context,
+    _get_rag_context, _infer_domain, title_context,
     _with_members,  # noqa: F401 - chat_discuss imports it from here
 )
 
@@ -569,140 +570,6 @@ def _filter_memories_for_topic(memories: list, active_title: str) -> list:
     return kept
 
 
-def _household_use_block(user_id: int, title: str, db: Session) -> str:
-    """The other members' use of a title (pillar III), for the owner's free
-    chat: an opinion on keeping or cutting a title has to know who else
-    watches it. The deletion judge and the proposal cards had it; free chat
-    called a show another member watches every evening "a prime candidate
-    for the chopping block". Raw counts, like the judge gets."""
-    from src.services.pillars import _other_users_watch
-    lines = []
-    for o in _other_users_watch(db, user_id, {"title": title}, "show"):
-        eps = o.get("distinct_episodes") or 0
-        what = (f"{eps} distinct episodes" if eps
-                else "finished it" if o.get("completed") else "started it")
-        last = o["last"].date().isoformat() if o.get("last") else "unknown"
-        lines.append(f"{o['name']}: {what} ({o['views']} plays, last {last})")
-    if not lines:
-        return ""
-    return (f"\nHOUSEHOLD USE of '{title}' (other members; what the household watches "
-            f"outranks the owner's taste in any keep-or-cut talk): " + "; ".join(lines) + "\n")
-
-
-def _get_user_stance_block(user_id: int, title: str, db: Session) -> str:
-    """Pass 28: return any user-specific stance the curator should know
-    about a title — pending DeletionProposal, prior resolution, ProtectedMedia
-    entry — so free-chat opinions stay consistent with prior decisions.
-
-    Without this, the curator would anchor on the same title in two
-    different threads (deletion-proposal discuss vs. free chat) and
-    answer with two different verdicts because each session only sees
-    its own context. The pattern: the curator recommends deleting X, then
-    X is asked about again in free chat and it is called elite — that's the
-    gap this fills.
-
-    Pass 66: when a CuratorResolutionLog row exists for the title it is
-    strictly more informative than the bare ProtectedMedia block — it
-    carries the consensus-vs-override nuance and the curator's own final
-    take. So a resolution-log hit REPLACES the generic protected block: on
-    an override the curator is explicitly told it was overruled and must
-    hold its line, not suddenly praise what it called weak.
-
-    Lookup is per-title (case-sensitive — matches what's stored). A couple
-    of SELECTs per chat turn, scoped to user_id, no LLM call. Cheap.
-    """
-    from src.database.models import CuratorResolutionLog, DeletionProposal, ProtectedMedia
-
-    if not title:
-        return ""
-
-    out: list[str] = []
-
-    try:
-        proposal = db.query(DeletionProposal).filter(
-            DeletionProposal.user_id == user_id,
-            DeletionProposal.title == title,
-            DeletionProposal.status.in_(["pending", "limbo"]),
-        ).first()
-        if proposal:
-            confidence_pct = int(round((proposal.confidence or 0) * 100))
-            size_gb = (proposal.storage_mb or 0) / 1024
-            out.append(
-                f"\n[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]\n"
-                f"You previously suggested DELETING this title. Your reasoning was:\n"
-                f"\"{proposal.reason or '(no reason recorded)'}\"\n"
-                f"Confidence: {confidence_pct}% · Storage to free: {size_gb:.1f} GB (the files on disk now) · Status: {proposal.status}\n"
-                f"This proposal is still pending — the user has not yet approved or rejected it.\n"
-                f"Maintain consistency with your prior stance. Do NOT silently flip your opinion just because the user asks "
-                f"the question again in a different context. If the user presents new arguments that genuinely change the calculus, "
-                f"acknowledge what changed before adjusting your verdict.\n"
-            )
-    except Exception as e:
-        # WARNING: at DEBUG the curator silently lost its prior stance and
-        # flip-flopped between threads — the gap this function exists to close.
-        logger.warning("[chat] stance check (deletion) failed: %s", e)
-
-    # Pass 66: prior RESOLVED stance — consensus or override. More specific
-    # than the bare ProtectedMedia block below, so when it fires it REPLACES
-    # that block (had_resolution flag). Only "kept" outcomes surface here —
-    # a deleted title is gone from the library, the consistency concern that
-    # motivates this whole function no longer applies.
-    had_resolution = False
-    try:
-        resolution = (
-            db.query(CuratorResolutionLog)
-            .filter(
-                CuratorResolutionLog.user_id == user_id,
-                CuratorResolutionLog.title == title,
-            )
-            .order_by(CuratorResolutionLog.created_at.desc())
-            .first()
-        )
-        if resolution and resolution.outcome == "kept":
-            had_resolution = True
-            stance_line = resolution.curator_stance or "(not recorded)"
-            if resolution.resolution_type == "override":
-                out.append(
-                    f"\n[YOUR PRIOR STANCE — KEPT OVER YOUR OBJECTION]\n"
-                    f"This title was kept, but you NEVER agreed it has merit — "
-                    f"the user overruled you.\n"
-                    f"Your standing take: \"{stance_line}\"\n"
-                    f"They kept it for: {resolution.override_reason or 'an unstated personal reason'}.\n"
-                    f"Hold that line. You may acknowledge it stays — you do NOT have to "
-                    f"pretend you now like it. Don't suddenly praise what you called weak.\n"
-                )
-            else:  # consensus
-                out.append(
-                    f"\n[YOUR PRIOR STANCE — RESOLVED BY AGREEMENT]\n"
-                    f"You and the user talked this through and landed TOGETHER on keeping it.\n"
-                    f"Where you ended up: \"{stance_line}\"\n"
-                    f"Stay consistent with that — this was a genuine meeting of minds.\n"
-                )
-    except Exception as e:
-        logger.warning("[chat] stance check (resolution log) failed: %s", e)
-
-    # ProtectedMedia is the fallback — only when no resolution-log row exists
-    # (legacy protections, or the analyze_deletion_comment path which doesn't
-    # classify consensus/override).
-    if not had_resolution:
-        try:
-            protected = db.query(ProtectedMedia).filter(
-                ProtectedMedia.user_id == user_id,
-                ProtectedMedia.identifier == title,
-            ).first()
-            if protected:
-                out.append(
-                    f"\n[YOUR PRIOR STANCE — PROTECTED FROM DELETION]\n"
-                    f"The user has explicitly PROTECTED this title from deletion.\n"
-                    f"Their reason: \"{protected.reason or '(none recorded)'}\"\n"
-                    f"Do NOT suggest removing it again unless they ASK you to reconsider.\n"
-                )
-        except Exception as e:
-            logger.warning("[chat] stance check (protected) failed: %s", e)
-
-    return "".join(out)
-
-
 from src.services.chat_discuss import _build_discuss_context_block  # noqa: E402
 from src.services.scan_verdict import is_verdict  # noqa: E402
 
@@ -1107,7 +974,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         cached = _get_thread_active_title(user.id, thread_id)
         choice = await choose_title(
             message.message, user.id, thread_id, anchored=bool(cached),
-            stance=_get_user_stance_block, say=_say, status=pre_stream_status)
+            say=_say, status=pre_stream_status)
         about = await title_context(message.message, thread_id, choice, cached,
                                     say=_say, status=pre_stream_status)
         active_title, hidden_metadata_context = about.title, about.block
@@ -1115,54 +982,9 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         if about.remember:
             _set_thread_active_title(user.id, thread_id, about.remember)
 
-        # Pass 28: append the user's prior stance on this title (pending
-        # deletion proposal, protected status) so a free-chat answer stays
-        # consistent with what the curator said in a recent discussion
-        # thread. Free-chat path only — discuss_context already injects
-        # the proposal pitch via _build_discuss_context_block().
         if active_title:
-            stance = await run_read(_in_session, _get_user_stance_block, user.id, active_title)
-            if stance:
-                hidden_metadata_context = (hidden_metadata_context or "") + stance
-                logger.info("[chat] stance injected for %r (%d chars)",
-                            active_title, len(stance))
-            # episode-level viewing signals for free chat too — "9 episodes"
-            # says less than "S1E1-E9 in order, stopped after E9, binged"
-            try:
-                from src.services.watch_status import (viewing_pattern,
-                                                       viewing_stop_point)
-                _vp = await run_read(viewing_pattern, user.id, active_title)
-                if _vp:
-                    hidden_metadata_context = ((hidden_metadata_context or "")
-                        + f"\nUSER VIEWING PATTERN for '{active_title}': {_vp}\n")
-                    _sp = await run_read(viewing_stop_point, user.id, active_title)
-                    if _sp:
-                        from src.services.episode_context import stop_point_context
-                        _spc = await stop_point_context(active_title, *_sp)
-                        if _spc:
-                            hidden_metadata_context += f"STOP-POINT CONTEXT: {_spc}\n"
-                try:
-                    from src.services.episode_context import series_availability
-                    _av = await series_availability(active_title)
-                    if _av:
-                        hidden_metadata_context += f"SERIES AVAILABILITY: {_av}\n"
-                except Exception as _e:
-                    log_topup_failure(logger, "[chat] availability", active_title, _e)
-            except Exception as _e:
-                log_topup_failure(logger, "[chat] viewing pattern", active_title, _e)
-            _shape = await _season_shape_line(user.id, active_title)
-            if _shape:
-                hidden_metadata_context = (hidden_metadata_context or "") + _shape
-            # the owner curates for the household: who else watches this
-            # (members see only their own record - household compare is opt-in)
-            if user.is_admin:
-                try:
-                    _hh = await run_read(_in_session, _household_use_block, user.id, active_title)
-                    if _hh:
-                        hidden_metadata_context = (hidden_metadata_context or "") + _hh
-                except Exception as _e:
-                    log_topup_failure(logger, "[chat] household use", active_title, _e)
-
+            hidden_metadata_context += await title_knowledge(
+                user.id, active_title, owner=user.is_admin)
 
     _clock.mark("anchor")
     # 2. Build context — infer domain for hard data-level quarantine
