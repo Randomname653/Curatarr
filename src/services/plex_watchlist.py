@@ -25,6 +25,7 @@ from typing import Optional
 import httpx
 from src.services.http_client import tls_context
 from src.services.i18n import failed
+from src.services.name_script import with_own_script
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,7 @@ _TYPE_FOR = {"movie": "movie", "show": "show", "anime": "show"}
 
 def _norm_title(s: str) -> str:
     import re
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
+    return with_own_script(re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip(), s)
 
 
 def pick_discover_match(results: list[dict], title: str,

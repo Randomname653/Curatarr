@@ -45,6 +45,7 @@ from typing import Optional
 
 from src.services.i18n import num, spec, error_of
 from src.services import shoko_client
+from src.services.name_script import with_own_script
 from src.services.series_progress import SAME_VIEW_WINDOW_H
 
 logger = logging.getLogger(__name__)
@@ -210,14 +211,14 @@ async def resolve(sess: shoko_client.ShokoSession, item) -> tuple[list[int], Opt
     return [], None
 
 
-def _norm_title(s: Optional[str]) -> str:
+def _norm_title(title: Optional[str]) -> str:
     import re
     import unicodedata
     # A title spelled with "×" can come back from Plex with a plain "x";
     # NFKD leaves the multiplication sign alone.
-    s = unicodedata.normalize("NFKD", (s or "").casefold().replace("×", "x"))
+    s = unicodedata.normalize("NFKD", (title or "").casefold().replace("×", "x"))
     s = "".join(c for c in s if not unicodedata.combining(c))
-    return re.sub(r"[^0-9a-z]+", " ", s).strip()
+    return with_own_script(re.sub(r"[^0-9a-z]+", " ", s).strip(), title)
 
 
 class CurrentCopies:
