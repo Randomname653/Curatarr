@@ -135,6 +135,8 @@ Condensed release history, newest first.
   last week's shelf (#254).
 - The deletion run writes its progress to the Activity card through one small class instead of two
   nested functions (#253).
+- Fixed: when the node's graphics card is too full and replies slow to a crawl, chat and the
+  deletion re-check move to the server (#255).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
