@@ -148,6 +148,7 @@ Condensed release history, newest first.
 - Fixed: the curator is told not to invent facts about a title without data, also when you name it a
   second time (#262).
 - Move the choice of a chat turn's title into its own service (#263).
+- Move the title lookup of a chat turn into the chat context service (#264).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
