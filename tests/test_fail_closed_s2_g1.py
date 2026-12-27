@@ -100,7 +100,7 @@ try:
         raise aiohttp.ClientConnectionError("refused")
     mock_arr(_down)
     got_down = asyncio.run(dc.fetch_arr_recent_imports("sonarr"))
-    mock_arr(lambda: {"records": []})
+    mock_arr(lambda: [])
     got_empty = asyncio.run(dc.fetch_arr_recent_imports("sonarr"))
 finally:
     ac.MediaService.request = _RealRequest

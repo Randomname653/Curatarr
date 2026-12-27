@@ -92,13 +92,11 @@ async def artist(request):
 
 
 async def history(request):
-    page = int(request.query.get("page", "1"))
-    id_field = {"/api/v3/history": "seriesId" if request.app["svc"] == "sonarr" else "movieId",
-                "/api/v1/history": "artistId"}[request.path]
+    id_field = {"/api/v3/history/since": "seriesId" if request.app["svc"] == "sonarr" else "movieId",
+                "/api/v1/history/since": "artistId"}[request.path]
     if MODE.get("empty"):
-        return _answer(request, {"page": 1, "totalRecords": 0, "records": []})
-    return _answer(request, {"page": page, "pageSize": 250, "totalRecords": 750,
-                             "records": _history_page(page, id_field)})
+        return _answer(request, [])
+    return _answer(request, [r for n in (1, 2, 3) for r in _history_page(n, id_field)])
 
 
 def _closed_port() -> int:
@@ -132,8 +130,8 @@ async def _with_server(fn, svc="sonarr"):
     app.router.add_get("/api/v3/movie", movie)
     app.router.add_get("/api/v3/series", series)
     app.router.add_get("/api/v1/artist", artist)
-    app.router.add_get("/api/v3/history", history)
-    app.router.add_get("/api/v1/history", history)
+    app.router.add_get("/api/v3/history/since", history)
+    app.router.add_get("/api/v1/history/since", history)
     runner = web.AppRunner(app)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
@@ -273,17 +271,16 @@ dc._ARR_CACHE.clear()
 
 # ── history ──────────────────────────────────────────────────────────────────
 print("\n-- history --")
-for svc, path in (("sonarr", "/api/v3/history"), ("radarr", "/api/v3/history"),
-                  ("lidarr", "/api/v1/history")):
+for svc, path in (("sonarr", "/api/v3/history/since"), ("radarr", "/api/v3/history/since"),
+                  ("lidarr", "/api/v1/history/since")):
     MODE["status"] = 200
     SEEN.clear()
     got = asyncio.run(_with_server(lambda: dc.fetch_arr_recent_imports(svc, days=60), svc=svc))
-    pages = [q for p, _k, q in SEEN]
-    check(f"{svc}: pages newest first with the import event filter",
-          [q.get("page") for q in pages] == ["1", "2", "3"]
-          and all(q.get("pageSize") == "250" and q.get("eventType") == "3" and q.get("sortKey") == "date"
-                  and q.get("sortDirection") == "descending" for q in pages)
-          and all(p == path and k == KEY for p, k, _q in SEEN), SEEN[:1])
+    since = NOW - timedelta(days=60)
+    check(f"{svc}: asked once, for the imports since the window began",
+          len(SEEN) == 1 and SEEN[0][:2] == (path, KEY) and set(SEEN[0][2]) == {"date", "eventType"}
+          and SEEN[0][2]["eventType"] == "3" and SEEN[0][2]["date"].endswith("Z")
+          and abs(datetime.fromisoformat(SEEN[0][2]["date"][:-1]) - since) < timedelta(minutes=5), SEEN[:1])
     check(f"{svc}: imports inside the window, latest per item, other events dropped",
           isinstance(got, dict) and len(got) == 498 and 999 not in got and 3000 not in got
           and got[1000] == (NOW - timedelta(minutes=5)).isoformat() and 2000 in got, (len(got or {})))

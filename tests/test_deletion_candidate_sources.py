@@ -198,7 +198,7 @@ dc._ARR_CACHE.clear()
 
 # ── import history ───────────────────────────────────────────────────────────
 NOW = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
-PAGES: list = []      # one answer per page: a body or an exception
+ANSWERS: list = []    # one per call: a body or an exception
 CALLS: list = []
 
 
@@ -208,16 +208,16 @@ def ago(**kw) -> datetime:
 
 async def fake_request(self, method, endpoint, **kw):
     CALLS.append((type(self), self.base_url, self.api_key, method, endpoint, kw))
-    got = PAGES[min(len(CALLS), len(PAGES)) - 1]
+    got = ANSWERS[min(len(CALLS), len(ANSWERS)) - 1]
     if isinstance(got, Exception):
         raise got
     return got
 
 
-def history(svc, *pages, **kw):
+def history(svc, *answers, **kw):
     CALLS.clear()
     LOG.clear()
-    PAGES[:] = pages
+    ANSWERS[:] = answers
     real, ac.MediaService.request = ac.MediaService.request, fake_request
     try:
         return asyncio.run(dc.fetch_arr_recent_imports(svc, **kw))
@@ -225,18 +225,14 @@ def history(svc, *pages, **kw):
         ac.MediaService.request = real
 
 
-def full_page(first_id, date, field="movieId"):
-    return [{"eventType": 3, field: first_id + i, "date": date} for i in range(250)]
-
-
 configure(*_ARRS)
 for svc, path, field, event, other in (
-        ("sonarr", "/api/v3/history", "seriesId", "downloadFolderImported", "trackFileImported"),
-        ("radarr", "/api/v3/history", "movieId", "downloadFolderImported", "trackFileImported"),
-        ("lidarr", "/api/v1/history", "artistId", "trackFileImported", "downloadFolderImported")):
+        ("sonarr", "/api/v3/history/since", "seriesId", "downloadFolderImported", "trackFileImported"),
+        ("radarr", "/api/v3/history/since", "movieId", "downloadFolderImported", "trackFileImported"),
+        ("lidarr", "/api/v1/history/since", "artistId", "trackFileImported", "downloadFolderImported")):
     print(f"-- {svc} history --")
     d1, d2 = ago(days=1), ago(days=2)
-    got = history(svc, {"totalRecords": 9, "records": [
+    got = history(svc, [
         {"eventType": 3, field: 1, "date": f"{d2.isoformat()}Z"},
         {"eventType": event, field: 2, "date": f"{d1.isoformat()}Z"},
         {"eventType": other, field: 3, "date": f"{d1.isoformat()}Z"},
@@ -244,12 +240,14 @@ for svc, path, field, event, other in (
         {"eventType": 3, "otherId": 5, "date": f"{d1.isoformat()}Z"},
         {"eventType": 3, field: 1, "date": f"{d1.isoformat()}Z"},
         {"eventType": 3, field: 1, "date": f"{d2.isoformat()}Z"},
-    ]})
+    ])
     check(f"{svc}: the import event as number or name, its own id field, the latest date",
           got == {1: d1.isoformat(), 2: d1.isoformat()}, got)
+    since = CALLS[0][5]["params"].pop("date")
     check(f"{svc}: one GET on its own client", CALLS == [(CLIENT[svc], _ARRS[svc], f"{svc}-key", "GET", path, {
-        "params": {"pageSize": 250, "page": 1, "eventType": 3, "sortKey": "date", "sortDirection": "descending"},
-        "timeout": 30, "max_timeout_retries": 0})], CALLS)
+        "params": {"eventType": 3}, "timeout": 120, "max_timeout_retries": 0})], CALLS)
+    check(f"{svc}: ... since the start of the window, in UTC",
+          abs(datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ") - ago(days=60)) < timedelta(minutes=5), since)
     check(f"{svc}: the summary line", LOG == [(
         "INFO", f"[deletions] {svc} recent-imports map: 2 items active in last 60d "
                 f"(scanned 7 records, 5 matched eventType={event}/3)")], LOG)
@@ -258,7 +256,7 @@ print("-- history dates --")
 
 
 def one(date, **kw):
-    return history("radarr", {"records": [{"eventType": 3, "movieId": 7, "date": date}]}, **kw)
+    return history("radarr", [{"eventType": 3, "movieId": 7, "date": date}], **kw)
 
 
 day = ago(days=1).isoformat()
@@ -273,44 +271,24 @@ check.table("the date is kept as the arr wrote it, without its zone", [
 ], one)
 check("inside the window asked for", one(ago(days=9).isoformat(), days=10) != {})
 check("outside it", one(ago(days=11).isoformat(), days=10) == {})
-check("an id of 0 is no item", history("radarr", {"records": [{"eventType": 3, "movieId": 0, "date": day}]}) == {})
-
-print("-- history paging --")
-young, past = ago(days=1).isoformat(), ago(days=61).isoformat()
-page = {"totalRecords": 99999, "records": full_page(1000, young)}
-got = history("radarr", page, {"totalRecords": 99999, "records": full_page(2000, young)[:249]})
-check("a short page is the last", len(CALLS) == 2 and len(got) == 499)
-history("radarr", {"totalRecords": 500, "records": full_page(1000, young)})
-check("stops when every record was read", len(CALLS) == 2)
-history("radarr", {"records": full_page(1000, young)})
-check("no total counts as all read", len(CALLS) == 1)
-mixed = full_page(1000, young)
-mixed[100]["date"] = past
-got = history("radarr", {"totalRecords": 99999, "records": mixed})
-check("stops at the page that reaches past the window, its young records stay", len(CALLS) == 1 and len(got) == 249)
-history("radarr", {"totalRecords": 99999, "records": full_page(1000, "soon")})
-check("a page without a readable date is the last", len(CALLS) == 1)
-half = full_page(1000, young)
-half[0]["date"] = "soon"
-history("radarr", {"totalRecords": 99999, "records": half}, {"records": []})
-check("one unreadable date does not end the walk", len(CALLS) == 2)
-history("radarr", page)
-check("never more than 40 pages", len(CALLS) == 40 and [c[5]["params"]["page"] for c in CALLS] == list(range(1, 41)))
+check("an id of 0 is no item", history("radarr", [{"eventType": 3, "movieId": 0, "date": day}]) == {})
 
 print("-- history unknown or empty --")
-check("no body is no imports", history("radarr", None) == {} and history("radarr", {"records": None}) == {})
-check("a refused page makes the whole history unknown",
-      history("radarr", page, ac.ArrHTTPError(502, "")) is None and LOG == [(
+check("an empty list is no imports", history("radarr", []) == {})
+for body in (None, {"records": []}):
+    check("anything but a list is unknown, not 'no imports'", history("radarr", body) is None and LOG[0][0] == "WARNING", LOG)
+check("a refusal makes the history unknown",
+      history("radarr", ac.ArrHTTPError(502, "")) is None and LOG == [(
           "WARNING", "[deletions] radarr history → HTTP 502 — activity timestamps unknown this run")], LOG)
 check("no answer, unknown", history("radarr", ConnectionError("gone")) is None and LOG == [(
     "WARNING", "[deletions] radarr history unreadable — activity timestamps unknown this run: "
                "ConnectionError('gone')")], LOG)
-check("a service without a history is not asked", history("plex", page) == {} and CALLS == [])
+check("a service without a history is not asked", history("plex", []) == {} and CALLS == [])
 for svc in _ARRS:
     configure(*(a for a in _ARRS if a != svc))
-    check(f"{svc} not set up, not asked", history(svc, page) == {} and CALLS == [])
+    check(f"{svc} not set up, not asked", history(svc, []) == {} and CALLS == [])
     setattr(settings, f"{svc.upper()}_URL", _ARRS[svc])
-    check(f"{svc} without a key, not asked", history(svc, page) == {} and CALLS == [])
+    check(f"{svc} without a key, not asked", history(svc, []) == {} and CALLS == [])
 
 dc.logger.setLevel(_level)
 check.done()

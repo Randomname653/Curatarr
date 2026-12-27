@@ -407,25 +407,8 @@ async def probe_arr(service: str) -> bool:
         return False
 
 
-_HISTORY_PAGE = 250
-_HISTORY_MAX_PAGES = 40        # 10,000 imports: past that, 60 days is a library rebuild
-
-
-def _history_oldest(records: list) -> datetime:
-    """The oldest date on a page of arr history (naive UTC); a page without
-    readable dates counts as reaching past any window."""
-    oldest = None
-    for rec in records:
-        try:
-            dt = datetime.fromisoformat(str(rec.get("date")).replace("Z", "+00:00")).replace(tzinfo=None)
-        except (TypeError, ValueError):
-            continue
-        oldest = dt if oldest is None or dt < oldest else oldest
-    return oldest or datetime.min
-
-
 async def fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[int, str]]:
-    """Return ``{arr_item_id: latest_imported_iso}`` from arr ``/history``.
+    """Return ``{arr_item_id: latest_imported_iso}`` from arr ``/history/since``.
 
     ``eventType`` is an ``array<integer>`` in the arrs' OpenAPI specs, and 3
     means "import succeeded" in all three. The answer carries it as the
@@ -440,19 +423,19 @@ async def fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[in
     if svc == "sonarr":
         url_base, api_key = settings.SONARR_URL, settings.SONARR_API_KEY
         client_cls = SonarrClient
-        path = "/api/v3/history"
+        path = "/api/v3/history/since"
         event_type_int, event_type_name = 3, "downloadFolderImported"
         id_field = "seriesId"
     elif svc == "radarr":
         url_base, api_key = settings.RADARR_URL, settings.RADARR_API_KEY
         client_cls = RadarrClient
-        path = "/api/v3/history"
+        path = "/api/v3/history/since"
         event_type_int, event_type_name = 3, "downloadFolderImported"
         id_field = "movieId"
     elif svc == "lidarr":
         url_base, api_key = settings.LIDARR_URL, settings.LIDARR_API_KEY
         client_cls = LidarrClient
-        path = "/api/v1/history"
+        path = "/api/v1/history/since"
         event_type_int, event_type_name = 3, "trackFileImported"
         id_field = "artistId"
     else:
@@ -461,25 +444,18 @@ async def fetch_arr_recent_imports(svc: str, days: int = 60) -> Optional[dict[in
     if not url_base or not api_key:
         return {}
 
-    # Newest first, page by page until one reaches past the window: a busy
-    # Lidarr writes one record per track, so one page is not the window.
+    # The whole window in one answer: a page costs a big library's Sonarr
+    # seconds, and 60 days are dozens of pages.
     cutoff = utc_now() - timedelta(days=days)
-    records: list = []
     try:
         async with client_cls(url_base, api_key) as client:
-            for page in range(1, _HISTORY_MAX_PAGES + 1):
-                body = await client.request(
-                    "GET", path,
-                    params={"pageSize": _HISTORY_PAGE, "page": page, "eventType": event_type_int,
-                            "sortKey": "date", "sortDirection": "descending"},
-                    timeout=30, max_timeout_retries=0,
-                ) or {}
-                got = body.get("records") or []
-                records.extend(got)
-                if len(got) < _HISTORY_PAGE or page * _HISTORY_PAGE >= int(body.get("totalRecords") or 0):
-                    break
-                if _history_oldest(got) < cutoff:
-                    break
+            records = await client.request(
+                "GET", path,
+                params={"date": cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"), "eventType": event_type_int},
+                timeout=120, max_timeout_retries=0,
+            )
+        if not isinstance(records, list):
+            raise ValueError("the answer is not a list")
     except ArrHTTPError as e:
         logger.warning("[deletions] %s history → HTTP %d — activity timestamps "
                        "unknown this run", svc, e.status)
