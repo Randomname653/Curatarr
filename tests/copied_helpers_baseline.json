@@ -29,10 +29,6 @@
    "src/services/arr_client.py::SonarrClient._get_headers"
   ],
   [
-   "src/services/chat_discuss.py::_build_discuss_context_block._tnorm",
-   "src/services/enrichment_state.py::normalize_title"
-  ],
-  [
    "src/services/data_custodian.py::_prog",
    "src/services/music_catalog_sync.py::sync_soulsync_to_lidarr._prog",
    "src/services/raw_refresh.py::_prog"

@@ -10,7 +10,11 @@ which only ever goes down:
 - ``ascii_folds``: patterns that throw away everything but a-z and 0-9, per
   file. A name in Cyrillic or Japanese becomes "" there, and two such names
   look like the same one. For titles there is
-  ``library_memory.normalize_title``, which keeps every script.
+  ``library_memory.normalize_title``, which keeps every script; a key that
+  must stay a-z0-9 for Latin names goes through ``name_script.with_own_script``.
+
+A listed copy that only moved to another file or name: change its line in the
+baseline by hand, ``--update`` does not add lines.
 
     python tests/test_copied_helpers_ratchet.py            # check
     python tests/test_copied_helpers_ratchet.py --update   # lower the baseline
@@ -111,7 +115,7 @@ def main() -> None:
         base = now
     self_check()
     check(f"no new copy of a function (import the one that is there): {new['copies']}", not new["copies"])
-    check("no new pattern that keeps only a-z and 0-9 (titles: library_memory.normalize_title): "
+    check("no new pattern that keeps only a-z and 0-9 (use library_memory.normalize_title or name_script.with_own_script): "
           f"{new['ascii_folds']}", not new["ascii_folds"])
     check("the baseline is as low as the code (run with --update when something went away)",
           any(new.values()) or now == base)
