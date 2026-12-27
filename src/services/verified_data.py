@@ -14,6 +14,7 @@ from typing import Optional
 from src.cache.metadata_cache import MetadataCache
 from src.services.llm_utils import scrub_untrusted
 from src.services.rating_value import rating_number
+from src.services.wikidata import format_wikidata_line, mark_counted_prizes
 
 logger = logging.getLogger(__name__)
 
@@ -456,7 +457,7 @@ def format_verified_block(data: Optional[dict], *, header: str = None, judge: bo
         except (TypeError, ValueError):
             pass
     add("Studio note", data.get("studio_note"), cap=350)
-    add("Notable", data.get("extra_context"))
+    add("Notable", mark_counted_prizes(str(data.get("extra_context") or "")))
     # rating can be a CONTENT rating string for anime ("PG-13 - Teens 13 or
     # older") — that rendered as "PG-13 - Teens 13 or older/10". Only format
     # numeric scores as N/10.
@@ -569,7 +570,6 @@ def format_verified_block(data: Optional[dict], *, header: str = None, judge: bo
     # a model rewriting them; keeping them separate also makes it obvious to a
     # reader which line was distilled and which was simply looked up.
     if data.get("wikidata"):
-        from src.services.wikidata import format_wikidata_line
         add("On record", format_wikidata_line(data["wikidata"]), cap=400)
     add("Community reception", data.get("reception"), cap=900)
     add("Finale reception", data.get("finale_reception"), cap=700)

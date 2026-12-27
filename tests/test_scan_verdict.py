@@ -51,13 +51,21 @@ NICHE = "TITLE: Series A\nIMDb: 6.8/10 (91 votes)\nOWNER TASTE: likes quiet slic
 
 check.table("the verdict", [
     ("all none on niche titles: the owner's call, never delete", NICHE, {}, "OWNER CALL"),
-    ("a win keeps, even against a taste clash",
+    ("a big prize keeps, even against a taste clash",
+     FACTS.replace("2 nominations total", "Won 1 BAFTA Award. 3 wins & 5 nominations total"),
+     {"acclaim_line": "Awards: Won 1 BAFTA Award. 3 wins & 5 nominations total", **CLASH}, "KEEP"),
+    ("small prizes against a taste clash are the owner's call",
      FACTS.replace("2 nominations total", "3 wins & 5 nominations total"),
-     {"acclaim_line": "Awards: 3 wins & 5 nominations total", **CLASH}, "KEEP"),
+     {"acclaim_line": "Awards: 3 wins & 5 nominations total", **CLASH}, "OWNER CALL"),
+    ("small prizes alone do not keep",
+     FACTS.replace("2 nominations total", "3 wins & 5 nominations total"),
+     {"acclaim_line": "Awards: 3 wins & 5 nominations total"}, "OWNER CALL"),
+    ("a critic score next to small prizes still counts",
+     THIN, {"acclaim_line": "RT: 67% | METACRITIC: 58"}, "KEEP"),
     ("a finished, rewatched title keeps", FACTS, {"owner_record_line": "watched 2x, last Mar 2025, completed"}, "KEEP"),
     ("a single nomination against a taste clash is the owner's call",
      THIN, {"acclaim_line": "Awards: 1 nomination total", **THIN_CLASH}, "OWNER CALL"),
-    ("a single nomination with nothing against it keeps", THIN, {"acclaim_line": "Awards: 1 nomination total"}, "KEEP"),
+    ("a single nomination does not keep either", THIN, {"acclaim_line": "Awards: 1 nomination total"}, "OWNER CALL"),
     ("a middling critic score against a clash is the owner's call",
      THIN, {"acclaim_line": "RT: 67% | METACRITIC: 58", **THIN_CLASH}, "OWNER CALL"),
     ("an unfinished watch against a clash is the owner's call",
@@ -78,7 +86,19 @@ check.table("the verdict", [
 ], lambda facts, sig, want=None: sv.decide({**NONE, **sig}, facts)[0])
 
 check.table("acclaim tiers", [
-    ("a win", "Awards: 1 win & 2 nominations total", True),
+    ("a win without a name", "Awards: 1 win & 2 nominations total", False),
+    ("many wins without a name", "Awards: 14 wins & 70 nominations total", False),
+    ("a big prize won", "Awards: Won 2 BAFTA Awards. 9 wins & 20 nominations total", True),
+    ("an Oscar won", "Won 1 Oscar. 3 wins total", True),
+    ("a big prize on record", "On record: won Palme d'Or, César Award for Best Film", True),
+    ("an animation prize", "Significance: It won the Cristal at the Annecy festival.", True),
+    ("a big music prize", "On record: album Album T won Mercury Prize (2001)", True),
+    ("only nominated for a big one", "Nominated for 1 BAFTA Award. 2 wins & 3 nominations total", False),
+    ("nominated for a big one, won a small one",
+     "Significance: It was nominated for a Golden Globe and won an audience award in Town A.", False),
+    ("won a small one, nominated for a big one",
+     "Significance: It won an audience award in Town A and was nominated for a Golden Globe.", False),
+    ("a prize-winning film", "Significance: The Academy Award-winning film drew crowds.", True),
     ("an Oscar nomination", "Nominated for 1 Oscar. 3 nominations total", True),
     ("a high critic score", "RT: 91% | METACRITIC: 71", True),
     ("a high Metacritic", "METACRITIC: 80", True),
@@ -100,6 +120,31 @@ block = sv.result_block("OWNER CALL", [], [])
 check("an empty result says the data does not decide it, naming nothing missing",
       "does not decide it" in block and "award" not in block.lower(), block)
 v, keep, delete = sv.decide({**NONE, **CLASH}, FACTS)
+from src.services.verified_data import format_verified_block  # noqa: E402
+
+
+def _notable(text):
+    block = format_verified_block({"title": "Film A", "media_type": "movie", "extra_context": text})
+    return next(ln for ln in block.splitlines() if "Notable:" in ln)
+
+
+MARK = "(a count only, no big prize named)"
+check.table("the data line says when prizes are only counted", [
+    ("a bare count", "Awards: 2 wins & 5 nominations total", True),
+    ("a count before other facts", "Awards: 1 win total | Box office: 3M", True),
+    ("a big prize", "Awards: Won 1 Oscar. 3 wins total", False),
+    ("a nomination for a big one", "Awards: Nominated for 1 BAFTA Award. 2 wins total", False),
+    ("no prizes", "Box office: 3M", False),
+], lambda t: MARK in _notable(t))
+check("the mark stands with the count, not at the line's end",
+      f"1 win total {MARK} | Box office" in _notable("Awards: 1 win total | Box office: 3M"))
+small = sv.small_prizes("Awards: 2 wins & 5 nominations total | METACRITIC: 46")
+check("only the count is a small prize, a review score is not",
+      small == "Awards: 2 wins & 5 nominations total", small)
+said = sv.result_block("OWNER CALL", [], [], small)
+check("small prizes are listed apart, as no proof of quality",
+      "Small prizes only" in said and "On record for keeping" not in said
+      and "does not decide it" not in said and "Small prizes only" in sv.carried_block(said), said)
 check("the result lists the quoted lines and the VERDICT line",
       "VERDICT: DELETE" in sv.result_block(v, keep, delete)
       and "tires of courtroom drama" in sv.result_block(v, keep, delete))
