@@ -114,6 +114,8 @@ Condensed release history, newest first.
   deletion just because they share a word (#243).
 - The enrichment run's pre-filter, which decides which titles are still due, is its own set of
   functions with its own tests (#244).
+- The deletion run keeps its counts in one object, and its judge loop is tested on the running code
+  (#245).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
