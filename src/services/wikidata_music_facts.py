@@ -19,6 +19,7 @@ import httpx
 
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import USER_AGENT, tls_context
+from src.services.prizes import MAJOR_MUSIC
 from src.services.wikidata import SPARQL_URL, _pause, _paused
 
 logger = logging.getLogger(__name__)
@@ -28,18 +29,6 @@ PER_RUN = 40                     # batches per custodian run: the first fill spr
 CACHE_DAYS = 30
 QID = re.compile(r"Q\d{1,12}")
 MAX_LIST = 6
-
-# Prizes juries or peers award, the ones that speak to a musician's or a
-# record's stature. Sales, chart and fan-vote awards (MTV, Billboard, American
-# Music Awards, Echo) and local prizes count, unnamed.
-MAJOR = (
-    "grammy", "latin grammy", "mercury prize", "brit award", "juno award",
-    "rock and roll hall of fame", "songwriters hall of fame", "polar music prize",
-    "ivor novello", "choice music prize", "nordic music prize", "australian music prize",
-    "aria music award", "japan record award", "kennedy center honor", "pulitzer prize for music",
-    "academy award for best original song", "golden globe award for best original song",
-    "country music association award", "academy of country music award", "blues music award",
-)
 
 _QUERY = """SELECT ?item ?kind ?valLabel ?year WHERE {
   VALUES ?item { %s }
@@ -118,7 +107,7 @@ def facts_for(qid: str, cache=None) -> Optional[dict]:
 
 def _is_major(name: str) -> bool:
     n = name.lower()
-    return any(m in n for m in MAJOR)
+    return any(m in n for m in MAJOR_MUSIC)
 
 
 def _won(awards: list) -> list:

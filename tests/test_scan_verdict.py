@@ -6,7 +6,7 @@ never count against a title.
 """
 from _harness import check  # noqa: I001 - first: temp stores
 
-from src.services import scan_verdict as sv
+from src.services import prizes, scan_verdict as sv
 from src.services.chat_discuss import _LEVEL_2_REEVAL_FRAMING, level2_framing
 
 FACTS = """TITLE: Film A (2019) - movie, Drama
@@ -334,8 +334,8 @@ check("'never completed' and 'not yet completed' are no finished record",
       not sv.record_strong("Owner: never completed") and not sv.record_strong("not yet completed")
       and sv.record_strong("Owner: completed in 2024"))
 check("'no Oscar nominations' is no nomination",
-      not sv._OSCAR_NOM.search("Notable: no Oscar nominations")
-      and sv._OSCAR_NOM.search("Notable: two Oscar nominations"))
+      not prizes.OSCAR_NOM.search("Notable: no Oscar nominations")
+      and prizes.OSCAR_NOM.search("Notable: two Oscar nominations"))
 
 
 def _answer(content):

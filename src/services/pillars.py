@@ -41,6 +41,7 @@ from src.database.runner import run_read
 from src.services import saying_fit
 from src.services.llm_utils import curator_payload
 from src.services.pc_guard import ollama_client
+from src.services.prizes import big_prizes
 from src.services.viewing_sessions import episode_id
 from src.services.ollama_hosts import host_for
 
@@ -1357,18 +1358,18 @@ _MONOLOGUE_STANCE = {
 # the CUTs a judge gets right, these marked almost only the ones a judge
 # argued away (a TV series' Emmys, a Grammy winner's tiny
 # entry; judged repeatedly over frozen evidence).
-_MAJOR_HONOURS = re.compile(
-    r"\b(Emmy|Grammy|Oscar|Academy Award|BAFTA|Golden Globe|Palme d.Or|Peabody|"
-    r"National Film Registry|Golden Lion|Golden Bear|Pulitzer|Hall of Fame)", re.I)
+# A big prize must be won, as for Reconsider; a place on these rolls counts as is.
+_HONOUR_ROLLS = re.compile(r"\b(National Film Registry|Pulitzer|Hall of Fame)", re.I)
 
 
 def major_honours(facts: str) -> list:
-    """The major honours the Significance and Awards lines of ``facts`` name,
-    e.g. ["Bafta", "Emmy"]: what the stature floor (recommendations_engine)
-    reads."""
+    """The big prizes and honour rolls on the Significance, Awards and On
+    record lines of ``facts``, e.g. ["Bafta", "Oscar"]: what the stature floor
+    (recommendations_engine) reads."""
     lines = [ln for ln in (facts or "").splitlines()
-             if "Significance:" in ln or "Awards:" in ln]
-    return sorted({m.group(1).title() for ln in lines for m in _MAJOR_HONOURS.finditer(ln)})
+             if any(label in ln for label in ("Significance:", "Awards:", "On record:"))]
+    return sorted({p for ln in lines for p in big_prizes(ln)}
+                  | {m.group(1).title() for ln in lines for m in _HONOUR_ROLLS.finditer(ln)})
 
 
 # A verdict the deletion loop changed after the judge spoke. The judge's own
