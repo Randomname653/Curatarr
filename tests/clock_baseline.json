@@ -62,7 +62,6 @@
  "src/services/nanogenres.py": 3,
  "src/services/omdb_client.py": 1,
  "src/services/on_this_day.py": 1,
- "src/services/pillars.py": 3,
  "src/services/pitcher_switch.py": 1,
  "src/services/play_digest.py": 2,
  "src/services/plex_collections.py": 1,

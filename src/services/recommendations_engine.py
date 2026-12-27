@@ -3043,14 +3043,6 @@ async def _plan_deletion_run(user_id: int, arr_items: list, category: str,
         _plays_by_name, _plays_by_mbid, _variants_fn)
 
     scored_candidates.sort(key=_judge_order, reverse=True)
-    # The yardstick for "N months in the library": the judge reads one
-    # title's age against the whole category's.
-    from src.services.pillars import library_age_stats
-    _ages = library_age_stats(arr_items)
-    if _ages:
-        for _c in scored_candidates:
-            _c["item"]["_library_ages"] = _ages
-
     _kv_scored = await _apply_keep_values(user_id, category, scored_candidates)
     if _kv_scored is None:
         _why = spec("task.del.why.considerations")
