@@ -39,7 +39,7 @@ from src.routers.auth import get_current_user
 from src.schemas.chat import ChatMessage
 from src.config import settings
 from src.services.plex_sync import get_user_taste_context
-from src.services.enrichment_state import log_topup_failure
+from src.services.album_dossier import named_album_block
 from src.services.chat_entity import (
     _extract_entity_llm,  # noqa: F401 - the hwbench freeze calls it through the router
     _library_title_index,
@@ -992,28 +992,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     # fall back to keyword inference on the user message.
     domain = discuss_domain or _infer_domain(message.message, message.discuss_context)
 
-    # ALBUM DOSSIER: when a music artist is the active anchor and the user's
-    # message names one of THAT artist's albums, attach album-level evidence
-    # (type incl. Compilation/Live, stock, owner track-plays, Last.fm numbers,
-    # Discogs styles). Albums only ever appeared as bare names in debates —
-    # one album discussion argued "definitive version" with zero album facts.
     if active_title and domain == "music":
-        try:
-            from src.services.album_dossier import (_lidarr_artist_albums,
-                                                    detect_album_in_message,
-                                                    build_album_dossier)
-            _artist, _albums = await _lidarr_artist_albums(active_title)
-            if _albums:
-                _alb = detect_album_in_message(_albums, message.message)
-                if _alb:
-                    _dossier = await build_album_dossier(active_title, _alb["title"])
-                    if _dossier:
-                        hidden_metadata_context = ((hidden_metadata_context or "")
-                                                   + "\n" + _dossier + "\n")
-                        logger.info("[chat] album dossier attached: %r (%s)",
-                                    _alb["title"], active_title)
-        except Exception as _e:
-            log_topup_failure(logger, "[chat] album dossier", active_title, _e)
+        hidden_metadata_context += await named_album_block(active_title, message.message)
     # In an active discussion the item's category is known — scope the taste
     # profile to it instead of keyword-guessing from the user's reply (whose
     # fallback is ALL categories: that is how a movie discussion got the

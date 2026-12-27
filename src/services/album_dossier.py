@@ -347,3 +347,22 @@ def detect_album_in_message(albums: list, message: str) -> Optional[dict]:
             if best is None or len(n) > len(_norm(best.get("title"))):
                 best = a
     return best
+
+
+async def named_album_block(artist_name: str, message: str) -> str:
+    """The dossier of the album of ``artist_name`` a chat message names, as the
+    text that follows the artist's record. "" when it names none, Lidarr has
+    none of the artist, or a lookup fails: the reply does without it."""
+    try:
+        _, albums = await _lidarr_artist_albums(artist_name)
+        album = detect_album_in_message(albums, message)
+        if not album:
+            return ""
+        dossier = await build_album_dossier(artist_name, album["title"])
+    except Exception as e:
+        log_topup_failure(logger, "[chat] album dossier", artist_name, e)
+        return ""
+    if not dossier:
+        return ""
+    logger.info("[chat] album dossier attached: %r (%s)", album["title"], artist_name)
+    return f"\n{dossier}\n"

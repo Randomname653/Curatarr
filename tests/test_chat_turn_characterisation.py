@@ -141,7 +141,8 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
         saved = [(obj, name, getattr(obj, name)) for obj, name, _ in table]
         for obj, name, value in table:
             setattr(obj, name, value)
-        logs = [(log, log.level) for log in (chat.logger, chat_context.logger, chat_title_knowledge.logger)]
+        logs = [(log, log.level) for log in (chat.logger, album_dossier.logger, chat_context.logger,
+                                             chat_title_knowledge.logger)]
         grab = Lines()
         for log, _ in logs:
             log.addHandler(grab)
@@ -639,6 +640,9 @@ def album():
     asked.clear()
     anchored([lidarr, build], title="Artist A", domain="movie", text='Opus Two of "Artist A", that movie?')
     check("album: only when the talk is about music", asked == [], asked)
+    with talk([lidarr, build]) as t:
+        t.say("which music album should I hear next?")
+        check("album: without an artist nothing is asked", asked == [], asked)
 
 
 # ── a discussion ────────────────────────────────────────────────────────────
