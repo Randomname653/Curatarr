@@ -15,11 +15,9 @@ Anything that changed - a play, a rating, a household member's watch, a new
 principle, new weights - changes the hash, and the title is judged afresh.
 The pitch of a CUT is kept the same way, per language.
 
-Counters that move with unrelated activity (how many other titles the owner
-played since this one came in, how many days ago a paused series last ran,
-how many months a title has sat) enter the hash in coarse steps
-(``_stable``): one film played elsewhere should not re-judge every unwatched
-title. The judge still reads the exact numbers.
+Counters that only move with the calendar (how many days ago a paused series
+last ran, how many months one has been idle) enter the hash in coarse steps
+(``_stable``). The judge still reads the exact numbers.
 
 Outages and other failed verdicts are never stored. Entries expire after
 TTL_DAYS anyway.
@@ -50,9 +48,6 @@ def _step(n: int, edges: tuple) -> str:
     return f">{edges[-1]}"
 
 
-_SEEN = re.compile(r"since then the owner played (\d+) other (films|series)(?: \([^)]*\))?")
-_LIB_AGES = re.compile(r" \(this library: median [^)]*\)")
-_SINCE = re.compile(r"(in the library since [A-Z][a-z]{2} \d{4}) \(\d+ months?\)")
 _PAUSED = re.compile(r"last played (\d+) days ago")
 _IDLE = re.compile(r"\((\d+) months without activity\)")
 _CURRENT = re.compile(r"(CURRENTLY WATCHING — at S\d+E\d+ so far), last episode played [^.;,)]+")
@@ -61,10 +56,6 @@ _CURRENT = re.compile(r"(CURRENTLY WATCHING — at S\d+E\d+ so far), last episod
 def _stable(facts: str) -> str:
     """``facts`` with the counters that drift between scans put in steps.
     Only for the cache key."""
-    facts = _SEEN.sub(lambda m: f"since then the owner played "
-                      f"{_step(int(m.group(1)), (5, 20, 50))} other {m.group(2)}", facts)
-    facts = _LIB_AGES.sub("", facts)
-    facts = _SINCE.sub(r"\1", facts)
     facts = _PAUSED.sub(lambda m: f"last played {_step(int(m.group(1)) // 7 + 1, (2, 4, 9))} weeks ago",
                         facts)
     facts = _IDLE.sub(lambda m: f"({_step(int(m.group(1)), (5, 11, 23))} months without activity)", facts)

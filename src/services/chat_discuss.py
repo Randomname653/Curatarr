@@ -11,6 +11,8 @@ import json
 import logging
 import re
 
+from sqlalchemy import func
+
 from src.database.runner import run_read, run_write
 from src.services.chat_context import _verified_block_for, _verified_for_chat
 from src.services.chat_timing import mark as _tmark
@@ -232,12 +234,31 @@ def _same_title_line(proposal) -> str:
             "(Looked up by the app; you cannot search the library yourself.)\n")
 
 
+def _added_line(proposal) -> str:
+    """The day the title came into the library, for an owner who asks; "" when
+    unknown. The deletion check never sees it."""
+    from src.database.connection import get_db_session
+    from src.database.models import LibraryItem as I
+    ids = [col == value for col, value in ((I.tmdb_id, proposal.tmdb_id), (I.tvdb_id, proposal.tvdb_id)) if value]
+    if proposal.category not in ("movie", "show", "anime") or not ids:
+        return ""
+    # A film's TMDB id and a series' are different number ranges.
+    kind = I.media_type == "movie" if proposal.category == "movie" else I.media_type != "movie"
+    with get_db_session() as db:
+        added = db.query(func.min(I.added_at)).filter(kind, ids[0] | ids[-1], I.gone_at.is_(None)).scalar()
+    if not added:
+        return ""
+    return (f"ADDED TO THE LIBRARY: {added.day} {added:%b %Y}. (Only for a question about it. How long a "
+            "title waited says nothing for or against it, also where your proposal said so.)\n")
+
+
 async def _stored_title_lines(proposal) -> str:
     """Lines read from the database on every turn of a deletion talk: the
-    measured dialogue numbers and same-named library entries."""
+    day it was added, the measured dialogue numbers and same-named entries."""
     from src.services.subtitle_signals import subtitle_facts
     out = ""
     for what, read in (
+        ("library date", lambda: _added_line(proposal)),
         ("dialogue", lambda: subtitle_facts({"tmdb_id": proposal.tmdb_id, "tvdb_id": proposal.tvdb_id},
                                             proposal.category or "movie")),
         ("same title", lambda: _same_title_line(proposal)),
