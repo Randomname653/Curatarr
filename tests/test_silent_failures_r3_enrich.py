@@ -449,9 +449,9 @@ def test_plex_writes_raise_on_transient_errors():
     import src.services.data_custodian as dcu
 
     async def two_designs():
-        return designs
+        return designs, set()
 
-    async def half(ds):
+    async def half(ds, keep=()):
         return {"created": 1, "deleted": 2, "failed": 1}
     # A partial push is a FAILURE now: it stays due AND backs
     # off, instead of re-running the curator design every 30 minutes.
