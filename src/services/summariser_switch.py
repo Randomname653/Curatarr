@@ -48,6 +48,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
+from src.services.bg_tasks import track_task
 from src.services.i18n import keyed
 
 logger = logging.getLogger(__name__)
@@ -796,9 +797,4 @@ def _start_resummarise(user_id: int) -> None:
     holds the enrichment lock; the run releases it."""
     from src.routers.enrichment import _run_resummarise
     from src.services.archive_backfill import SUMMARY_CATEGORIES
-    task = asyncio.create_task(_run_resummarise(list(SUMMARY_CATEGORIES), user_id))
-    _bg.add(task)
-    task.add_done_callback(_bg.discard)
-
-
-_bg: set = set()
+    track_task(_run_resummarise(list(SUMMARY_CATEGORIES), user_id), name="resummarise")

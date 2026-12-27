@@ -592,13 +592,55 @@ try:
     ss.claim("switch")
 
     async def _switch_now():
+        from src.services import bg_tasks
         r = await ss.switch(a, True, 7)
-        await asyncio.gather(*list(ss._bg))     # the re-summarise the switch started
+        await asyncio.gather(*bg_tasks._BG_TASKS)     # the re-summarise the switch started
         return r
     res = asyncio.run(_switch_now())
     check("Switch + re-summarise now: every category, under the lock the switch handed over",
           res.get("resummarise") == "started"
           and ran == [(sorted(ab.SUMMARY_CATEGORIES), 7, "1")], (res, ran))
+
+    # ── shutdown in the middle of a switch or a measurement ───────────────
+    def _shut_down_during(kind, run):
+        """Start the run as the endpoint does, drain once it hangs in a model
+        call, and say what drain left behind."""
+        from src.services import bg_tasks
+
+        async def _go():
+            hangs = asyncio.Event()
+
+            async def _hang(*_a, **_k):
+                hangs.set()
+                await asyncio.sleep(3600)
+            ss._build = ss._load = _hang
+            a = ss.prepare(kind)
+            ss.claim(kind)
+            task = bg_tasks.track_task(run(a), name=kind)
+            await asyncio.wait_for(hangs.wait(), 20)
+            held = await asyncio.to_thread(get_state, "enrichment_running")
+            await bg_tasks.drain(timeout=10)
+            return held, task.cancelled(), await asyncio.to_thread(get_state, "enrichment_running")
+        return asyncio.run(_go())
+
+    _env(base_summarizer_model="granite4.1:8b", base_curator_model="gemma4:31b")
+    before = _env_text()
+    got = _shut_down_during("switch", lambda a: ss.switch(a, True, 7))
+    check("shutdown stops a running switch: lock and flags free before drain returns",
+          got == ("1", True, "0") and ss._running["on"] is None and not ss.switching(), got)
+    check("...and the .env still names the old model", _env_text() == before)
+
+    ab.stale_raw_samples = lambda n, cache=None: list(three)
+    unloads = []
+
+    async def _unload_noted(url, model):
+        unloads.append(model)
+    ss._unload = _unload_noted
+    got = _shut_down_during("measure", ss.measure)
+    check("shutdown stops a running measurement: lock free, the test model unloaded",
+          got == ("1", True, "0") and ss._running["on"] is None and unloads == ["gemma4:12b"],
+          (got, unloads))
+    ss._unload = _nop
 
     # ── a build unloads the new bake (the next call loads it) ─────────────
     unloaded = []

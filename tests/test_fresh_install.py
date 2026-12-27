@@ -447,11 +447,12 @@ def _count(req):
 
 
 async def _prefetch_then_ask():
+    from src.services import bg_tasks
     setup_icons._prefetched = False
     setup_icons.prefetch_logos(transport=httpx.MockTransport(_count))
     setup_icons.prefetch_logos(transport=httpx.MockTransport(_count))      # once per run
     first = await setup_icons.service_logo("plex", transport=httpx.MockTransport(_count))
-    while setup_icons._bg:
+    while bg_tasks._BG_TASKS:
         await asyncio.sleep(0.01)
     return first
 

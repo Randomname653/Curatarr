@@ -26,6 +26,7 @@ from urllib.parse import urljoin
 
 import httpx
 
+from src.services.bg_tasks import track_task
 from src.services.http_client import tls_context, USER_AGENT
 
 logger = logging.getLogger(__name__)
@@ -196,7 +197,6 @@ _EXT = {"image/png": ".png", "image/svg+xml": ".svg", "image/vnd.microsoft.icon"
         "image/x-icon": ".ico", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}
 _inflight: dict = {}   # base -> the running fetch, so a prefetch and a page ask once
 _prefetched = False
-_bg: set = set()
 
 
 def _cache_dir():
@@ -252,16 +252,13 @@ def prefetch_logos(*, transport=None) -> None:
     run: the wizard's first logo request starts it, so the later steps'
     logos are there when the user reaches them (a slow site can take
     several seconds)."""
-    import asyncio
     global _prefetched
     if _prefetched:
         return
     _prefetched = True
     for key in SITES:
         if SITES[key] not in _logos:
-            t = asyncio.ensure_future(service_logo(key, transport=transport))
-            _bg.add(t)                      # held until done: a bare task may be collected
-            t.add_done_callback(_bg.discard)
+            track_task(service_logo(key, transport=transport), name=f"logo-{key}")
 
 
 async def service_logo(key: str, lan_url: Optional[str] = None, *, transport=None

@@ -77,6 +77,12 @@ How new tests look:
 - No function over 300 lines. `tests/test_function_length_ratchet.py`
   lists the ones that still are; they may only shrink. Cut a long one into
   named steps, with a characterisation test first.
+- A helper lives in one place. `tests/test_copied_helpers_ratchet.py` stops
+  new copies of a function and new patterns that keep only a-z and 0-9
+  (they turn a Japanese or Cyrillic title into nothing).
+- A background task starts with `bg_tasks.track_task`, blocking work goes
+  through `run_read`, `run_write` or `run_chroma`.
+  `tests/test_background_work_rules.py` checks both.
 - In-memory databases come from `_checks.memory_engine()` (foreign keys on,
   loop guard installed), never a bare `create_engine("sqlite://")`.
 - Wait for a condition with `wait_until`, not a guessed sleep.

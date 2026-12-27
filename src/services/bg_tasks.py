@@ -49,7 +49,8 @@ logger = logging.getLogger(__name__)
 
 # Module-level strong references so the GC can't collect mid-run.
 # Tasks self-remove via the done callback below, so the set never grows
-# unbounded.
+# unbounded. The scheduler keeps its jobs in the same set, so ``drain`` stops
+# both.
 _BG_TASKS: set[asyncio.Task] = set()
 
 
@@ -89,10 +90,8 @@ async def drain(timeout: float = 15.0) -> None:
     only cancelled when the loop itself closed, at an arbitrary await.
     Bounded: a task that swallows the cancel must not hold up the exit.
     """
-    from src.services.scheduler import _background_tasks
     current = asyncio.current_task()
-    tasks = [t for t in (*_BG_TASKS, *_background_tasks)
-             if not t.done() and t is not current]
+    tasks = [t for t in _BG_TASKS if not t.done() and t is not current]
     if not tasks:
         return
     logger.info("[shutdown] cancelling %d background task(s)", len(tasks))

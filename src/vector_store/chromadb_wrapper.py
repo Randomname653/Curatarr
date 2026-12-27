@@ -16,6 +16,7 @@ ChromaDB rather than at import time.
 
 import asyncio
 import collections
+import contextvars
 import logging
 import threading
 import time as _time
@@ -1440,7 +1441,9 @@ def _fn_name(fn: Callable) -> str:
 
 def _logged_call(fn: Callable[..., _T], args: tuple, kwargs: dict) -> Callable[[], _T]:
     """``fn(*args, **kwargs)`` for the Chroma thread; a long wait for it is
-    logged with what ran when the call was queued."""
+    logged with what ran when the call was queued. It sees the caller's
+    context variables."""
+    ctx = contextvars.copy_context()
     queued, ahead = _time.monotonic(), _chroma_running["name"]
 
     def _run() -> _T:
@@ -1450,7 +1453,7 @@ def _logged_call(fn: Callable[..., _T], args: tuple, kwargs: dict) -> Callable[[
                         _fn_name(fn), waited, ahead or "nothing")
         before, _chroma_running["name"] = _chroma_running["name"], _fn_name(fn)
         try:
-            return fn(*args, **kwargs)
+            return ctx.run(fn, *args, **kwargs)
         finally:
             _chroma_running["name"] = before
 
@@ -1481,7 +1484,8 @@ async def run_chroma_first(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> 
 def call_chroma(fn: Callable[..., _T], *args: Any, **kwargs: Any) -> _T:
     """``run_chroma`` for blocking code (a DB writer thread): runs ``fn`` on the
     Chroma thread and waits. Never from the Chroma thread itself."""
-    return _get_chroma_pool().submit(fn, *args, **kwargs).result()
+    ctx = contextvars.copy_context()
+    return _get_chroma_pool().submit(ctx.run, fn, *args, **kwargs).result()
 
 
 def shutdown_chroma_pool() -> None:
