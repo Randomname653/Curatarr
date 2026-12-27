@@ -203,15 +203,6 @@ check("the owner's watch lookup is a MULTI-INDEX OR, not a walk of their rows",
 check("...and _owner_watch keeps user_id off the index (user_id + 0)",
       "(WatchHistoryEntry.user_id + 0) == owner_id" in (ROOT / "src/services/pillars.py").read_text(encoding="utf-8"))
 
-# ── the deletion loop pipelines evidence ────────────────────────────────────
-print("deletion loop evidence pipelining")
-eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-loop = eng.split("watch_unknown_skipped = 0")[1].split("return final_proposals")[0]
-check("the next candidate's evidence starts before this verdict's judge call",
-      loop.index("_ev_ahead[_nx] = asyncio.ensure_future(build_evidence(")
-      < loop.index("await adjudicate("))
-check("tasks built ahead are cancelled and reaped before the gate is released",
-      loop.index("_t.cancel()") < loop.index("curator_done(lane=_run_lane)\n        _more = [")
-      and "return_exceptions=True" in loop)
+# The deletion loop pipelines evidence: test_deletion_run_judge_loop.py
 
 check.done()
