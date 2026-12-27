@@ -1,0 +1,792 @@
+"""A whole chat turn, pinned from outside: which title it anchors on, what
+the client is told on the way, and which context reaches the model.
+
+The turn runs through the real pipeline on the rig of test_chat_runtime
+(MockTransport as Ollama, a throwaway database). Only what would leave the
+process is faked: the title model, the metadata cascade, the arrs, Shoko.
+Every expectation is read off the request to the model, the frames to the
+client or the thread's cached anchor, so the steps can move between modules
+underneath.
+
+    python tests/test_chat_turn_characterisation.py
+"""
+from _harness import check  # noqa: I001 - first: temp stores
+
+import asyncio
+import json
+import logging
+import types
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+
+import httpx
+
+import src.database.connection as conn
+import src.routers.chat as chat
+import src.services.album_dossier as album_dossier
+import src.services.bg_tasks as bg_tasks
+import src.services.chat_context as chat_context
+import src.services.chat_prompt as chat_prompt
+import src.services.curator_principles as curator_principles
+import src.services.episode_context as episode_context
+import src.services.episodic_memory as episodic_memory
+import src.services.llm_priority as llm_priority
+import src.services.media_enricher as media_enricher
+import src.services.music_metadata as music_metadata
+import src.services.shoko_meta as shoko_meta
+import src.services.title_actions as title_actions
+import src.services.tonight as tonight
+import src.services.watch_status as watch_status
+from src.database.models import (
+    ConversationMessage, DeletionProposal, ProtectedMedia, WatchHistoryEntry)
+from src.schemas.chat import DiscussContext
+from src.services.i18n import spec
+from test_chat_runtime import _OK, _UID, _drain, _live_frames, _stream_rig
+
+TASTE = "Loading taste profile + memories…"
+THINKING = ("Curatarr is thinking…", "Curatarr is reading the conversation…")
+IDENTIFYING = "Identifying media reference…"
+
+
+def down(*a, **k):
+    raise ValueError("fake outage")
+
+
+async def adown(*a, **k):
+    raise ValueError("fake outage")
+
+
+def later(value):
+    async def fake(*a, **k):
+        return value
+    return fake
+
+
+class Lines(logging.Handler):
+    """The chat's own log lines."""
+
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.seen = []
+
+    def emit(self, record):
+        self.seen.append(record.getMessage())
+
+
+@contextmanager
+def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **rig_options):
+    """One conversation. ``detect`` maps a text to (title, year), ``cascade``
+    a title to (data, domain), ``library`` a text to (title, category)."""
+    detect, cascade, library = detect or {}, cascade or {}, library or {}
+    seen = types.SimpleNamespace(detected=[], cascades=[], blocks=[], verified=[], memories=[],
+                                 taste=[], rag=[], order=[])
+
+    async def fake_detect(text):
+        seen.detected.append(text)
+        return detect.get(text, (None, None))
+
+    async def fake_cascade(title, year, domains):
+        seen.cascades.append((title, year, list(domains)))
+        return cascade.get(title, (None, None))
+
+    async def fake_verified(title, media_type, **kw):
+        seen.verified.append((title, media_type, kw))
+        return None
+
+    async def fake_memories(user_id, query, **kw):
+        seen.memories.append((user_id, query, kw))
+        return []
+
+    async def fake_taste(user_id, **kw):
+        seen.taste.append((user_id, kw))
+        return "TASTE-T"
+
+    async def fake_rag(query, **kw):
+        seen.rag.append((query, kw))
+        return "RAG-R"
+
+    def no_task(coro, name=None):
+        coro.close()
+
+    real_parts = chat_prompt.build_prompt_parts
+
+    def parts(**kw):
+        seen.blocks.append(kw)
+        return real_parts(**kw)
+
+    with _stream_rig(lines, **rig_options) as rig:
+        table = [
+            (chat, "_detect_media_in_query", fake_detect),
+            (chat, "_enrich_with_cascade", fake_cascade),
+            (chat, "_match_library_title", library.get),
+            (chat, "music_artist_in", lambda text: None),
+            (chat, "get_user_taste_context", fake_taste),
+            (chat, "_get_rag_context", fake_rag),
+            (chat_prompt, "build_prompt_parts", parts),
+            (media_enricher, "ensure_verified_data", fake_verified),
+            (media_enricher, "build_verified_data", lambda *a, **k: None),
+            (bg_tasks, "track_task", no_task),
+            (episodic_memory, "retrieve_memories", fake_memories),
+            (watch_status, "viewing_pattern", lambda *a: None),
+            (watch_status, "viewing_stop_point", lambda *a: None),
+            (episode_context, "series_availability", later(None)),
+            (shoko_meta, "season_note", lambda *a: None),
+            (curator_principles, "retrieve_principles", later([])),
+            (title_actions, "for_reply", lambda *a: []),
+            *patches,
+        ]
+        saved = [(obj, name, getattr(obj, name)) for obj, name, _ in table]
+        for obj, name, value in table:
+            setattr(obj, name, value)
+        log, level = logging.getLogger("src.routers.chat"), logging.getLogger("src.routers.chat").level
+        grab = Lines()
+        log.addHandler(grab)
+        log.setLevel(logging.INFO)
+        chat._clear_thread_active_titles(_UID)
+        chat._deferred_topups.clear()
+
+        def say(text, **kw):
+            start = len(rig.events)
+            frames = asyncio.run(_drain(rig.start(text, **kw)))
+            data = [json.loads(f[6:]) for f in frames if f.startswith("data: ")]
+            sent = [e[1] for e in rig.events[start:] if isinstance(e, tuple) and e[0] == "messages"]
+            return types.SimpleNamespace(
+                status=[f["status"] for f in data if "status" in f], data=data, frames=frames,
+                messages=sent[0] if sent else [], blocks=seen.blocks[-1])
+        try:
+            yield types.SimpleNamespace(
+                say=say, seen=seen, rig=rig, log=grab.seen, seed=seed, detect=detect,
+                anchor=lambda: chat._get_thread_active_title(_UID, "general"))
+        finally:
+            log.removeHandler(grab)
+            log.setLevel(level)
+            for obj, name, value in reversed(saved):
+                setattr(obj, name, value)
+            chat._clear_thread_active_titles(_UID)
+            chat._deferred_topups.clear()
+
+
+def seed(*rows):
+    with conn.get_db_session() as db:
+        db.add_all(rows)
+
+
+def proposal(title, category=None, status="pending"):
+    return DeletionProposal(user_id=_UID, media_id=title, title=title, service="radarr",
+                            reason="REASON-D", confidence=0.8, storage_mb=2048,
+                            category=category, status=status)
+
+
+FILM_A = {"title": "Film A", "year": 2001, "tmdb_id": 11, "tvdb_id": 12, "anilist_id": 13,
+          "director": "Director A"}
+
+
+# ── the plain turn ──────────────────────────────────────────────────────────
+
+def plain():
+    with talk() as t:
+        turn = t.say("hi")
+        check("plain turn: the client reads three status lines", turn.status == [TASTE, *THINKING], turn.status)
+        check("plain turn: no detector, no lookup, no anchor",
+              (t.seen.detected, t.seen.cascades, t.anchor()) == ([], [], None))
+        b = turn.blocks
+        check("plain turn: no title, no pillars, no title context",
+              (b["active_title"], b["pillar_framework"], b["hidden_metadata_context"],
+               b["discuss_block"], b["tonight_context"]) == ("", "", "", "", ""), b)
+        check("plain turn: taste and library background reach the builder",
+              (b["taste_context"], b["rag_context"]) == ("TASTE-T", "RAG-R"))
+        check("plain turn: everything is asked with the bare message",
+              (t.seen.taste, t.seen.rag, t.seen.memories) == (
+                  [(_UID, {"query": "hi", "category": None})],
+                  [("hi", {"domain": None, "user_id": _UID})],
+                  [(_UID, "hi", {"top_k": 6, "media_category": None})]),
+              (t.seen.taste, t.seen.rag, t.seen.memories))
+        check("plain turn: system first, then the message",
+              [m["role"] for m in turn.messages] == ["system", "user"]
+              and turn.messages[-1]["content"] == "hi")
+
+        t.say("is that movie good?")
+        check("a media word in the message scopes library and memories, not taste",
+              (t.seen.taste[-1][1]["category"], t.seen.rag[-1][1]["domain"],
+               t.seen.memories[-1][2]["media_category"]) == (None, "movie", "movie"),
+              (t.seen.taste[-1], t.seen.rag[-1], t.seen.memories[-1]))
+
+
+# ── a new title, found ──────────────────────────────────────────────────────
+
+ASK_A = 'What about "Film A"?'
+ASK_B = 'And what about "Film B"?'
+
+
+def found():
+    payload = {"title": "Film A"}
+
+    async def verified(title, media_type, **kw):
+        asked.append((title, media_type, kw))
+        return payload
+    asked = []
+    with talk([(media_enricher, "ensure_verified_data", verified),
+               (media_enricher, "format_verified_block", lambda p: "VERIFIED-BLOCK" if p is payload else "?")],
+              detect={ASK_A: ("film a", 1999)}, cascade={"film a": (FILM_A, "movie")}) as t:
+        turn = t.say(ASK_A)
+        check("found: the steps are said in order",
+              turn.status == [IDENTIFYING, "Looking up 'film a' (1999)…", "Found in movie: 'Film A'",
+                              TASTE, *THINKING], turn.status)
+        check("found: a year keeps music out of the cascade",
+              t.seen.cascades == [("film a", 1999, ["movie", "show", "anime"])], t.seen.cascades)
+        check("found: the verified data is asked with every id, without the summariser",
+              asked == [("Film A", "movie", {"allow_summarizer": False, "tmdb_id": 11, "tvdb_id": 12,
+                                             "anilist_id": 13, "year": 2001})], asked)
+        b = turn.blocks
+        expect = (chat_context._build_hidden_context("Film A", FILM_A, domain="movie", year_hint=1999)
+                  + "\nVERIFIED-BLOCK\n")
+        check("found: the context is the record, the year note and the verified block",
+              b["hidden_metadata_context"] == expect and "YEAR NOTE" in expect, b["hidden_metadata_context"])
+        check("found: the record's own title is the anchor, with the pillars",
+              b["active_title"] == "Film A" and b["pillar_framework"] != "")
+        check("found: the thread remembers title, record and domain",
+              t.anchor() == ("Film A", FILM_A, "movie"), t.anchor())
+        check("found: library and memories are asked about the title",
+              (t.seen.rag[0][0], t.seen.memories[0][1]) == (f"Film A: {ASK_A}",) * 2)
+
+
+def found_edges():
+    """A payload without a title, a top-up that fails, a block that fails."""
+    base = chat_context._build_hidden_context("Film A", FILM_A, domain="movie")
+    for name, patches, line in (
+            ("no title in the payload",
+             [(media_enricher, "ensure_verified_data", later({"title": ""})),
+              (media_enricher, "format_verified_block", lambda p: "UNWANTED")], None),
+            ("an empty block",
+             [(media_enricher, "ensure_verified_data", later({"title": "Film A"})),
+              (media_enricher, "format_verified_block", lambda p: "")], None),
+            ("the top-up fails", [(media_enricher, "ensure_verified_data", adown)],
+             "[chat] significance pre-warm top-up crashed"),
+            ("the block fails",
+             [(media_enricher, "ensure_verified_data", later({"title": "Film A"})),
+              (media_enricher, "format_verified_block", down)],
+             "[chat] verified block append failed: fake outage")):
+        with talk(patches, detect={ASK_A: ("Film A", None)}, cascade={"Film A": (FILM_A, "movie")}) as t:
+            turn = t.say(ASK_A)
+            check(f"found, {name}: the record alone", turn.blocks["hidden_metadata_context"] == base,
+                  turn.blocks["hidden_metadata_context"])
+            check(f"found, {name}: the reply still comes", turn.data[-1] == {"done": True})
+            check(f"found, {name}: logged" if line else f"found, {name}: nothing logged",
+                  any(x.startswith(line) for x in t.log) if line
+                  else not any("crashed" in x or "failed" in x for x in t.log), t.log)
+
+    with talk(detect={ASK_A: ("Film A", None)}, cascade={"Film A": ({"year": 2001}, None)}) as t:
+        turn = t.say(ASK_A)
+        check("a record without title or domain: the asked title, as a film, from the catalog",
+              t.anchor() == ("Film A", {"year": 2001}, "movie")
+              and "Found in catalog: 'Film A'" in turn.status, (t.anchor(), turn.status))
+        check("a lookup without a year says none", "Looking up 'Film A'…" in turn.status, turn.status)
+
+
+def found_by_domain():
+    members = [{"name": "Member M", "current": True}]
+    asked = []
+
+    async def band(name):
+        asked.append(name)
+        return members
+    for record, who in (({"title": "Song S", "artist": "Artist A", "name": "Name N"}, "Artist A"),
+                        ({"title": "Song S", "name": "Name N"}, "Name N"),
+                        ({"title": "Song S"}, "Song S")):
+        with talk([(music_metadata, "fetch_band_members", band)],
+                  detect={ASK_A: ("Song S", None)}, cascade={"Song S": (record, "music")}) as t:
+            t.say(ASK_A)
+            check(f"music: the members of {who} join the record",
+                  asked[-1] == who and t.anchor() == ("Song S", {**record, "members": members}, "music"),
+                  (asked, t.anchor()))
+    with talk([(shoko_meta, "series_tags_for", lambda anidb_id, title: ["TAG-T", title])],
+              detect={ASK_A: ("Anime A", None)}, cascade={"Anime A": ({"title": "Anime A"}, "anime")}) as t:
+        turn = t.say(ASK_A)
+        check("anime: Shoko's tags join the record",
+              t.anchor()[1]["shoko_tags"] == ["TAG-T", "Anime A"]
+              and "TAG-T" in turn.blocks["hidden_metadata_context"], t.anchor())
+
+
+# ── a new title, not found; a title hint without a title ────────────────────
+
+def not_found():
+    with talk(detect={ASK_A: ("Film A", None)}) as t:
+        turn = t.say(ASK_A)
+        anchor = chat_context._build_no_metadata_anchor("Film A")
+        check("not found: the client reads that there is no data",
+              turn.status[2].endswith("No verified data for 'Film A' — anchor mode"), turn.status)
+        check("not found: the model is told not to invent",
+              turn.blocks["hidden_metadata_context"] == anchor)
+        check("not found: remembered without a record", t.anchor() == ("Film A", None, None))
+        again = t.say("and more")
+        check("not found, follow-up without a title: the same anchor, no second lookup",
+              again.blocks["hidden_metadata_context"] == anchor and len(t.seen.cascades) == 1)
+        check("not found, follow-up: said nothing about it", again.status == [TASTE, *THINKING], again.status)
+        named = t.say(ASK_A)
+        check("not found, named again: no second lookup and no context",
+              len(t.seen.cascades) == 1 and named.blocks["hidden_metadata_context"] == ""
+              and named.blocks["active_title"] == "Film A", named.blocks["hidden_metadata_context"])
+
+    with talk() as t:
+        turn = t.say(ASK_A)
+        check("a hint without a title: looked, found none, went on without an anchor",
+              turn.status == [IDENTIFYING, TASTE, *THINKING] and not t.seen.cascades
+              and turn.blocks["active_title"] == "", turn.status)
+
+
+# ── the thread's cached title ───────────────────────────────────────────────
+
+def cached():
+    full = {"text": ""}
+    asked = []
+
+    def build(title, domain, **ids):
+        asked.append((title, domain, ids))
+        return {"title": title} if full["text"] else None
+    with talk([(media_enricher, "build_verified_data", build),
+               (music_metadata, "fetch_band_members", later(None)),
+               (media_enricher, "format_verified_block", lambda vd: full["text"])],
+              detect={ASK_A: ("FILM A", None), ASK_B: ("Film B", None)},
+              cascade={"FILM A": (FILM_A, "music"), "Film B": ({"title": "Film B"}, "movie")}) as t:
+        t.say(ASK_A)
+        asked.clear()
+        for how, text, status in (
+                ("named again", ASK_A, [IDENTIFYING, "Reusing cached metadata for 'Film A'"]),
+                ("not named", "and more", [])):
+            for block in ("", "FULL-F"):
+                full["text"] = block
+                turn = t.say(text)
+                expect = chat_context._build_hidden_context(
+                    "Film A", FILM_A, domain="music", full_follows=bool(block))
+                expect += f"\n{block}\n" if block else ""
+                check(f"cached, {how}, {'with' if block else 'without'} a dossier: the stored record",
+                      turn.blocks["hidden_metadata_context"] == expect
+                      and turn.blocks["active_title"] == "Film A", turn.blocks["hidden_metadata_context"])
+                check(f"cached, {how}: status", turn.status == [*status, TASTE, *THINKING], turn.status)
+        check("cached: the dossier is looked up by the stored domain and ids",
+              asked[0] == ("Film A", "music", {"tmdb_id": 11, "tvdb_id": 12, "anilist_id": 13}), asked[0])
+        check("cached: one lookup for the whole thread", len(t.seen.cascades) == 1)
+
+        with conn.get_db_session() as db:
+            stored = db.query(ConversationMessage).count()
+        turn = t.say(ASK_B)
+        check("another title: the switch is said before the lookup",
+              turn.status[:3] == [IDENTIFYING, "Topic switched: Film A → Film B", "Looking up 'Film B'…"],
+              turn.status)
+        check("another title: only the last four messages go along",
+              stored == 10 and len(turn.messages) == 1 + 4 + 1, (stored, len(turn.messages)))
+        check("another title: it is the anchor now", t.anchor()[0] == "Film B")
+
+    with talk() as t:
+        for value, domain in ((("Song S", {"artist": "Artist A"}, "music"), "music"),
+                              (("Film A", FILM_A), "movie")):
+            t.detect[ASK_A] = (value[0], None)
+            for text in (ASK_A, "and more"):
+                chat._set_thread_active_title(_UID, "general", value)
+                turn = t.say(text)
+                check(f"cached, a {len(value)}-part anchor, {text!r}: read as {domain}",
+                      turn.blocks["hidden_metadata_context"]
+                      == chat_context._build_hidden_context(value[0], value[1], domain=domain),
+                      turn.blocks["hidden_metadata_context"])
+        chat._set_thread_active_title(_UID, "general", ("Film A",))
+        turn = t.say("and more")
+        check("cached, a title alone: the no-data anchor",
+              turn.blocks["hidden_metadata_context"] == chat_context._build_no_metadata_anchor("Film A"))
+
+
+# ── "tell me more about that": the anchor from the last reply ───────────────
+
+def message(role, content, minutes, thread="general", user=_UID):
+    return ConversationMessage(user_id=user, role=role, content=content, thread_id=thread,
+                               created_at=datetime(2026, 1, 1) + timedelta(minutes=minutes))
+
+
+def from_the_last_reply():
+    ask = "Tell me more about that"
+    long_reply = "x" * 1000 + "y" * 1500
+
+    def history():
+        return (message("assistant", "OLDER", 1), message("assistant", long_reply, 2, thread=None),
+                message("user", "USER-WORDS", 3), message("assistant", "OTHER-THREAD", 4, thread="deletion:9"),
+                message("assistant", "OTHER-USER", 5, user=1))
+    with talk([(chat, "_looks_like_title_introduction", lambda text: True)],
+              detect={"y" * 1500: ("Film A", 2001)}, cascade={"Film A": (FILM_A, "movie")}) as t:
+        t.seed(*history())
+        turn = t.say(ask)
+        check("last reply: the message first, then the end of our own newest reply in this thread",
+              t.seen.detected == [ask, "y" * 1500], [d[:20] for d in t.seen.detected])
+        check("last reply: said, then looked up with its year",
+              turn.status[:3] == [IDENTIFYING, "Anchoring to 'Film A' from the previous reply",
+                                  "Looking up 'Film A' (2001)…"], turn.status)
+        t.seen.detected.clear()
+        t.say(ask)
+        check("last reply: not read when the thread has an anchor", t.seen.detected == [ask])
+
+    with talk([(chat, "_looks_like_title_introduction", lambda text: True)]) as t:
+        t.seed(*history())
+        turn = t.say(ask)
+        check("last reply without a title: no anchor and nothing said",
+              turn.status == [IDENTIFYING, TASTE, *THINKING] and len(t.seen.detected) == 2, turn.status)
+        t.seen.detected.clear()
+        t.say("Go on then")
+        check("last reply: only for a message that points back", t.seen.detected == ["Go on then"])
+
+    with talk([(chat, "_looks_like_title_introduction", lambda text: True)]) as t:
+        t.say(ask)
+        check("last reply: none yet, one look only", t.seen.detected == [ask])
+
+    with talk([(chat, "_looks_like_title_introduction", lambda text: True),
+               (chat, "_build_discuss_context_block", later(("", "", None)))]) as t:
+        # A discussion block that comes back empty still counts as a discussion.
+        t.seed(*history())
+        t.say(ask, ctx=DiscussContext(kind="deletion_proposal", proposal_id=9))
+        check("last reply: never read inside a discussion", t.seen.detected == [])
+
+
+# ── a title with a decision on it beats the one the model picked ────────────
+
+def redirect():
+    ask = 'Anime E is no "Film A", keep Anime E'
+    for name, rows, order, said in (
+            ("a pending proposal with a category", [proposal("Anime E", "anime")],
+             ["anime", "movie", "show", "music"], True),
+            ("a protected title without one", [ProtectedMedia(user_id=_UID, identifier="Anime E")],
+             ["movie", "show", "anime", "music"], True),
+            ("a rejected proposal", [proposal("Anime E", "anime", "rejected")],
+             ["movie", "show", "anime"], False),
+            ("the picked title has one itself", [proposal("Anime E", "anime"), proposal("Film A", "movie")],
+             ["movie", "show", "anime"], False)):
+        with talk(detect={ask: ("Film A", 2001)}) as t:
+            t.seed(*rows)
+            turn = t.say(ask)
+            line = "Redirecting anchor: 'Film A' → 'Anime E' (has prior stance)"
+            check(f"redirect, {name}: {'said' if said else 'not said'}", (line in turn.status) is said, turn.status)
+            # The keyword "anime" in the message ranks that domain up on its own.
+            got = t.seen.cascades[0]
+            check(f"redirect, {name}: looked up", got[:2] == (("Anime E", None) if said else ("Film A", 2001)), got)
+            check(f"redirect, {name}: domains", sorted(got[2]) == sorted(order), got)
+
+    ask = 'Show E is no "Film A"'
+    with talk(detect={ask: ("Film A", None)}) as t:
+        t.seed(proposal("Show E", "music"))
+        t.say(ask)
+        check("redirect: the proposal's category goes first, the rest keep their order",
+              t.seen.cascades == [("Show E", None, ["music", "movie", "show", "anime"])], t.seen.cascades)
+        check("redirect: the changed order is logged",
+              any(x.startswith("[chat] cascade order overridden by DB category: 'Show E'") for x in t.log), t.log)
+
+    with talk(detect={ask: ("show e", None)}) as t:
+        t.seed(proposal("Show E", "music"))
+        turn = t.say(ask)
+        check("redirect: never to the picked title itself in another case",
+              t.seen.cascades[0][0] == "show e" and "Redirecting" not in "".join(turn.status), turn.status)
+
+    with talk(detect={"so, a quiet one": ("Film A", None)}, library={"so, a quiet one": ("Film A", "anime")}) as t:
+        t.say("so, a quiet one")
+        check("a library title: found without a hint in the message, its category first",
+              t.seen.cascades == [("Film A", None, ["anime", "movie", "show", "music"])], t.seen.cascades)
+    with talk(detect={"so, a quiet one": ("Film A", 2001)}, library={"so, a quiet one": ("Film A", "music")}) as t:
+        t.say("so, a quiet one")
+        check("a category the cascade left out is not forced in",
+              t.seen.cascades == [("Film A", 2001, ["movie", "show", "anime"])], t.seen.cascades)
+
+
+# ── what the household knows about the title ────────────────────────────────
+
+def anchored(patches=(), rows=(), admin=False, title="Show A", domain="show", text=ASK_A, **options):
+    """The context after the record itself, for a turn about ``title``."""
+    record = {"title": title}
+    with talk(patches, detect={text: (title, None)}, cascade={title: (record, domain)}, **options) as t:
+        t.seed(*rows)
+        turn = t.say(text, admin=admin)
+        base = chat_context._build_hidden_context(title, record, domain=domain)
+        got = turn.blocks["hidden_metadata_context"]
+        assert got.startswith(base), got
+        return got[len(base):], turn, t
+
+
+def title_knowledge():
+    pattern = (watch_status, "viewing_pattern", lambda uid, title: f"PATTERN {uid == _UID} {title}")
+    stop = (watch_status, "viewing_stop_point", lambda uid, title: (2, 3))
+    seen = []
+
+    async def stop_context(title, season, episode):
+        seen.append((title, season, episode))
+        return "STOP-S"
+    context = (episode_context, "stop_point_context", stop_context)
+    available = (episode_context, "series_availability", later("AVAILABLE-A"))
+    shape = (shoko_meta, "season_note", lambda uid, title: "SHAPE-S")
+    P = "\nUSER VIEWING PATTERN for 'Show A': PATTERN True Show A\n"
+    S = "STOP-POINT CONTEXT: STOP-S\n"
+    A = "SERIES AVAILABILITY: AVAILABLE-A\n"
+    N = "SEASON SHAPE (AniDB episode ratings via Shoko): SHAPE-S\n"
+    for name, patches, expect, line in (
+            ("nothing known", [], "", None),
+            ("all of it, in order", [pattern, stop, context, available, shape], P + S + A + N, None),
+            ("a pattern without a stop point", [pattern, context, available], P + A, None),
+            ("a stop point nobody can describe",
+             [pattern, stop, (episode_context, "stop_point_context", later(None))], P, None),
+            ("a stop point without a pattern", [stop, context], "", None),
+            ("availability alone", [available], A, None),
+            ("the pattern fails: the rest of it goes too, the season shape stays",
+             [(watch_status, "viewing_pattern", down), available, shape], N, "[chat] viewing pattern"),
+            ("the stop point fails", [pattern, stop, (episode_context, "stop_point_context", adown), available],
+             P, "[chat] viewing pattern"),
+            ("availability fails", [pattern, (episode_context, "series_availability", adown), shape],
+             P + N, "[chat] availability")):
+        extra, turn, t = anchored(patches)
+        check(f"knowledge, {name}", extra == expect, extra)
+        check(f"knowledge, {name}: {'logged' if line else 'quiet'}",
+              any(x.startswith(line + " top-up crashed") for x in t.log) if line
+              else not any("crashed" in x for x in t.log), t.log)
+    check("knowledge: the stop point's own episode is described", set(seen) == {("Show A", 2, 3)}, seen)
+
+    extra, _, t = anchored(rows=[proposal("Show A", "show")])
+    check("knowledge: the pending proposal is told as the prior stance",
+          "[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]" in extra and "REASON-D" in extra, extra)
+    check("knowledge: the stance is logged",
+          any(x.startswith("[chat] stance injected for 'Show A'") for x in t.log))
+
+    def watched():
+        return [WatchHistoryEntry(user_id=2, plex_user_id=2, plex_item_id="e1", title="Episode", series_title="Show A", media_type="show",
+                                  season=1, episode=1, viewed_at=datetime(2026, 1, 2), completed=True)]
+    extra, _, _ = anchored(rows=watched(), admin=True)
+    check("knowledge: the owner's turn names who else watches it",
+          extra.startswith("\nHOUSEHOLD USE of 'Show A'") and "1 distinct episodes (1 plays, last 2026-01-02)"
+          in extra, extra)
+    extra, _, _ = anchored(rows=watched())
+    check("knowledge: a member's turn does not", extra == "", extra)
+    extra, _, _ = anchored(admin=True)
+    check("knowledge: the owner alone on a title: no household line", extra == "", extra)
+    extra, turn, t = anchored([(chat, "_household_use_block", down), shape], admin=True)
+    check("knowledge: a failing household read costs its line only",
+          extra == N and turn.data[-1] == {"done": True}
+          and any(x.startswith("[chat] household use top-up crashed") for x in t.log), (extra, t.log))
+
+
+def album():
+    albums = [{"title": "Opus One"}, {"title": "Opus Two"}]
+    asked = []
+
+    async def of_artist(name):
+        asked.append(name)
+        return {"id": 1}, albums
+
+    async def dossier(artist, title):
+        asked.append((artist, title))
+        return "DOSSIER-D"
+    ask = 'Is Opus Two of "Artist A" worth keeping, the album I mean?'
+    lidarr = (album_dossier, "_lidarr_artist_albums", of_artist)
+    build = (album_dossier, "build_album_dossier", dossier)
+    kw = dict(title="Artist A", domain="music", text=ask)
+    no_band = (music_metadata, "fetch_band_members", later(None))
+
+    extra, _, t = anchored([no_band, lidarr, build], **kw)
+    check("album: the named album's dossier is attached", extra == "\nDOSSIER-D\n", extra)
+    check("album: asked for this artist and this album", asked == ["Artist A", ("Artist A", "Opus Two")], asked)
+    for name, patches, text, line in (
+            ("no album named", [lidarr, build], 'Is "Artist A" good music?', None),
+            ("the artist has none", [(album_dossier, "_lidarr_artist_albums", later((None, []))), build], ask, None),
+            ("no dossier", [lidarr, (album_dossier, "build_album_dossier", later(None))], ask, None),
+            ("Lidarr fails", [(album_dossier, "_lidarr_artist_albums", adown), build], ask, "[chat] album dossier")):
+        extra, _, t = anchored([no_band, *patches], **{**kw, "text": text})
+        check(f"album, {name}: nothing attached", extra == "", extra)
+        check(f"album, {name}: {'logged' if line else 'quiet'}",
+              any("album dossier top-up crashed" in x for x in t.log) is bool(line), t.log)
+    asked.clear()
+    anchored([lidarr, build], title="Artist A", domain="movie", text='Opus Two of "Artist A", that movie?')
+    check("album: only when the talk is about music", asked == [], asked)
+
+
+# ── a discussion ────────────────────────────────────────────────────────────
+
+def discussion():
+    asked = []
+
+    async def block(ctx, user_id):
+        asked.append((ctx.proposal_id, user_id))
+        return answer
+    ctx = DiscussContext(kind="deletion_proposal", proposal_id=9)
+    for answer, status in (
+            (("DISCUSS-D", "Film A", "show"),
+             ["Loading discussion context…", "Loaded discussion context: Film A"]),
+            (("DISCUSS-D", "", None),
+             ["Loading discussion context…", "Loaded discussion context: (proactive message)"]),
+            (("", "", None), ["Loading discussion context…"])):
+        with talk([(chat, "_build_discuss_context_block", block)]) as t:
+            turn = t.say(ASK_A, ctx=ctx)
+            check(f"discussion {answer}: status", turn.status == [*status, TASTE, *THINKING], turn.status)
+            check(f"discussion {answer}: block and title reach the model, no lookup of our own",
+                  (turn.blocks["discuss_block"], turn.blocks["active_title"],
+                   turn.blocks["hidden_metadata_context"], t.seen.detected) == (answer[0], answer[1], "", []))
+            check(f"discussion {answer}: its category scopes taste and memories, memories else by the words",
+                  (t.seen.taste[0][1]["category"], t.seen.memories[0][2]["media_category"])
+                  == (answer[2], answer[2] or "movie"),
+                  (t.seen.taste, t.seen.memories))
+    check("discussion: built for this user and this proposal", asked == [(9, _UID)] * 3, asked)
+
+
+# ── memories, principles, tonight, the window, the layout ───────────────────
+
+def background():
+    memories = [{"content": "MEMORY-GENERAL", "metadata": {}},
+                {"content": "MEMORY-OTHER", "metadata": {"title": "Film Z"}}]
+    with talk([(episodic_memory, "retrieve_memories", later(memories)),
+               (episodic_memory, "format_memories_for_context",
+                lambda ms: "|".join(m["content"] for m in ms))],
+              detect={ASK_A: ("Film A", None)}, cascade={"Film A": (FILM_A, "movie")}) as t:
+        turn = t.say("hi")
+        check("memories: all of them in free talk, counted for the client",
+              turn.blocks["memory_context"] == "MEMORY-GENERAL|MEMORY-OTHER"
+              and "2" in turn.status[1], turn.status)
+        turn = t.say(ASK_A)
+        check("memories: one about another title stays out of a talk about this one",
+              turn.blocks["memory_context"] == "MEMORY-GENERAL", turn.blocks["memory_context"])
+        check("memories: the count is the one after that", "1" in turn.status[-3], turn.status)
+
+    asked = []
+
+    async def principles(user_id, **kw):
+        asked.append((user_id, kw))
+        return found_rules
+    from src.services.pillars import PILLAR_FRAMEWORK
+    detect, cascade = {ASK_A: ("Film A", None)}, {"Film A": (FILM_A, "movie")}
+    for name, on, fake, found_rules, expect in (
+            ("on", True, principles, ["RULE-R"],
+             PILLAR_FRAMEWORK + "\n\n" + curator_principles.format_principles_block(["RULE-R"])),
+            ("none learned", True, principles, [], PILLAR_FRAMEWORK),
+            ("off", False, principles, ["RULE-R"], PILLAR_FRAMEWORK),
+            ("failing", True, adown, [], PILLAR_FRAMEWORK)):
+        asked.clear()
+        with talk([(chat.settings, "PRINCIPLES_ENABLED", on), (curator_principles, "retrieve_principles", fake)],
+                  detect=detect, cascade=cascade) as t:
+            turn = t.say(ASK_A)
+            check(f"principles, {name}", turn.blocks["pillar_framework"] == expect, turn.blocks["pillar_framework"][-80:])
+            check(f"principles, {name}: asked", asked == (
+                [(_UID, {"category": None, "item_profile": "Film A", "top_k": 6})]
+                if on and fake is principles else []), asked)
+            check(f"principles, {name}: {'logged' if fake is adown else 'quiet'}",
+                  ("[chat] learned-principles injection failed: fake outage" in t.log) is (fake is adown))
+
+    with talk([(tonight, "tonight_block", down)]) as t:
+        turn = t.say("What should I watch tonight?", ctx=DiscussContext(kind="tonight"))
+        check("tonight: free talk, not a discussion", turn.status == [TASTE, *THINKING], turn.status)
+        check("tonight: a failing list costs the list only",
+              turn.blocks["tonight_context"] == "" and turn.data[-1] == {"done": True}
+              and "[chat] tonight candidates unreadable: fake outage" in t.log, t.log)
+
+
+def window_and_layout():
+    with talk([(chat.settings, "CHAT_PROMPT_LAYOUT", "cache")]) as t:
+        turn = t.say("hi")
+        system, user = turn.messages[0]["content"], turn.messages[-1]["content"]
+        check("cache layout: the background rides in the user turn, the words stay last",
+              "TASTE-T" not in system and "RAG-R" not in system and "TASTE-T" in user
+              and user.endswith(f"{chat_prompt.CONTEXT_CLOSE}\n\nhi"), user[-200:])
+        check("cache layout: the saved turn is the user's words only", t.rig.rows()[0] == ("user", "hi"))
+    with talk([(chat.settings, "CHAT_PROMPT_LAYOUT", "no such layout")]) as t:
+        turn = t.say("hi")
+        check("an unknown layout is the classic one",
+              turn.blocks["layout"] == "classic" and "TASTE-T" in turn.messages[0]["content"]
+              and turn.messages[-1]["content"] == "hi")
+
+    async def huge(*a, **k):
+        return "RAG-R " * 12000
+    for layout in ("classic", "cache"):
+        with talk([(chat, "_get_rag_context", huge), (chat.settings, "CHAT_PROMPT_LAYOUT", layout)]) as t:
+            turn = t.say("hi")
+            sent = "".join(m["content"] for m in turn.messages)
+            check(f"window, {layout}: library items that do not fit are left out, taste stays",
+                  "RAG-R" not in sent and "TASTE-T" in sent, len(sent))
+            check(f"window, {layout}: logged",
+                  any(x.startswith("[chat] left out rag_context to keep the last answer") for x in t.log), t.log)
+    with talk() as t:
+        t.seed(*(message(role, f"{role}-{i} " + "w" * 700, i)
+                 for i, role in enumerate(["user", "assistant"] * 5)))
+        real = chat.host_for
+        chat.host_for = lambda role: types.SimpleNamespace(
+            url="http://main:11434", profile="small", num_ctx=sized, gpu={}, num_gpu=None)
+        try:
+            sized = 1 << 17
+            whole = len(t.say("hi").messages)
+            with conn.get_db_session() as db:
+                db.query(ConversationMessage).filter(ConversationMessage.content.in_(["hi", "Hello there"])).delete()
+            sent = sum(len(m["content"]) for m in t.say("hi").messages)
+            with conn.get_db_session() as db:
+                db.query(ConversationMessage).filter(ConversationMessage.content.in_(["hi", "Hello there"])).delete()
+            t.log.clear()
+            sized = int((sent / 3.2) * 4 / 3)        # a quarter of the window is the answer's
+            turn = t.say("hi")
+        finally:
+            chat.host_for = real
+        check("window: the oldest messages go first, the newest stay",
+              2 < len(turn.messages) < whole and turn.messages[-2]["content"].startswith("assistant-9"),
+              (whole, len(turn.messages)))
+        check("window: the dropped ones are counted in the log",
+              any(x.startswith(f"[chat] dropped the {whole - len(turn.messages)} oldest history message(s)")
+                  for x in t.log), t.log)
+        check("window: a prompt close to it is warned about",
+              any("expect squeezed generation" in x for x in t.log), t.log)
+
+
+# ── the stream itself ───────────────────────────────────────────────────────
+
+def stream():
+    warning = spec("chat.warn.cpu_some", pct=40)
+    lines = [{"message": {"content": w}} for w in "abcde"] + [{"done": True}]
+
+    async def cpu(model, url=None):
+        return {"message": warning, "cpu_pct": 40, "severity": "severe"}
+    with talk([(llm_priority, "check_curator_vram_health", cpu)], lines=lines, delay=0.8) as t:
+        turn = t.say("hi")
+        kinds = [next(iter(f)) for f in turn.data if "token" in f or "warning" in f]
+        check("a model on the CPU: one warning, before the first word after the probe",
+              kinds.count("warning") == 1 and kinds == ["token"] * 3 + ["warning"] + ["token"] * 2, kinds)
+        frame = next(f for f in turn.data if "warning" in f)
+        check("a model on the CPU: the words and the severity",
+              frame["warning"].startswith("40% of the Curator model runs on the CPU")
+              and frame["severity"] == "severe", frame)
+
+    with talk(fail_mid=httpx.ReadTimeout("silent")) as t:
+        turn = t.say("hi", admin=True)
+        check("silent mid-reply: the owner reads how long",
+              "The model sent no answer for" in turn.data[-2]["token"] and t.rig.rows() == [], turn.data[-2])
+    with talk(fail_mid=RuntimeError("SECRET-PATH")) as t:
+        turn = t.say("hi")
+        check("an unexpected failure: a fixed line for the client, nothing saved",
+              turn.data[-2]["token"].startswith("Error: the curator could not finish")
+              and "SECRET-PATH" not in "".join(turn.frames) and t.rig.rows() == [], turn.data[-2])
+        check("an unexpected failure: the log has it",
+              "[chat] stream failed: RuntimeError: SECRET-PATH" in t.log, t.log)
+        check("an unexpected failure: slot and guard are free",
+              "curator_done" in t.rig.events and not t.rig.busy())
+    with talk([(title_actions, "for_reply", down)]) as t:
+        turn = t.say("hi")
+        check("failing title actions cost the row only",
+              turn.data[-1] == {"done": True} and not any("titles" in f for f in turn.data)
+              and t.rig.rows() == [("user", "hi"), ("assistant", "Hello there")]
+              and "[chat] title actions unavailable: fake outage" in t.log, t.log)
+
+    done = {"done": True, "prompt_eval_count": 1200, "load_duration": 15e8,
+            "prompt_eval_duration": 6e8, "eval_duration": 21e8, "eval_count": 7}
+    with _stream_rig([*_OK[:-1], done]) as rig:
+        frames, _ = _live_frames(rig, resident=None, dev=True)
+    with _stream_rig([*_OK[:-1], done]) as rig:
+        quiet, _ = _live_frames(rig, resident=None)
+    check("without the dev switch: no closing numbers",
+          [f["state"] for f in quiet if f.get("step") == "write"] == ["run"], quiet)
+    write = [f for f in frames if f.get("step") == "write"]
+    check("the dev switch: the model's own numbers close the reply",
+          [f["state"] for f in write] == ["run", "done"] and write[-1]["dev"] == {
+              "ollama_read_tokens": 1200, "load_s": 1.5, "read_s": 0.6, "write_s": 2.1, "tokens_out": 7}, write)
+
+    with talk(lines=[{"message": {"content": "ok"}}, {"message": {"content": " <"}}, {"done": True}]) as t:
+        turn = t.say("hi")
+        check("text the filters hold back still arrives by the end",
+              "".join(f.get("token", "") for f in turn.data) == "ok <", turn.data)
+
+
+for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply, redirect,
+             title_knowledge, album, discussion, background, window_and_layout, stream):
+    part()
+check.done()

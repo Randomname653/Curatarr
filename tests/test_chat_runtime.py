@@ -622,6 +622,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
         events.append(("request", str(request.url), sent.get("options", {}).get("num_ctx")))
         events.append(("system", next((m.get("content") for m in sent.get("messages") or []
                                        if m.get("role") == "system"), "")))
+        events.append(("messages", sent.get("messages") or []))
         if fail_first is not None and sum(1 for e in events if e[0] == "request") == 1:
             fail_first(request)
         # Ollama sends its headers with the first token: a load or a long
