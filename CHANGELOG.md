@@ -154,6 +154,8 @@ Condensed release history, newest first.
 - Move what the household knows about a chat's title into its own service (#266).
 - ARCHITECTURE.md: the Wrap-Up chapter matches the code (periods, how long facts and stories last,
   what is written ahead, routes) (#267).
+- **Fixed:** a follow-up like "who directed that film?" in the chat keeps the title you were talking
+  about (#268).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
