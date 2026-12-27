@@ -28,6 +28,7 @@ import src.services.bg_tasks as bg_tasks
 import src.services.chat_context as chat_context
 import src.services.chat_prompt as chat_prompt
 import src.services.chat_title_choice as chat_title_choice
+import src.services.chat_title_detect as chat_title_detect
 import src.services.chat_title_knowledge as chat_title_knowledge
 import src.services.curator_principles as curator_principles
 import src.services.episode_context as episode_context
@@ -418,6 +419,31 @@ def message(role, content, minutes, thread="general", user=_UID):
                                created_at=datetime(2026, 1, 1) + timedelta(minutes=minutes))
 
 
+def a_follow_up_that_names_no_title():
+    async def no_title(query):
+        return '{"title": ""}'
+    real_detect = chat_title_detect._detect_media_in_query
+
+    async def detect(text):
+        return ("Film A", None) if text == ASK_A else await real_detect(text)
+    with talk([(chat_title_choice, "_detect_media_in_query", detect),
+               (chat_title_detect, "_extract_entity_llm", no_title),
+               (chat_title_detect, "_match_library_title", lambda text: None)],
+              cascade={"Film A": (FILM_A, "movie")}) as t:
+        t.say(ASK_A)
+        for text in ("Tell me about the director of it", "Tell me more about that movie",
+                     "who directed that film?"):
+            b = t.say(text).blocks
+            check(f"follow-up {text!r}: the model still reads the thread's title and record",
+                  b["active_title"] == "Film A" and "Director A" in b["hidden_metadata_context"],
+                  (b["active_title"], b["hidden_metadata_context"]))
+        check("follow-up: one lookup for the whole thread", len(t.seen.cascades) == 1, t.seen.cascades)
+        b = t.say("Recommend me a good movie").blocks
+        check("a new request is not tied to the thread's title",
+              (b["active_title"], b["hidden_metadata_context"]) == ("", ""), b["active_title"])
+        check("...and the thread still remembers it", t.anchor() == ("Film A", FILM_A, "movie"), t.anchor())
+
+
 def from_the_last_reply():
     ask = "Tell me more about that"
     long_reply = "x" * 1000 + "y" * 1500
@@ -803,7 +829,8 @@ def stream():
               "".join(f.get("token", "") for f in turn.data) == "ok <", turn.data)
 
 
-for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply, redirect,
+for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply,
+             a_follow_up_that_names_no_title, redirect,
              title_knowledge, album, discussion, background, window_and_layout, stream):
     part()
 check.done()

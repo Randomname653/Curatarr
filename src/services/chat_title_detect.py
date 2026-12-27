@@ -244,6 +244,27 @@ def _looks_anaphoric(title: str) -> bool:
                            r"(?:it|that|this|them|those)$", t))
 
 
+_MEDIA_NOUN = (r"(?:film|movie|show|series|serie|anime|album|song|track|band|artist|"
+               r"director|studio)")
+# "that" and "this" need a neighbour that makes them a pointer: "a film that is
+# funny" and "a movie for this evening" ask for something new.
+_POINTS_BACK_RE = _re.compile(
+    r"\b(?:it|its|they|them|their|he|him|his|she|her)\b"
+    rf"|\b(?:that|this)\s+(?:one|{_MEDIA_NOUN})\b"
+    r"|\b(?:about|behind|of|to|from|like|with)\s+(?:that|this|these|those)\s*(?:[,.?!]|$)"
+    rf"|\bthe\s+(?:same\s+)?{_MEDIA_NOUN}\s*(?:[,.?!]|$)"
+    rf"|\b(?:der|die|das|dem|den|des|diese[rmns]?)\s+{_MEDIA_NOUN}s?\b"
+    r"|\b(?:er|ihn|ihm|davon|darüber|dazu|darin)\b",
+    _re.IGNORECASE,
+)
+
+
+def points_back(message: str) -> bool:
+    """True for a message that means the title already talked about ("who
+    directed that film?"), False for one that asks for something new."""
+    return bool(_POINTS_BACK_RE.search(message or ""))
+
+
 def _extract_title_from_dict(parsed) -> str | None:
     """Extract a title from common LLM output shapes:
     - {"title": "X"}

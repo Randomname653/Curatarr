@@ -118,6 +118,18 @@ got, status, asked, log = about((None, None, None))
 check("a hint and no title found: nothing", (got, status, asked) == (NOTHING, [], []), got)
 check("...logged", log == ["INFO ℹ️ [CHAT] Title hint detected but no entity extracted."], log)
 
+for text in ("who directed that film?", "Wer hat bei dem Film Regie geführt?"):
+    got, status, asked, log = about((None, None, None), CACHED, text=text)
+    check(f"no title found, {text!r}: the remembered one, without a lookup, and it says so",
+          (got, status, asked) == (("Film A", record_block, None, False), ["reusing title=Film A"], []), (got, status))
+check("no title found, pointing back at one without a record: the note not to invent",
+      about((None, None, None), ("Film A", None, None), text="more about that movie")[0]
+      == ("Film A", anchor, None, False))
+check("no title found, pointing back with none remembered: nothing",
+      about((None, None, None), text="who directed that film?")[:3] == (NOTHING, [], []))
+check("no title found and no pointer back: the thread's title stays out of it",
+      about((None, None, None), CACHED, text="Recommend me a good movie")[:3] == (NOTHING, [], []))
+
 # ── a lookup that finds the title ───────────────────────────────────────────
 
 got, status, asked, log = about(("film a", 1999, None), found=(FILM, "movie"),
