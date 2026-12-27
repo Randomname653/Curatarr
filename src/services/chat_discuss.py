@@ -15,6 +15,7 @@ from src.database.runner import run_read, run_write
 from src.services.chat_context import _verified_block_for, _verified_for_chat
 from src.services.chat_timing import mark as _tmark
 from src.services.chat_title_knowledge import season_shape_line
+from src.services.deletion_candidates import fetch_arr_candidates
 from src.services.enrichment_state import log_topup_failure
 from src.services.name_script import with_own_script
 from src.services.watch_status import (
@@ -202,9 +203,22 @@ async def _arr_titles(acache_get) -> list:
     return out
 
 
-def _same_title_line(proposal) -> str:
+async def _listed_years() -> dict:
+    """{(is a film, "tmdb" | "tvdb", id): year} from the arrs' listing (cached
+    for minutes); {} when it cannot be read in time."""
+    try:
+        listed = await asyncio.wait_for(fetch_arr_candidates(), timeout=10)
+    except Exception as e:
+        logger.info("[chat] same title: no years, the arr listing did not answer: %s", type(e).__name__)
+        return {}
+    return {(i.get("category") == "movie", kind, i[f"{kind}_id"]): i["year"] for i in listed
+            for kind in ("tmdb", "tvdb") if i.get(f"{kind}_id") and i.get("year")}
+
+
+def _same_title_line(proposal, years: dict) -> str:
     """Other library entries with the proposal's title (an anime next to its
-    live-action series, a remake), or "" for music or before the first walk."""
+    live-action series, a remake), each with its year from ``years``, or ""
+    for music or before the first walk."""
     import re
     from src.database.connection import get_db_session
     from src.database.models import LibraryItem as I
@@ -226,7 +240,14 @@ def _same_title_line(proposal) -> str:
     if not rows:
         return ""
     name = norm(proposal.title)
-    others = sorted({f"{r.title} [{r.media_type}]" for r in rows
+
+    def named(row):
+        film = row.media_type == "movie"
+        year = years.get((film, "tmdb", row.tmdb_id)) or years.get((film, "tvdb", row.tvdb_id))
+        said = f" ({year})" if year and str(year) not in row.title else ""
+        return f"{row.title}{said} [{row.media_type}]"
+
+    others = sorted({named(r) for r in rows
                      if name and norm(r.title) == name and not own(r)})
     return (f"SAME TITLE ELSEWHERE IN THE LIBRARY: {', '.join(others) or 'none'}. "
             "(Looked up by the app; you cannot search the library yourself.)\n")
@@ -237,10 +258,11 @@ async def _stored_title_lines(proposal) -> str:
     measured dialogue numbers and same-named library entries."""
     from src.services.subtitle_signals import subtitle_facts
     out = ""
+    years = await _listed_years() if proposal.category in ("movie", "show", "anime") else {}
     for what, read in (
         ("dialogue", lambda: subtitle_facts({"tmdb_id": proposal.tmdb_id, "tvdb_id": proposal.tvdb_id},
                                             proposal.category or "movie")),
-        ("same title", lambda: _same_title_line(proposal)),
+        ("same title", lambda: _same_title_line(proposal, years)),
     ):
         try:
             line = await run_read(read)
