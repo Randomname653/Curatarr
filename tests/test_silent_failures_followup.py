@@ -158,7 +158,6 @@ globalThis.fetch = async (path) => ({
 
 def test_owner_signals_unknown_defer():
     import src.services.pillars as pillars
-    import src.services.recommendations_engine as reng
     src = inspect.getsource(pillars.build_evidence)
     for what in ("owner-feedback failed", "owner-signals failed",
                  "principles retrieval failed"):
@@ -170,10 +169,7 @@ def test_owner_signals_unknown_defer():
           'flags["significance_unchecked"] = True' in src[i:i + 250])
     check("an unreadable feedback blob is reported, not read as empty",
           'out["fb_unknown"] = True' in inspect.getsource(pillars._read_db_facts))
-    gen = inspect.getsource(reng.generate_deletion_proposals)
-    loop = gen[gen.index("signal_unknown_skipped = 0"):]
-    check("the deletion loop defers owner_signal_unknown before judging",
-          loop.index('_fl.get("owner_signal_unknown")') < loop.index("await adjudicate("))
+    # the deletion loop defers it before judging: test_deletion_run_judge_loop.py
 
 
 # ── enrichment: transient is not "no data" ──────────────────────────────────

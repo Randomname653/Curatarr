@@ -14,6 +14,8 @@ import asyncio
 import json
 import logging
 import math
+from collections import Counter
+from dataclasses import dataclass, field
 from functools import partial
 from datetime import datetime
 from typing import Callable, Counter as CounterT, Optional
@@ -2661,6 +2663,35 @@ async def _prejudge_warmup(category: str, scored_candidates: list[dict], judge_c
                        exc_info=True)
 
 
+@dataclass
+class _JudgeRun:
+    """What the judge loop of one deletion run has counted so far; the run
+    report and the Deletions banner are written from it."""
+    judged: int = 0                # verdicts that spend the cap
+    reused: int = 0                # verdicts taken from verdict_cache
+    thin_skipped: int = 0
+    misfiled_skipped: int = 0
+    unchecked_skipped: int = 0
+    watch_unknown_skipped: int = 0
+    signal_unknown_skipped: int = 0
+    household_floored: int = 0
+    stature_floored: int = 0
+    owner_floored: int = 0
+    consecutive_outages: int = 0
+    # Why titles got no verdict, by llm_errors.LLMFailure value. A real
+    # EVALUATE is not in here: the model looked and could not decide.
+    fail_kinds: CounterT[str] = field(default_factory=Counter)
+    # Deferred for want of data: filled after the run, biggest first.
+    fill_later: list[dict] = field(default_factory=list)
+    stopped: "str | dict" = ""     # why the run ended before its cap
+
+    @property
+    def deferred(self) -> int:
+        """Titles left for a later run because their data was not there."""
+        return (self.thin_skipped + self.misfiled_skipped + self.unchecked_skipped
+                + self.signal_unknown_skipped + self.watch_unknown_skipped)
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -2848,7 +2879,6 @@ async def generate_deletion_proposals(
     from src.services import verdict_cache
 
     if getattr(settings, "PILLARS_ENABLED", False):
-        from collections import Counter
         from src.services.pillars import (GUARD_STANCE_VERSION, adjudicate, build_evidence,
                                           write_monologue)
         from src.services.llm_errors import INFRA, LLMFailure, describe
@@ -2865,21 +2895,7 @@ async def generate_deletion_proposals(
                         category, word(_lane_why, "en"))
             _record_deletion_run(category, stopped=_lane_why, degraded=taste_degraded)
             return []
-        judged = 0
-        reused = 0                # verdicts taken from verdict_cache
-        thin_skipped = 0
-        # Deferred for want of data: filled after the run, biggest first.
-        _fill_later: list = []
-        misfiled_skipped = 0
-        unchecked_skipped = 0
-        watch_unknown_skipped = 0
-        signal_unknown_skipped = 0
-        # Why titles got no verdict, by llm_errors.LLMFailure value. A real
-        # EVALUATE is not in here: the model looked and could not decide.
-        fail_kinds: Counter = Counter()
-        consecutive_outages = 0
-        household_floored = stature_floored = owner_floored = 0
-        stopped: "str | dict" = ""
+        run = _JudgeRun()
         _msg(spec("task.del.scored_pillars", cat=cat_label(category), n=num(len(scored_candidates))))
         await _prejudge_warmup(category, scored_candidates, judge_cap, _msg)
         _gate_label = f"deletion scan: {category}"
@@ -2904,7 +2920,7 @@ async def generate_deletion_proposals(
         _ev_ahead: dict = {}
         try:
             for _ci, cand in enumerate(scored_candidates):
-                if (len(final_proposals) >= target_cuts or judged >= judge_cap
+                if (len(final_proposals) >= target_cuts or run.judged >= judge_cap
                         or _ci >= _reach):
                     break
                 # YIELD between verdicts: a funnel run holds the gate for many
@@ -2926,23 +2942,23 @@ async def generate_deletion_proposals(
                 # minutes, and a game started meanwhile is still a game.
                 _lane_ok, _lane_why = _judge_lane()
                 if not _lane_ok:
-                    stopped = _lane_why
+                    run.stopped = _lane_why
                     _msg(spec("task.del.stopping", cat=cat_label(category), why=_lane_why))
                     logger.info("[deletions] %s: lane closed mid-run (%s) — "
                                 "stopping cleanly", category, word(_lane_why, "en"))
                     break
-                if consecutive_outages >= _OUTAGE_STOP_AFTER:
-                    _top = fail_kinds.most_common(1)[0][0]
-                    stopped = describe(_top)
-                    _msg(spec("task.del.stopping", cat=cat_label(category), why=stopped))
+                if run.consecutive_outages >= _OUTAGE_STOP_AFTER:
+                    _top = run.fail_kinds.most_common(1)[0][0]
+                    run.stopped = describe(_top)
+                    _msg(spec("task.del.stopping", cat=cat_label(category), why=run.stopped))
                     logger.warning("[deletions] %s: %d outages in a row (%s) — "
                                    "stopping the run", category,
-                                   consecutive_outages, _top)
+                                   run.consecutive_outages, _top)
                     break
                 item = cand["item"]
-                judged += 1
-                _step(judged, min(judge_cap, _reach, len(scored_candidates)))
-                _msg(spec("task.del.judging", cat=cat_label(category), n=num(judged),
+                run.judged += 1
+                _step(run.judged, min(judge_cap, _reach, len(scored_candidates)))
+                _msg(spec("task.del.judging", cat=cat_label(category), n=num(run.judged),
                           flagged=num(len(final_proposals)), target=num(target_cuts),
                           title=(item.get("title") or "?")[:50]))
                 try:
@@ -2957,8 +2973,8 @@ async def generate_deletion_proposals(
                     # neither counts as judged nor resets the outage streak.
                     logger.warning("[deletions] evidence failed for %r: %s",
                                    item.get("title"), e)
-                    fail_kinds[LLMFailure.EVIDENCE.value] += 1
-                    judged -= 1
+                    run.fail_kinds[LLMFailure.EVIDENCE.value] += 1
+                    run.judged -= 1
                     continue
                 try:
                     # Start the NEXT candidate's evidence now, before the skip
@@ -2969,7 +2985,7 @@ async def generate_deletion_proposals(
                     # GPU slot. Not while Ollama is failing: the breaker above
                     # must be able to stop the run before any new work starts.
                     _nx = _ci + 1
-                    if (consecutive_outages == 0 and _nx < len(scored_candidates)
+                    if (run.consecutive_outages == 0 and _nx < len(scored_candidates)
                             and _nx not in _ev_ahead):
                         _ev_ahead[_nx] = asyncio.ensure_future(build_evidence(
                             scored_candidates[_nx]["item"], user_id, category,
@@ -2981,9 +2997,9 @@ async def generate_deletion_proposals(
                     # walker has reached the title; it re-enters the funnel
                     # on the next scan with real facts. Costs no LLM call.
                     if (ev.get("flags") or {}).get("evidence_thin"):
-                        _fill_later.append(item)
-                        thin_skipped += 1
-                        judged -= 1
+                        run.fill_later.append(item)
+                        run.thin_skipped += 1
+                        run.judged -= 1
                         logger.info("[deletions] %s: skipping %r — no "
                                     "enrichment on file yet (thin-evidence "
                                     "gate)", category, item.get("title"))
@@ -2996,8 +3012,8 @@ async def generate_deletion_proposals(
                     # own metadata was wrong. Skip; the re-resolution runs with
                     # the tvdb-authoritative id and it re-enters next scan.
                     if (ev.get("flags") or {}).get("evidence_mismatched"):
-                        misfiled_skipped += 1
-                        judged -= 1
+                        run.misfiled_skipped += 1
+                        run.judged -= 1
                         logger.warning("[deletions] %s: skipping %r — the "
                                        "profile on file is another work "
                                        "(misfiled-record gate)",
@@ -3017,16 +3033,16 @@ async def generate_deletion_proposals(
                     # it. Missing data is no reason to delete; defer until a
                     # refresh or the owner's own play gives the verdict a fact.
                     if (ev.get("flags") or {}).get("reception_unknown"):
-                        _fill_later.append(item)
-                        unchecked_skipped += 1
-                        judged -= 1
+                        run.fill_later.append(item)
+                        run.unchecked_skipped += 1
+                        run.judged -= 1
                         logger.info("[deletions] %s: deferring %r — nothing "
                                     "on record about the work or from the "
                                     "household", category, item.get("title"))
                         continue
                     if (ev.get("flags") or {}).get("significance_unchecked"):
-                        unchecked_skipped += 1
-                        judged -= 1
+                        run.unchecked_skipped += 1
+                        run.judged -= 1
                         logger.info("[deletions] %s: deferring %r — "
                                     "significance never checked; not judging "
                                     "a title on data we don't have yet",
@@ -3039,8 +3055,8 @@ async def generate_deletion_proposals(
                     # title re-enters the funnel next scan.
                     _fl = ev.get("flags") or {}
                     if _fl.get("household_unknown") or _fl.get("owner_watch_unknown"):
-                        watch_unknown_skipped += 1
-                        judged -= 1
+                        run.watch_unknown_skipped += 1
+                        run.judged -= 1
                         logger.warning("[deletions] %s: deferring %r — watch "
                                        "history could not be read",
                                        category, item.get("title"))
@@ -3050,8 +3066,8 @@ async def generate_deletion_proposals(
                     # keep a valued title from being cut on taste alone. Not
                     # being able to read them is not "the owner never said".
                     if _fl.get("owner_signal_unknown"):
-                        signal_unknown_skipped += 1
-                        judged -= 1
+                        run.signal_unknown_skipped += 1
+                        run.judged -= 1
                         logger.warning("[deletions] %s: deferring %r — the "
                                        "owner's feedback, keep-reasons or "
                                        "principles could not be read",
@@ -3065,9 +3081,9 @@ async def generate_deletion_proposals(
                                               pitch_model, pitch_digest, judge_host)
                     verdict = await asyncio.to_thread(verdict_cache.get_verdict, _vkey)
                     if verdict is not None:
-                        reused += 1
-                        if reused <= judge_cap * REUSE_FACTOR:
-                            judged -= 1
+                        run.reused += 1
+                        if run.reused <= judge_cap * REUSE_FACTOR:
+                            run.judged -= 1
                     else:
                         verdict = await adjudicate(ev["facts"], model=pitch_model,
                                                    skip_priority=True,
@@ -3078,26 +3094,26 @@ async def generate_deletion_proposals(
                     # adjudicate never raises by contract; this is a bug guard.
                     logger.warning("[deletions] pillar judge failed for %r: %s",
                                    item.get("title"), e)
-                    fail_kinds["unknown"] += 1
+                    run.fail_kinds["unknown"] += 1
                     continue
                 # adjudicate() turns its own failures into an EVALUATE that
                 # carries _error and _error_kind: count those apart from a
                 # real EVALUATE, by cause.
                 if (verdict or {}).get("_error"):
                     kind = verdict.get("_error_kind") or "unknown"
-                    fail_kinds[kind] += 1
+                    run.fail_kinds[kind] += 1
                     try:
                         outage = LLMFailure(kind) in INFRA
                     except ValueError:
                         outage = False
                     if outage:
                         # An outage judged nothing: it does not spend the cap.
-                        consecutive_outages += 1
-                        judged -= 1
+                        run.consecutive_outages += 1
+                        run.judged -= 1
                     else:
-                        consecutive_outages = 0
+                        run.consecutive_outages = 0
                     continue
-                consecutive_outages = 0
+                run.consecutive_outages = 0
                 v = (verdict or {}).get("verdict")
                 _model_v = v
                 # HOUSEHOLD FLOOR: Pillar III decided in Python
@@ -3107,7 +3123,7 @@ async def generate_deletion_proposals(
                 # never ends in a CUT. Not a keep either: the owner decides.
                 _claim = (ev.get("flags") or {}).get("household_claim")
                 if v == "CUT" and _claim:
-                    household_floored += 1
+                    run.household_floored += 1
                     logger.warning("[deletions] %s: CUT on %r overruled — %s "
                                    "engaged with it (household floor)",
                                    category, item.get("title"), _claim)
@@ -3122,7 +3138,7 @@ async def generate_deletion_proposals(
                 # Grammy winner, and so on). Not a keep either: the owner decides.
                 _honours = (ev.get("flags") or {}).get("major_honours")
                 if v == "CUT" and _honours:
-                    stature_floored += 1
+                    run.stature_floored += 1
                     logger.info("[deletions] %s: CUT on %r turned into the owner's "
                                 "call - %s (stature floor)",
                                 category, item.get("title"), ", ".join(_honours))
@@ -3133,7 +3149,7 @@ async def generate_deletion_proposals(
                 # OWNER-RATING FLOOR (owner_rating_floor): a keep of an artist
                 # the owner rated one star or less becomes the owner's call.
                 elif (_floored := owner_rating_floor(verdict, cand, _claim)) is not None:
-                    owner_floored += 1
+                    run.owner_floored += 1
                     logger.info("[deletions] %s: %s on %r turned into the owner's call - "
                                 "rated %s by the owner (owner-rating floor)",
                                 category, v, item.get("title"), _floored["_guard_detail"])
@@ -3223,31 +3239,30 @@ async def generate_deletion_proposals(
                         logger.debug("[deletions] pitcher evict failed: %s", _ee)
                 curator_done(lane=_run_lane)
         _more = [spec(key, n=n) for key, n in (
-            ("task.del.done.reused", reused), ("task.del.done.thin", thin_skipped),
-            ("task.del.done.misfiled", misfiled_skipped),
-            ("task.del.done.unchecked", unchecked_skipped),
-            ("task.del.done.watch_unknown", watch_unknown_skipped),
-            ("task.del.done.signal_unknown", signal_unknown_skipped),
-            ("task.del.done.household", household_floored),
-            ("task.del.done.stature", stature_floored),
-            ("task.del.done.owner", owner_floored)) if n]
-        if _fill_later:
+            ("task.del.done.reused", run.reused), ("task.del.done.thin", run.thin_skipped),
+            ("task.del.done.misfiled", run.misfiled_skipped),
+            ("task.del.done.unchecked", run.unchecked_skipped),
+            ("task.del.done.watch_unknown", run.watch_unknown_skipped),
+            ("task.del.done.signal_unknown", run.signal_unknown_skipped),
+            ("task.del.done.household", run.household_floored),
+            ("task.del.done.stature", run.stature_floored),
+            ("task.del.done.owner", run.owner_floored)) if n]
+        if run.fill_later:
             from src.services.bg_tasks import track_task
-            track_task(fill_deferred(category, _fill_later), name=f"deletions-fill-{category}")
-        if fail_kinds:
-            _more.append(spec("task.del.done.failed", n=sum(fail_kinds.values()),
-                              why=_failure_sentence(dict(fail_kinds))))
-        if stopped:
-            _more.append(spec("task.del.done.stopped", why=stopped))
+            track_task(fill_deferred(category, run.fill_later), name=f"deletions-fill-{category}")
+        if run.fail_kinds:
+            _more.append(spec("task.del.done.failed", n=sum(run.fail_kinds.values()),
+                              why=_failure_sentence(dict(run.fail_kinds))))
+        if run.stopped:
+            _more.append(spec("task.del.done.stopped", why=run.stopped))
         if taste_degraded:
             _more.append(spec("task.del.done.degraded", what=taste_degraded))
         _msg(spec("task.del.done_more" if _more else "task.del.done", cat=cat_label(category),
-                  flagged=len(final_proposals), judged=judged, more=_more))
+                  flagged=len(final_proposals), judged=run.judged, more=_more))
         _record_deletion_run(
-            category, judged=judged, flagged=len(final_proposals),
-            deferred=(thin_skipped + misfiled_skipped + unchecked_skipped
-                      + signal_unknown_skipped + watch_unknown_skipped),
-            fail_kinds=dict(fail_kinds), stopped=stopped, degraded=taste_degraded,
+            category, judged=run.judged, flagged=len(final_proposals),
+            deferred=run.deferred,
+            fail_kinds=dict(run.fail_kinds), stopped=run.stopped, degraded=taste_degraded,
             kept=kept, fallback=_fallback)
         return final_proposals
 

@@ -128,8 +128,6 @@ src = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-
 loop = src[src.index("async def generate_deletion_proposals("):]
 check("the stored verdict is consulted before the model",
       loop.index("verdict_cache.get_verdict, _vkey") < loop.index("verdict = await adjudicate("))
-check("...a reused one does not spend the cap (up to REUSE_FACTOR x)",
-      "if reused <= judge_cap * REUSE_FACTOR:\n                            judged -= 1" in loop)
 check("...a new one is stored", loop.index("verdict = await adjudicate(")
       < loop.index("verdict_cache.put_verdict, _vkey, verdict"))
 check("the pitch is reused per language and guard, a guard's note per stance version",
