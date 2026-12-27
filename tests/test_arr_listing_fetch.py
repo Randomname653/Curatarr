@@ -41,14 +41,15 @@ MOVIES = [
     {"id": 1, "title": "Film One", "year": 2001, "hasFile": True, "tmdbId": 101,
      "imdbId": "tt0000101", "titleSlug": "film-one", "genres": ["Drama", "War", "History", "Crime", "Extra"],
      "sizeOnDisk": 2 * 1024 * 1024, "overview": "o1", "ratings": {"imdb": {"value": 7}},
-     "monitored": False, "collection": {"title": "Film Collection", "tmdbId": 55}},
+     "monitored": False, "collection": {"title": "Film Collection", "tmdbId": 55},
+     "digitalRelease": "2001-09-01T00:00:00Z", "inCinemas": "2001-05-04T00:00:00Z"},
     {"id": 2, "title": "Film Missing", "hasFile": False},
     {"id": 3, "title": "Film Bare", "hasFile": True, "collection": None},
 ]
 SERIES = [
     {"id": 10, "title": "Show One", "year": 2010, "tvdbId": 210, "tmdbId": 310, "imdbId": "tt0000210",
      "titleSlug": "show-one", "genres": ["Comedy"], "statistics": {"sizeOnDisk": 3 * 1024 * 1024},
-     "seriesType": "standard", "overview": "s1", "ratings": {}},
+     "seriesType": "standard", "overview": "s1", "ratings": {}, "firstAired": "2010-03-02T00:00:00Z"},
     {"id": 11, "title": "Anime One", "tvdbId": 211, "genres": ["Anime", "Action"],
      "statistics": None, "seriesType": "anime"},
 ]
@@ -167,6 +168,9 @@ check("a movie carries its fields",
       and m["tmdb_id"] == 101 and m["imdb_id"] == "tt0000101" and m["overview"] == "o1"
       and m["ratings"] == {"imdb": {"value": 7}} and m["monitored"] is False
       and m["collection_id"] == 55 and m["collection"] == "Film Collection", m)
+check("a movie's release is its earliest date, a series' its first episode",
+      [by_key[k]["released"] for k in ("radarr:1", "radarr:3", "sonarr:10", "sonarr:11")]
+      == ["2001-05-04", "", "2010-03-02", ""])
 check("a movie without a collection", by_key["radarr:3"]["collection_id"] is None
       and by_key["radarr:3"]["collection"] == "" and by_key["radarr:3"]["monitored"] is True)
 s = by_key["sonarr:10"]
