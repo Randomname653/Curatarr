@@ -7,6 +7,7 @@ way in for a free-chat turn.
 """
 import asyncio
 import logging
+import re
 from typing import Callable, NamedTuple
 
 from src.database.runner import run_read
@@ -33,8 +34,9 @@ async def title_context(text: str, thread_id: str, choice: TitleChoice | None,
 
     ``choice``: what the message names (chat_title_choice). ``cached``: the
     thread's (title, record, domain); it is reused without a lookup when the
-    message names the same title, points back at it, or does not look like
-    naming one. Every step the user should read is added to ``status``."""
+    message names the same title, points back at it, only might name another
+    one, or does not look like naming one. Every step the user should read is
+    added to ``status``."""
     if choice is None:
         if not cached:
             logger.debug("[chat] No title hint + no cache — proceeding without metadata anchor")
@@ -43,7 +45,7 @@ async def title_context(text: str, thread_id: str, choice: TitleChoice | None,
         logger.debug("[chat] Reusing cached context for thread %s: %s", thread_id, cached[0])
         return TitleContext(cached[0], block)
 
-    pointed_back = bool(cached and not choice.title and points_back(text))
+    pointed_back = bool(cached and not choice.title and (choice.guess or points_back(text)))
     if not choice.title and not pointed_back:
         logger.info("ℹ️ [CHAT] Title hint detected but no entity extracted.")
         return TitleContext()
@@ -52,6 +54,8 @@ async def title_context(text: str, thread_id: str, choice: TitleChoice | None,
         return await _look_up_title(text, choice, say=say, status=status)
     if pointed_back or cached[0].lower() == choice.title.lower():
         block = await asyncio.to_thread(_cached_title_context, cached)
+        if choice.guess and not re.search(rf"(?<!\w){re.escape(cached[0])}(?!\w)", text, re.I):
+            block += _other_title_note(cached[0])
         logger.debug("[chat] Reusing cached title for thread %s: %s", thread_id, cached[0])
         status.append(say("chat.status.reusing", title=cached[0]))
         return TitleContext(cached[0], block)
@@ -64,7 +68,7 @@ async def _look_up_title(text: str, choice: TitleChoice, *, say: Callable[..., s
                          status: list[str]) -> TitleContext:
     """The record of a title the thread does not know yet, or the note not to
     invent anything. Both are remembered: a follow-up stays on the title."""
-    asked, year, known_domain = choice
+    asked, year, known_domain = choice.title, choice.year, choice.domain
     logger.info("🔍 [LIVE SEARCH] Attempting fetch for: '%s' (year=%s)", asked, year)
     status.append(say("chat.status.looking_up", title=asked, year=f" ({year})" if year else ""))
     domains = _domain_cascade(text, year_hint=year)
@@ -370,6 +374,19 @@ def _cached_title_context(cached: tuple) -> str:
     domain = cached[2] if len(cached) > 2 else "movie"
     full = _verified_block_for(title, domain, record)
     return _build_hidden_context(title, record, domain=domain, full_follows=bool(full)) + full
+
+
+def _other_title_note(title: str) -> str:
+    """For a message that may ask about another title than the thread's. "Is
+    the film any good?" and a lower-case name in the same place look alike, so
+    the curator, who reads the message, has to tell them apart."""
+    return f"""
+[WHICH TITLE IS MEANT]
+The data in this context is about '{title}' only. The user's latest message does
+not say that name. If it names another title, nothing here is about that one: do
+not answer with the data of '{title}', say that you have no verified data on the
+title they named and ask if they mean it. If it names none, they mean '{title}'.
+"""
 
 
 def _build_hidden_context(

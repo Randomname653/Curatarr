@@ -30,6 +30,7 @@ class TitleChoice(NamedTuple):
     title: str | None    # None: the message looked like naming one, none was found
     year: int | None     # as said in the message, to tell namesakes apart
     domain: str | None   # the category to look in first, when it is known
+    guess: str | None = None   # words that may name another title than the thread's
 
 
 async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: bool,
@@ -37,7 +38,8 @@ async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: boo
     """The title ``text`` names, or None when it does not look like naming one.
 
     ``anchored``: the thread already has a title, so a pointer back means that
-    one. Every step the user should read is added to ``status``."""
+    one, and an uncertain guess does not replace it: it comes back as ``guess``.
+    Every step the user should read is added to ``status``."""
     # The library scan is cheap and runs on every message: a title written in
     # lower case matches no hint pattern. The hint only saves the model call.
     lib_match = await asyncio.to_thread(_match_library_title, _normalize_typos(text))
@@ -46,12 +48,15 @@ async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: boo
         return None
 
     status.append(say("chat.status.identifying"))
-    title, year = await _detect_media_in_query(text)
+    title, year, guessed = await _detect_media_in_query(text)
+    guess = title if guessed and anchored else None
+    if guess and prefer_artist(None, artist, text):
+        title = guess = None   # the household's artist is a name, the guess may be none
     title = prefer_artist(title, artist, text)
     if not title and not anchored and re.search(r"\b(?:that|it|this|more)\b", text, re.I):
         reply = await run_read(in_session, _last_reply, user_id, thread_id)
         if reply:
-            title, year = await _detect_media_in_query(reply[-1500:])
+            title, year, _ = await _detect_media_in_query(reply[-1500:])
             if title:
                 logger.info("[chat] anchor recovered from last assistant "
                             "reply: %r", title)
@@ -71,6 +76,10 @@ async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: boo
             status.append(say("chat.status.redirecting", title=title, alt=decided[0]))
             title, domain = decided
             year = None   # it belonged to the other title
+            guess = None
+    if guess:
+        logger.info("[chat] %r is only a guess, the thread keeps its title", guess)
+        return TitleChoice(None, year, None, guess)
     domain = domain or await asyncio.to_thread(anchor_domain, lib_match, title)
     return TitleChoice(title, year, domain)
 

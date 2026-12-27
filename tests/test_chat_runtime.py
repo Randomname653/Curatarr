@@ -1180,7 +1180,7 @@ def _cascade_for(text, artist, *, detected=None):
         return None, None
 
     async def detect(q):
-        return detected, None
+        return detected, None, False
 
     saved = (chat_context._enrich_with_cascade, choice._detect_media_in_query, choice.music_artist_in,
              ce.is_music_artist)

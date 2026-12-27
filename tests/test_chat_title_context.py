@@ -130,6 +130,15 @@ check("no title found, pointing back with none remembered: nothing",
 check("no title found and no pointer back: the thread's title stays out of it",
       about((None, None, None), CACHED, text="Recommend me a good movie")[:3] == (NOTHING, [], []))
 
+# A guess can be another title in lower case or the rest of the sentence.
+note = cx._other_title_note("Film A")
+for text, want in (("Is the film copper tide any good?", record_block + note),
+                   ("Is the film any good?", record_block + note),
+                   ("Is film a any good?", record_block)):
+    got, status, asked, log = about((None, None, None, "GUESS"), CACHED, text=text)
+    check(f"a guess, {text!r}: the remembered one, {'marked' if want != record_block else 'not marked'}",
+          (got, asked) == (("Film A", want, None, False), []), got)
+
 # ── a lookup that finds the title ───────────────────────────────────────────
 
 got, status, asked, log = about(("film a", 1999, None), found=(FILM, "movie"),

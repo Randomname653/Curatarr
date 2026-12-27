@@ -7,6 +7,7 @@ library -> LLM -> regex detector. The thread anchor store stays in the router.
 
 import asyncio
 import logging
+from typing import NamedTuple
 
 from src.services.chat_entity import _bare_words, _extract_entity_llm, _match_library_title
 from src.services.llm_utils import clean_llm_text
@@ -84,24 +85,6 @@ def _extract_year_hint(query: str) -> int | None:
 
 _re = __import__("re")
 
-_MEDIA_NOUN = (r"(?:film|movie|show|series|serie|anime|album|song|track|band|artist|"
-               r"director|studio)")
-# "the film" with no name behind it, because the sentence goes on: "is the film
-# any good?", "what is the movie about?", "the show was great". A capital after
-# the noun is a name. "What is the film ..." can be followed by a name in lower
-# case, so only the words that end such a question count there.
-_BE = r"(?:is|was|are|were)(?:n['’]t)?"
-_NO_NAME_AFTER_NOUN_RE = _re.compile(
-    rf"(?i:(?:^|[,.?!;:]\s*|\b(?:and|but|so)\s+)"
-    rf"(?!(?:what|who|which)\s+{_BE}\s+the\b)"
-    rf"(?:(?:how|why|when|where|what|which|who)\b[^\",.?!;:]*?\s)?"
-    rf"(?:{_BE}|(?:does|did|has|had|would|could|should)(?:n['’]t)?|will|won['’]t|can|can['’]t)"
-    rf"\s+the\s+{_MEDIA_NOUN})\s+(?!by\b)[a-zäöüß]\w*"
-    rf"|(?i:\bwhat(?:['’]s|\s+{_BE})\s+the\s+{_MEDIA_NOUN})"
-    r"\s+(?:about|based|rated|called|like|worth|doing|going|supposed|made|set)\b"
-    rf"|(?i:\bthe\s+{_MEDIA_NOUN})\s+{_BE}(?!\w)"
-)
-
 # Title patterns by intent, used when the LLM finds nothing. Most specific
 # first; captures may be lowercase ("tell me about artist za").
 _TITLE_REGEX_FALLBACKS = [
@@ -140,7 +123,6 @@ def _extract_title_via_regex(query: str) -> str | None:
     beats none. Trailing years, "by Y" and filler words are trimmed."""
     if not query or len(query) < 4:
         return None
-    query = _NO_NAME_AFTER_NOUN_RE.sub(" ", query)
     for pat in _TITLE_REGEX_FALLBACKS:
         m = pat.search(query)
         if m:
@@ -166,8 +148,22 @@ def _extract_title_via_regex(query: str) -> str | None:
     return None
 
 
-async def _detect_media_in_query(query: str) -> tuple[str | None, int | None]:
-    """(title or None, year or None) for the typo-normalised message, in
+class Detected(NamedTuple):
+    title: str | None
+    year: int | None
+    # Only the regex found it, and nothing marks it as a name: it can be the
+    # rest of the sentence ("is the film any good?" gives "any good").
+    guess: bool = False
+
+
+def _marked_as_name(title: str, message: str) -> bool:
+    """In quotes in the message, or starting with a capital."""
+    return title[:1].isupper() or bool(
+        _re.search(r"(?<!\w)[\"'“„‘]" + _re.escape(title.lstrip("“„‘")), message))
+
+
+async def _detect_media_in_query(query: str) -> Detected:
+    """The title and year in the typo-normalised message, in
     three passes: the longest library title in the message (phrasing-proof),
     then the LLM, then the regex patterns, which keep titles the LLM does not
     recognise working."""
@@ -179,7 +175,7 @@ async def _detect_media_in_query(query: str) -> tuple[str | None, int | None]:
     if lib_hit:
         logger.info("[chat] entity matched against library: %r (%s)",
                     lib_hit[0], lib_hit[1])
-        return lib_hit[0], year
+        return Detected(lib_hit[0], year)
 
     raw_output = await _extract_entity_llm(normalized_query)
 
@@ -206,8 +202,10 @@ async def _detect_media_in_query(query: str) -> tuple[str | None, int | None]:
                     if asked & set(_norm_for_match(cand).split()):
                         title = cand
 
+    guess = False
     if not title:
         title = _extract_title_via_regex(normalized_query)
+        guess = bool(title) and not _marked_as_name(title, normalized_query)
         if title:
             logger.info("[chat] entity extracted via regex fallback: %r (year=%s)",
                         title, year)
@@ -233,19 +231,21 @@ async def _detect_media_in_query(query: str) -> tuple[str | None, int | None]:
     # None keeps the thread's anchor.
     if title and _looks_anaphoric(title):
         logger.info("[chat] extracted %r is anaphoric — keeping current anchor", title)
-        return None, year
+        return Detected(None, year)
 
     # Use the library's spelling, but only for the WHOLE name:
     # "The Film BB Returns" contains "The Film BB".
     if title:
         lib = await asyncio.to_thread(_match_library_title, title)
-        if lib and len(_bare_words(lib[0])) == len(_bare_words(title)) and lib[0] != title:
-            logger.info("[chat] extracted %r is the library's %r", title, lib[0])
-            title = lib[0]
+        if lib and len(_bare_words(lib[0])) == len(_bare_words(title)):
+            guess = False
+            if lib[0] != title:
+                logger.info("[chat] extracted %r is the library's %r", title, lib[0])
+                title = lib[0]
 
     if title:
         logger.info("[chat] entity extracted: %r (year hint=%s)", title, year)
-    return title, year
+    return Detected(title, year, guess and bool(title))
 
 
 _ANAPHORIC_BARE = {"it", "that", "this", "them", "these", "those", "him", "her",
@@ -263,6 +263,8 @@ def _looks_anaphoric(title: str) -> bool:
                            r"(?:it|that|this|them|those)$", t))
 
 
+_MEDIA_NOUN = (r"(?:film|movie|show|series|serie|anime|album|song|track|band|artist|"
+               r"director|studio)")
 # "that" and "this" need a neighbour that makes them a pointer: "a film that is
 # funny" and "a movie for this evening" ask for something new.
 _POINTS_BACK_RE = _re.compile(
@@ -279,8 +281,7 @@ _POINTS_BACK_RE = _re.compile(
 def points_back(message: str) -> bool:
     """True for a message that means the title already talked about ("who
     directed that film?"), False for one that asks for something new."""
-    message = message or ""
-    return bool(_POINTS_BACK_RE.search(message) or _NO_NAME_AFTER_NOUN_RE.search(message))
+    return bool(_POINTS_BACK_RE.search(message or ""))
 
 
 def _extract_title_from_dict(parsed) -> str | None:

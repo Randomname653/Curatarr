@@ -88,7 +88,7 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
 
     async def fake_detect(text):
         seen.detected.append(text)
-        return detect.get(text, (None, None))
+        return (*detect.get(text, (None, None)), False)
 
     async def fake_cascade(title, year, domains):
         seen.cascades.append((title, year, list(domains)))
@@ -428,19 +428,25 @@ def a_follow_up_that_names_no_title():
     real_detect = chat_title_detect._detect_media_in_query
 
     async def detect(text):
-        return ("Film A", None) if text == ASK_A else await real_detect(text)
+        return ("Film A", None, False) if text == ASK_A else await real_detect(text)
     with talk([(chat_title_choice, "_detect_media_in_query", detect),
                (chat_title_detect, "_extract_entity_llm", no_title),
                (chat_title_detect, "_match_library_title", lambda text: None)],
               cascade={"Film A": (FILM_A, "movie")}) as t:
         t.say(ASK_A)
         for text in ("Tell me about the director of it", "Tell me more about that movie",
-                     "who directed that film?", "What is the movie about?", "Is the film any good?"):
+                     "who directed that film?", "What is the movie about?", "Is the film any good?",
+                     "The movie had great music"):
             b = t.say(text).blocks
             check(f"follow-up {text!r}: the model still reads the thread's title and record",
                   b["active_title"] == "Film A" and "Director A" in b["hidden_metadata_context"],
                   (b["active_title"], b["hidden_metadata_context"]))
         check("follow-up: one lookup for the whole thread", len(t.seen.cascades) == 1, t.seen.cascades)
+        turn = t.say("Is the film copper tide any good?")
+        b = turn.blocks["hidden_metadata_context"]
+        check("another title in lower case: Film A's record is not given as that film's",
+              "about 'Film A' only" in b and "nothing here is about that one" in b
+              and "WHICH TITLE IS MEANT" in str(turn.messages), b)
         b = t.say("Recommend me a good movie").blocks
         check("a new request is not tied to the thread's title",
               (b["active_title"], b["hidden_metadata_context"]) == ("", ""), b["active_title"])
