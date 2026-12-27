@@ -9,7 +9,8 @@
 - the Wrap-Up playlist(s), with what was not found named;
 - collections: created or edited in place, described (the designer's line
   and where Jellyfin shows them: it has no home row), our older shelves removed, the
-  titles in them untouched, the snapshot written;
+  titles in them untouched, the snapshot written; a shelf Jellyfin refuses
+  leaves one of its library's earlier shelves in place;
 - the watchlist: a title from the library onto "Curatarr Watchlist", once;
   a title not in the library refused with a reason, never raised;
 - mark played; delete with a re-read (an item that stays is a failure);
@@ -28,6 +29,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
+
 ROOT = Path(__file__).resolve().parents[1]
 import src.database.connection as conn_mod  # noqa: E402
 from src.database.models import (CachedRecommendation as CR, LibraryConfig, LibraryItem,  # noqa: E402
@@ -36,7 +39,7 @@ app_db()
 
 from media_server_fixtures import JellyfinWriteServer  # noqa: E402
 from src.config import settings  # noqa: E402
-from src.services.app_state import get_state  # noqa: E402
+from src.services.app_state import get_state, set_state  # noqa: E402
 from src.services.media_server import jellyfin_tech, jellyfin_writes as jw  # noqa: E402
 from src.services.media_server.base import ServerUser  # noqa: E402
 from src.services.media_server.jellyfin_adapter import JellyfinAdapter  # noqa: E402
@@ -170,6 +173,68 @@ check("the next rotation edits it in place, and starts no second scan",
       SRV.collections[cid]["items"] == [HOME] and SRV.refreshes == 1)
 check("the snapshot names the shelf", json.loads(run(asyncio.to_thread(get_state, "curatarr_collections")))
       ["designs"][0]["title"] == "Curatarr · Film KJ")
+
+print("\n-- a shelf Jellyfin does not take --")
+OLD = {"Old One": LIB_MOV, "Old Two": LIB_MOV, "Old Show": LIB_TV}
+NEW = [{"section_key": sec, "plex_type": 1, "title": f"Curatarr · {t}", "keys": [FILM_A]}
+       for t, sec in (("New One", LIB_MOV), ("New Two", LIB_MOV), ("New Show", LIB_TV))]
+
+
+def rotation(refuse, *, weeks=1):
+    """Last week's shelves, then ``weeks`` pushes of NEW in which Jellyfin
+    answers 500 where ``refuse(server, request)``: (answer, the shelves after
+    it, the snapshot's shelves)."""
+    srv = JellyfinWriteServer()
+    ids = {t: f"{i:032x}" for i, t in enumerate(OLD, 0xa0)}
+    srv.collections.update({ids[t]: {"name": f"Curatarr · {t}", "items": [FILM_A]} for t in OLD})
+    set_state("curatarr_collections", json.dumps({"designs": [
+        {"title": f"Curatarr · {t}", "section_key": sec, "rating_key": ids[t]} for t, sec in OLD.items()]}))
+    inner = srv.transport()
+    adapter = JellyfinAdapter("http://jf:8096", "jf-key", transport=httpx.MockTransport(
+        lambda req: httpx.Response(500) if refuse(srv, req) else inner.handler(req)))
+    for week in range(weeks):
+        answer = run(jw.push_collections(
+            [{**d, "title": d["title"] + (f" {week}" if week else "")} for d in NEW], adapter=adapter))
+    snap = json.loads(get_state("curatarr_collections"))["designs"]
+    return (answer, *(sorted(n.removeprefix("Curatarr · ") for n in names) for names in (
+        [c["name"] for c in srv.collections.values()], [d["title"] for d in snap])))
+
+
+def not_created(*names):
+    return lambda _srv, req: (req.method, req.url.path) == ("POST", "/Collections") \
+        and req.url.params["Name"].startswith(tuple(f"Curatarr · {n}" for n in names))
+
+
+def not_described(srv, req):
+    """Created, but its overview is refused."""
+    return req.method == "POST" and srv.collections.get(req.url.path.removeprefix("/Items/"), {}).get(
+        "name") == "Curatarr · New Show"
+
+
+got = rotation(lambda *_: False)
+check("every shelf taken: last week's are gone",
+      got == ({"created": 3, "deleted": 3, "failed": 0}, ["New One", "New Show", "New Two"],
+              ["New One", "New Show", "New Two"]), got)
+got = rotation(not_created("New"))
+check("no shelf taken: last week's all stay, in the snapshot too",
+      got == ({"created": 0, "deleted": 0, "failed": 3}, sorted(OLD), sorted(OLD)), got)
+got = rotation(not_created("New Show"))
+check("the series' shelf refused: their old one stays, the films' are new",
+      got[1:] == (["New One", "New Two", "Old Show"],) * 2, got)
+got = rotation(not_created("New Two"))
+check("one of two film shelves refused: one old one fills its place",
+      got[1:] == (["New One", "New Show", "Old One"],) * 2, got)
+got = rotation(not_created("New Two"), weeks=4)
+check("...and refused week after week, the shelves do not pile up",
+      len(got[1]) == 3 and got[1] == got[2], got)
+got = rotation(not_described)
+check("a shelf that is there but has no overview counts as failed: the old one stays instead",
+      got[1:] == (["New One", "New Two", "Old Show"],) * 2, got)
+set_state("curatarr_collections", "[]")
+refusing = JellyfinAdapter("http://jf:8096", "jf-key", transport=httpx.MockTransport(
+    lambda req: httpx.Response(500) if req.method == "POST" else JellyfinWriteServer().transport().handler(req)))
+check("a refused shelf with no usable snapshot is counted, not raised",
+      run(jw.push_collections(NEW[:1], adapter=refusing))["failed"] == 1)
 
 print("\n-- watchlist --")
 w1 = run(jw.add_to_watchlist(1, "Film A", 2004, "movie", adapter=A))
