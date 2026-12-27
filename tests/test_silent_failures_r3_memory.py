@@ -576,9 +576,6 @@ def test_protection_check_bug_warns():
     check("a protection-detector bug is a WARNING with traceback",
           any(r.levelno >= logging.WARNING and r.exc_info
               and "Protection intent check failed" in r.getMessage() for r in recs))
-    src = (ROOT / "src/routers/chat.py").read_text(encoding="utf-8")
-    check("learned principles log at WARNING",
-          'logger.warning("[chat] learned-principles injection failed' in src)
 
 
 def test_clear_history_refuses_when_flush_failed():

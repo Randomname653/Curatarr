@@ -96,11 +96,7 @@ def test_the_profile_is_the_callers_own():
     assert "Film C" not in ctx and "Romcom" not in ctx, "another member's taste leaked in"
 
 
-def test_the_discussion_passes_its_known_category():
-    """discuss_domain is set by the discussion context builder and is None
-    in free chat — so discussions are scoped and free chat is untouched,
-    in one argument."""
-    src = _read("routers/chat.py")
-    assert "category=discuss_domain)" in src
-    # and the judge's own evidence stays category-scoped, as it always was
+def test_the_judges_evidence_is_scoped_too():
+    """That a discussion passes its category is pinned on whole turns in
+    test_chat_turn_characterisation."""
     assert "OWNER taste (category-scoped)" in _read("services/pillars.py")

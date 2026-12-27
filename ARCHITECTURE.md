@@ -1840,6 +1840,10 @@ link and watchlist add.
   lookup with the domain guess and enrichment cascade, the verified dossier,
   the per-domain block or the no-metadata anchor, and the Shoko and
   band-member top-ups.
+- `src/services/chat_background.py`: what the reply is written from besides
+  the title's record (`background_for`): taste, library items and memories
+  close to the message, the conversation so far, the pillars with the learned
+  rules, tonight's candidates, and the language and voice to answer in.
 - `src/services/chat_prompt.py`: the chat's system prompt in one place; it
   replaced the baked persona, so what the curator says in chat is shaped
   here and in `curator_voice`.

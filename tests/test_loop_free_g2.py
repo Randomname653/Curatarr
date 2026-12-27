@@ -50,7 +50,7 @@ loop_guard.serving(True)
 
 MINE = ("src/routers/recommendations.py", "src/routers/music.py", "src/routers/library.py",
         "src/routers/chat.py", "src/services/chat_entity.py", "src/services/chat_discuss.py",
-        "src/services/chat_title_knowledge.py",
+        "src/services/chat_title_knowledge.py", "src/services/chat_background.py",
         "src/services/deletion_actions.py",
         "src/services/deletion_returns.py")
 

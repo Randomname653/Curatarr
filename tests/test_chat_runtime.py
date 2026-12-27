@@ -566,8 +566,11 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     import httpx
     import src.database.connection as conn
     import src.routers.chat as chat
+    import src.services.chat_background as chat_background
     import src.services.chat_title_choice as chat_title_choice
+    import src.services.curator_principles as curator_principles
     import src.services.shoko_meta as shoko_meta
+    import src.services.tonight as tonight
     import src.services.chat_title_detect as ctd
     import src.services.episodic_memory as em
     from src.services import rate_limit as rl
@@ -645,9 +648,10 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     real_client = httpx.AsyncClient
     patches = [
         (conn, "get_db_session", db_session),
-        (shoko_meta, "get_db_session", db_session),   # bound when it is imported
-        (chat, "get_user_taste_context", none),
-        (chat, "_get_rag_context", none),
+        *((module, "get_db_session", db_session)      # bound when they are imported
+          for module in (shoko_meta, curator_principles, tonight)),
+        (chat_background, "get_user_taste_context", none),
+        (chat_background, "_get_rag_context", none),
         (app_help, "help_for", lambda *a: _empty_str()),   # retrieval, like the RAG above
         (chat_title_choice, "_match_library_title", lambda m: None),
         (ctd, "_match_library_title", lambda m: None),
@@ -670,13 +674,13 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     for obj, name, value in patches:
         setattr(obj, name, value)
 
-    async def start(text="hi", admin=False, ctx=None):
+    async def start(text="hi", admin=False, ctx=None, thread="general"):
         from src.schemas.chat import ChatMessage
         rl.CHAT_IN_FLIGHT.leave(_UID)
         rl.CHAT_IN_FLIGHT.enter_or_409(_UID)
         user = types.SimpleNamespace(id=_UID, is_admin=admin)
         return await chat._send_message_guarded(
-            ChatMessage(message=text, discuss_context=ctx), user, rl, "general")
+            ChatMessage(message=text, discuss_context=ctx), user, rl, thread)
 
     def rows():
         s = Session()

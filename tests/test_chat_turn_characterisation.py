@@ -25,12 +25,14 @@ import src.database.connection as conn
 import src.routers.chat as chat
 import src.services.album_dossier as album_dossier
 import src.services.bg_tasks as bg_tasks
+import src.services.chat_background as chat_background
 import src.services.chat_context as chat_context
 import src.services.chat_prompt as chat_prompt
 import src.services.chat_title_choice as chat_title_choice
 import src.services.chat_title_detect as chat_title_detect
 import src.services.chat_title_knowledge as chat_title_knowledge
 import src.services.curator_principles as curator_principles
+import src.services.curator_voice as curator_voice
 import src.services.episode_context as episode_context
 import src.services.episodic_memory as episodic_memory
 import src.services.llm_priority as llm_priority
@@ -123,8 +125,8 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
             (chat_context, "_enrich_with_cascade", fake_cascade),
             (chat_title_choice, "_match_library_title", library.get),
             (chat_title_choice, "music_artist_in", lambda text: None),
-            (chat, "get_user_taste_context", fake_taste),
-            (chat, "_get_rag_context", fake_rag),
+            (chat_background, "get_user_taste_context", fake_taste),
+            (chat_background, "_get_rag_context", fake_rag),
             (chat_prompt, "build_prompt_parts", parts),
             (media_enricher, "ensure_verified_data", fake_verified),
             (media_enricher, "build_verified_data", lambda *a, **k: None),
@@ -141,8 +143,8 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
         saved = [(obj, name, getattr(obj, name)) for obj, name, _ in table]
         for obj, name, value in table:
             setattr(obj, name, value)
-        logs = [(log, log.level) for log in (chat.logger, album_dossier.logger, chat_context.logger,
-                                             chat_title_knowledge.logger)]
+        logs = [(log, log.level) for log in (chat.logger, album_dossier.logger, chat_background.logger,
+                                             chat_context.logger, chat_title_knowledge.logger)]
         grab = Lines()
         for log, _ in logs:
             log.addHandler(grab)
@@ -715,6 +717,24 @@ def background():
             check(f"principles, {name}: {'logged' if fake is adown else 'quiet'}",
                   ("[chat] learned-principles injection failed: fake outage" in t.log) is (fake is adown))
 
+    asked.clear()
+
+    def voice(user_id, is_admin=None):
+        asked.append((user_id, is_admin))
+        return "elite"
+    with talk([(curator_voice, "voice_for", voice)]) as t:
+        t.seed(message("user", "Kannst du mir bitte erklären, was daran schön ist?", 1, thread="starter:4"),
+               message("user", "ELSEWHERE", 2))
+        for admin in (True, False):
+            turn = t.say("Und warum?", admin=admin, thread="starter:4")
+        check("the reply is written in the member's voice and the language of the thread",
+              (turn.blocks["voice"], turn.blocks["user_lang"], turn.blocks["ui_lang"]) == ("elite", "de", "en"),
+              turn.blocks)
+        check("the voice is asked for this user and their role", asked == [(_UID, True), (_UID, False)], asked)
+        check("the model reads this thread's messages only",
+              turn.messages[1]["content"].startswith("Kannst du")
+              and all("ELSEWHERE" not in m["content"] for m in turn.messages), turn.messages[1:])
+
     with talk([(tonight, "tonight_block", down)]) as t:
         turn = t.say("What should I watch tonight?", ctx=DiscussContext(kind="tonight"))
         check("tonight: free talk, not a discussion", turn.status == [TASTE, *THINKING], turn.status)
@@ -740,7 +760,7 @@ def window_and_layout():
     async def huge(*a, **k):
         return "RAG-R " * 12000
     for layout in ("classic", "cache"):
-        with talk([(chat, "_get_rag_context", huge), (chat.settings, "CHAT_PROMPT_LAYOUT", layout)]) as t:
+        with talk([(chat_background, "_get_rag_context", huge), (chat.settings, "CHAT_PROMPT_LAYOUT", layout)]) as t:
             turn = t.say("hi")
             sent = "".join(m["content"] for m in turn.messages)
             check(f"window, {layout}: library items that do not fit are left out, taste stays",

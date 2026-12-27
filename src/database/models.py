@@ -860,7 +860,7 @@ class ConversationMessage(Base):
     ``thread_id`` isolates discussions: free chat lives on ``general`` (or NULL
     for legacy rows that were written before Pass 3.5), each deletion-proposal
     discussion on ``deletion_proposal:{id}``, each proactive-message discussion
-    on ``proactive_message:{id}``. ``_load_conversation`` filters by thread so
+    on ``proactive_message:{id}``. ``load_conversation`` filters by thread so
     one topic's history can't bleed into another.
     """
     __tablename__ = "conversation_messages"
