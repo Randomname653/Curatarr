@@ -116,6 +116,9 @@ Condensed release history, newest first.
   functions with its own tests (#244).
 - The deletion run keeps its counts in one object, and its judge loop is tested on the running code
   (#245).
+- Fixed: Artists with names in other scripts, such as Cyrillic or Japanese, no longer lose their
+  MusicBrainz id, and such titles are no longer mixed up in the Plex watchlist, the Shoko sync and
+  discussions (#246).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
