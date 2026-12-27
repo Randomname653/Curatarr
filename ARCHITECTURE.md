@@ -1654,6 +1654,7 @@ note the claim, and no real delete lasts a day.
   summarizer's who-convinced-whom labels next to the owner's own words.
 - `src/services/album_dossier.py`: album-level music evidence (type, stock,
   community standing, owner listening, style) from Lidarr + Last.fm + Discogs.
+  `named_album_block` gives the chat the one its message names.
 - `src/services/lidarr_discography.py`: one-call Lidarr album summary
   (counts, disk size, monitored-but-fileless ghosts); uncached by design.
 - `src/services/reception.py`: community reception (AniList and TMDB
