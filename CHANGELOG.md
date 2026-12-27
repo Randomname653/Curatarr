@@ -167,6 +167,8 @@ Condensed release history, newest first.
 - **Fixed:** How long a title has been waiting in the library is no longer an argument for deleting
   it (#274).
 - **Fixed:** A few small awards are no longer enough for Reconsider to keep a title (#275).
+- **New:** Films and series are only proposed for deletion once they have been out for 31 days
+  (#276).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
