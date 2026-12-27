@@ -239,8 +239,9 @@ async def push_collections(designs: list, *, keep: Collection[str] = (), adapter
     """The designer's shelves as Jellyfin collections: each one created or
     edited in place, its overview the designer's line plus where to find it
     (JELLYFIN_SHELF_NOTE); our earlier shelves not in this rotation removed
-    (the titles in them stay), except those of the ``keep`` sections. Same
-    snapshot as the Plex push."""
+    (the titles in them stay), except those of the ``keep`` sections and, for
+    each new shelf that could not be written, one of its library's earlier
+    ones. Same snapshot as the Plex push."""
     from src.database.runner import run_write
     from src.services.app_state import set_state
     from src.services.app_state import get_state
@@ -252,13 +253,15 @@ async def push_collections(designs: list, *, keep: Collection[str] = (), adapter
     note = JELLYFIN_SHELF_NOTES.get(await run_read(_owner_language), JELLYFIN_SHELF_NOTE)
     posters: dict = {}
     results: list = []
+    unwritten: list = []        # the section of every shelf that failed
+    prev: dict = {}
     try:
         prev = json.loads(await run_read(get_state, "curatarr_collections") or "{}")
         posters = {str(d.get("rating_key")): d.get("poster") for d in prev.get("designs", [])}
         results = kept_designs(prev, keep)
     except (ValueError, TypeError, AttributeError):
-        pass   # no usable snapshot: no posters to reuse, no shelf known by section
-    created = failed = deleted = 0
+        prev = {}   # no usable snapshot: no posters to reuse, no shelf known by section
+    created = deleted = 0
     stay = {d.get("title") for d in results}
     for i, d in enumerate(designs):
         try:
@@ -268,7 +271,7 @@ async def push_collections(designs: list, *, keep: Collection[str] = (), adapter
                 summary=f"{line}\n\n{note}" if line else note,
                 sort_name=sort_title(i, d["title"]))
         except Exception as e:  # noqa: BLE001 - one shelf's failure must not cost the others; logged
-            failed += 1
+            unwritten.append(str(d.get("section_key")))
             logger.warning("[collections] %r not written to Jellyfin: %s", d.get("title"), e)
             continue
         created += 1
@@ -278,6 +281,13 @@ async def push_collections(designs: list, *, keep: Collection[str] = (), adapter
         results.append({"title": d["title"], "section_key": str(d.get("section_key")),
                         "count": len(d["keys"]), "rating_key": cid, "poster": poster,
                         "category": d.get("category"), "items": shelf_items(d)})
+    # Jellyfin collections belong to no library, so only the snapshot knows
+    # whose an earlier shelf is. One stays per failed write, not all of them:
+    # the retry brings new names, and the shelves would pile up.
+    for sec in set(unwritten):
+        old = [d for d in kept_designs(prev, {sec}) if d.get("title") not in stay]
+        results += old[:unwritten.count(sec)]
+    stay |= {d.get("title") for d in results}
     for coll in await adapter.collections(COLLECTION_PREFIX):
         if coll["title"] not in stay:
             await adapter.remove_collection(coll["key"])
@@ -292,7 +302,7 @@ async def push_collections(designs: list, *, keep: Collection[str] = (), adapter
             logger.warning("[collections] Jellyfin library scan not started: %s", e)
     await run_write(set_state, "curatarr_collections", json.dumps({
         "pushed_at": datetime.utcnow().isoformat(), "designs": results}))
-    return {"created": created, "deleted": deleted, "failed": failed}
+    return {"created": created, "deleted": deleted, "failed": len(unwritten)}
 
 
 async def add_to_watchlist(user_id: int, title: str, year: Optional[int] = None,
