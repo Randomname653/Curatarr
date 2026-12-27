@@ -143,6 +143,7 @@ Condensed release history, newest first.
   (#258).
 - Fixed: names in other scripts are kept apart in SoulSync, lyrics, credits, Discogs and
   ListenBrainz too, and chat buttons find those titles (#259).
+- Fixed: a deletion run no longer spends minutes reading Sonarr's import history (#260).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
