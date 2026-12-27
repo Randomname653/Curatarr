@@ -323,8 +323,8 @@ def not_found():
               again.blocks["hidden_metadata_context"] == anchor and len(t.seen.cascades) == 1)
         check("not found, follow-up: said nothing about it", again.status == [TASTE, *THINKING], again.status)
         named = t.say(ASK_A)
-        check("not found, named again: no second lookup and no context",
-              len(t.seen.cascades) == 1 and named.blocks["hidden_metadata_context"] == ""
+        check("not found, named again: no second lookup, still told not to invent",
+              len(t.seen.cascades) == 1 and named.blocks["hidden_metadata_context"] == anchor
               and named.blocks["active_title"] == "Film A", named.blocks["hidden_metadata_context"])
 
     with talk() as t:
