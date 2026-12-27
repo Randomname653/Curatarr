@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 from typing import Optional
 
 import httpx
@@ -36,14 +35,11 @@ from src.services.enrichment_state import log_topup_failure
 from src.database.loop_guard import sqlite_connect
 from src.services import lastfm_budget
 from src.services.http_client import tls_context
+from src.services.name_script import name_key
 
 logger = logging.getLogger(__name__)
 
-_DASHES = str.maketrans({c: "-" for c in "‐‑‒–—−"})
-
-
-def _norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower().translate(_DASHES)).strip()
+_norm = name_key
 
 
 async def _lidarr_artist_albums(artist_name: str) -> tuple[Optional[dict], list]:

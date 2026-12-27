@@ -34,6 +34,7 @@ import httpx
 from src.services.clock import household_now
 from src.services.i18n import error_of, num, spec
 from src.services.http_client import USER_AGENT
+from src.services.name_script import name_key
 
 logger = logging.getLogger(__name__)
 
@@ -53,16 +54,13 @@ _ARTIST_NAME_RE = re.compile(rb"<artist><id>(\d+)</id><name>([^<]*)</name>")
 _GENRE_RE = re.compile(rb"<genre>([^<]*)</genre>")
 _STYLE_RE = re.compile(rb"<style>([^<]*)</style>")
 
-_DASHES = str.maketrans({c: "-" for c in "‐‑‒–—−"})
-
-
 def _norm(s: str) -> str:
     # Discogs disambiguates homonyms with a trailing "(N)" — "Band H (12)" IS
     # Band H. Strip it so the real act matches the library name;
     # the family anchor + style boost + stranger-drop handle the homonyms
     # this deliberately lets in.
     s = re.sub(r"\s*\(\d+\)\s*$", "", s or "")
-    return re.sub(r"[^a-z0-9]+", " ", s.lower().translate(_DASHES)).strip()
+    return name_key(s)
 
 
 def _unescape(b: bytes) -> str:

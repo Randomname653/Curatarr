@@ -29,12 +29,12 @@ import hashlib
 import json
 import logging
 import re
-import unicodedata
 from datetime import datetime
 from typing import Optional
 
 from src.database.connection import get_db_session
 from src.services.i18n import num, spec
+from src.services.name_script import name_key as _name_key
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +47,7 @@ _PAREN = re.compile(r"\s*\([^)]*\)")
 
 def name_key(name: str) -> str:
     """'Hayao Miyazaki' / 'hayao  miyazaki' / 'Hayáo Miyazaki' → one key."""
-    s = unicodedata.normalize("NFKD", name or "")
-    s = "".join(ch for ch in s if not unicodedata.combining(ch)).lower()
-    return re.sub(r"[^a-z0-9]+", " ", s).strip()[:256]
+    return _name_key(name, accents=False)[:256]
 
 
 def _names(value) -> list:

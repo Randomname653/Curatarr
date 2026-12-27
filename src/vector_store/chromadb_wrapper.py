@@ -644,9 +644,10 @@ class ChromaDBWrapper:
         that carry theme facets, matched by name (letters and digits, any
         case): a Plex artist shares its profile with the same-named entry
         from the play history. Titles without facets are left out."""
-        import re as _re
+        from src.services.name_script import name_key
+
         def key(t):
-            return _re.sub(r"[^a-z0-9]", "", str(t or "").lower())
+            return name_key(str(t or "")).replace(" ", "")
         want: dict = {}
         for t in titles:
             if key(t):

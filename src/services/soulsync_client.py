@@ -33,7 +33,6 @@ import asyncio
 import json
 import logging
 import re
-import unicodedata
 from typing import Optional
 
 import httpx
@@ -42,6 +41,7 @@ from src.services.i18n import num, spec, error_of
 from src.config import settings
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
+from src.services.name_script import name_key
 
 logger = logging.getLogger(__name__)
 
@@ -72,13 +72,8 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {settings.SOULSYNC_API_KEY}"}
 
 
-_DASHES = str.maketrans({c: "-" for c in "‐‑‒–—−"})
-
-
 def _norm(s: str) -> str:
-    s = unicodedata.normalize("NFKD", (s or "").lower().translate(_DASHES))
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+    return name_key(s, accents=False)
 
 
 norm_name = _norm
