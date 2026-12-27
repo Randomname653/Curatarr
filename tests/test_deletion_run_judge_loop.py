@@ -14,6 +14,8 @@ gate to the run report), driven through the public entry point.
   heading in the report, the first of several wins, the titles without data handed to the after-run fill,
 * the floors: which verdicts each one turns into the owner's call, what the
   record, the pitch and the log get, each counted under its own heading,
+* the proposal: every field of the card, what a missing one falls back to,
+  the text for a pitch that could not be written (shown, never kept on file),
 * the next title's evidence is built during this verdict, and is cancelled
   and reaped before the gate is freed.
 
@@ -65,6 +67,7 @@ class S:
     verdicts: dict = {}      # title → verdict or exception
     flags: dict = {}         # title → evidence flags
     stored: dict = {}        # title → verdict on file
+    pitches: dict = {}       # title → what the pitch call returns
     broken: set = set()      # titles whose evidence raises
     hang: set = set()        # titles whose evidence never arrives
     slots, cap = 99, 99
@@ -80,6 +83,7 @@ FILLED: list = []
 EV_ARGS: list = []
 RECORDS: list = []           # what the court record was given
 PITCHED: list = []           # the verdicts the pitches were written for
+KEPT: list = []              # the pitches put on file
 MSGS: list = []
 CARDS: list = []             # the proposals of the last run, whole
 
@@ -199,7 +203,7 @@ async def _adjudicate(facts, **kw):
 async def _monologue(facts, verdict, **kw):
     T.append(("pitch", facts))
     PITCHED.append(verdict)
-    return f"Pitch for {facts}."
+    return S.pitches.get(facts, f"Pitch for {facts}.")
 
 
 pillars.build_evidence = _build_evidence
@@ -209,7 +213,7 @@ vc.key = lambda facts, *a: facts
 vc.get_verdict = lambda k: dict(S.stored[k]) if k in S.stored else None
 vc.put_verdict = lambda k, v: None
 vc.get_pitch = lambda k, variant: None
-vc.put_pitch = lambda k, variant, text: None
+vc.put_pitch = lambda k, variant, text: KEPT.append((k, text))
 
 
 def _update(task, message=None, **kw):
@@ -248,7 +252,7 @@ def run(n=3, category="movie", cands=None, raises=None, **scenario):
     for k, v in {**DEFAULTS, **scenario}.items():
         setattr(S, k, v)
     S.cands = cands or [film(i) for i in range(1, n + 1)]
-    for lst in (T, PROTECTED, FILLED, EV_ARGS, RECORDS, PITCHED, MSGS, logs.lines):
+    for lst in (T, PROTECTED, FILLED, EV_ARGS, RECORDS, PITCHED, KEPT, MSGS, logs.lines):
         lst.clear()
     eng.DELETION_RUN_SUMMARY.clear()
 
@@ -595,6 +599,68 @@ check("the record gets the title with its score, the judge and the verdict's key
                            "verdict_key": F1})], RECORDS)
 check("...before the pitch is written", T.index(("record", F1, "STAGNANT", "CUT"))
       < T.index(("pitch", F1)), T)
+
+# ── the proposal ───────────────────────────────────────────────────────────
+TERMS = {"mismatch": 0.5, "taste_src": "embedding", "size_pts": 5.0, "size_gb": 3.0,
+         "size_ratio": None, "rating": None, "rating_swing": 0.0, "user_rating": None,
+         "user_rating_swing": 0.0, "feedback_swing": 0.0, "drop_penalty": 0.0,
+         "play_prot": 0.0}
+FULL = {"title": F1, "arr_id": 101, "service": "sonarr", "size_mb": 3000,
+        "arr_url": "http://arr.invalid/1", "path": "/media/a", "added": "2020-01-01",
+        "tvdb_id": 12, "tmdb_id": 11, "latest_activity_at": "2024-05-01T00:00:00"}
+
+
+def proposal(cand, verdict=CUT, category="movie", **scenario):
+    run(cands=[cand], category=category, verdicts={F1: verdict}, **scenario)
+    (card,) = CARDS
+    return card
+
+
+full = proposal({"item": {**FULL, "year": 2001}, "score": 55.0, "score_terms": TERMS},
+                category="show")
+factors = full.pop("score_factors")
+check("a proposal carries the title's fields, its pitch, category and judge, nothing else",
+      full == {**FULL, "size_gb": 2.9, "pitch": "Pitch for Film 1.", "confidence": 0.55,
+               "stagnant": False, "judged_on": "large", "category": "show"}, full)
+check("...and the score's breakdown, without a guard",
+      factors["total"] == 55.0 and len(factors["factors"]) > 0 and "guard" not in factors, factors)
+bare = proposal({"item": {"title": F1}, "score": 55.0})
+check("what the *arr did not say: no size is 0, no service or link is empty, the rest None",
+      bare == {"title": F1, "arr_id": None, "service": "", "arr_url": "", "path": None,
+               "added": None, "tvdb_id": None, "tmdb_id": None, "latest_activity_at": None,
+               "size_mb": 0, "size_gb": 0.0, "pitch": "Pitch for Film 1.", "confidence": 0.55,
+               "score_factors": None, "stagnant": False, "judged_on": "large",
+               "category": "movie"}, bare)
+sizeless = proposal({"item": {**FULL, "size_mb": None}, "score": 55.0})
+check("a size that is None counts as 0", (sizeless["size_mb"], sizeless["size_gb"]) == (0, 0.0))
+check.table("the confidence is the score / 100, kept between", [
+    ("0.10", 3.0, 0.10), ("(just above the floor)", 11.0, 0.11),
+    ("(just below the ceiling)", 98.0, 0.98), ("0.99", 125.0, 0.99),
+], lambda score: proposal({"item": FULL, "score": score})["confidence"])
+check("the owner's call is marked, with no guard when the judge said so itself",
+      (lambda p: (p["stagnant"], "guard" in p["score_factors"]))(
+          proposal({"item": FULL, "score": 55.0, "score_terms": TERMS}, STALE)) == (True, False))
+held = proposal({"item": FULL, "score": 55.04, "score_terms": TERMS}, flags={F1: CLAIM})
+check("a floor's guard rides in the breakdown",
+      held["stagnant"] and held["score_factors"] == {**factors, "guard": "household_floor"}, held)
+check("...also when the score has none",
+      proposal({"item": FULL, "score": 55.04}, flags={F1: HONOURS})["score_factors"]
+      == {"total": 55.0, "factors": [], "guard": "stature_floor"})
+
+NO_PITCH = "Curatarr flagged this title but couldn't write its reasoning. Use Discuss to ask why."
+
+
+def pitched(answer):
+    """(the card's pitch, what went on file)."""
+    return proposal({"item": FULL, "score": 55.0}, pitches={F1: answer})["pitch"], list(KEPT)
+
+
+check.table("a pitch that", [
+    ("was written is shown as it is", " A pitch.\n", (" A pitch.\n", [(F1, " A pitch.\n")])),
+    ("failed is replaced on the card only", None, (NO_PITCH, [(F1, "")])),
+    ("came back empty too", "", (NO_PITCH, [(F1, "")])),
+    ("is only blanks too", " \n ", (NO_PITCH, [(F1, " \n ")])),
+], pitched)
 
 # ── evidence built ahead ───────────────────────────────────────────────────
 run(2)

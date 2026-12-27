@@ -2784,6 +2784,37 @@ class _JudgeRun:
                 + self.signal_unknown_skipped + self.watch_unknown_skipped)
 
 
+def _judged_proposal(cand: dict, verdict: dict, pitch: Optional[str], category: str,
+                     judged_on: str) -> dict:
+    """The proposal for a title the judge ruled CUT or STAGNANT (the owner's
+    call). A pitch that could not be written gets an honest stand-in."""
+    item = cand["item"]
+    if not pitch or not pitch.strip():
+        pitch = ("Curatarr flagged this title but couldn't write its "
+                 "reasoning. Use Discuss to ask why.")
+    size_mb = item.get("size_mb") or 0
+    return {
+        "title": item.get("title"),
+        "pitch": pitch,
+        "confidence": min(0.99, max(0.10, cand["score"] / 100)),
+        "score_factors": _with_guard(_score_factors(cand), cand, verdict),
+        "size_mb": size_mb,
+        "size_gb": round(size_mb / 1024, 1),
+        "arr_id": item.get("arr_id"),
+        "service": item.get("service", ""),
+        "arr_url": item.get("arr_url", ""),
+        "path": item.get("path"), "added": item.get("added"),
+        "tvdb_id": item.get("tvdb_id"),
+        "tmdb_id": item.get("tmdb_id"),
+        "latest_activity_at": item.get("latest_activity_at"),
+        "stagnant": (verdict.get("verdict") == "STAGNANT"),
+        "judged_on": judged_on,
+        # The scheduler groups proposals by this key: without it a row lands
+        # under the wrong category.
+        "category": category,
+    }
+
+
 async def generate_deletion_proposals(
     user_id: int,
     arr_items: list,
@@ -3168,33 +3199,8 @@ async def generate_deletion_proposals(
                             host=judge_host)
                         await asyncio.to_thread(verdict_cache.put_pitch, _vkey, _variant,
                                                 pitch or "")
-                    if not pitch or not pitch.strip():
-                        pitch = ("Curatarr flagged this title but couldn't write its "
-                                 "reasoning. Use Discuss to ask why.")
-                    _smb = item.get("size_mb") or 0
-                    final_proposals.append({
-                        "title": item.get("title"),
-                        "pitch": pitch,
-                        "confidence": min(0.99, max(0.10, cand["score"] / 100)),
-                        "score_factors": _with_guard(_score_factors(cand), cand, verdict),
-                        "size_mb": _smb,
-                        "size_gb": round(_smb / 1024, 1),
-                        "arr_id": item.get("arr_id"),
-                        "service": item.get("service", ""),
-                        "arr_url": item.get("arr_url", ""),
-                        "path": item.get("path"), "added": item.get("added"),
-                        "tvdb_id": item.get("tvdb_id"),
-                        "tmdb_id": item.get("tmdb_id"),
-                        "latest_activity_at": item.get("latest_activity_at"),
-                        "stagnant": (v == "STAGNANT"),
-                        "judged_on": judge_host.profile,
-                        # The scheduler groups proposals by this key before
-                        # writing rows; without it every nightly-scan proposal
-                        # fell into the "movie" bucket (wrong tab + wrong
-                        # supersede scope). The router path re-derives it from
-                        # item_map, so only the scheduler ever noticed.
-                        "category": category,
-                    })
+                    final_proposals.append(_judged_proposal(
+                        cand, verdict, pitch, category, judge_host.profile))
                 elif v in ("HARD_KEEP", "KEEP_WITH_FLAG"):
                     # Over-protection fix: persist ONLY when a higher pillar
                     # (Household / Custodian / Resonance) is what keeps it. A bare
