@@ -125,6 +125,8 @@ Condensed release history, newest first.
   database closes (#248).
 - The deletion run's three floors that make a verdict the owner's call sit in one place instead of
   three copied blocks (#249).
+- The deletion run builds a judged proposal in one named function instead of inside the judge loop
+  (#250).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
