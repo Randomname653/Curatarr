@@ -167,4 +167,26 @@ check("the prose pass keeps the DIALOGUE line", LINE.strip() in lean, lean)
 check("...while taste, owner signal and tech are stripped",
       "OWNER TASTE" not in lean and "OWNER SIGNAL" not in lean and "TECH:" not in lean, lean)
 
+COUNT = "Awards: 2 wins & 5 nominations total (a count only, no big prize named)"
+check.table("the prose pass does not read what says nothing about the title", [
+    ("files missing from the library",
+     "OWNER: not watched by the owner. Availability: 24 episodes known, 24 aired, 24 monitored, "
+     "4 on disk — 20 monitored & aired but MISSING: S1E5, S1E6, S1E7 (+17 more).",
+     "OWNER: not watched by the owner."),
+    ("...the viewing pattern before it stays",
+     "OWNER: 3 episodes played. Pattern: stopped after S1E3. Availability: 12 episodes known.",
+     "OWNER: 3 episodes played. Pattern: stopped after S1E3."),
+    ("small prizes alone", f"  Notable: {COUNT}", ""),
+    ("small prizes among other facts", f"  Notable: Studio A | {COUNT} | Box office: 3M",
+     "  Notable: Studio A | Box office: 3M"),
+    ("...at the start", f"  Notable: {COUNT} | Box office: 3M", "  Notable: Box office: 3M"),
+    ("a big prize stays", "  Notable: Awards: Won 1 Oscar. 3 wins total",
+     "  Notable: Awards: Won 1 Oscar. 3 wins total"),
+    ("small prizes on record", "  On record: 3 recorded awards (none major)", ""),
+    ("...the source work stays", "  On record: adapted from Book A by Author A; 3 recorded awards (none major)",
+     "  On record: adapted from Book A by Author A"),
+    ("no acclaim on record", "  Acclaim on record: none — no awards, critic scores or encyclopedia "
+     "significance documented, which is common for niche works.", ""),
+], pillars._lean_facts)
+
 check.done()
