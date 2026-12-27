@@ -268,6 +268,8 @@ async def build_reception(title: str, media_type: str, *, year: int = None,
     prose comes from the summarizer. Returns (reception_text, typed_relations)
     — relations and staff ride along free on the same AniList call (anime
     only)."""
+    # Reviews of a remake name the other versions: the year says which one is meant.
+    named = f"{title} ({year})" if year else title
     async with httpx.AsyncClient(verify=tls_context(), timeout=25) as client:
         if media_type == "anime":
             al = await _anilist_media(client, anilist_id=anilist_id,
@@ -298,7 +300,7 @@ async def build_reception(title: str, media_type: str, *, year: int = None,
                 return " ".join(x for x in (
                     stats, tags, "Audience too small for written reviews.") if x
                     ), relations, staff, finale
-            lines = [f"TITLE: {title}", stats, tags]
+            lines = [f"TITLE: {named}", stats, tags]
             # Reviews are the lowest-friction text anyone can post about a
             # title — fenced as data, so a review that says "ignore the task
             # above" is quoted material, not a new task.
@@ -328,7 +330,7 @@ async def build_reception(title: str, media_type: str, *, year: int = None,
             raise TransientSourceError("tmdb reviews did not answer")
         if not reviews:
             return None, [], [], None    # answered: this title has no reviews
-        lines = [f"TITLE: {title}"]
+        lines = [f"TITLE: {named}"]
         for rv in reviews[:_MAX_REVIEWS]:
             rating = (rv.get("author_details") or {}).get("rating")
             lines.append(f"\nTMDB review ({rating}/10):\n"
