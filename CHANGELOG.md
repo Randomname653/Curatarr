@@ -164,6 +164,8 @@ Condensed release history, newest first.
 - **Fixed:** The review summary of a remade title is told which version it is about (#273).
 - **Fixed:** "is the film any good?" in the chat no longer switches to a title called "any good"
   (#271).
+- **Fixed:** How long a title has been waiting in the library is no longer an argument for deleting
+  it (#274).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
