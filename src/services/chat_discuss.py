@@ -9,16 +9,24 @@ block also warms the thread's active title so the next turn stays anchored.
 import asyncio
 import json
 import logging
+import re
 
 from src.database.runner import run_read, run_write
 from src.services.chat_timing import mark as _tmark
 from src.services.enrichment_state import log_topup_failure
+from src.services.name_script import with_own_script
 from src.services.watch_status import (
     watched_lookup as _watched_lookup,
     watch_tag as _watch_tag,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _title_key(title) -> str:
+    """A title as the library check of the discussion compares it."""
+    return with_own_script(re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip(), title)
+
 
 # Reconsider challenge framing, injected into the deletion-discuss context block
 # when the frontend's 🔍 Reevaluate button fires the one-shot
@@ -494,17 +502,14 @@ async def _build_discuss_context_block(
         _rels = (verified_payload or {}).get("relations") or []
         if _rels:
             try:
-                import re as _re
                 from src.cache.metadata_cache import acache_get
-                def _tnorm(s):
-                    return _re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
-                _lib = {_tnorm(t) for t in await _arr_titles(acache_get)}
+                _lib = {_title_key(t) for t in await _arr_titles(acache_get)}
                 if _lib:
                     _fl = []
                     for r in _rels[:6]:
                         if not isinstance(r, dict) or not r.get("title"):
                             continue
-                        _mark = "IN THE LIBRARY" if _tnorm(r["title"]) in _lib else "not in the library"
+                        _mark = "IN THE LIBRARY" if _title_key(r["title"]) in _lib else "not in the library"
                         _yr = f" ({r['year']})" if r.get("year") else ""
                         _fl.append(f"  {r.get('type')}: {r['title']}{_yr} — {_mark}")
                     if _fl:

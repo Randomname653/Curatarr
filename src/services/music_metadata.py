@@ -20,6 +20,7 @@ from src.cache.metadata_cache import MetadataCache
 from src.services.enrichment_state import TRANSIENT, log_topup_failure
 from src.services import lastfm_budget
 from src.services.http_client import tls_context, USER_AGENT
+from src.services.name_script import with_own_script
 
 logger = logging.getLogger(__name__)
 
@@ -197,10 +198,11 @@ def _lucene_escape(text: str) -> str:
 
 def _fold(text: str) -> str:
     """Case, accents and punctuation folded away: "Artist EF's" and
-    "Artist EF" stay apart, "Artist DL" and "Àrtist DL" meet."""
+    "Artist EF" stay apart, "Artist DL" and "Àrtist DL" meet. A name without
+    Latin letters keeps its own script."""
     import unicodedata
     t = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+    return with_own_script(re.sub(r"[^a-z0-9]+", " ", t).strip(), text)
 
 
 def mb_name_variants(name: str) -> list:
