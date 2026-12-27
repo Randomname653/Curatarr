@@ -11,7 +11,7 @@ gate to the run report), driven through the public entry point.
 * two outages in a row stop it before any new evidence; an outage judged
   nothing; what does and does not end the streak,
 * the deferral gates: no model call, no verdict counted, each under its own
-  heading in the report, the titles without data handed to the after-run fill,
+  heading in the report, the first of several wins, the titles without data handed to the after-run fill,
 * the floors, each counted under its own heading,
 * the next title's evidence is built during this verdict, and is cancelled
   and reaped before the gate is freed.
@@ -180,7 +180,7 @@ async def _build_evidence(item, *a, **kw):
             T.append(("reaped", t))
     if t in S.broken:
         raise RuntimeError("no evidence")
-    return {"facts": t, "flags": dict(S.flags.get(t, {})), "law_extra": ""}
+    return {"facts": t, "flags": S.flags.get(t, {}), "law_extra": ""}
 
 
 async def _adjudicate(facts, **kw):
@@ -478,6 +478,24 @@ check("all of them add up in the summary",
 check("the after-run fill gets its titles in judge order", FILLED == [("movie", [F1, F3])], FILLED)
 check("a deferred title does not advance the count on the card",
       judging() == [(num(1), num(0))] * 8, judging())
+
+
+def deferred_under(first, second):
+    """Heading, log line and fill of a title that two gates would defer."""
+    _, summary, more = run(1, flags={F1: {second[0]: True, first[0]: True}})
+    return more, counts(summary), logs.lines[-1:], list(FILLED)
+
+
+for i, first in enumerate(GATES[:-1]):
+    _, heading, filled, level, line = first
+    got = {second[0]: deferred_under(first, second) for second in GATES[i + 1:]}
+    check(f"{first[0]} is named before every gate after it, and counts once",
+          all(g == ({f"task.del.done.{heading}": {"n": 1}}, (0, 0, 1, 0), [(level, line)],
+                    [("movie", [F1])] if filled else []) for g in got.values()), got)
+props, summary, more = run(3, flags={F1: None, F2: {g[0]: False for g in GATES},
+                                     F3: {"dialogue_signal": True}})
+check("no flags, flags that are off and other flags defer nothing",
+      props == [F1, F2, F3] and counts(summary) == (3, 3, 0, 0) and more == {}, (summary, more))
 
 # ── the floors ─────────────────────────────────────────────────────────────
 _, summary, more = run(cands=[film(1), film(2), film(3, owner_low=True, user_rating=2.0),

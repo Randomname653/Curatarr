@@ -2663,6 +2663,57 @@ async def _prejudge_warmup(category: str, scored_candidates: list[dict], judge_c
                        exc_info=True)
 
 
+@dataclass(frozen=True)
+class _DeferralGate:
+    """Evidence no verdict may rest on: the title goes unjudged and re-enters
+    the funnel on the next scan."""
+    flags: tuple[str, ...]         # evidence flags, any of them defers
+    counter: str                   # the _JudgeRun field that counts it
+    level: int
+    log: str                       # takes the category and the title
+    fill: bool = False             # its data is fetched after the run
+
+
+# In this order: a title that several gates would defer is counted and logged
+# under the first.
+_DEFERRAL_GATES = (
+    # Only the arr synopsis stub: a verdict on it is confident confabulation.
+    _DeferralGate(("evidence_thin",), "thin_skipped", logging.INFO,
+                  "[deletions] %s: skipping %r — no enrichment on file yet "
+                  "(thin-evidence gate)", fill=True),
+    # The profile on file describes another work (a wrong id in the *arr can
+    # do that), and the judge would reason from the contradiction.
+    _DeferralGate(("evidence_mismatched",), "misfiled_skipped", logging.WARNING,
+                  "[deletions] %s: skipping %r — the profile on file is another "
+                  "work (misfiled-record gate)"),
+    # No score, votes, reception or stature on record, and nobody in the
+    # household touched it. Missing data is no reason to delete.
+    _DeferralGate(("reception_unknown",), "unchecked_skipped", logging.INFO,
+                  "[deletions] %s: deferring %r — nothing on record about the "
+                  "work or from the household", fill=True),
+    # Without a successful check "no documented stature" is a gap in our data,
+    # not a fact about the work. "No article exists" counts as checked.
+    _DeferralGate(("significance_unchecked",), "unchecked_skipped", logging.INFO,
+                  "[deletions] %s: deferring %r — significance never checked; not "
+                  "judging a title on data we don't have yet"),
+    # A failed lookup of who watched it is not "nobody watched it".
+    _DeferralGate(("household_unknown", "owner_watch_unknown"),
+                  "watch_unknown_skipped", logging.WARNING,
+                  "[deletions] %s: deferring %r — watch history could not be read"),
+    # Unreadable verdicts, keep-reasons and principles are not "the owner
+    # never said": they keep a valued title from being cut on taste alone.
+    _DeferralGate(("owner_signal_unknown",), "signal_unknown_skipped", logging.WARNING,
+                  "[deletions] %s: deferring %r — the owner's feedback, "
+                  "keep-reasons or principles could not be read"),
+)
+
+
+def _deferral_gate(flags: dict) -> Optional[_DeferralGate]:
+    """The first gate that keeps a title with these evidence flags from the
+    judge, or None when it can be judged."""
+    return next((g for g in _DEFERRAL_GATES if any(flags.get(f) for f in g.flags)), None)
+
+
 @dataclass
 class _JudgeRun:
     """What the judge loop of one deletion run has counted so far; the run
@@ -2990,88 +3041,14 @@ async def generate_deletion_proposals(
                         _ev_ahead[_nx] = asyncio.ensure_future(build_evidence(
                             scored_candidates[_nx]["item"], user_id, category,
                             host=judge_host))
-                    # THIN-EVIDENCE GATE: no enrichment, no Wikipedia — only
-                    # the arr synopsis stub. Judging that produces confident
-                    # confabulation (invented "painfully safe" verdicts on a
-                    # cult film). Skip until the enrichment
-                    # walker has reached the title; it re-enters the funnel
-                    # on the next scan with real facts. Costs no LLM call.
-                    if (ev.get("flags") or {}).get("evidence_thin"):
-                        run.fill_later.append(item)
-                        run.thin_skipped += 1
+                    gate = _deferral_gate(ev.get("flags") or {})
+                    if gate is not None:
+                        # Deferred, not judged: no LLM call, no verdict spent.
+                        if gate.fill:
+                            run.fill_later.append(item)
+                        setattr(run, gate.counter, getattr(run, gate.counter) + 1)
                         run.judged -= 1
-                        logger.info("[deletions] %s: skipping %r — no "
-                                    "enrichment on file yet (thin-evidence "
-                                    "gate)", category, item.get("title"))
-                        continue
-                    # MISFILED-RECORD GATE: the profile on file belongs to a
-                    # different work (a Sonarr tmdbId one digit short can
-                    # resolve a documentary to an unrelated film). The judge WILL notice the
-                    # contradiction — and then reason from it, which is how a
-                    # documentary came to be proposed for deletion because its
-                    # own metadata was wrong. Skip; the re-resolution runs with
-                    # the tvdb-authoritative id and it re-enters next scan.
-                    if (ev.get("flags") or {}).get("evidence_mismatched"):
-                        run.misfiled_skipped += 1
-                        run.judged -= 1
-                        logger.warning("[deletions] %s: skipping %r — the "
-                                       "profile on file is another work "
-                                       "(misfiled-record gate)",
-                                       category, item.get("title"))
-                        continue
-                    # UNCHECKED-SIGNIFICANCE GATE: the same principle one
-                    # layer deeper. Partial enrichment dodges the thin gate,
-                    # but if significance was never SUCCESSFULLY checked the
-                    # Custodian pillar is blind and "no documented stature"
-                    # is an artifact of our own pipeline, not a fact about
-                    # the work. The warm-up above just tried to fetch it; a
-                    # definitive "no article exists" stamps checked and IS
-                    # judgeable — only the transient/unfetched case defers,
-                    # and the title re-enters the funnel next scan.
-                    # NO-EVIDENCE GATE: no score, votes, reception or stature
-                    # on record, and the owner and household never touched
-                    # it. Missing data is no reason to delete; defer until a
-                    # refresh or the owner's own play gives the verdict a fact.
-                    if (ev.get("flags") or {}).get("reception_unknown"):
-                        run.fill_later.append(item)
-                        run.unchecked_skipped += 1
-                        run.judged -= 1
-                        logger.info("[deletions] %s: deferring %r — nothing "
-                                    "on record about the work or from the "
-                                    "household", category, item.get("title"))
-                        continue
-                    if (ev.get("flags") or {}).get("significance_unchecked"):
-                        run.unchecked_skipped += 1
-                        run.judged -= 1
-                        logger.info("[deletions] %s: deferring %r — "
-                                    "significance never checked; not judging "
-                                    "a title on data we don't have yet",
-                                    category, item.get("title"))
-                        continue
-                    # UNREADABLE-WATCH-DATA GATE: a failed lookup of who watched
-                    # it is not "nobody watched it". Pillar III is the sacred
-                    # pillar, and the owner's own plays are the strongest CUT
-                    # signal there is — neither is guessed at. Deferred; the
-                    # title re-enters the funnel next scan.
-                    _fl = ev.get("flags") or {}
-                    if _fl.get("household_unknown") or _fl.get("owner_watch_unknown"):
-                        run.watch_unknown_skipped += 1
-                        run.judged -= 1
-                        logger.warning("[deletions] %s: deferring %r — watch "
-                                       "history could not be read",
-                                       category, item.get("title"))
-                        continue
-                    # UNREADABLE-OWNER-SIGNAL GATE: the owner's recorded
-                    # verdicts, keep-reasons and taught principles are what
-                    # keep a valued title from being cut on taste alone. Not
-                    # being able to read them is not "the owner never said".
-                    if _fl.get("owner_signal_unknown"):
-                        run.signal_unknown_skipped += 1
-                        run.judged -= 1
-                        logger.warning("[deletions] %s: deferring %r — the "
-                                       "owner's feedback, keep-reasons or "
-                                       "principles could not be read",
-                                       category, item.get("title"))
+                        logger.log(gate.level, gate.log, category, item.get("title"))
                         continue
                     # A verdict the model already gave on these exact inputs
                     # is reused: same answer, no GPU. It does not spend the
