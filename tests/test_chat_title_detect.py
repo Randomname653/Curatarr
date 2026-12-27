@@ -138,4 +138,18 @@ check("a longer name that only contains a library title stays as named",
       detect("hm", '{"title": "Iron Series WV Returns"}') == ("Iron Series WV Returns", None))
 check("nothing found answers (None, year)", detect("hmm 2001") == (None, 2001))
 
+# ── a message that names no title but means the thread's ─────────────────────
+
+for text, want in (
+        ("Tell me about the director of it", True), ("Tell me more about that movie", True),
+        ("Who is in the film?", True), ("Is this series finished?", True),
+        ("What awards did they win?", True), ("Other films by the director", True),
+        ("Tell me about that", True), ("Wie viele Staffeln hat die Serie?", True),
+        ("Wer spielt in diesem Film mit?", True), ("Welche Preise hat er gewonnen?", True),
+        ("Recommend me a good movie", False), ("I want a film that is funny", False),
+        ("A movie for this evening", False), ("Is there a good show on this weekend?", False),
+        ("Any more films like the ones I own?", False), ("Welchen Film soll ich sehen?", False),
+        ("Can you find the film with a talking dog?", False), ("", False)):
+    check(f"points back {text!r} -> {want}", td.points_back(text) is want)
+
 check.done()

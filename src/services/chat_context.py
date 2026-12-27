@@ -12,6 +12,7 @@ from typing import Callable, NamedTuple
 from src.database.runner import run_read
 from src.services import bg_tasks, llm_priority, media_enricher
 from src.services.chat_title_choice import TitleChoice
+from src.services.chat_title_detect import points_back
 from src.services.enrichment_state import log_topup_failure
 from src.services.llm_utils import fence_untrusted, scrub_untrusted
 from src.services.media_enricher import enrich_media_item
@@ -32,8 +33,8 @@ async def title_context(text: str, thread_id: str, choice: TitleChoice | None,
 
     ``choice``: what the message names (chat_title_choice). ``cached``: the
     thread's (title, record, domain); it is reused without a lookup when the
-    message names no title or the same one. Every step the user should read is
-    added to ``status``."""
+    message names the same title, points back at it, or does not look like
+    naming one. Every step the user should read is added to ``status``."""
     if choice is None:
         if not cached:
             logger.debug("[chat] No title hint + no cache — proceeding without metadata anchor")
@@ -42,13 +43,14 @@ async def title_context(text: str, thread_id: str, choice: TitleChoice | None,
         logger.debug("[chat] Reusing cached context for thread %s: %s", thread_id, cached[0])
         return TitleContext(cached[0], block)
 
-    if not choice.title:
+    pointed_back = bool(cached and not choice.title and points_back(text))
+    if not choice.title and not pointed_back:
         logger.info("ℹ️ [CHAT] Title hint detected but no entity extracted.")
         return TitleContext()
 
     if not cached:
         return await _look_up_title(text, choice, say=say, status=status)
-    if cached[0].lower() == choice.title.lower():
+    if pointed_back or cached[0].lower() == choice.title.lower():
         block = await asyncio.to_thread(_cached_title_context, cached)
         logger.debug("[chat] Reusing cached title for thread %s: %s", thread_id, cached[0])
         status.append(say("chat.status.reusing", title=cached[0]))
