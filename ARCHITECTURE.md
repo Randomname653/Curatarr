@@ -2099,8 +2099,9 @@ Every member's own period in review. The design record is
 `frontend/js/wrapup.js`, custodian task `wrapup_pregen`; design record
 `docs/WRAPUP_DESIGN.md`
 
-Every household member's own period in review (30 days, 6 months, a calendar
-year or all time; everything or one medium). It replaced the admin Curation
+Every household member's own period in review (30 days, 6 months, a week, a
+month, an anime season, a calendar year or all time; everything or one
+medium). It replaced the admin Curation
 Report, whose ledger is now an admin-only section at its foot. **Code
 decides every number; the curator only names and phrases them.**
 `build_wrapup_facts` computes the superlatives, contrasts and traits in SQL
@@ -2121,16 +2122,21 @@ be one the cited cards name; titles are masked before the style fixes, so a
 listed, then gets its card's template; the other slides stay as written.
 Only when the curator cannot write at all does `fallback_story` build the
 story from the facts, so the page never shows an error where a story should
-be. Facts are reused
-for 15 minutes and a closed year stays frozen until `FACTS_VERSION` moves:
-bump it whenever the rows under the facts change meaning (watch history, the
-clock). A story is stale when its hash differs from `facts_hash`, which
-ignores posters and drift. One generation per (user, scope, period): the
+be. Facts are reused for 15 minutes; the page also shows stored ones up to
+36 hours old at once and makes them new behind the answer (`stale_ok`). A
+closed period (week, month, season, year) keeps the facts built after it
+ended (`_final`) until `FACTS_VERSION` moves or a play inside it arrives
+later (`late_plays`). Bump the version whenever the rows under the facts
+change meaning (watch history, the clock). A closed period's story is stale
+when its hash differs from `facts_hash`, which ignores posters and drift; in
+a period still running it stands for seven days first (`story_moved`). One
+generation per (user, scope, period): the
 in-process task registry is the claim (no await between check and create),
 so a crash leaves no stale lock. "Ask about it" is a chat thread
 (`wrapup:{scope}:{period}`) whose hidden context is the same fact sheet. The
 custodian writes only what `due_wrapups` names (the rolling month weekly,
-the year from 1 December, the closed year once more in early January).
+the month just ended in the first seven days of the next, the year from
+1 December, the closed year once more in early January).
 
 ### Wrap-Up weeks, months and narrative
 
@@ -2145,7 +2151,8 @@ period's first title) come from one SQL over the timed plays in the member's
 zone and enter the editor as cards; a week or month story is the strongest
 `MINI_STORY_CARDS`. `scripts/wrapup_read.py` prints the facts, cards and
 fallback texts of a database copy (with `--write` the written story) and
-writes nothing.
+stores none of it. It does bring the copy to the current schema first
+(`init_db`), so never point it at the live database.
 
 ### Wrap-Up claims
 
@@ -2174,7 +2181,9 @@ ready" in a month's first `MONTH_STORY_DAYS` once its story is stored, "Your
 year is ready" from 1 December to 14 January once written. Reading never
 generates: the month's mini story is written ahead by `wrapup_pregen`
 (`due_wrapups`). Words in en/de by `user_language`; "Not now" hides a card
-in the browser.
+in the browser. In the same days the month and the year also come up in the
+bell (`wrapup_shelf.bell_items`) until the story was played or put off
+there, which is kept per member on the server.
 
 ### Wrap-Up playlists and share images
 
@@ -2227,9 +2236,12 @@ uploaded.
   them.
 - `src/services/wrapup_shelf.py`: the shelf: every written story kept, the
   fresh one announced until it was seen.
-- `src/routers/wrapup.py`: `/api/wrapup`: the live facts, `/generate`
-  (background task), `/status/{task_id}` for the ticker, `/playlist` (the
-  period's titles as a Plex playlist on the user's own account).
+- `src/routers/wrapup.py`: `/api/wrapup`: the facts and the stored story,
+  `/generate` (background task), `/status/{task_id}` for the ticker,
+  `/soundtrack` and the signed `/audio/{kind}/{key}` it links to, `/seen`,
+  `/prefs` (quotes, the household comparison), `/milestones/kinds`, and
+  `/playlist` (the period's titles as a playlist on the user's own Plex or
+  Jellyfin account).
 - `src/services/household_compare.py`: the opt-in household block of a
   wrap-up: rank by hours, the radar median, "only you"; only among members
   who said yes, worked out on open, never stored.
@@ -2237,8 +2249,10 @@ uploaded.
   finished: fixed rules over the history (the custodian's daily `milestones`
   job, no model), shown on the Wrap-Up page, in a story and once as a chat
   opener.
-- `src/services/plex_players.py`: the player of every Plex play, read live
-  from Plex's devices for the late-night phone, nothing stored.
+- `src/services/plex_players.py`: fills in the player and platform of the
+  Plex plays already stored, once, from Plex's history; the sync writes them
+  for new plays (`plex_sync.player_of`). The card on which device had
+  the late hours reads the platform.
 - `src/services/fanart_tv.py`: fanart.tv pictures for the story's slides: an
   artist's background and logo, a title's logo, drawn character art.
 
