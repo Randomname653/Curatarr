@@ -141,6 +141,8 @@ Condensed release history, newest first.
 - Internal: a deletion run handles its turn on the graphics card in one place (#257).
 - Fixed: a deletion run no longer writes one more text on the graphics card after a game has started
   (#258).
+- Fixed: names in other scripts are kept apart in SoulSync, lyrics, credits, Discogs and
+  ListenBrainz too, and chat buttons find those titles (#259).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
