@@ -170,6 +170,8 @@ Condensed release history, newest first.
 - **New:** Films and series are only proposed for deletion once they have been out for 31 days
   (#276).
 - **Fixed:** The reply to Reconsider no longer contradicts the verdict of the check (#277).
+- **Fixed:** A nomination alone (except for an Oscar) no longer turns a deletion proposal into "your
+  call" (#278).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
