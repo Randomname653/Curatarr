@@ -25,7 +25,7 @@ import numpy as np
 
 from src.config import settings
 from src.services.ollama_hosts import OllamaHost, host_for
-from src.services import judge_record
+from src.services import judge_record, llm_priority
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import (clean_llm_text, strip_think_tags, curator_options, CURATOR_KEEP_ALIVE,
                                      seasonal_context, scrub_untrusted, fence_untrusted, UNTRUSTED_RULE)
@@ -571,9 +571,8 @@ async def _call_llm(prompt: str, max_tokens: int = 800, skip_priority: bool = Fa
     # this request (Ollama stops decoding when the connection closes), takes
     # the GPU, and the chain re-runs afterwards — instead of the user waiting
     # out up to 800 tokens behind "Curatarr is busy (recommendations)".
-    from src.services.llm_priority import background_curator_call
-    return await background_curator_call("recommendations", _chain,
-                                         exclusive_model=model_override)
+    return await llm_priority.background_curator_call(
+        "recommendations", _chain, exclusive_model=model_override)
 
 
 _TRENDING_TTL_H = 24
@@ -2254,7 +2253,6 @@ async def _legacy_pitches(user_id: int, category: str, scored_candidates: list[d
     memory_context = format_memories_for_context(memories)
 
     # One curator gate for the whole batch: the model stays loaded throughout.
-    from src.services.llm_priority import curator_start, curator_done
     top_pitch_set = scored_candidates[:10]
     # Watch status of the pitched titles, in one query: neutral context the
     # curator weighs (see _watch_pitch_line), never a score nudge.
@@ -2268,8 +2266,8 @@ async def _legacy_pitches(user_id: int, category: str, scored_candidates: list[d
                                   [c["item"] for c in top_pitch_set], category)
     _msg(spec("task.del.scored_pitches", cat=cat_label(category), n=num(len(scored_candidates)),
               top=len(top_pitch_set)))
-    _run_lane = await curator_start(f"deletion pitches: {category}",
-                                    exclusive_model=pitch_model, role="judge")
+    _run_lane = await llm_priority.curator_start(
+        f"deletion pitches: {category}", exclusive_model=pitch_model, role="judge")
     try:
         for _pidx, cand in enumerate(top_pitch_set, start=1):
             item = cand["item"]
@@ -2518,11 +2516,10 @@ CRITICAL RULES AND GUARDRAILS:
         # Gate free means VRAM free: a separate pitch model leaves with it.
         if pitch_model != (settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL):
             try:
-                from src.services.llm_priority import evict_if_resident
-                await evict_if_resident(pitch_model, url=_run_lane.url)
+                await llm_priority.evict_if_resident(pitch_model, url=_run_lane.url)
             except Exception as _ee:  # noqa: BLE001 - teardown; keep_alive frees VRAM anyway
                 logger.debug("[deletions] pitcher evict failed: %s", _ee)
-        curator_done(lane=_run_lane)
+        llm_priority.curator_done(lane=_run_lane)
 
     return final_proposals
 
@@ -2535,7 +2532,6 @@ async def _judge_setup(category: str, _msg: Callable[["str | dict"], None]
     curator bake: resolved once per run, install probe included, so a bad
     name falls back visibly instead of turning every verdict into EVALUATE,
     and named on the card."""
-    from src.services.llm_priority import resolve_pitcher_model
     from src.services.ollama_hosts import PcUnavailable
     # The host, like the bake, is resolved ONCE per run: the evidence is
     # budgeted for its window and constitution, and verdict and pitch must
@@ -2561,7 +2557,7 @@ async def _judge_setup(category: str, _msg: Callable[["str | dict"], None]
         from src.services.pc_host import node_name
         _fallback = node_name()
         _msg(spec("task.del.fallback", cat=cat_label(category), node=_fallback))
-    pitch_model = await resolve_pitcher_model(judge_host.url)
+    pitch_model = await llm_priority.resolve_pitcher_model(judge_host.url)
     from src.services import verdict_cache
     # Stored verdicts are valid only for these exact weights.
     pitch_digest = await verdict_cache.bake_digest(judge_host.url, pitch_model)
@@ -2882,6 +2878,55 @@ def _report_judge_run(category: str, run: _JudgeRun, flagged: int, *, kept: set,
         kept=kept, fallback=fallback)
 
 
+class _JudgeGate:
+    """The judge's slot on the GPU for one deletion run (``async with``).
+
+    Lent to a waiting chat between two generations. On the way out the run's
+    model is evicted, then the slot is freed: gate free means memory free, so
+    a chat right after the run does not wait for the old model to expire."""
+
+    def __init__(self, category: str, model: str, msg: Callable[["str | dict"], None]) -> None:
+        self._category, self._model, self._msg = category, model, msg
+        # Not the bake chat answers on: every change of hands swaps ~20 GB.
+        self._own_bake = model != (settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL)
+        # Whether this run owns a slot now. A cancel while a chat has it must
+        # not free the slot of whoever holds it.
+        self._holds = False
+
+    async def _take(self) -> None:
+        # exclusive_model evicts the chat's curator again after a yield.
+        self._lane = await llm_priority.curator_start(
+            f"deletion scan: {self._category}", exclusive_model=self._model, role="judge")
+        self._holds = True
+
+    async def __aenter__(self) -> "_JudgeGate":
+        await self._take()
+        return self
+
+    async def yield_to_chat(self) -> bool:
+        """Let a waiting chat have the GPU, and take it back once the
+        conversation has settled: at once would evict the model the user is
+        still talking to. True when a chat had it."""
+        if not llm_priority.gate_contested(self._lane):
+            return False
+        self._msg(spec("task.del.yield", cat=cat_label(self._category)))
+        self._holds = False
+        llm_priority.curator_done(lane=self._lane)
+        await llm_priority.wait_quiet(90.0 if self._own_bake else 0.0)
+        await self._take()
+        return True
+
+    async def __aexit__(self, *exc) -> None:
+        if not self._holds:
+            return
+        if self._own_bake:
+            try:
+                await llm_priority.evict_if_resident(self._model, url=self._lane.url)
+            except Exception as e:  # noqa: BLE001 - teardown; keep_alive frees VRAM anyway
+                logger.debug("[deletions] pitcher evict failed: %s", e)
+        llm_priority.curator_done(lane=self._lane)
+
+
 @dataclass
 class _RunPlan:
     """What one deletion run is about to judge, best candidate first."""
@@ -3074,9 +3119,6 @@ async def generate_deletion_proposals(
         from src.services.pillars import (GUARD_STANCE_VERSION, adjudicate, build_evidence,
                                           write_monologue)
         from src.services.llm_errors import INFRA, LLMFailure, describe
-        from src.services.llm_priority import (curator_start, curator_done,
-                                               evict_if_resident, gate_contested,
-                                               wait_quiet)
         # A game already running: no warm-up (it can load the summariser) and
         # no gate. The scheduler's own check runs once per job; a manual
         # Analyze and every category after the first land here.
@@ -3090,216 +3132,168 @@ async def generate_deletion_proposals(
         run = _JudgeRun()
         _msg(spec("task.del.scored_pillars", cat=cat_label(category), n=num(len(scored_candidates))))
         await _prejudge_warmup(category, scored_candidates, judge_cap, _msg)
-        _gate_label = f"deletion scan: {category}"
-        # Two-bake split: the run's model is NOT the one chat answers on, so
-        # every yield to a chat swaps ~20 GB each way. Re-acquiring the
-        # instant the chat turn ends evicted the curator the user was still
-        # talking to — and their follow-up evicted the pitcher again, two
-        # full swaps per message. After a yield the run waits for the
-        # conversation to settle before it takes the GPU back.
-        _split_run = pitch_model != (settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL)
-        _YIELD_QUIET_S = 90.0 if _split_run else 0.0
-        _run_lane = await curator_start(_gate_label, exclusive_model=pitch_model, role="judge")
-        # Whether THIS run currently owns a slot. The yield below drops it and
-        # re-acquires; a cancel (scan stopped) landing in that re-acquire
-        # leaves us holding nothing, and an unconditional curator_done() in
-        # the finally would release the slot of whoever holds it now (the
-        # waiting chat) — letting a third caller onto the GPU alongside it.
-        _holds_gate = True
         # Evidence for the NEXT candidate is assembled while the GPU decodes
         # this one's verdict (DB reads, two CPU-embedder calls, cache reads —
         # none of it needs the model). {index: Task}; drained in the finally.
         _ev_ahead: dict = {}
-        try:
-            for _ci, cand in enumerate(scored_candidates):
-                if (len(final_proposals) >= target_cuts or run.judged >= judge_cap
-                        or _ci >= plan.reach):
-                    break
-                # YIELD between verdicts: a funnel run holds the gate for many
-                # minutes; an interactive chat queued behind it should get the
-                # GPU within ONE verdict, not after the whole category. The
-                # semaphore wakes waiters FIFO, so release→re-acquire puts us
-                # behind the waiting chat and we resume when it finishes.
-                # exclusive_model on the RE-acquire is what evicts the chat's
-                # curator again after an interjection — without it the next
-                # adjudicate would load the pitcher AGAINST resident gemma.
-                if gate_contested(_run_lane):
-                    _msg(spec("task.del.yield", cat=cat_label(category)))
-                    _holds_gate = False
-                    curator_done(lane=_run_lane)
-                    await wait_quiet(_YIELD_QUIET_S)
-                    _run_lane = await curator_start(_gate_label, exclusive_model=pitch_model, role="judge")
-                    _holds_gate = True
-                # Checked AFTER a yield too: the chat we waited for can take
-                # minutes, and a game started meanwhile is still a game.
-                _lane_ok, _lane_why = _judge_lane()
-                if not _lane_ok:
-                    run.stopped = _lane_why
-                    _msg(spec("task.del.stopping", cat=cat_label(category), why=_lane_why))
-                    logger.info("[deletions] %s: lane closed mid-run (%s) — "
-                                "stopping cleanly", category, word(_lane_why, "en"))
-                    break
-                if run.consecutive_outages >= _OUTAGE_STOP_AFTER:
-                    _top = run.fail_kinds.most_common(1)[0][0]
-                    run.stopped = describe(_top)
-                    _msg(spec("task.del.stopping", cat=cat_label(category), why=run.stopped))
-                    logger.warning("[deletions] %s: %d outages in a row (%s) — "
-                                   "stopping the run", category,
-                                   run.consecutive_outages, _top)
-                    break
-                item = cand["item"]
-                run.judged += 1
-                _step(run.judged, min(judge_cap, plan.reach, len(scored_candidates)))
-                _msg(spec("task.del.judging", cat=cat_label(category), n=num(run.judged),
-                          flagged=num(len(final_proposals)), target=num(target_cuts),
-                          title=(item.get("title") or "?")[:50]))
-                try:
-                    # No session passed: build_evidence reads the DB in a short
-                    # session of its own and closes it before its network calls.
-                    _pre = _ev_ahead.pop(_ci, None)
-                    ev = await (_pre if _pre is not None
-                                else build_evidence(item, user_id, category,
-                                                    host=judge_host))
-                except Exception as e:
-                    # Our code, not the model: no LLM call was made, so it
-                    # neither counts as judged nor resets the outage streak.
-                    logger.warning("[deletions] evidence failed for %r: %s",
-                                   item.get("title"), e)
-                    run.fail_kinds[LLMFailure.EVIDENCE.value] += 1
-                    run.judged -= 1
-                    continue
-                try:
-                    # Start the NEXT candidate's evidence now, before the skip
-                    # gates below: a skipped candidate `continue`s past the
-                    # judge call, and with the prefetch placed after the gates
-                    # the following candidate's evidence (DB reads, embedder,
-                    # network top-ups) was then built synchronously INSIDE the
-                    # GPU slot. Not while Ollama is failing: the breaker above
-                    # must be able to stop the run before any new work starts.
-                    _nx = _ci + 1
-                    if (run.consecutive_outages == 0 and _nx < len(scored_candidates)
-                            and _nx not in _ev_ahead):
-                        _ev_ahead[_nx] = asyncio.ensure_future(build_evidence(
-                            scored_candidates[_nx]["item"], user_id, category,
-                            host=judge_host))
-                    gate = _deferral_gate(ev.get("flags") or {})
-                    if gate is not None:
-                        # Deferred, not judged: no LLM call, no verdict spent.
-                        if gate.fill:
-                            run.fill_later.append(item)
-                        setattr(run, gate.counter, getattr(run, gate.counter) + 1)
+        async with _JudgeGate(category, pitch_model, _msg) as gate:
+            try:
+                for _ci, cand in enumerate(scored_candidates):
+                    if (len(final_proposals) >= target_cuts or run.judged >= judge_cap
+                            or _ci >= plan.reach):
+                        break
+                    await gate.yield_to_chat()
+                    # Checked AFTER a yield too: the chat we waited for can take
+                    # minutes, and a game started meanwhile is still a game.
+                    _lane_ok, _lane_why = _judge_lane()
+                    if not _lane_ok:
+                        run.stopped = _lane_why
+                        _msg(spec("task.del.stopping", cat=cat_label(category), why=_lane_why))
+                        logger.info("[deletions] %s: lane closed mid-run (%s) — "
+                                    "stopping cleanly", category, word(_lane_why, "en"))
+                        break
+                    if run.consecutive_outages >= _OUTAGE_STOP_AFTER:
+                        _top = run.fail_kinds.most_common(1)[0][0]
+                        run.stopped = describe(_top)
+                        _msg(spec("task.del.stopping", cat=cat_label(category), why=run.stopped))
+                        logger.warning("[deletions] %s: %d outages in a row (%s) — "
+                                       "stopping the run", category,
+                                       run.consecutive_outages, _top)
+                        break
+                    item = cand["item"]
+                    run.judged += 1
+                    _step(run.judged, min(judge_cap, plan.reach, len(scored_candidates)))
+                    _msg(spec("task.del.judging", cat=cat_label(category), n=num(run.judged),
+                              flagged=num(len(final_proposals)), target=num(target_cuts),
+                              title=(item.get("title") or "?")[:50]))
+                    try:
+                        # No session passed: build_evidence reads the DB in a short
+                        # session of its own and closes it before its network calls.
+                        _pre = _ev_ahead.pop(_ci, None)
+                        ev = await (_pre if _pre is not None
+                                    else build_evidence(item, user_id, category,
+                                                        host=judge_host))
+                    except Exception as e:
+                        # Our code, not the model: no LLM call was made, so it
+                        # neither counts as judged nor resets the outage streak.
+                        logger.warning("[deletions] evidence failed for %r: %s",
+                                       item.get("title"), e)
+                        run.fail_kinds[LLMFailure.EVIDENCE.value] += 1
                         run.judged -= 1
-                        logger.log(gate.level, gate.log, category, item.get("title"))
                         continue
-                    # A verdict the model already gave on these exact inputs
-                    # is reused: same answer, no GPU. It does not spend the
-                    # cap (up to REUSE_FACTOR x the cap), so a run reaches
-                    # further down the ranking - the reserve.
-                    _vkey = verdict_cache.key(ev["facts"], ev.get("law_extra", ""),
-                                              pitch_model, pitch_digest, judge_host)
-                    verdict = await asyncio.to_thread(verdict_cache.get_verdict, _vkey)
-                    if verdict is not None:
-                        run.reused += 1
-                        if run.reused <= judge_cap * REUSE_FACTOR:
+                    try:
+                        # Start the NEXT candidate's evidence now, before the skip
+                        # gates below: a skipped candidate `continue`s past the
+                        # judge call, and with the prefetch placed after the gates
+                        # the following candidate's evidence (DB reads, embedder,
+                        # network top-ups) was then built synchronously INSIDE the
+                        # GPU slot. Not while Ollama is failing: the breaker above
+                        # must be able to stop the run before any new work starts.
+                        _nx = _ci + 1
+                        if (run.consecutive_outages == 0 and _nx < len(scored_candidates)
+                                and _nx not in _ev_ahead):
+                            _ev_ahead[_nx] = asyncio.ensure_future(build_evidence(
+                                scored_candidates[_nx]["item"], user_id, category,
+                                host=judge_host))
+                        deferral = _deferral_gate(ev.get("flags") or {})
+                        if deferral is not None:
+                            # Deferred, not judged: no LLM call, no verdict spent.
+                            if deferral.fill:
+                                run.fill_later.append(item)
+                            setattr(run, deferral.counter, getattr(run, deferral.counter) + 1)
                             run.judged -= 1
-                    else:
-                        verdict = await adjudicate(ev["facts"], model=pitch_model,
-                                                   skip_priority=True,
-                                                   law_extra=ev.get("law_extra", ""),
-                                                   host=judge_host)
-                        await asyncio.to_thread(verdict_cache.put_verdict, _vkey, verdict)
-                except Exception as e:
-                    # adjudicate never raises by contract; this is a bug guard.
-                    logger.warning("[deletions] pillar judge failed for %r: %s",
-                                   item.get("title"), e)
-                    run.fail_kinds["unknown"] += 1
-                    continue
-                # adjudicate() turns its own failures into an EVALUATE that
-                # carries _error and _error_kind: count those apart from a
-                # real EVALUATE, by cause.
-                if (verdict or {}).get("_error"):
-                    kind = verdict.get("_error_kind") or "unknown"
-                    run.fail_kinds[kind] += 1
-                    try:
-                        outage = LLMFailure(kind) in INFRA
-                    except ValueError:
-                        outage = False
-                    if outage:
-                        # An outage judged nothing: it does not spend the cap.
-                        run.consecutive_outages += 1
-                        run.judged -= 1
-                    else:
-                        run.consecutive_outages = 0
-                    continue
-                run.consecutive_outages = 0
-                v = (verdict or {}).get("verdict")
-                _model_v = v
-                floored = _apply_floors(verdict, cand, ev.get("flags") or {})
-                if floored is not None:
-                    floor = _FLOORS[floored["_guard"]]
-                    setattr(run, floor.counter, getattr(run, floor.counter) + 1)
-                    logger.log(floor.level, floor.log, category, v, item.get("title"),
-                               floored["_guard_detail"])
-                    verdict, v = floored, "STAGNANT"
-                # Kept past the verdict cache's 30 days (services/judge_record):
-                # the Wrap-Up's court record reads the whole year.
-                await judge_record.keep_verdict(
-                    user_id, item, category, verdict, model_verdict=_model_v,
-                    score=cand.get("score"), model=pitch_model, verdict_key=_vkey)
-                if v in ("CUT", "STAGNANT"):
-                    # Yield between the verdict and its monologue too: they
-                    # are two full generations, and a chat queued during the
-                    # verdict waited out both before the loop-top yield.
-                    if gate_contested(_run_lane):
-                        _msg(spec("task.del.yield", cat=cat_label(category)))
-                        _holds_gate = False
-                        curator_done(lane=_run_lane)
-                        await wait_quiet(_YIELD_QUIET_S)
-                        _run_lane = await curator_start(_gate_label, exclusive_model=pitch_model, role="judge")
-                        _holds_gate = True
-                    _guard = verdict.get('_guard') or ''
-                    _variant = (f"{plan.lang_directive}|{_guard}|v{GUARD_STANCE_VERSION}"
-                                if _guard else f"{plan.lang_directive}|")
-                    pitch = await asyncio.to_thread(verdict_cache.get_pitch, _vkey, _variant)
-                    if not pitch:
-                        pitch = await write_monologue(
-                            ev["facts"], verdict, model=pitch_model,
-                            lang_directive=plan.lang_directive, skip_priority=True,
-                            host=judge_host)
-                        await asyncio.to_thread(verdict_cache.put_pitch, _vkey, _variant,
-                                                pitch or "")
-                    final_proposals.append(_judged_proposal(
-                        cand, verdict, pitch, category, judge_host.profile))
-                elif v in ("HARD_KEEP", "KEEP_WITH_FLAG"):
-                    # Over-protection fix: persist ONLY when a higher pillar
-                    # (Household / Custodian / Resonance) is what keeps it. A bare
-                    # Ego(0) taste-match is the owner's own edge — re-judged each
-                    # scan, never persisted (persisting it would bury their picks).
-                    if (verdict.get("protecting_pillar") or "").upper() in (
-                            "HOUSEHOLD", "CUSTODIAN", "RESONANCE"):
-                        await run_write(_persist_judge_protection,
-                                        user_id, item, category, v, verdict)
-                # EVALUATE / bare-Ego keep / None → neither propose nor protect.
-        finally:
-            for _t in _ev_ahead.values():
-                _t.cancel()
-            if _ev_ahead:
-                # Reap them: an unawaited failed task logs "exception never
-                # retrieved", and a cancel must land before the gate is freed.
-                await asyncio.gather(*_ev_ahead.values(), return_exceptions=True)
-            # Eager pitcher eviction BEFORE releasing the gate ("gate free ⇒
-            # VRAM free"): a chat right after the run loads the curator
-            # without waiting out the pitcher's 10m keep_alive. Guarded +
-            # best-effort — an eviction hiccup must never eat the proposals.
-            # Only as the holder: without the slot the GPU belongs to someone
-            # else, whose model choice is not ours to touch.
-            if _holds_gate:
-                if pitch_model != (settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL):
-                    try:
-                        await evict_if_resident(pitch_model, url=_run_lane.url)
-                    except Exception as _ee:  # noqa: BLE001 - teardown; keep_alive frees VRAM anyway
-                        logger.debug("[deletions] pitcher evict failed: %s", _ee)
-                curator_done(lane=_run_lane)
+                            logger.log(deferral.level, deferral.log, category, item.get("title"))
+                            continue
+                        # A verdict the model already gave on these exact inputs
+                        # is reused: same answer, no GPU. It does not spend the
+                        # cap (up to REUSE_FACTOR x the cap), so a run reaches
+                        # further down the ranking - the reserve.
+                        _vkey = verdict_cache.key(ev["facts"], ev.get("law_extra", ""),
+                                                  pitch_model, pitch_digest, judge_host)
+                        verdict = await asyncio.to_thread(verdict_cache.get_verdict, _vkey)
+                        if verdict is not None:
+                            run.reused += 1
+                            if run.reused <= judge_cap * REUSE_FACTOR:
+                                run.judged -= 1
+                        else:
+                            verdict = await adjudicate(ev["facts"], model=pitch_model,
+                                                       skip_priority=True,
+                                                       law_extra=ev.get("law_extra", ""),
+                                                       host=judge_host)
+                            await asyncio.to_thread(verdict_cache.put_verdict, _vkey, verdict)
+                    except Exception as e:
+                        # adjudicate never raises by contract; this is a bug guard.
+                        logger.warning("[deletions] pillar judge failed for %r: %s",
+                                       item.get("title"), e)
+                        run.fail_kinds["unknown"] += 1
+                        continue
+                    # adjudicate() turns its own failures into an EVALUATE that
+                    # carries _error and _error_kind: count those apart from a
+                    # real EVALUATE, by cause.
+                    if (verdict or {}).get("_error"):
+                        kind = verdict.get("_error_kind") or "unknown"
+                        run.fail_kinds[kind] += 1
+                        try:
+                            outage = LLMFailure(kind) in INFRA
+                        except ValueError:
+                            outage = False
+                        if outage:
+                            # An outage judged nothing: it does not spend the cap.
+                            run.consecutive_outages += 1
+                            run.judged -= 1
+                        else:
+                            run.consecutive_outages = 0
+                        continue
+                    run.consecutive_outages = 0
+                    v = (verdict or {}).get("verdict")
+                    _model_v = v
+                    floored = _apply_floors(verdict, cand, ev.get("flags") or {})
+                    if floored is not None:
+                        floor = _FLOORS[floored["_guard"]]
+                        setattr(run, floor.counter, getattr(run, floor.counter) + 1)
+                        logger.log(floor.level, floor.log, category, v, item.get("title"),
+                                   floored["_guard_detail"])
+                        verdict, v = floored, "STAGNANT"
+                    # Kept past the verdict cache's 30 days (services/judge_record):
+                    # the Wrap-Up's court record reads the whole year.
+                    await judge_record.keep_verdict(
+                        user_id, item, category, verdict, model_verdict=_model_v,
+                        score=cand.get("score"), model=pitch_model, verdict_key=_vkey)
+                    if v in ("CUT", "STAGNANT"):
+                        # Yield between the verdict and its monologue too: they
+                        # are two full generations, and a chat queued during the
+                        # verdict waited out both before the loop-top yield.
+                        await gate.yield_to_chat()
+                        _guard = verdict.get('_guard') or ''
+                        _variant = (f"{plan.lang_directive}|{_guard}|v{GUARD_STANCE_VERSION}"
+                                    if _guard else f"{plan.lang_directive}|")
+                        pitch = await asyncio.to_thread(verdict_cache.get_pitch, _vkey, _variant)
+                        if not pitch:
+                            pitch = await write_monologue(
+                                ev["facts"], verdict, model=pitch_model,
+                                lang_directive=plan.lang_directive, skip_priority=True,
+                                host=judge_host)
+                            await asyncio.to_thread(verdict_cache.put_pitch, _vkey, _variant,
+                                                    pitch or "")
+                        final_proposals.append(_judged_proposal(
+                            cand, verdict, pitch, category, judge_host.profile))
+                    elif v in ("HARD_KEEP", "KEEP_WITH_FLAG"):
+                        # Over-protection fix: persist ONLY when a higher pillar
+                        # (Household / Custodian / Resonance) is what keeps it. A bare
+                        # Ego(0) taste-match is the owner's own edge — re-judged each
+                        # scan, never persisted (persisting it would bury their picks).
+                        if (verdict.get("protecting_pillar") or "").upper() in (
+                                "HOUSEHOLD", "CUSTODIAN", "RESONANCE"):
+                            await run_write(_persist_judge_protection,
+                                            user_id, item, category, v, verdict)
+                    # EVALUATE / bare-Ego keep / None → neither propose nor protect.
+            finally:
+                for _t in _ev_ahead.values():
+                    _t.cancel()
+                if _ev_ahead:
+                    # Reap them: an unawaited failed task logs "exception never
+                    # retrieved", and a cancel must land before the gate is freed.
+                    await asyncio.gather(*_ev_ahead.values(), return_exceptions=True)
         _report_judge_run(category, run, len(final_proposals), kept=plan.kept,
                           degraded=plan.degraded, fallback=_fallback, msg=_msg)
         return final_proposals

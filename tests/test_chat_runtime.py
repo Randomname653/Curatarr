@@ -128,17 +128,46 @@ def test_an_eviction_error_releases_the_slot_and_propagates():
 # ── 2. the deletion funnel's yield must not release a slot it gave away ─────
 
 def test_the_funnel_only_releases_a_slot_it_holds():
-    src = _src("src/services/recommendations_engine.py")
-    start = src.index('_gate_label = f"deletion scan: {category}"')
-    block = src[start:src.index("return final_proposals", start)]
-    y = block.index("if gate_contested(_run_lane):")
-    yield_part = block[y:block.index("item = cand[\"item\"]", y)]
-    assert yield_part.index("_holds_gate = False") < yield_part.index("curator_done(lane=_run_lane)") \
-        < yield_part.index("await curator_start") < yield_part.index("_holds_gate = True"), \
-        "drop the flag before releasing, raise it only once re-acquired"
-    fin = block[block.rindex("finally:"):]
-    assert "if _holds_gate:" in fin
-    assert fin.index("if _holds_gate:") < fin.index("curator_done(lane=_run_lane)")
+    from src.services import recommendations_engine as eng
+
+    async def lent():
+        """The run is cancelled while a chat has the slot it gave away."""
+        _fresh_gate()
+        orig, quiet = lp.evict_others, lp.wait_quiet
+        evicted = []
+
+        async def noop(target, url=None):
+            return None
+
+        async def evict(model, url=None):
+            evicted.append(model)
+
+        async def settle(seconds):
+            await asyncio.sleep(0)
+        lp.evict_others, lp.wait_quiet = noop, settle
+        gone, lp.evict_if_resident = lp.evict_if_resident, evict
+        try:
+            async def judge():
+                async with eng._JudgeGate("movie", "bake-pitcher", lambda text: None) as gate:
+                    while not await gate.yield_to_chat():
+                        await asyncio.sleep(0)
+            run = asyncio.create_task(judge())
+            await asyncio.sleep(0.01)
+            chat = await asyncio.wait_for(lp.curator_start("chat", priority=lp.INTERACTIVE), 5)
+            await asyncio.sleep(0.01)          # the run queues behind the chat
+            run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
+            assert run.cancelled()
+            assert lp.curator_busy(), "the chat still holds its slot"
+            assert not evicted, "nor is its model touched"
+            lp.curator_done(lane=chat)
+            assert not lp.curator_busy()
+        finally:
+            lp.evict_others, lp.wait_quiet, lp.evict_if_resident = orig, quiet, gone
+            if lp.lane().evict_task:
+                lp.lane().evict_task.cancel()
+            _fresh_gate()
+    asyncio.run(lent())
 
     # What the flag prevents: a done() without holding frees someone else's
     # slot, letting a third caller onto the GPU next to the current holder.
