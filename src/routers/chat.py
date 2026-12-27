@@ -19,7 +19,6 @@ from src.services.llm_utils import (
     strip_think_tags,
     curator_options,
     CURATOR_KEEP_ALIVE,
-    detect_user_language,
 )
 from src.config import settings as _cfg
 from src.services.ollama_hosts import host_for
@@ -38,8 +37,8 @@ from src.database.runner import in_session as _in_session, run_read, run_write
 from src.routers.auth import get_current_user
 from src.schemas.chat import ChatMessage
 from src.config import settings
-from src.services.plex_sync import get_user_taste_context
 from src.services.album_dossier import named_album_block
+from src.services.chat_background import background_for
 from src.services.chat_entity import (
     _extract_entity_llm,  # noqa: F401 - the hwbench freeze calls it through the router
     _library_title_index,
@@ -51,17 +50,13 @@ from src.services.chat_title_detect import _normalize_typos  # noqa: F401 - hwbe
 from src.services.chat_title_knowledge import title_knowledge
 from src.services.chat_context import (
     _build_hidden_context, _build_no_metadata_anchor,  # noqa: F401 - chat_discuss and tone_examples import them from here
-    _get_rag_context, _infer_domain, title_context,
+    _infer_domain, title_context,
     _with_members,  # noqa: F401 - chat_discuss imports it from here
 )
 
 logger =logging.getLogger(__name__)
 router = APIRouter()
 
-CONVERSATION_WINDOW = 20            # last N messages to include as context
-CONVERSATION_WINDOW_TOPIC_SWITCH = 4 # smaller window when the user pivots to a new title
-_HISTORY_CHAR_BUDGET = 8000         # hard char budget for history (context diet)
-_ASSISTANT_CLIP = 700               # clip OLD assistant monologues to this many chars
 # Room for the answer: 4096 on the 16k window (a 2048 cap cut long monologues
 # off mid-sentence), a quarter of a smaller window (LLM_PROFILE=small, 8k) so
 # the prompt keeps the rest. Per host: two hosts can run different windows.
@@ -550,93 +545,8 @@ def _thread_id_for(ctx) -> str:
     return "general"
 
 
-def _filter_memories_for_topic(memories: list, active_title: str) -> list:
-    """Drop memories whose ``metadata.title`` is set to a DIFFERENT title.
-
-    Generic taste observations (no title field) stay because they're
-    cross-cutting. Title-specific memories about another show / film get
-    filtered out so the LLM doesn't pivot the discussion to them.
-    """
-    if not active_title:
-        return memories
-    from src.services.comment_memories import titles_of
-    needle = active_title.lower().strip()
-    kept = []
-    for m in memories:
-        about = [str(t).lower().strip() for t in titles_of(m.get("metadata") or {})]
-        if not about or any(needle in t or t in needle for t in about):
-            kept.append(m)
-        # else: memory belongs to another title → drop
-    return kept
-
-
 from src.services.chat_discuss import _build_discuss_context_block  # noqa: E402
 from src.services.scan_verdict import is_verdict  # noqa: E402
-
-
-def _load_conversation(
-    user_id: int,
-    db: Session,
-    thread_id: str = "general",
-    topic_changed: bool = False,
-) -> list:
-    """Load recent conversation history for this user, scoped to a thread.
-
-    The ``general`` thread also picks up legacy rows that were written before
-    Pass 3.5 (``thread_id IS NULL``) so the user's pre-migration free-chat
-    history isn't lost. Discussion threads (``deletion_proposal:*``,
-    ``proactive_message:*``) match strictly — no cross-bleed.
-
-    Pass 14.10: when ``topic_changed`` is True (user pivoted to a different
-    title than the cached active one) we load a much smaller window
-    (CONVERSATION_WINDOW_TOPIC_SWITCH instead of CONVERSATION_WINDOW). Two
-    benefits:
-
-    1. **Latency:** long histories make token generation crawl. Trimming
-       to ~4 messages keeps the curator responsive when the user moves
-       to a new topic.
-    2. **Bleed prevention:** stale assistant turns from the OLD topic
-       (potentially full of wrong facts the curator confidently asserted)
-       can't override the fresh [VERIFIED METADATA] block when there are
-       fewer of them in scope.
-    """
-    limit = CONVERSATION_WINDOW_TOPIC_SWITCH if topic_changed else CONVERSATION_WINDOW
-    q = db.query(ConversationMessage).filter(
-        ConversationMessage.user_id == user_id,
-    )
-    if thread_id == "general":
-        q = q.filter(
-            (ConversationMessage.thread_id == "general")
-            | (ConversationMessage.thread_id.is_(None))
-        )
-    else:
-        q = q.filter(ConversationMessage.thread_id == thread_id)
-    msgs = q.order_by(ConversationMessage.created_at.desc()).limit(limit).all()
-    if topic_changed and msgs:
-        logger.info("[chat] Topic changed — loading only %d/%d messages for thread %s",
-                    len(msgs), CONVERSATION_WINDOW, thread_id)
-    # Context-budget diet: the watchdog measured 33.5k chars of input when
-    # the window was still 8192 — history was the bulk. The window is
-    # CURATOR_NUM_CTX now, but history stays on a diet: old monologues add
-    # noise, not signal.
-    # Newest-first, keep messages until the budget is spent; clip OLD
-    # assistant monologues (their substance lives in memories/context anyway,
-    # and Ollama otherwise silently truncates the SYSTEM prompt instead).
-    # The newest assistant turn stays intact — anaphora resolution reads it.
-    out = []
-    budget = _HISTORY_CHAR_BUDGET
-    for i, m in enumerate(msgs):            # newest first
-        content = m.content or ""
-        if m.role == "assistant" and i > 0 and len(content) > _ASSISTANT_CLIP:
-            content = content[:_ASSISTANT_CLIP].rsplit(" ", 1)[0] + " … [clipped]"
-        if budget - len(content) < 0 and out:
-            break
-        budget -= len(content)
-        out.append({"role": m.role, "content": content})
-    if len(out) < len(msgs):
-        logger.info("[chat] history budget: kept %d/%d messages (%d chars)",
-                    len(out), len(msgs), _HISTORY_CHAR_BUDGET - budget)
-    return list(reversed(out))
 
 
 def _save_message(
@@ -994,125 +904,31 @@ async def _send_message_guarded(message: ChatMessage, user: User,
 
     if active_title and domain == "music":
         hidden_metadata_context += await named_album_block(active_title, message.message)
-    # In an active discussion the item's category is known — scope the taste
-    # profile to it instead of keyword-guessing from the user's reply (whose
-    # fallback is ALL categories: that is how a movie discussion got the
-    # music profile). Free chat keeps the cross-category behaviour.
     # How a page works, only when the message is about it (services/app_help):
     # one short curator call, running while the retrieval below runs.
     from src.services.app_help import help_for
     _clock.mark("album")
     _app_help_task = asyncio.create_task(help_for(message.message, _ui))
-    taste_context = await get_user_taste_context(
-        user.id, query=message.message, category=discuss_domain)
-    _clock.mark("taste")
-    # When a discussion is active, anchor the RAG / memory queries on the
-    # actual title under discussion — using the user's free-form reply ("lets
-    # actually discuss this") as the embedding query was pulling in random
-    # semantically-related memories from other titles.
-    retrieval_query = (
-        f"{active_title}: {message.message}" if active_title else message.message
-    )
-    rag_context = await _get_rag_context(retrieval_query, domain=domain, user_id=user.id)
-    _clock.mark("rag")
+    back = await background_for(
+        user.id, message.message, owner=user.is_admin, thread_id=thread_id,
+        title=active_title, switched=topic_changed, category=discuss_domain, domain=domain,
+        tonight_ask=tonight_ask, say=_say, status=pre_stream_status)
 
-    conversation = await run_read(
-        _in_session, _load_conversation,
-        user.id, thread_id=thread_id, topic_changed=topic_changed,
-    )
-    _clock.mark("history")
-
-    # Retrieve relevant episodic memories — scoped to the same domain when known
-    pre_stream_status.append(_say("chat.status.loading_taste"))
-    from src.services.episodic_memory import retrieve_memories, format_memories_for_context
-    memories = await retrieve_memories(
-        user.id, retrieval_query, top_k=6, media_category=domain,
-    )
-    if active_title:
-        # Strip out memories explicitly tagged with a different title so the
-        # LLM doesn't pivot the discussion to them. Generic taste observations
-        # (no metadata.title) stay because they're cross-cutting.
-        memories = _filter_memories_for_topic(memories, active_title)
-    memory_context = format_memories_for_context(memories)
-    _clock.mark("memories")
-    if memories:
-        pre_stream_status.append(_say("chat.status.memories", n=len(memories)))
-
-    # System-prompt layout: the discussion block goes LAST so it sits closest
-    # to the user message in the LLM's attention window. Memories and RAG
-    # items are explicitly framed as "background" so the model doesn't pivot
-    # the topic to a title it sees in those blocks.
-    # The rules themselves (topic lock, no invention, no monologue,
-    # analytical integrity, ...) live in services/chat_prompt.py, the one
-    # builder the chat and the chat benches share.
-
-    # Pass 47 (Pass-40 gap #1): chat was the last user-facing LLM surface
-    # without the centralized language directive — it relied on a generic
-    # "match the user's language" rule that weaker / reasoning models
-    # frequently ignored, defaulting back to English. Use the same
-    # ``detect_user_language`` heuristic as Proactive / Recs / Verification
-    # so the four surfaces stay in sync.
-    user_lang  = await run_read(_in_session, detect_user_language, user.id,
-                                thread_id=thread_id, current_message=message.message)
-
-    # When discussing a specific title's fate, give the chat the SAME four-pillar
-    # law the deletion judge uses — so the Level-2 talk reasons from pillars
-    # (bitrate = downscale-only) instead of raw taste-mismatch + "bloated bitrate".
-    from src.services.pillars import PILLAR_FRAMEWORK
-    pillar_framework = PILLAR_FRAMEWORK if active_title else ""
-    # The ACTIVE learned principles join the framework here too — the judge
-    # already applies them (pillars.build_evidence), and a discussion that has
-    # never heard of the rule the verdict rests on can't defend or debate it.
-    if pillar_framework:
-        try:
-            from src.config import settings as _settings
-            if getattr(_settings, "PRINCIPLES_ENABLED", False):
-                from src.services.curator_principles import (
-                    retrieve_principles, format_principles_block)
-                _prins = await retrieve_principles(
-                    user.id, category=discuss_domain,
-                    item_profile=active_title, top_k=6)
-                if _prins:
-                    pillar_framework += "\n\n" + format_principles_block(_prins)
-        except Exception as _pe:
-            # The discussion then argues without the rules its verdict rests on.
-            logger.warning("[chat] learned-principles injection failed: %s", _pe)
-
-    # What the member could start tonight (services/tonight): their series in
-    # progress, stored recommendations and Swipe wants - so "what should I
-    # watch tonight?" is answered from them, not from the vector neighbours
-    # of that sentence (UX audit). Only for the turn the UI
-    # started as that question (``tonight_ask`` above); no filter reads the
-    # message text.
-    tonight_context = ""
-    if tonight_ask:
-        try:
-            from src.services.tonight import tonight_block
-            tonight_context = await run_read(tonight_block, user.id, domain)
-        except Exception as _te:  # noqa: BLE001 - the chat answers without it, as before
-            logger.warning("[chat] tonight candidates unreadable: %s", _te)
-
-    # The user's voice (Settings > Account): identity and tone; the
-    # guardrails come with every voice (services/curator_voice). The app
-    # map, the rules and the layout are in services/chat_prompt.
-    from src.services import curator_voice
     from src.services.chat_prompt import LAYOUTS, build_prompt_parts, with_context
     _layout = settings.CHAT_PROMPT_LAYOUT if settings.CHAT_PROMPT_LAYOUT in LAYOUTS else "classic"
-    voice = await run_read(curator_voice.voice_for, user.id, user.is_admin)
-    _clock.mark("lang+principles+tonight+voice")
     app_help = await _app_help_task
     # Only the wait left after everything above: help_for ran alongside it.
     _clock.mark("app_help_wait")
     # user_lang: the answer's language (this message); ui_lang: the language
     # of the UI the curator points to (the setting) - they can differ.
     def _parts(**leave_out) -> tuple[str, str]:
-        blocks = {"memory_context": memory_context, "rag_context": rag_context, **leave_out}
+        blocks = {"memory_context": back.memories, "rag_context": back.library, **leave_out}
         return build_prompt_parts(
-            voice=voice, user_lang=user_lang, ui_lang=_ui, taste_context=taste_context,
+            voice=back.voice, user_lang=back.language, ui_lang=_ui, taste_context=back.taste,
             discuss_block=discuss_block, active_title=active_title,
-            pillar_framework=pillar_framework,
+            pillar_framework=back.pillars,
             hidden_metadata_context=hidden_metadata_context,
-            tonight_context=tonight_context, app_help=app_help, layout=_layout, **blocks)
+            tonight_context=back.tonight, app_help=app_help, layout=_layout, **blocks)
 
     def _system(**leave_out) -> str:
         # The fitting counts the whole of it; in the "cache" layout the
@@ -1130,7 +946,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     from src.services.token_count import counter as _token_counter
     _count = await _token_counter(chat_host.url, settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL)
     messages, _dropped, _left_out = fit_chat(
-        _system, conversation, message.message, budget_for(chat_host.num_ctx, chat_predict),
+        _system, back.conversation, message.message, budget_for(chat_host.num_ctx, chat_predict),
         sheds=({"rag_context": ""}, {"rag_context": "", "memory_context": ""}), count=_count)
     if _left_out:
         logger.info("[chat] left out %s to keep the last answer in the %d-token window",

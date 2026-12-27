@@ -24,7 +24,7 @@ import src.services.episodic_memory as em  # noqa: E402
 import src.services.keep_aspects as ka  # noqa: E402
 import src.services.protection_intent as pi  # noqa: E402
 from src.database.models import EpisodicMemory, KeepAspect, User  # noqa: E402
-from src.routers.chat import _filter_memories_for_topic  # noqa: E402
+from src.services.chat_background import memories_about  # noqa: E402
 from src.services.clock import utc_now  # noqa: E402
 
 with conn.get_db_session() as db:
@@ -151,6 +151,6 @@ check("a restated title never deletes the comment for the others", live[a][2].ge
 
 mem = [{"metadata": {"titles": ["Film A", "Film B"]}}, {"metadata": {"title": "Film Q"}}, {"metadata": {}}]
 check("a chat about one title keeps the comments that name it",
-      _filter_memories_for_topic(mem, "Film B") == [mem[0], mem[2]])
+      memories_about(mem, "Film B") == [mem[0], mem[2]])
 
 check.done()
