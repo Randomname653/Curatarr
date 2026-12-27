@@ -159,6 +159,8 @@ Condensed release history, newest first.
 - Move the album a chat message names into the album dossier service (#269).
 - What a chat reply is written from besides the title (taste, library items, memories, the
   conversation, learned rules) is gathered in its own service (#270).
+- **Fixed:** In a deletion discussion the curator can tell two versions of the same title apart by
+  their year (#272).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
