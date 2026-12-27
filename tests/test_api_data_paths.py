@@ -1,6 +1,5 @@
 """Data paths from the API audit: the anime-lists mapping picks
-a series' first season, "Just arrived" reads the arr history past its first
-page, and an arr's refusal of an add says what it is.
+a series' first season, "Just arrived" reads the arr history by date, and an arr's refusal of an add says what it is.
 
 Every id, title and payload is invented.
 
@@ -38,7 +37,7 @@ check("a tie keeps the earlier entry", m.tvdb_to_anidb[9004] == 41)
 check("every entry still maps back to its series",
       all(m.anidb_to_tvdb[a] == 9001 for a in (11, 12, 13, 14)) and m.total_entries == 10)
 
-# ── C2: the arr history, page by page ───────────────────────────────────────
+# ── C2: the arr history since a date ───────────────────────────────────────
 print("\n-- arr recent imports --")
 from src.services import deletion_candidates as dc  # noqa: E402
 
@@ -47,19 +46,11 @@ now = datetime.utcnow()
 asked: list = []
 
 
-def page_of(page: int) -> list:
-    # 250 imports a page: page 1 = today .. page 3 = 59 days back, page 4 past the window
-    day = {1: 0, 2: 30, 3: 59, 4: 61, 5: 90}[page]
-    return [{"eventType": 3, "seriesId": page * 1000 + i,
-             "date": (now - timedelta(days=day, minutes=i)).isoformat() + "Z"} for i in range(250)]
-
-
 async def sonarr(self, method, endpoint, params=None, **kw):
-    p = dict(params)
-    asked.append(p)
-    page = int(p["page"])
-    return {"page": page, "pageSize": 250, "totalRecords": 1250,
-            "records": page_of(page) if page <= 5 else []}
+    asked.append((endpoint, dict(params)))
+    # 1,000 imports, one every two hours: a page of 250 would end after three weeks
+    return [{"eventType": "downloadFolderImported", "seriesId": 1000 + i,
+             "date": (now - timedelta(hours=2 * i, minutes=1)).isoformat() + "Z"} for i in range(1000)]
 
 
 import src.services.arr_client as ac  # noqa: E402
@@ -70,11 +61,8 @@ try:
     got = asyncio.run(dc.fetch_arr_recent_imports("sonarr", days=60))
 finally:
     ac.MediaService.request = _Real
-check("the walk goes on past the first page", len(asked) >= 3)
-check("... newest first", all(p.get("sortKey") == "date" and p.get("sortDirection") == "descending" for p in asked))
-check("... and stops at the page that reaches past 60 days", len(asked) == 4 and asked[-1]["page"] == 4)
-check("imports from all three pages inside the window are kept",
-      len(got) == 750 and 1000 in got and 2000 in got and 3000 in got)
+check("one question for the whole window", len(asked) == 1 and asked[0][0] == "/api/v3/history/since", asked)
+check("every import inside the 60 days is kept, none before them", sorted(got) == list(range(1000, 1720)), len(got))
 
 # ── C3: an arr's refusal of an add ──────────────────────────────────────────
 print("\n-- arr add refusals --")
