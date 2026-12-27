@@ -760,6 +760,7 @@
  },
  "chat.status.no_data": "Keine geprüften Daten für '{title}' – Anker-Modus",
  "chat.status.node_gone": "{node} ist weg – Antwort kommt von diesem Server…",
+ "chat.status.node_slow": "Die Grafikkarte von {node} ist überlastet – Antwort kommt von diesem Server…",
  "chat.status.proactive_message": "(Nachricht des Curators)",
  "chat.status.redirecting": "Wechselt den Bezug: '{title}' → '{alt}' (schon besprochen)",
  "chat.status.reusing": "Nutzt die gespeicherten Metadaten für '{title}'",

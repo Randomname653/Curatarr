@@ -20,6 +20,7 @@ from typing import Optional
 import psutil
 
 from src.config import settings
+from src.services import node_pace
 from src.services.http_client import tls_context
 
 logger = logging.getLogger(__name__)
@@ -489,6 +490,8 @@ def pc_busy(report: "dict | None") -> "tuple[bool, str]":
                            cache=_pc_gpu_cache)
     if game:
         return True, f"{game} running"
+    if node_pace.holding():
+        return True, node_pace.REASON
     if drawing:
         return True, f"{drawing} draws on the card (not classified yet)"
     if computing:

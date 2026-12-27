@@ -408,7 +408,17 @@ async def scan_result(proposal) -> str:
         host = host_for("chat")
         item = await judge_item(proposal)
         facts = (await build_evidence(item, proposal.user_id, category, host=host))["facts"]
-        signals = await scan_signals(facts, host=host)
+        try:
+            signals = await scan_signals(facts, host=host)
+        except ScanFailed:
+            # The node was given up meanwhile (a game, a full card): once more
+            # on the server, with facts cut to its window.
+            again = host_for("chat")
+            if again.url == host.url:
+                raise
+            logger.info("[scan] %r: asked again on %s", proposal.title, again.url)
+            facts = (await build_evidence(item, proposal.user_id, category, host=again))["facts"]
+            signals = await scan_signals(facts, host=again)
         verdict, keep, delete = decide(signals, facts)
         logger.info("[scan] %r: %s (keep %d, against %d)", proposal.title, verdict,
                     len(keep), len(delete))

@@ -2127,10 +2127,10 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                         _fallback = host_for("chat")
                         if full_response or _attempt > 1 or _fallback.url == _url:
                             raise
-                        from src.services.pc_host import node_name as _node
+                        from src.services.pc_host import gone_key, node_name as _node
                         logger.info("[chat] %s went away before the reply "
                                     "started - answering on %s", _node(), _fallback.url)
-                        _gone = _say("chat.status.node_gone", node=_node(cap=True))
+                        _gone = _say(gone_key(), node=_node(cap=True))
                         yield f"data: {json.dumps({'status': _gone})}\n\n"
                         last_emit = loop.time()
                         from src.services.prompt_budget import budget_for as _bf, fit_messages as _fm
