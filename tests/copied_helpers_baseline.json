@@ -1,0 +1,133 @@
+{
+ "copies": [
+  [
+   "src/main.py::_startup_sync._active_ids",
+   "src/services/embedding_migration.py::_rebuild_taste._active_ids"
+  ],
+  [
+   "src/middleware.py::parse_allowed_hosts",
+   "src/services/cf_access.py::parse_hosts"
+  ],
+  [
+   "src/routers/auth.py::_finish_jellyfin_login._info",
+   "src/routers/auth.py::login_with_plex_token._user_info"
+  ],
+  [
+   "src/services/album_dossier.py::_norm",
+   "src/services/episode_context.py::_norm",
+   "src/services/listenbrainz.py::norm_album_title",
+   "src/services/lyrics.py::_norm"
+  ],
+  [
+   "src/services/anime_mapping.py::_get_load_lock",
+   "src/services/anime_offline.py::_get_load_lock",
+   "src/services/imdb_ratings.py::_get_load_lock"
+  ],
+  [
+   "src/services/arr_client.py::LidarrClient._get_headers",
+   "src/services/arr_client.py::RadarrClient._get_headers",
+   "src/services/arr_client.py::SonarrClient._get_headers"
+  ],
+  [
+   "src/services/chat_discuss.py::_build_discuss_context_block._tnorm",
+   "src/services/enrichment_state.py::normalize_title"
+  ],
+  [
+   "src/services/data_custodian.py::_prog",
+   "src/services/music_catalog_sync.py::sync_soulsync_to_lidarr._prog",
+   "src/services/raw_refresh.py::_prog"
+  ],
+  [
+   "src/services/data_custodian.py::_run_music_playlist_push._users",
+   "src/services/data_custodian.py::_run_playlist_push._users"
+  ],
+  [
+   "src/services/embedding_switch.py::load_state",
+   "src/services/pitcher_switch.py::load_state",
+   "src/services/summariser_switch.py::load_state"
+  ],
+  [
+   "src/services/embedding_switch.py::save_state",
+   "src/services/model_updates.py::save_state",
+   "src/services/pitcher_switch.py::save_state",
+   "src/services/summariser_switch.py::save_state"
+  ],
+  [
+   "src/services/imdb_details.py::remove",
+   "src/services/mb_offline.py::remove"
+  ],
+  [
+   "src/services/media_server/jellyfin_adapter.py::JellyfinAdapter._client",
+   "src/services/media_server/jellyfin_auth.py::JellyfinAuth._client"
+  ],
+  [
+   "src/services/media_server/jellyfin_adapter.py::_int",
+   "src/services/media_server/plex_adapter.py::_int"
+  ],
+  [
+   "src/services/model_catalog.py::_norm_model",
+   "src/services/model_catalog.py::_norm_name",
+   "src/services/model_check.py::_base",
+   "src/services/pitcher_switch.py::_norm",
+   "src/services/summariser_switch.py::_norm"
+  ],
+  [
+   "src/services/model_catalog.py::load_examples",
+   "src/services/model_catalog.py::load_matrix"
+  ],
+  [
+   "src/services/pillars.py::_profile_is_another_work._n",
+   "src/services/raw_refresh.py::_norm"
+  ],
+  [
+   "src/services/pitcher_switch.py::ack",
+   "src/services/summariser_switch.py::ack"
+  ],
+  [
+   "src/services/reception.py::topup_franchise._on_cache",
+   "src/services/reception.py::topup_reception._on_cache",
+   "src/services/wikidata.py::topup_wikidata._on_cache"
+  ],
+  [
+   "src/services/scheduler.py::_recompute_and_cache_recs._admin_id",
+   "src/services/scheduler.py::job_arr_sync._admin_id"
+  ],
+  [
+   "src/services/server_art.py::sign",
+   "src/services/wrapup_sound.py::sign"
+  ],
+  [
+   "src/services/viewing_sessions.py::_daypart",
+   "src/services/wrapup_narrative.py::daypart"
+  ]
+ ],
+ "ascii_folds": {
+  "src/routers/chat.py": 1,
+  "src/routers/enrichment.py": 2,
+  "src/services/album_dossier.py": 1,
+  "src/services/anime_offline.py": 1,
+  "src/services/chat_discuss.py": 1,
+  "src/services/chat_starters.py": 1,
+  "src/services/credits_index.py": 1,
+  "src/services/discogs_offline.py": 1,
+  "src/services/embedding_migration.py": 2,
+  "src/services/enrichment_state.py": 1,
+  "src/services/episode_context.py": 1,
+  "src/services/keep_aspects.py": 1,
+  "src/services/listenbrainz.py": 1,
+  "src/services/lyrics.py": 1,
+  "src/services/media_enricher.py": 1,
+  "src/services/music_metadata.py": 1,
+  "src/services/netflix_import.py": 1,
+  "src/services/pillars.py": 1,
+  "src/services/plex_watchlist.py": 1,
+  "src/services/raw_refresh.py": 1,
+  "src/services/shoko_sync.py": 1,
+  "src/services/soulsync_client.py": 1,
+  "src/services/studio_notes.py": 1,
+  "src/services/title_actions.py": 1,
+  "src/services/wikipedia_client.py": 1,
+  "src/services/wrapup_claims.py": 1,
+  "src/vector_store/chromadb_wrapper.py": 1
+ }
+}

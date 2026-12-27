@@ -23,6 +23,7 @@ from typing import Literal, Optional
 
 from src.config import settings
 from src.routers.auth import require_admin_or_first_run, require_admin
+from src.services.bg_tasks import track_task
 from src.services.http_client import tls_context
 from src.services.endpoint_policy import (
     resolved_refusal, secret_for_target, validate_service_url)
@@ -663,9 +664,7 @@ async def pitcher_switch_endpoint(req: PitcherSwitchRequest, _admin=Depends(requ
         raise UserError.of(404, e, "err.switch.refused")
     except RuntimeError as e:
         raise UserError.of(409, e, "err.switch.refused")
-    task = asyncio.create_task(ps.switch(todo))
-    _bg_tasks.add(task)
-    task.add_done_callback(_bg_tasks.discard)
+    track_task(ps.switch(todo), name="pitcher-switch")
     return {"ok": True, "started": [t["host"] for t in todo]}
 
 
@@ -704,14 +703,9 @@ async def embedding_switch_endpoint(req: EmbeddingSwitchRequest, _admin=Depends(
         raise UserError.of(404, e, "err.switch.refused")
     except RuntimeError as e:
         raise UserError.of(409, e, "err.switch.refused")
-    task = asyncio.create_task(es.switch(c, gpu=req.action == "switch_gpu"))
-    _bg_tasks.add(task)
-    task.add_done_callback(_bg_tasks.discard)
+    track_task(es.switch(c, gpu=req.action == "switch_gpu"), name="embedding-switch")
     return {"ok": True, "model": c["desired"], "minutes": c["minutes"]}
 
-
-# Strong references: a bare create_task can be collected mid-run.
-_bg_tasks: set = set()
 
 # The search model's rollback says why it could not by code
 # (embedding_migration.rollback_embedding_migration).
@@ -760,12 +754,10 @@ async def summariser_switch_endpoint(req: SummariserSwitchRequest, admin=Depends
     try:
         coro = (ss.measure(a) if kind == "measure"
                 else ss.switch(a, req.action == "switch_now", admin.id))
-        task = asyncio.create_task(coro)
+        track_task(coro, name=f"summariser-{kind}")
     except Exception:
         ss.release()
         raise
-    _bg_tasks.add(task)
-    task.add_done_callback(_bg_tasks.discard)
     return {"ok": True, "started": kind,
             "models": {c["host"]: c["desired"] for c in a["changes"]}}
 

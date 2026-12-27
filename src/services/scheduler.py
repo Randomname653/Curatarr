@@ -27,6 +27,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from src.config import settings
 from src.database.loop_guard import sqlite_connect
+from src.services.bg_tasks import _BG_TASKS
 from src.services.clock import household_now, to_household, utc_now
 from src.services.i18n import category as cat_name
 from src.services.i18n import num, spec, word
@@ -169,7 +170,8 @@ def _watched(job_id: str):
 # reference, asyncio's GC may cancel a still-running task at any time. Tasks
 # add themselves on creation and remove themselves on completion via
 # add_done_callback, so the set never grows unbounded.
-_background_tasks: set[asyncio.Task] = set()
+# One set with bg_tasks, whose drain() stops them all on shutdown.
+_background_tasks = _BG_TASKS
 
 
 def _track_task(task: asyncio.Task) -> asyncio.Task:

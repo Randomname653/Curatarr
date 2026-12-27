@@ -592,8 +592,9 @@ try:
     ss.claim("switch")
 
     async def _switch_now():
+        from src.services import bg_tasks
         r = await ss.switch(a, True, 7)
-        await asyncio.gather(*list(ss._bg))     # the re-summarise the switch started
+        await asyncio.gather(*bg_tasks._BG_TASKS)     # the re-summarise the switch started
         return r
     res = asyncio.run(_switch_now())
     check("Switch + re-summarise now: every category, under the lock the switch handed over",

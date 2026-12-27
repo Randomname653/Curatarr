@@ -17,7 +17,7 @@ behind them, and a page could take minutes while every thread was busy.
 made through it never contend with each other for the lock; busy_timeout
 only arbitrates against other writers. Cancelling the awaiting coroutine does
 not abort a write that is already running: its transaction finishes or rolls
-back atomically in the thread.
+back atomically in the thread. Both hand the caller's context variables on.
 """
 from __future__ import annotations
 
@@ -126,7 +126,8 @@ async def run_read(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
 
 async def run_write(fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(_get_writer(), partial(fn, *args, **kwargs))
+    ctx = contextvars.copy_context()
+    return await loop.run_in_executor(_get_writer(), partial(ctx.run, fn, *args, **kwargs))
 
 
 def shutdown_writer() -> None:
