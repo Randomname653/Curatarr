@@ -138,6 +138,7 @@ Condensed release history, newest first.
 - Fixed: when the node's graphics card is too full and replies slow to a crawl, chat and the
   deletion re-check move to the server (#255).
 - Internal: a deletion run decides what to judge in its own function (#256).
+- Internal: a deletion run handles its turn on the graphics card in one place (#257).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
