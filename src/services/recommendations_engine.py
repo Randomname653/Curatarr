@@ -2882,20 +2882,39 @@ def _report_judge_run(category: str, run: _JudgeRun, flagged: int, *, kept: set,
         kept=kept, fallback=fallback)
 
 
-async def generate_deletion_proposals(
-    user_id: int,
-    arr_items: list,
-    category: str = "movie",
-    monitor_task=None,
-) -> list:
-    """Surgical Deletion: Identifies trash, protects classics, respects whitelists.
+@dataclass
+class _RunPlan:
+    """What one deletion run is about to judge, best candidate first."""
+    ranked: list[dict]
+    kept: set               # stored proposals that stand, unjudged
+    target_cuts: int        # open slots to fill
+    judge_cap: int
+    degraded: "str | dict"  # the taste signals it had to score without
+    lang_directive: str
+    taste_blurb: str
 
-    ``monitor_task`` is the caller's Activity card: the run names its phase
-    and the title it is on there. Without one it runs the same, unseen.
-    """
-    card = _RunCard(monitor_task)
-    _msg, _step = card.message, card.step
+    @property
+    def reach(self) -> int:
+        """How far down the ranking the run may walk: reused verdicts let it
+        pass judge_cap, up to REUSE_FACTOR x more."""
+        return self.judge_cap * (1 + REUSE_FACTOR)
 
+
+def _not_proposing(category: str, why: "str | dict", card: _RunCard, *,
+                   degraded: "str | dict" = "", level: Optional[int] = None) -> None:
+    """The run stops before judging: say why on the card and on the run
+    record. ``level``: log it too, where the reader that failed did not."""
+    card.message(spec("task.del.not_proposing", cat=cat_label(category), why=why))
+    if level is not None:
+        logger.log(level, "[deletions] %s: skipped — %s", category, word(why, "en"))
+    _record_deletion_run(category, stopped=why, degraded=degraded)
+
+
+async def _plan_deletion_run(user_id: int, arr_items: list, category: str,
+                             card: _RunCard) -> Optional[_RunPlan]:
+    """Everything before the judge: load the vetoes and the taste, score and
+    rank the candidates, see how many slots the pool has open. None when
+    there is nothing to judge; the card and the run record then say why."""
     # The pool's open proposals, and the most this run could have to fill:
     # what it really fills is known once the candidates are scored (below).
     pooled = await run_read(_pooled, user_id, category)
@@ -2904,12 +2923,8 @@ async def generate_deletion_proposals(
     _ctx = await asyncio.to_thread(_load_deletion_inputs, user_id, category, arr_items)
     if _ctx["guard_failures"]:
         _why = spec("task.del.why.guard", what=joined(_ctx["guard_failures"]))
-        _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
-        logger.warning("[deletions] %s: skipped — %s", category, word(_why, "en"))
-        _record_deletion_run(category, stopped=_why)
-        return []
-    lang_directive_str = _ctx["lang_directive_str"]
-    taste_blurb = _ctx["taste_blurb"]
+        _not_proposing(category, _why, card, level=logging.WARNING)
+        return None
     ts_genres = _ctx["ts_genres"]
     candidate_titles = _ctx["candidate_titles"]
     household_tastes = _ctx.get("household_tastes") or []
@@ -2922,12 +2937,10 @@ async def generate_deletion_proposals(
     followed = await _soulsync_follows(category, candidate_titles)
     if followed is None:
         _why = spec("task.del.why.watchlist")
-        _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
-        logger.warning("[deletions] %s: skipped — %s", category, word(_why, "en"))
-        _record_deletion_run(category, stopped=_why)
-        return []
+        _not_proposing(category, _why, card, level=logging.WARNING)
+        return None
 
-    _msg(spec("task.del.scoring", cat=cat_label(category), n=num(len(arr_items))))
+    card.message(spec("task.del.scoring", cat=cat_label(category), n=num(len(arr_items))))
     user_cmps, drop_cmp, _cmp_vec, cal_anchors, drop_anchors = _comparison_space(_ctx, category)
 
     # Cold start: with neither a taste vector nor genre stats for this
@@ -2936,17 +2949,15 @@ async def generate_deletion_proposals(
     if not user_cmps and not ts_genres:
         if _ctx["taste_unreadable"]:
             # a profile exists but is unreadable — not a cold start
-            _why = spec("task.del.why.taste_unreadable", what=joined(_ctx["taste_unreadable"]))
-            logger.warning("[deletions] %s: skipped — %s", category, word(_why, "en"))
+            _why, _level = spec("task.del.why.taste_unreadable",
+                                what=joined(_ctx["taste_unreadable"])), logging.WARNING
         else:
-            _why = spec("task.del.why.no_taste")
-            logger.info("[deletions] %s: skipped — %s", category, word(_why, "en"))
-        _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
-        _record_deletion_run(category, stopped=_why)
-        return []
+            _why, _level = spec("task.del.why.no_taste"), logging.INFO
+        _not_proposing(category, _why, card, level=_level)
+        return None
 
     prelim = await _prelim_candidates(_ctx, category, arr_items, followed,
-                                      user_cmps, drop_cmp, _cmp_vec, _step)
+                                      user_cmps, drop_cmp, _cmp_vec, card.step)
 
     _lo, _hi = _cosine_calibration(category, prelim, cal_anchors)
     # Tech-profile index for outlier-based size scoring — loaded once (a DB query
@@ -2966,9 +2977,8 @@ async def generate_deletion_proposals(
             # The play map IS the listening-depth protection: without it
             # every heavily played artist would score as if never played.
             _why = spec("task.del.why.depth")
-            _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
-            _record_deletion_run(category, stopped=_why, degraded=taste_degraded)
-            return []
+            _not_proposing(category, _why, card, degraded=taste_degraded)
+            return None
         _plays_by_name, _plays_by_mbid, _variants_fn = _maps
     scored_candidates = await _score_candidates(
         _ctx, category, prelim, _lo, _hi, _tech_idx, drop_anchors,
@@ -2983,14 +2993,11 @@ async def generate_deletion_proposals(
         for _c in scored_candidates:
             _c["item"]["_library_ages"] = _ages
 
-    # Reused verdicts let the run walk past judge_cap, up to REUSE_FACTOR x more.
-    _reach = judge_cap * (1 + REUSE_FACTOR)
     _kv_scored = await _apply_keep_values(user_id, category, scored_candidates)
     if _kv_scored is None:
         _why = spec("task.del.why.considerations")
-        _msg(spec("task.del.not_proposing", cat=cat_label(category), why=_why))
-        _record_deletion_run(category, stopped=_why, degraded=taste_degraded)
-        return []
+        _not_proposing(category, _why, card, degraded=taste_degraded)
+        return None
     scored_candidates = _kv_scored
     await asyncio.to_thread(score_log.log_deletion, user_id, category, _ctx.get("score_log"))
     # The pool: a stored proposal that is still a candidate stands, unjudged;
@@ -3008,15 +3015,37 @@ async def generate_deletion_proposals(
         _POOL_FACTORS[category] = {
             str(c["item"].get("arr_id")): _score_factors(c)
             for c in _all_scored if str(c["item"].get("arr_id")) in kept}
-        _reach = judge_cap * (1 + REUSE_FACTOR)
         if not target_cuts:
-            _msg(spec("task.del.pool_full", cat=cat_label(category), n=len(kept)))
+            card.message(spec("task.del.pool_full", cat=cat_label(category), n=len(kept)))
             logger.info("[deletions] %s: pool full (%d kept, %d retired), no judging",
                         category, len(kept), len(pooled.keys() - kept))
             _record_deletion_run(category, degraded=taste_degraded, kept=kept)
-            return []
+            return None
         logger.info("[deletions] %s: pool keeps %d, retires %d, judges for %d open slot(s)",
                     category, len(kept), len(pooled.keys() - kept), target_cuts)
+    return _RunPlan(ranked=scored_candidates, kept=kept, target_cuts=target_cuts,
+                    judge_cap=judge_cap, degraded=taste_degraded,
+                    lang_directive=_ctx["lang_directive_str"], taste_blurb=_ctx["taste_blurb"])
+
+
+async def generate_deletion_proposals(
+    user_id: int,
+    arr_items: list,
+    category: str = "movie",
+    monitor_task=None,
+) -> list:
+    """Surgical Deletion: Identifies trash, protects classics, respects whitelists.
+
+    ``monitor_task`` is the caller's Activity card: the run names its phase
+    and the title it is on there. Without one it runs the same, unseen.
+    """
+    card = _RunCard(monitor_task)
+    _msg, _step = card.message, card.step
+
+    plan = await _plan_deletion_run(user_id, arr_items, category, card)
+    if plan is None:
+        return []
+    scored_candidates, target_cuts, judge_cap = plan.ranked, plan.target_cuts, plan.judge_cap
 
     final_proposals: list[dict] = []
 
@@ -3056,7 +3085,7 @@ async def generate_deletion_proposals(
             _msg(spec("task.del.not_assessing", cat=cat_label(category), why=_lane_why))
             logger.info("[deletions] %s: lane closed before the run (%s)",
                         category, word(_lane_why, "en"))
-            _record_deletion_run(category, stopped=_lane_why, degraded=taste_degraded)
+            _record_deletion_run(category, stopped=_lane_why, degraded=plan.degraded)
             return []
         run = _JudgeRun()
         _msg(spec("task.del.scored_pillars", cat=cat_label(category), n=num(len(scored_candidates))))
@@ -3084,7 +3113,7 @@ async def generate_deletion_proposals(
         try:
             for _ci, cand in enumerate(scored_candidates):
                 if (len(final_proposals) >= target_cuts or run.judged >= judge_cap
-                        or _ci >= _reach):
+                        or _ci >= plan.reach):
                     break
                 # YIELD between verdicts: a funnel run holds the gate for many
                 # minutes; an interactive chat queued behind it should get the
@@ -3120,7 +3149,7 @@ async def generate_deletion_proposals(
                     break
                 item = cand["item"]
                 run.judged += 1
-                _step(run.judged, min(judge_cap, _reach, len(scored_candidates)))
+                _step(run.judged, min(judge_cap, plan.reach, len(scored_candidates)))
                 _msg(spec("task.del.judging", cat=cat_label(category), n=num(run.judged),
                           flagged=num(len(final_proposals)), target=num(target_cuts),
                           title=(item.get("title") or "?")[:50]))
@@ -3229,13 +3258,13 @@ async def generate_deletion_proposals(
                         _run_lane = await curator_start(_gate_label, exclusive_model=pitch_model, role="judge")
                         _holds_gate = True
                     _guard = verdict.get('_guard') or ''
-                    _variant = (f"{lang_directive_str}|{_guard}|v{GUARD_STANCE_VERSION}"
-                                if _guard else f"{lang_directive_str}|")
+                    _variant = (f"{plan.lang_directive}|{_guard}|v{GUARD_STANCE_VERSION}"
+                                if _guard else f"{plan.lang_directive}|")
                     pitch = await asyncio.to_thread(verdict_cache.get_pitch, _vkey, _variant)
                     if not pitch:
                         pitch = await write_monologue(
                             ev["facts"], verdict, model=pitch_model,
-                            lang_directive=lang_directive_str, skip_priority=True,
+                            lang_directive=plan.lang_directive, skip_priority=True,
                             host=judge_host)
                         await asyncio.to_thread(verdict_cache.put_pitch, _vkey, _variant,
                                                 pitch or "")
@@ -3271,12 +3300,12 @@ async def generate_deletion_proposals(
                     except Exception as _ee:  # noqa: BLE001 - teardown; keep_alive frees VRAM anyway
                         logger.debug("[deletions] pitcher evict failed: %s", _ee)
                 curator_done(lane=_run_lane)
-        _report_judge_run(category, run, len(final_proposals), kept=kept,
-                          degraded=taste_degraded, fallback=_fallback, msg=_msg)
+        _report_judge_run(category, run, len(final_proposals), kept=plan.kept,
+                          degraded=plan.degraded, fallback=_fallback, msg=_msg)
         return final_proposals
 
     return await _legacy_pitches(user_id, category, scored_candidates, pitch_model,
-                                 judge_host, lang_directive_str, taste_blurb, _msg)
+                                 judge_host, plan.lang_directive, plan.taste_blurb, _msg)
 
 
 # ── PASS 81: LEVEL 2 RE-EVALUATION ────────────────────────────────────────────

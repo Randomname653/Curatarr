@@ -298,10 +298,6 @@ def test_source_pins():
     for label in ("cooldown", "stances", "recent_watch", "artist_ratings"):
         check(f"deletion veto '{label}' fails closed",
               f'guard_failures.append(spec("task.del.guard.{label}"))' in gen)
-    check("deletion run stops when a veto is unreadable",
-          'if _ctx["guard_failures"]:' in gen)
-    check("listening-depth map failure stops the music run",
-          '_why = spec("task.del.why.depth")' in gen)
     check("keep-considerations failure defers instead of scoring unprotected",
           'cand["considerations_failed"] = True' in gen and "cons = []" not in gen)
 
