@@ -125,7 +125,7 @@ check.table("a run judges for the pool's open slots, six verdicts a slot, 180 at
 ], re_._run_caps)
 
 src = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-loop = src[src.index("async def generate_deletion_proposals("):]
+loop = src[src.index("async def _plan_deletion_run("):]
 check("the stored verdict is consulted before the model",
       loop.index("verdict_cache.get_verdict, _vkey") < loop.index("verdict = await adjudicate("))
 check("...a new one is stored", loop.index("verdict = await adjudicate(")
@@ -134,6 +134,6 @@ check("the pitch is reused per language and guard, a guard's note per stance ver
       "verdict_cache.get_pitch, _vkey, _variant" in loop
       and "|{_guard}|v{GUARD_STANCE_VERSION}" in loop)
 check("every title over the bar has its keep-value scored, the walk stays within its reach",
-      "_apply_keep_values(user_id, category, scored_candidates)" in loop and "or _ci >= _reach):" in loop)
+      "_apply_keep_values(user_id, category, scored_candidates)" in loop and "or _ci >= plan.reach):" in loop)
 
 check.done()

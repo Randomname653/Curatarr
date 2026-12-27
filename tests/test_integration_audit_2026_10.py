@@ -181,7 +181,7 @@ check("400 candidates cost one bulk read, zero point lookups",
       _calls == {"many": 1, "one": 0})
 
 src_eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-gen = src_eng.split("async def generate_deletion_proposals(")[1].split("\nasync def ")[0]
+gen = src_eng.split("async def _plan_deletion_run(")[1].split("\nasync def ")[0]
 prelim = src_eng.split("async def _prelim_candidates(")[1].split("\nasync def ")[0]
 play_maps = src_eng.split("async def _music_play_maps(")[1].split("\nasync def ")[0]
 check("phase A's DB reads run in one worker-thread call",

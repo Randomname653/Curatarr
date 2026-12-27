@@ -243,20 +243,20 @@ check("empty drop centroid: None", SEEN["drop_cmp"] is None)
 out, recs = run()
 check("cold start: no proposals, scoring never reached", out == [] and "user_cmps" not in SEEN)
 check("cold start: recorded with the no-taste reason",
-      RUNS == [{"stopped": eng.spec("task.del.why.no_taste")}])
+      RUNS == [{"stopped": eng.spec("task.del.why.no_taste"), "degraded": ""}])
 check("cold start: logged at info",
       any(r.levelno == logging.INFO and r.getMessage().startswith("[deletions] movie: skipped")
           for r in recs))
 out, recs = run(taste_unreadable=["taste vector"])
 check("unreadable profile: its own reason",
       out == [] and "user_cmps" not in SEEN and RUNS == [{"stopped": eng.spec(
-          "task.del.why.taste_unreadable", what=eng.joined(["taste vector"]))}])
+          "task.del.why.taste_unreadable", what=eng.joined(["taste vector"])), "degraded": ""}])
 check("unreadable profile: logged as a warning",
       any(r.levelno == logging.WARNING and r.getMessage().startswith("[deletions] movie: skipped")
           for r in recs))
 run(taste_clusters=[{"embedding": [0.0, 0.0, 0.0]}])
 check("only unusable clusters and no genres: cold start", "user_cmps" not in SEEN
-      and RUNS == [{"stopped": eng.spec("task.del.why.no_taste")}])
+      and RUNS == [{"stopped": eng.spec("task.del.why.no_taste"), "degraded": ""}])
 run(ts_genres={"drama": 0.8})
 check("genre stats alone: no cold start, empty owner side",
       SEEN.get("user_cmps") == [] and RUNS
