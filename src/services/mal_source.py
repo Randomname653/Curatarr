@@ -68,9 +68,16 @@ async def get(client: httpx.AsyncClient, path: str, params: dict) -> object:
         logger.debug("[mal] %s: %s", path, type(e).__name__)
         return UNAVAILABLE
     if r.status_code == 200:
+        try:
+            body = r.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):   # a proxy's block page says nothing about the title or the id
+            logger.debug("[mal] %s: HTTP 200 without a JSON record", path)
+            return UNAVAILABLE
         from src.services import key_health
         await key_health.accepted("mal")
-        return r.json()
+        return body
     if r.status_code == 400 and "client id" in r.text.lower():
         # A wrong or revoked MAL_CLIENT_ID answers 400 "Invalid client id",
         # not 401: it was recorded as "no such anime" for every title.

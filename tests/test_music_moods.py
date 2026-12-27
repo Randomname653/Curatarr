@@ -102,6 +102,64 @@ with fake_db_session() as db:
 check("a complete walk replaces only its own section's rows",
       ("4", "y", "Fresh") in tags and ("4", "x", "Gone") not in tags and ("3", "a1", "Brooding") in tags)
 
+# A 200 whose body is no Plex listing (a proxy's block page, JSON of another
+# shape) is a listing that could not be read, not a section without tags.
+print("\n-- a 200 that is no Plex listing --")
+import httpx  # noqa: E402
+import src.services.lyrics as _lyrics  # noqa: E402
+from pydantic import SecretStr  # noqa: E402
+from src.config import settings  # noqa: E402
+
+broken = {}
+
+
+def plex(request):
+    if "/sections/7/" in request.url.path:
+        return httpx.Response(200, **broken)
+    if request.url.path.endswith("/mood") and request.url.params["type"] == "8":
+        return httpx.Response(200, json={"MediaContainer": {"Directory": [{"key": "1", "title": "Calm"}]}})
+    if "mood" in request.url.params:
+        return httpx.Response(200, json={"MediaContainer": {"Metadata": [{"ratingKey": "a8"}]}})
+    return httpx.Response(200, json={"MediaContainer": {"size": 0}})
+
+
+class PlexClient(httpx.AsyncClient):
+    def __init__(self, *a, **kw):
+        super().__init__(transport=httpx.MockTransport(plex))
+
+
+def stored(sec):
+    with fake_db_session() as db:
+        return [(r.item_key, r.tag) for r in db.query(MusicTag).filter(MusicTag.section_key == sec)]
+
+
+def run_task():
+    try:
+        return asyncio.run(mt.run_music_tags())
+    except Exception as e:  # noqa: BLE001 - the check names it
+        return type(e).__name__
+
+
+_saved = httpx.AsyncClient, _lyrics._music_sections, settings.PLEX_URL, settings.PLEX_TOKEN
+httpx.AsyncClient = PlexClient
+_lyrics._music_sections = lambda: [("7", "Music A"), ("8", "Music B")]
+settings.PLEX_URL, settings.PLEX_TOKEN = "http://plex", SecretStr("t")
+try:
+    for what, answer in (("a block page", {"text": "<html>blocked</html>"}),
+                         ("a JSON list", {"json": []}),
+                         ("JSON without a MediaContainer", {"json": {"error": "busy"}})):
+        broken = answer
+        mt.store_section("7", [("artist", "a7", "mood", "Kept")])
+        mt.store_section("8", [])
+        got = run_task()
+        check(f"{what}: the run says it is not complete", got is False, got)
+        check(f"{what}: the section keeps its tags", stored("7") == [("a7", "Kept")], stored("7"))
+        check(f"{what}: the next section is still read", stored("8") == [("a8", "Calm")], stored("8"))
+finally:
+    httpx.AsyncClient, _lyrics._music_sections, settings.PLEX_URL, settings.PLEX_TOKEN = _saved
+    for sec in ("7", "8"):
+        mt.store_section(sec, [])
+
 # ── 2. a play's moods: track > album > artist ────────────────────────────────
 print("\n-- a play takes its track's moods, else its album's, else its artist's --")
 _real_parents = mt._parents

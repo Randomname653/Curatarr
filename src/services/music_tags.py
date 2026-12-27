@@ -60,7 +60,14 @@ async def _page_all(client, base: str, headers: dict, path: str, params: dict) -
         if r.status_code != 200:
             logger.info("[music tags] %s: HTTP %s", path, r.status_code)
             return None
-        mc = r.json().get("MediaContainer", {}) or {}
+        try:
+            body = r.json()
+        except ValueError:
+            body = None
+        mc = body.get("MediaContainer") if isinstance(body, dict) else None
+        if not isinstance(mc, dict):     # an empty listing still has its container
+            logger.info("[music tags] %s: the answer is no Plex listing", path)
+            return None
         items = mc.get("Metadata") or mc.get("Directory") or []
         out.extend(items)
         if len(items) < _PAGE:

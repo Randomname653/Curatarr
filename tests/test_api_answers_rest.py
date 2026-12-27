@@ -172,6 +172,42 @@ handler["fn"] = lambda req: httpx.Response(mal["code"], json={"error": "invalid_
 mal["code"] = 200
 check("MAL 200 -> the record", run(mal_get()) == {"id": 5})
 
+# A 200 that is no MAL record (a proxy's block page) is an outage, and says
+# nothing about the client id.
+reset()
+handler["fn"] = lambda req: httpx.Response(401, json={})
+run(mal_get())
+for what, answer in (("a block page", {"text": "<html>blocked</html>"}), ("a JSON list", {"json": []})):
+    handler["fn"] = lambda req, a=answer: httpx.Response(200, **a)
+    try:
+        got = run(mal_get())
+    except Exception as e:  # noqa: BLE001 - the check names it
+        got = type(e).__name__
+    check(f"MAL 200 with {what} -> UNAVAILABLE", got is mal_source.UNAVAILABLE, got)
+    check("... and the notice about the refused key stays",
+          notices() == ["MyAnimeList refuses Curatarr's key"], notices())
+
+from src.services import media_enricher  # noqa: E402
+
+
+async def anilist_record(anilist_id):
+    return {"source": "anilist", "title": "Anime A", "anilist_id": anilist_id, "mal_id": 5,
+            "media_type": "anime", "genres": ["Drama"], "year": 2020, "overview": "A synopsis."}
+
+_full = media_enricher.fetch_anilist_full
+media_enricher.fetch_anilist_full = anilist_record
+handler["fn"] = lambda req: httpx.Response(200, text="<html>blocked</html>")
+try:
+    got = run(media_enricher.enrich_media_item("Anime A", media_type="anime", anilist_id=900005,
+                                               skip_llm_summary=True))
+except Exception as e:  # noqa: BLE001 - the check names it
+    got = {"raised": type(e).__name__}
+finally:
+    media_enricher.fetch_anilist_full = _full
+check("an anime AniList knows is still enriched when MAL's answer is unreadable",
+      (got or {}).get("title") == "Anime A" and got.get("plot_summary") == "A synopsis.", got)
+reset()
+
 # ── fanart.tv ───────────────────────────────────────────────────────────────
 print("\n-- fanart.tv --")
 from src.services import fanart_tv  # noqa: E402
