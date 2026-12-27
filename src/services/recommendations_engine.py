@@ -2878,6 +2878,19 @@ def _report_judge_run(category: str, run: _JudgeRun, flagged: int, *, kept: set,
         kept=kept, fallback=fallback)
 
 
+def _lane_closed(category: str, run: _JudgeRun, msg: Callable[["str | dict"], None]) -> bool:
+    """Whether a run under way has to stop because the card is taken (a game,
+    the node gone); says so on the card, in the log and on the run."""
+    ok, why = _judge_lane()
+    if ok:
+        return False
+    run.stopped = why
+    msg(spec("task.del.stopping", cat=cat_label(category), why=why))
+    logger.info("[deletions] %s: lane closed mid-run (%s) — stopping cleanly",
+                category, word(why, "en"))
+    return True
+
+
 class _JudgeGate:
     """The judge's slot on the GPU for one deletion run (``async with``).
 
@@ -3145,12 +3158,7 @@ async def generate_deletion_proposals(
                     await gate.yield_to_chat()
                     # Checked AFTER a yield too: the chat we waited for can take
                     # minutes, and a game started meanwhile is still a game.
-                    _lane_ok, _lane_why = _judge_lane()
-                    if not _lane_ok:
-                        run.stopped = _lane_why
-                        _msg(spec("task.del.stopping", cat=cat_label(category), why=_lane_why))
-                        logger.info("[deletions] %s: lane closed mid-run (%s) — "
-                                    "stopping cleanly", category, word(_lane_why, "en"))
+                    if _lane_closed(category, run, _msg):
                         break
                     if run.consecutive_outages >= _OUTAGE_STOP_AFTER:
                         _top = run.fail_kinds.most_common(1)[0][0]
@@ -3263,7 +3271,10 @@ async def generate_deletion_proposals(
                         # Yield between the verdict and its monologue too: they
                         # are two full generations, and a chat queued during the
                         # verdict waited out both before the loop-top yield.
-                        await gate.yield_to_chat()
+                        # A game started meanwhile: no pitch. The verdict is on
+                        # file, the next run picks the title up from there.
+                        if await gate.yield_to_chat() and _lane_closed(category, run, _msg):
+                            break
                         _guard = verdict.get('_guard') or ''
                         _variant = (f"{plan.lang_directive}|{_guard}|v{GUARD_STANCE_VERSION}"
                                     if _guard else f"{plan.lang_directive}|")
