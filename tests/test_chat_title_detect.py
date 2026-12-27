@@ -107,7 +107,7 @@ td._extract_entity_llm = fake_llm
 
 def detect(q, llm_out=""):
     LLM["out"], LLM["calls"] = llm_out, []
-    return asyncio.run(td._detect_media_in_query(q))
+    return asyncio.run(td._detect_media_in_query(q))[:2]
 
 
 check("a library title in the message wins without the LLM",
@@ -137,6 +137,23 @@ check("the library's spelling replaces the member's for the whole name",
 check("a longer name that only contains a library title stays as named",
       detect("hm", '{"title": "Iron Series WV Returns"}') == ("Iron Series WV Returns", None))
 check("nothing found answers (None, year)", detect("hmm 2001") == (None, 2001))
+
+# a regex title that nothing marks as a name is only a guess
+for q, llm_out, want in (
+        ("Is the film any good?", "", ("any good", None, True)),
+        ("What is the movie about?", "", ("about", None, True)),
+        ("The movie had great music", "", ("had great music", None, True)),
+        ("What's the movie's plot?", "", ("s the movie", None, True)),
+        ("Is the film copper tide any good?", "", ("copper tide any good", None, True)),
+        ("Tell me about Copper Tide", "", ("Copper Tide", None, False)),
+        ('What about "copper tide"?', "", ("copper tide", None, False)),
+        ("What about the film “copper tide”?", "", ("“copper tide”", None, False)),
+        ("tell me about copper tide", '{"title": "copper tide"}', ("copper tide", None, False)),
+        ("tell me about marker film qz", "", ("Marker Film QZ", None, False)),
+        ("hmm", "", (None, None, False))):
+    LLM["out"] = llm_out
+    got = asyncio.run(td._detect_media_in_query(q))
+    check(f"a guess or a name: {q!r}, model {llm_out!r}", got == want, got)
 
 # ── a message that names no title but means the thread's ─────────────────────
 
