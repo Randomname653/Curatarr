@@ -177,9 +177,7 @@ with session() as s:
 src_p = (ROOT / "src/services/pillars.py").read_text(encoding="utf-8")
 check("build_evidence turns a member keep into household_claim (the CUT floor)",
       'flags["household_claim"] = f"{keeps[0]} (asked to keep it)"' in src_p)
-eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-check("the deletion loop floors any household_claim CUT at STAGNANT",
-      'if v == "CUT" and _claim:' in eng and '"verdict": "STAGNANT"' in eng)
+# The floor itself: tests/test_deletion_run_judge_loop.py.
 
 # Principle capture is owner-only: tests/test_memory_extraction.py runs it
 # for an owner and a member thread.

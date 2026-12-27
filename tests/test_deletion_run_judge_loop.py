@@ -12,7 +12,8 @@ gate to the run report), driven through the public entry point.
   nothing; what does and does not end the streak,
 * the deferral gates: no model call, no verdict counted, each under its own
   heading in the report, the first of several wins, the titles without data handed to the after-run fill,
-* the floors, each counted under its own heading,
+* the floors: which verdicts each one turns into the owner's call, what the
+  record, the pitch and the log get, each counted under its own heading,
 * the next title's evidence is built during this verdict, and is cancelled
   and reaped before the gate is freed.
 
@@ -77,7 +78,10 @@ T: list = []                 # what happened, in order
 PROTECTED: list = []
 FILLED: list = []
 EV_ARGS: list = []
+RECORDS: list = []           # what the court record was given
+PITCHED: list = []           # the verdicts the pitches were written for
 MSGS: list = []
+CARDS: list = []             # the proposals of the last run, whole
 
 
 def seen(*kinds):
@@ -135,6 +139,7 @@ oh.routed_host = lambda role: HOST
 
 async def _record(user_id, item, category, verdict, **kw):
     T.append(("record", item["title"], verdict["verdict"], kw["model_verdict"]))
+    RECORDS.append((user_id, item["title"], category, verdict, kw))
 
 
 eng.judge_record.keep_verdict = _record
@@ -193,6 +198,7 @@ async def _adjudicate(facts, **kw):
 
 async def _monologue(facts, verdict, **kw):
     T.append(("pitch", facts))
+    PITCHED.append(verdict)
     return f"Pitch for {facts}."
 
 
@@ -242,7 +248,7 @@ def run(n=3, category="movie", cands=None, raises=None, **scenario):
     for k, v in {**DEFAULTS, **scenario}.items():
         setattr(S, k, v)
     S.cands = cands or [film(i) for i in range(1, n + 1)]
-    for lst in (T, PROTECTED, FILLED, EV_ARGS, MSGS, logs.lines):
+    for lst in (T, PROTECTED, FILLED, EV_ARGS, RECORDS, PITCHED, MSGS, logs.lines):
         lst.clear()
     eng.DELETION_RUN_SUMMARY.clear()
 
@@ -258,6 +264,7 @@ def run(n=3, category="movie", cands=None, raises=None, **scenario):
             return eng.deletion_run_summary(category)
         raise AssertionError(f"expected {raises}")
     out = asyncio.run(go())
+    CARDS[:] = out
     more = {m["i18n"]: m.get("vars") for m in MSGS[-1]["vars"].get("more", [])}
     return [p["title"] for p in out], eng.deletion_run_summary(category), more
 
@@ -516,6 +523,78 @@ check("...and only the plain keep protects", PROTECTED == [F4], PROTECTED)
 _, _, more = run(1, flags={F1: {"household_claim": "Member A", "major_honours": ["Award A"]}})
 check("a title under two floors counts once, for the household",
       more == {"task.del.done.household": {"n": 1}}, more)
+
+FLOOR_LINE = "[deletions] movie: "
+BY_HOUSEHOLD = ("household_floor", "Member A", "household", "WARNING", FLOOR_LINE
+                + "CUT on 'Film 1' overruled — Member A engaged with it (household floor)")
+BY_STATURE = ("stature_floor", "Award A, Award B", "stature", "INFO", FLOOR_LINE
+              + "CUT on 'Film 1' turned into the owner's call - Award A, Award B (stature floor)")
+
+
+def by_owner(verdict):
+    return ("owner_rating", "1/5 stars", "owner", "INFO", FLOOR_LINE + f"{verdict} on 'Film 1' "
+            "turned into the owner's call - rated 1/5 stars by the owner (owner-rating floor)")
+
+
+CLAIM, HONOURS = {"household_claim": "Member A"}, {"major_honours": ["Award A", "Award B"]}
+LOW = {"owner_low": True, "user_rating": 2.0}
+FLAG_KEEP = {"verdict": "KEEP_WITH_FLAG", "protecting_pillar": "RESONANCE"}
+STALE = {"verdict": "STAGNANT", "protecting_pillar": "NONE"}
+FAMILY = {"verdict": "HARD_KEEP", "protecting_pillar": "HOUSEHOLD"}
+
+
+def floor_of(verdict, flags, cand, stored=False):
+    """(guard, detail, report heading, log level, log line) of the floor that
+    changed this verdict, None when none did; raises on any other trace."""
+    given = {**verdict, "reasoning": "R"}
+    props, _, more = run(cands=[film(1, **cand)], flags={F1: flags},
+                         **{"stored" if stored else "verdicts": {F1: given}})
+    ((_, _, _, kept, kw),) = RECORDS
+    lines = [ln for ln in logs.lines if "floor)" in ln[1]]
+    assert kw["model_verdict"] == verdict["verdict"], kw
+    if not lines:
+        assert kept == given and not {k for k in more if not k.endswith("reused")}, (kept, more)
+        assert PROTECTED == ([F1] if "KEEP" in verdict["verdict"] else []), PROTECTED
+        return None
+    ((level, line),) = lines
+    (heading,) = [k for k in more if not k.endswith("reused")]
+    pillar = "NONE" if kept["_guard"] == "owner_rating" else verdict["protecting_pillar"]
+    assert kept == {"verdict": "STAGNANT", "protecting_pillar": pillar, "reasoning": "R",
+                    "_guard": kept["_guard"], "_guard_detail": kept["_guard_detail"]}, kept
+    assert props == [F1] and PITCHED == [kept] and not PROTECTED, (props, PITCHED)
+    assert CARDS[0]["stagnant"] is True, CARDS
+    assert more[heading] == {"n": 1}, more
+    return (kept["_guard"], kept["_guard_detail"], heading.rsplit(".", 1)[1], level, line)
+
+
+check.table("the floor that decides", [
+    ("a CUT of a title a member engaged with", CUT, CLAIM, {}, BY_HOUSEHOLD),
+    ("a CUT of an honoured title", CUT, HONOURS, {}, BY_STATURE),
+    ("the household comes before the honours", CUT, {**HONOURS, **CLAIM}, {}, BY_HOUSEHOLD),
+    ("a one-star artist's CUT is floored like any other", CUT, CLAIM, LOW, BY_HOUSEHOLD),
+    ("...for the honours too", CUT, HONOURS, LOW, BY_STATURE),
+    ("a CUT of a one-star artist stands", CUT, {}, LOW, None),
+    ("a keep of a one-star artist", KEEP, {}, LOW, by_owner("HARD_KEEP")),
+    ("...also a flagged one, honours or not", FLAG_KEEP, HONOURS, LOW,
+     by_owner("KEEP_WITH_FLAG")),
+    ("...not when a member engaged with it", KEEP, CLAIM, LOW, None),
+    ("...nor when the household pillar keeps it", FAMILY, {}, LOW, None),
+    ("a keep needs no floor", KEEP, {**CLAIM, **HONOURS}, {}, None),
+    ("nor does a verdict that is the owner's call already", STALE, {**CLAIM, **HONOURS}, LOW,
+     None),
+    ("an undecided one stays undecided", UNSURE, {**CLAIM, **HONOURS}, LOW, None),
+    ("empty flags floor nothing", CUT, {"household_claim": "", "major_honours": []}, {}, None),
+    ("no flags at all", CUT, None, {}, None),
+], floor_of)
+check("a verdict on file goes through the floors as well",
+      floor_of(CUT, CLAIM, {}, stored=True) == BY_HOUSEHOLD and not titles("judge"), T)
+run(1, category="show", flags={F1: CLAIM})
+check("the record gets the title with its score, the judge and the verdict's key",
+      [(u, t, c, kw) for u, t, c, _, kw in RECORDS]
+      == [(1, F1, "show", {"model_verdict": "CUT", "score": 89.0, "model": "bake-pitcher",
+                           "verdict_key": F1})], RECORDS)
+check("...before the pitch is written", T.index(("record", F1, "STAGNANT", "CUT"))
+      < T.index(("pitch", F1)), T)
 
 # ── evidence built ahead ───────────────────────────────────────────────────
 run(2)
