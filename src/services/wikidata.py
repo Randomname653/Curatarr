@@ -37,6 +37,7 @@ from src.cache.metadata_cache import MetadataCache, write_fields
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.services.http_client import tls_context, USER_AGENT
+from src.services.prizes import MAJOR_AWARDS
 
 # The query service moved to a new backend in 2026; the old host answered
 # 502 and took 3-9 s where the new one answered in under a second with the
@@ -61,20 +62,7 @@ SELECT ?itemLabel ?basedOnLabel ?authorLabel ?awardLabel WHERE {
 # _SIG_PROMPT_VERSION for why that lesson was learned the hard way).
 _LOGIC_VERSION = hashlib.sha1(_QUERY.encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
 
-# Awards worth naming to a judge weighing objective stature. Wikidata lists
-# everything from the Palme d'Or to local festival prizes; an unfiltered dump
-# would drown the signal it exists to provide.
-MAJOR_AWARDS = (
-    "academy award", "palme d'or", "golden globe", "bafta", "primetime emmy",
-    "emmy award", "cannes", "golden bear", "golden lion", "grammy",
-    "peabody", "hugo award", "nebula award", "césar", "goya",
-    "critics' choice", "screen actors guild", "directors guild",
-    "writers guild", "national board of review", "sundance",
-    "silver bear", "silver lion", "golden leopard", "european film award", "annie award",
-    "annecy", "japan academy film prize", "tokyo anime award", "japan media arts festival",
-    "mainichi film", "seiun award", "crunchyroll anime award",
-)
-# Raise with the list: an answer that named no big prize is asked for again.
+# Raise with prizes.MAJOR_AWARDS: an answer that named no big prize is asked for again.
 _AWARDS_V = 2
 
 

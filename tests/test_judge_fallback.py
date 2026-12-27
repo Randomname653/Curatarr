@@ -169,9 +169,14 @@ eng.DELETION_RUN_SUMMARY.clear()
 # major honour - most right CUTs carry those.
 from src.services import pillars  # noqa: E402
 
-check.table("major honours come from the Significance and Awards lines only", [
-    ("Emmys and a BAFTA", "  Awards: Nominated for 10 Primetime Emmys. 63 wins & 70 nominations total\n"
-     "  Significance: four Emmy Awards, two BAFTA Children's Awards", ["Bafta", "Emmy"]),
+check.table("major honours: big prizes won, an Oscar nomination, a place on the honour rolls", [
+    ("an Emmy and a BAFTA won", "  Notable: Awards: Won 2 BAFTA Awards. 63 wins & 70 nominations total\n"
+     "  Significance: The series won four Emmy Awards.", ["Bafta", "Emmy"]),
+    ("only nominated", "  Notable: Awards: Nominated for 3 Emmys. 5 wins & 26 nominations total\n"
+     "  Significance: It was nominated for the Golden Bear at a festival.", []),
+    ("an Oscar nomination", "  Notable: Awards: Nominated for 2 Oscars. 9 wins total", ["Oscar"]),
+    ("a prize on record", "  On record: won Palme d'Or", ["Palme D'Or"]),
+    ("an animation prize", "  Significance: It won the Cristal at the Annecy festival.", ["Annecy"]),
     ("a Grammy", "  Significance: won the 2015 Grammy Award for Best Rock Song", ["Grammy"]),
     ("the Film Registry", "  Significance: Selected for the US National Film Registry",
      ["National Film Registry"]),

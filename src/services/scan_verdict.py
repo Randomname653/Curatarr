@@ -19,8 +19,7 @@ import logging
 import re
 
 from src.services.ollama_hosts import host_for
-from src.services.wikidata import MAJOR_AWARDS
-from src.services.wikidata_music_facts import MAJOR as MAJOR_MUSIC
+from src.services.prizes import BIG, COUNT, big_prizes
 
 logger = logging.getLogger(__name__)
 
@@ -73,22 +72,13 @@ _PROSE_FENCE = re.compile(r"<<<UNTRUSTED_SOURCE:(?!metadata>>>)[^<>\n]*>>>.*?"
                           r"(?:<<<END_UNTRUSTED_SOURCE>>>|\Z)", re.S)
 _WS = re.compile(r"\s+")
 
-# Two tiers per keep signal. Strong acclaim: a big prize won (the lists in
-# wikidata and wikidata_music_facts), an Oscar nomination, a high critic score.
+# Two tiers per keep signal. Strong acclaim: a big prize won (services/prizes), an Oscar nomination, a high critic score.
 # Strong record: finished, seen more than once, or the owner said they liked it.
 # A strong signal keeps on its own; a thin one (a nomination for a big prize, a
 # middling score, an unfinished watch) only weighs against what is on record
 # for deleting. A bare count ("2 wins & 5 nominations total") is a small prize:
 # it neither keeps nor counts as stature, it only stops a DELETE.
 STRONG_RT, STRONG_MC = 85, 75
-_BIG = "(?:" + "|".join(map(re.escape, (*MAJOR_AWARDS, *MAJOR_MUSIC, "oscar"))) + ")"
-_BIG_WIN = re.compile(rf"\b(?:won|wins?|winner|winning|received|awarded)\b(?:(?!nominat)[^.|\n]){{0,160}}?{_BIG}"
-                      rf"|{_BIG}s?[\s-]+(?:winning|winner)\b", re.I)
-_COUNT = re.compile(r"\b\d+ (?:wins?|nominations?)\b|\brecorded awards\b", re.I)
-_OSCAR_NOM = re.compile(r"nominated for (?:\d+|an?|the|two|three|four|five|six|seven|eight|nine|ten)"
-                        r"(?: [\w-]+){0,2} (?:oscars?|academy awards?)\b"
-                        r"|\b(?:oscar|academy award)[- ]nominated\b"
-                        r"|(?<!\bno )\b(?:oscar|academy award) nominations?\b", re.I)
 _RT = re.compile(r"\b(?:RT|Rotten Tomatoes):?\s*(\d{1,3})\s*%", re.I)
 _MC = re.compile(r"\bMETACRITIC:?\s*(\d{1,3})\b", re.I)
 # The facts' own acclaim lines: read by code, so a score the signals call
@@ -103,7 +93,7 @@ _DONE = re.compile(r"(?<!not )(?<!never )(?<!not yet )\bcompleted\b|\bwatched\s+
 
 
 def acclaim_strong(line: str) -> bool:
-    if _BIG_WIN.search(line) or _OSCAR_NOM.search(line):
+    if big_prizes(line):
         return True
     rt, mc = _RT.search(line), _MC.search(line)
     return bool((rt and int(rt.group(1)) >= STRONG_RT) or (mc and int(mc.group(1)) >= STRONG_MC))
@@ -111,8 +101,8 @@ def acclaim_strong(line: str) -> bool:
 
 def small_prizes(line: str) -> str:
     """The parts of an acclaim line that only count prizes and name no big one."""
-    return " | ".join(p for p in line.split(" | ") if _COUNT.search(p)
-                      and not re.search(_BIG, p, re.I) and not _RT.search(p) and not _MC.search(p))
+    return " | ".join(p for p in line.split(" | ") if COUNT.search(p)
+                      and not re.search(BIG, p, re.I) and not _RT.search(p) and not _MC.search(p))
 
 
 def _own_lines(facts: str) -> str:
