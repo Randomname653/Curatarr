@@ -429,6 +429,17 @@ check("a game started while a chat had the GPU is seen before the next verdict",
       titles("judge") == [F1] and [e[1] for e in seen("done")]
       == ["http://lane-1.invalid", "http://lane-2.invalid"], T)
 
+props, summary, more = run(3, contested=once(judged_not_pitched),
+                           closed=lambda: len(seen("start")) == 2)
+check("a game started while a chat had the GPU is seen before the pitch too",
+      titles("judge") == [F1] and not seen("pitch") and props == [], T)
+check("...the run stops and says why", summary["stopped"] == GAME
+      and spec("task.del.stopping", cat=cat_label("movie"), why=GAME) in MSGS, summary)
+check("...the verdict is on record, and no stored proposal is retired",
+      seen("record") == [("record", F1, "CUT", "CUT")] and eng.pool_kept("movie") is None, T)
+props, _, _ = run(1, closed=lambda: titles("judge") == [F1])
+check("without a chat in between the pitch follows its verdict", props == [F1], T)
+
 # ── outages ────────────────────────────────────────────────────────────────
 WHY = describe("infra_offline")
 props, summary, more = run(5, verdicts={F1: UNSURE, F2: OUT, F3: OUT})
