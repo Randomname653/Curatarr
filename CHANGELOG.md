@@ -149,6 +149,8 @@ Condensed release history, newest first.
   second time (#262).
 - Move the choice of a chat turn's title into its own service (#263).
 - Move the title lookup of a chat turn into the chat context service (#264).
+- **Fixed:** an unreadable answer from Plex no longer erases a section's music moods or stops the
+  sections after it, and one from MyAnimeList no longer stops an anime from being enriched (#265).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
