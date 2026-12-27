@@ -121,6 +121,8 @@ Condensed release history, newest first.
   discussions (#246).
 - The deletion run's reasons to leave a title unjudged sit in one table instead of six copied blocks
   (#247).
+- Fixed: Shutting down during a model switch or a re-summarise run stops it cleanly before the
+  database closes (#248).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
