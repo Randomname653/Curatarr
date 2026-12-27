@@ -566,6 +566,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     import httpx
     import src.database.connection as conn
     import src.routers.chat as chat
+    import src.services.chat_title_choice as chat_title_choice
     import src.services.chat_title_detect as ctd
     import src.services.episodic_memory as em
     from src.services import rate_limit as rl
@@ -646,7 +647,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
         (chat, "get_user_taste_context", none),
         (chat, "_get_rag_context", none),
         (app_help, "help_for", lambda *a: _empty_str()),   # retrieval, like the RAG above
-        (chat, "_match_library_title", lambda m: None),
+        (chat_title_choice, "_match_library_title", lambda m: None),
         (ctd, "_match_library_title", lambda m: None),
         (chat, "_persist_turn", persist),
         (chat, "_schedule_post_turn", lambda *a: events.append("post_turn")),
@@ -1164,6 +1165,7 @@ def _cascade_for(text, artist, *, detected=None):
     """The domains a turn tries for ``text`` when the household has ``artist``."""
     import src.routers.chat as chat
     import src.services.chat_entity as ce
+    import src.services.chat_title_choice as choice
     seen = []
 
     async def cascade(title, year, domains):
@@ -1173,17 +1175,17 @@ def _cascade_for(text, artist, *, detected=None):
     async def detect(q):
         return detected, None
 
-    saved = (chat._enrich_with_cascade, chat._detect_media_in_query, chat.music_artist_in,
+    saved = (chat._enrich_with_cascade, choice._detect_media_in_query, choice.music_artist_in,
              ce.is_music_artist)
-    chat._enrich_with_cascade, chat._detect_media_in_query = cascade, detect
-    chat.music_artist_in = lambda m: artist if artist and artist in m else None
+    chat._enrich_with_cascade, choice._detect_media_in_query = cascade, detect
+    choice.music_artist_in = lambda m: artist if artist and artist in m else None
     ce.is_music_artist = lambda t: bool(artist) and t.lower() == artist.lower()
     chat._clear_thread_active_titles(_UID)      # each case is a fresh thread
     try:
         with _stream_rig(_OK) as rig:
             _frames(rig, text)
     finally:
-        (chat._enrich_with_cascade, chat._detect_media_in_query, chat.music_artist_in,
+        (chat._enrich_with_cascade, choice._detect_media_in_query, choice.music_artist_in,
          ce.is_music_artist) = saved
     return seen
 

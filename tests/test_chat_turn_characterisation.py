@@ -27,6 +27,7 @@ import src.services.album_dossier as album_dossier
 import src.services.bg_tasks as bg_tasks
 import src.services.chat_context as chat_context
 import src.services.chat_prompt as chat_prompt
+import src.services.chat_title_choice as chat_title_choice
 import src.services.curator_principles as curator_principles
 import src.services.episode_context as episode_context
 import src.services.episodic_memory as episodic_memory
@@ -116,10 +117,10 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
 
     with _stream_rig(lines, **rig_options) as rig:
         table = [
-            (chat, "_detect_media_in_query", fake_detect),
+            (chat_title_choice, "_detect_media_in_query", fake_detect),
             (chat, "_enrich_with_cascade", fake_cascade),
-            (chat, "_match_library_title", library.get),
-            (chat, "music_artist_in", lambda text: None),
+            (chat_title_choice, "_match_library_title", library.get),
+            (chat_title_choice, "music_artist_in", lambda text: None),
             (chat, "get_user_taste_context", fake_taste),
             (chat, "_get_rag_context", fake_rag),
             (chat_prompt, "build_prompt_parts", parts),
@@ -409,7 +410,7 @@ def from_the_last_reply():
         return (message("assistant", "OLDER", 1), message("assistant", long_reply, 2, thread=None),
                 message("user", "USER-WORDS", 3), message("assistant", "OTHER-THREAD", 4, thread="deletion:9"),
                 message("assistant", "OTHER-USER", 5, user=1))
-    with talk([(chat, "_looks_like_title_introduction", lambda text: True)],
+    with talk([(chat_title_choice, "_looks_like_title_introduction", lambda text: True)],
               detect={"y" * 1500: ("Film A", 2001)}, cascade={"Film A": (FILM_A, "movie")}) as t:
         t.seed(*history())
         turn = t.say(ask)
@@ -422,7 +423,7 @@ def from_the_last_reply():
         t.say(ask)
         check("last reply: not read when the thread has an anchor", t.seen.detected == [ask])
 
-    with talk([(chat, "_looks_like_title_introduction", lambda text: True)]) as t:
+    with talk([(chat_title_choice, "_looks_like_title_introduction", lambda text: True)]) as t:
         t.seed(*history())
         turn = t.say(ask)
         check("last reply without a title: no anchor and nothing said",
@@ -431,11 +432,11 @@ def from_the_last_reply():
         t.say("Go on then")
         check("last reply: only for a message that points back", t.seen.detected == ["Go on then"])
 
-    with talk([(chat, "_looks_like_title_introduction", lambda text: True)]) as t:
+    with talk([(chat_title_choice, "_looks_like_title_introduction", lambda text: True)]) as t:
         t.say(ask)
         check("last reply: none yet, one look only", t.seen.detected == [ask])
 
-    with talk([(chat, "_looks_like_title_introduction", lambda text: True),
+    with talk([(chat_title_choice, "_looks_like_title_introduction", lambda text: True),
                (chat, "_build_discuss_context_block", later(("", "", None)))]) as t:
         # A discussion block that comes back empty still counts as a discussion.
         t.seed(*history())

@@ -141,3 +141,12 @@ def shutdown_writer() -> None:
         writer.shutdown(wait=True)
     if reader is not None:
         reader.shutdown(wait=True)
+
+
+def in_session(fn, *args, **kwargs):
+    """``fn(*args, db=<a session of its own>, **kwargs)``, for run_read /
+    run_write: a coroutine that awaits a model or an upstream holds no
+    session across those awaits."""
+    from src.database.connection import get_db_session
+    with get_db_session() as db:
+        return fn(*args, db=db, **kwargs)

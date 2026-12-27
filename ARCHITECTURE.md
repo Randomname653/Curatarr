@@ -1827,6 +1827,9 @@ link and watchlist add.
 - `src/services/chat_title_detect.py`: which title a chat message names
   before any lookup: the hint gate, the year hint, and the library → LLM →
   regex detector with its filler, anaphora and spelling rules.
+- `src/services/chat_title_choice.py`: which title a free-chat turn is about:
+  the detected one, the last reply's for "more about that", or the one in the
+  message the user has a decision on; with its year and known category.
 - `src/services/chat_context.py`: the hidden metadata block for a recognised
   title: the domain guess and enrichment cascade, the cache-only verified
   dossier, the per-domain block or the no-metadata anchor, and the Shoko and

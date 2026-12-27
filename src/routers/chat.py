@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from src.database import get_db
 from src.database.models import ConversationMessage, User
-from src.database.runner import run_read, run_write
+from src.database.runner import in_session as _in_session, run_read, run_write
 from src.routers.auth import get_current_user
 from src.schemas.chat import ChatMessage
 from src.config import settings
@@ -42,12 +42,12 @@ from src.services.plex_sync import get_user_taste_context
 from src.services.enrichment_state import log_topup_failure
 from src.services.chat_entity import (
     _extract_entity_llm,  # noqa: F401 - the hwbench freeze calls it through the router
-    _library_title_index, _match_library_title, anchor_domain, music_artist_in, prefer_artist,
+    _library_title_index,
+    _match_library_title,  # noqa: F401 - episodic_memory imports it from here
     _norm_for_match,  # noqa: F401 - episodic_memory imports it from here
 )
-from src.services.chat_title_detect import (
-    _detect_media_in_query, _looks_like_title_introduction, _normalize_typos,
-)
+from src.services.chat_title_choice import choose_title
+from src.services.chat_title_detect import _normalize_typos  # noqa: F401 - hwbench calls it through the router
 from src.services.chat_context import (
     _build_hidden_context, _build_no_metadata_anchor, _cached_title_context, _domain_cascade,
     _enrich_with_cascade, _get_rag_context, _infer_domain, _season_shape_line, _with_members, _with_shoko_tags,
@@ -68,15 +68,6 @@ def _chat_predict(host) -> int:
 
 
 # ── HELPERS ───────────────────────────────────────────────────────────────────
-
-def _in_session(fn, *args, **kwargs):
-    """``fn(*args, db=<a session of its own>, **kwargs)``, for run_read /
-    run_write. The chat path awaits Ollama, the cascade and the stream, so
-    it holds no session of its own across those awaits."""
-    from src.database.connection import get_db_session
-    with get_db_session() as db:
-        return fn(*args, db=db, **kwargs)
-
 
 # Titles whose summariser top-ups are queued behind the quiet window, so a
 # thread that names the same title every turn queues it once.
@@ -613,174 +604,6 @@ def _filter_memories_for_topic(memories: list, active_title: str) -> list:
     return kept
 
 
-def _infer_category_for_title(user_id: int, title: str, db: Session) -> str | None:
-    """Pass 35: when a state-scan hits a ProtectedMedia row (no category
-    column) OR a DeletionProposal whose category was never filled in,
-    look up other tables to recover the right domain for the cascade
-    override.
-
-    Lookup order, most-specific first:
-      1. ArrEnrichmentStatus.category (arr-tracked items — most reliable)
-      2. WatchHistoryEntry.media_type (most-frequent type seen for this
-         title; covers both episodes and movies the user actually watched)
-      3. EnrichmentStatus.media_category (cached enrichment runs)
-
-    Returns the first non-empty hit, or None if nothing knows. The
-    returned value goes straight into ``forced_domain`` upstream — so
-    a successful inference flips a music-default-falling cascade back
-    to the correct media type (anime / show / movie / music).
-    """
-    from src.database.models import (
-        ArrEnrichmentStatus, WatchHistoryEntry, EnrichmentStatus,
-    )
-    from sqlalchemy import func
-
-    if not title:
-        return None
-
-    # 1. ArrEnrichmentStatus — arr items always have category
-    try:
-        arr_row = db.query(ArrEnrichmentStatus).filter(
-            ArrEnrichmentStatus.title == title,
-        ).first()
-        if arr_row and arr_row.category:
-            return arr_row.category
-    except Exception as e:
-        logger.warning("[chat] _infer_category arr lookup failed: %s", e)
-
-    # 2. WatchHistoryEntry — most common media_type for this user+title
-    try:
-        row = (
-            db.query(
-                WatchHistoryEntry.media_type,
-                func.count(WatchHistoryEntry.id).label("c"),
-            )
-            .filter(
-                WatchHistoryEntry.user_id == user_id,
-                (WatchHistoryEntry.title == title) | (WatchHistoryEntry.series_title == title),
-                WatchHistoryEntry.media_type.isnot(None),
-            )
-            .group_by(WatchHistoryEntry.media_type)
-            .order_by(func.count(WatchHistoryEntry.id).desc())
-            .first()
-        )
-        if row and row.media_type:
-            return row.media_type
-    except Exception as e:
-        logger.warning("[chat] _infer_category history lookup failed: %s", e)
-
-    # 3. EnrichmentStatus — fallback cache
-    try:
-        es = db.query(EnrichmentStatus).filter(
-            EnrichmentStatus.title == title,
-            EnrichmentStatus.media_category.isnot(None),
-        ).first()
-        if es and es.media_category:
-            return es.media_category
-    except Exception as e:
-        logger.warning("[chat] _infer_category enrichment lookup failed: %s", e)
-
-    return None
-
-
-def _find_state_bearing_title_in_message(
-    user_id: int, message: str, db: Session, exclude_title: str | None = None,
-) -> tuple[str, str | None] | None:
-    """Pass 31 / 33: scan the user message for ANY title that has
-    user-state (pending DeletionProposal / ProtectedMedia row) and
-    return ``(title, category)`` or ``None``.
-
-    Use case: the cascade extracted "Anime F" (quoted
-    reference) when the actual subject of the user's argument was
-    "Anime E" — which is mentioned several times in plain text but lost the
-    extraction race because "Anime F" was in quotes and won the regex
-    fallback. By scanning the message against ALL of the user's
-    state-bearing titles, we recover the right anchor.
-
-    Pass 33: also returns ``category`` (from DeletionProposal.category)
-    so the caller can FORCE the cascade to start with the correct
-    domain instead of guessing. Without this, "Anime G"
-    (an anime not well-indexed under its English title in AniList)
-    failed movie/show/anime silently and matched a MusicBrainz
-    soundtrack entry as ``domain=music`` — even though the user's
-    DeletionProposal already stored ``category=anime`` for that row.
-    ProtectedMedia has no category column, so for protected-only hits
-    the returned category is None and the caller falls back to the
-    normal cascade.
-
-    Scoring: prefer titles with PENDING DeletionProposal over PROTECTED
-    media (more relevant to a "should this stay?" conversation), then
-    by mention count in the message, then by title length (longer = more
-    specific, less likely to be a false-positive substring match).
-    """
-    from src.database.models import DeletionProposal, ProtectedMedia
-
-    if not message:
-        return None
-
-    msg_lower = message.lower()
-    exclude_lower = (exclude_title or "").lower()
-    # (title, priority, mention_count, category)
-    candidates: list[tuple[str, int, int, str | None]] = []
-
-    try:
-        proposals = db.query(DeletionProposal).filter(
-            DeletionProposal.user_id == user_id,
-            DeletionProposal.status.in_(["pending", "limbo"]),
-        ).all()
-        for p in proposals:
-            t = p.title or ""
-            if not t or t.lower() == exclude_lower:
-                continue
-            mentions = msg_lower.count(t.lower())
-            if mentions > 0:
-                candidates.append((t, 2, mentions, p.category))
-    except Exception as e:
-        logger.warning("[chat] state-bearing scan (deletion) failed: %s", e)
-
-    try:
-        protected = db.query(ProtectedMedia).filter(
-            ProtectedMedia.user_id == user_id,
-        ).all()
-        for pm in protected:
-            t = pm.identifier or ""
-            if not t or t.lower() == exclude_lower:
-                continue
-            mentions = msg_lower.count(t.lower())
-            if mentions > 0:
-                if any(c[0].lower() == t.lower() for c in candidates):
-                    continue
-                candidates.append((t, 1, mentions, None))  # protected → no category
-    except Exception as e:
-        logger.warning("[chat] state-bearing scan (protected) failed: %s", e)
-
-    if not candidates:
-        return None
-
-    candidates.sort(key=lambda c: (c[1], c[2], len(c[0])), reverse=True)
-    winner = candidates[0]
-    winner_title    = winner[0]
-    winner_category = winner[3]
-
-    # Pass 35: if the state-bearing match has no category (ProtectedMedia
-    # rows always do; legacy DeletionProposal rows might also be missing
-    # it), infer the right domain from other tables. Without this, the
-    # cascade falls back to the default movie→show→anime→music order and
-    # an anime like "Anime F" routes to music because
-    # MusicBrainz has a release-group entry with the same name.
-    if not winner_category:
-        winner_category = _infer_category_for_title(user_id, winner_title, db)
-
-    logger.info(
-        "[chat] state-bearing title found in message: %r (priority=%d, mentions=%d, "
-        "category=%s%s, %d total candidates)",
-        winner_title, winner[1], winner[2], winner_category,
-        " inferred" if winner_category and not winner[3] else "",
-        len(candidates),
-    )
-    return (winner_title, winner_category)
-
-
 def _household_use_block(user_id: int, title: str, db: Session) -> str:
     """The other members' use of a title (pillar III), for the owner's free
     chat: an opinion on keeping or cutting a title has to know who else
@@ -1315,97 +1138,15 @@ async def _send_message_guarded(message: ChatMessage, user: User,
 
     if not message.discuss_context:
         # --- WEG B: FREE CHAT (Spontane Fragen) ---
-        # Strategy: run entity detection only when the user message LIKELY
-        # introduces a new media title. Follow-ups like "yes", "more please",
-        # "tell me about it" don't trigger a new lookup — we reuse the
-        # cached active_title for the thread. This keeps latency low for
-        # follow-ups but still re-anchors when the user pivots to a new
-        # title mid-thread (which the previous first_turn-only gate failed
-        # to handle and produced confused "NO VERIFIED METADATA" responses
-        # for titles we *did* have data on).
+        # A message that names a title anchors the turn on it; a follow-up
+        # ("yes", "more please") keeps the thread's title without a lookup.
         cached = _get_thread_active_title(user.id, thread_id)
-        # The library scan runs UNGATED — it's a ~10ms in-memory check, and
-        # the hint gate is exactly what dropped "oh right show c was my
-        # first contact" (all-lowercase, no hint pattern): the title sat
-        # verbatim in the message while the detector never ran. The gate now
-        # only saves the LLM/regex cost, never the deterministic pass.
-        _lib0 = await asyncio.to_thread(_match_library_title, _normalize_typos(message.message))
-        _artist0 = None if _lib0 else await asyncio.to_thread(music_artist_in, message.message)
-        title_hint = bool(_lib0 or _artist0) or _looks_like_title_introduction(message.message)
+        choice = await choose_title(
+            message.message, user.id, thread_id, anchored=bool(cached),
+            stance=_get_user_stance_block, say=_say, status=pre_stream_status)
 
-        if title_hint:
-            pre_stream_status.append(_say("chat.status.identifying"))
-            detected_title, year_hint = await _detect_media_in_query(message.message)
-            detected_title = prefer_artist(detected_title, _artist0, message.message)
-            # Anaphora on OUR OWN recommendation: "tell me more about that"
-            # after the curator just pitched a title. Before running
-            # anchorless, scan the last assistant reply for the entity
-            # (library pass first, then the LLM) — a plausible anchor from
-            # our own words beats no anchor at all.
-            if (not detected_title and not cached
-                    and re.search(r"\b(?:that|it|this|more)\b", message.message, re.I)):
-                def _last_assistant_text(db):
-                    m = (db.query(ConversationMessage)
-                         .filter(ConversationMessage.user_id == user.id,
-                                 ConversationMessage.role == "assistant",
-                                 (ConversationMessage.thread_id == thread_id)
-                                 | (ConversationMessage.thread_id.is_(None))
-                                 if thread_id == "general"
-                                 else ConversationMessage.thread_id == thread_id)
-                         .order_by(ConversationMessage.created_at.desc())
-                         .first())
-                    return m.content if m else None
-                _last_a = await run_read(_in_session, _last_assistant_text)
-                if _last_a:
-                    detected_title, year_hint = await _detect_media_in_query(
-                        _last_a[-1500:])
-                    if detected_title:
-                        logger.info("[chat] anchor recovered from last assistant "
-                                    "reply: %r", detected_title)
-                        pre_stream_status.append(
-                            _say("chat.status.anchoring", title=detected_title))
-
-            # Pass 31: override the cascade-detected title when a DIFFERENT
-            # title in the message has stronger user-state (pending
-            # DeletionProposal or ProtectedMedia). This catches the
-            # "user discusses Anime E but quotes 'Anime F'
-            # as a comparison" case — the cascade picked up the
-            # quoted reference because it pattern-matched as a title, but
-            # the actual subject (Anime E) is sitting in the user's
-            # delete-proposal queue. We trust the user-state signal over
-            # the cascade's regex fallback.
-            # Pass 33: also carry the DB-stored category through as
-            # ``forced_domain`` so the cascade goes straight to the known
-            # media type instead of running movie→show→anime→music and
-            # potentially matching a MusicBrainz fuzzy entry at the end.
-            forced_domain: str | None = None
-            if detected_title:
-                detected_has_state = bool(await run_read(
-                    _in_session, _get_user_stance_block, user.id, detected_title))
-                if not detected_has_state:
-                    alt = await run_read(
-                        _in_session, _find_state_bearing_title_in_message,
-                        user.id, message.message, exclude_title=detected_title,
-                    )
-                    if alt:
-                        alt_title, alt_category = alt
-                        logger.info(
-                            "[chat] detector picked %r but %r has user-state (category=%s) — using %r as anchor",
-                            detected_title, alt_title, alt_category, alt_title,
-                        )
-                        pre_stream_status.append(
-                            _say("chat.status.redirecting", title=detected_title, alt=alt_title)
-                        )
-                        detected_title = alt_title
-                        forced_domain = alt_category  # may be None for protected
-                        year_hint = None  # the regex year (if any) was for the wrong title
-
-            # The library scan KNOWS the category (sonarr root / radarr /
-            # lidarr) — feed it to the cascade so a library anime never gets
-            # fetched as a TMDB show again (an anime matched domain=show
-            # and lost its whole anime raw-doc). A household artist starts at music.
-            forced_domain = forced_domain or await asyncio.to_thread(anchor_domain, _lib0, detected_title)
-
+        if choice is not None:
+            detected_title, year_hint, forced_domain = choice
             if detected_title:
                 # If the detected title matches the cached one, no need to re-fetch
                 # — the previous metadata is still valid for this thread.
@@ -1433,15 +1174,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                              year=f" ({year_hint})" if year_hint else "")
                     )
                     domains = _domain_cascade(message.message, year_hint=year_hint)
-                    # Pass 33: if Pass 31 redirected the anchor AND the
-                    # DeletionProposal that triggered the redirect knew its
-                    # category, force that category to the front of the
-                    # cascade. This is the difference between
-                    #   "Anime G → movie/show/anime fail silently → music
-                    #    matches a MB soundtrack entry → domain=music"
-                    # and
-                    #   "Anime G → cascade starts at anime → AniList hit OR
-                    #    falls through to fewer false-positive domains".
+                    # A known category goes first: a title poorly indexed in
+                    # its own domain would end at a same-named music entry.
                     if forced_domain and forced_domain in domains:
                         domains = [forced_domain] + [d for d in domains if d != forced_domain]
                         logger.info(
