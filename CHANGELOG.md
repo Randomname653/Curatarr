@@ -152,6 +152,8 @@ Condensed release history, newest first.
 - **Fixed:** an unreadable answer from Plex no longer erases a section's music moods or stops the
   sections after it, and one from MyAnimeList no longer stops an anime from being enriched (#265).
 - Move what the household knows about a chat's title into its own service (#266).
+- ARCHITECTURE.md: the Wrap-Up chapter matches the code (periods, how long facts and stories last,
+  what is written ahead, routes) (#267).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
