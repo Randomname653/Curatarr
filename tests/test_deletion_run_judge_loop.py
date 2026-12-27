@@ -16,6 +16,8 @@ gate to the run report), driven through the public entry point.
   record, the pitch and the log get, each counted under its own heading,
 * the proposal: every field of the card, what a missing one falls back to,
   the text for a pitch that could not be written (shown, never kept on file),
+* the run report: every line with its number, in order, next to the summary
+  the banner keeps; the after-run fill waits for the gate to be free,
 * the next title's evidence is built during this verdict, and is cancelled
   and reaped before the gate is freed.
 
@@ -37,7 +39,7 @@ import src.services.recommendations_engine as eng  # noqa: E402
 import src.services.size_norms as sn  # noqa: E402
 import src.services.verdict_cache as vc  # noqa: E402
 from src.config import settings  # noqa: E402
-from src.services.i18n import category as cat_label, num, spec  # noqa: E402
+from src.services.i18n import category as cat_label, joined, num, spec  # noqa: E402
 from src.services.llm_errors import describe  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
 
@@ -72,6 +74,8 @@ class S:
     hang: set = set()        # titles whose evidence never arrives
     slots, cap = 99, 99
     model = "bake-pitcher"
+    unreadable: list = []    # taste signals the run scores without
+    fallback = ""            # the node it judges without
     contested = staticmethod(lambda: False)
     closed = staticmethod(lambda: False)
     regain = None            # raised when the run takes the gate a second time
@@ -80,6 +84,7 @@ class S:
 T: list = []                 # what happened, in order
 PROTECTED: list = []
 FILLED: list = []
+FILL_TASKS: list = []        # the names of the tasks that filled them
 EV_ARGS: list = []
 RECORDS: list = []           # what the court record was given
 PITCHED: list = []           # the verdicts the pitches were written for
@@ -113,7 +118,7 @@ async def _same(user_id, category, scored):
 
 
 async def _setup(category, _msg):
-    return HOST, "", S.model, "digest0"
+    return HOST, S.fallback, S.model, "digest0"
 
 
 async def _no_warmup(*a, **k):
@@ -121,11 +126,14 @@ async def _no_warmup(*a, **k):
 
 
 async def _fill(category, items):
+    T.append(("fill", category))
     FILLED.append((category, [i["title"] for i in items]))
+    FILL_TASKS.append(asyncio.current_task().get_name())
     return 0
 
 
-eng._load_deletion_inputs = lambda user_id, category, arr_items: dict(CTX)
+eng._load_deletion_inputs = lambda user_id, category, arr_items: {
+    **CTX, "taste_unreadable": S.unreadable}
 eng._soulsync_follows = _nobody
 eng._prelim_candidates = _nothing
 eng._score_candidates = _shortlist
@@ -252,7 +260,8 @@ def run(n=3, category="movie", cands=None, raises=None, **scenario):
     for k, v in {**DEFAULTS, **scenario}.items():
         setattr(S, k, v)
     S.cands = cands or [film(i) for i in range(1, n + 1)]
-    for lst in (T, PROTECTED, FILLED, EV_ARGS, RECORDS, PITCHED, KEPT, MSGS, logs.lines):
+    for lst in (T, PROTECTED, FILLED, FILL_TASKS, EV_ARGS, RECORDS, PITCHED, KEPT, MSGS,
+                logs.lines):
         lst.clear()
     eng.DELETION_RUN_SUMMARY.clear()
 
@@ -661,6 +670,55 @@ check.table("a pitch that", [
     ("came back empty too", "", (NO_PITCH, [(F1, "")])),
     ("is only blanks too", " \n ", (NO_PITCH, [(F1, " \n ")])),
 ], pitched)
+
+# ── the run report ─────────────────────────────────────────────────────────
+# One run in which everything happens, each a different number of times.
+HAPPENS = [("owner", 9, {}, LOW), ("thin", 2, {"evidence_thin": True}, {}),
+           ("misfiled", 3, {"evidence_mismatched": True}, {}),
+           ("unchecked", 4, {"significance_unchecked": True}, {}),
+           ("watch_unknown", 5, {"owner_watch_unknown": True}, {}),
+           ("signal_unknown", 6, {"owner_signal_unknown": True}, {}),
+           ("household", 7, CLAIM, {}), ("stature", 8, HONOURS, {}),
+           ("reused", 1, {}, {}), ("outage", 2, {}, {}), ("never reached", 1, {}, {})]
+kinds = [h for h in HAPPENS for _ in range(h[1])]
+named = {f"Film {i}": h for i, h in enumerate(kinds, 1)}
+DEGRADED = spec("task.del.degraded", what=joined(["the taste profile"]))
+_, summary, _ = run(
+    cands=[film(i, **h[3]) for i, h in enumerate(kinds, 1)],
+    flags={t: h[2] for t, h in named.items()},
+    stored={t: UNSURE for t, h in named.items() if h[0] == "reused"},
+    verdicts={t: {"owner": KEEP, "outage": OUT}.get(h[0], CUT) for t, h in named.items()},
+    unreadable=["the taste profile"], fallback="Node A")
+check("the report: judged and flagged, then a line per thing that happened, in this order",
+      MSGS[-1] == spec("task.del.done_more", cat=cat_label("movie"), flagged=24, judged=24, more=[
+          spec("task.del.done.reused", n=1), spec("task.del.done.thin", n=2),
+          spec("task.del.done.misfiled", n=3), spec("task.del.done.unchecked", n=4),
+          spec("task.del.done.watch_unknown", n=5), spec("task.del.done.signal_unknown", n=6),
+          spec("task.del.done.household", n=7), spec("task.del.done.stature", n=8),
+          spec("task.del.done.owner", n=9),
+          spec("task.del.done.failed", n=2, why=summary["failed_reason"]),
+          spec("task.del.done.stopped", why=WHY),
+          spec("task.del.done.degraded", what=DEGRADED)]), MSGS[-1])
+check("...and the summary the banner keeps", {k: v for k, v in summary.items() if k != "at"} == {
+    "judged": 24, "flagged": 24, "deferred": 20, "failed": 2,
+    "failed_by_kind": {"infra_offline": 2},
+    "failed_reason": joined([spec("llm.fail.counted", what=WHY, n=2)], "; "),
+    "stopped": WHY, "degraded": DEGRADED, "kept": 1, "fallback": "Node A"}, summary)
+check("a run that stopped still fills what it deferred", len(FILLED) == 1
+      and len(FILLED[0][1]) == 2, FILLED)
+props, summary, more = run(2, category="show", flags={F1: {"evidence_thin": True}})
+check("the fill is one background task named after the category, once the gate is free",
+      FILL_TASKS == ["deletions-fill-show"] and FILLED == [("show", [F1])]
+      and T.index(("done", "http://lane-1.invalid")) < T.index(("fill", "show")), (FILL_TASKS, T))
+check("a run that went to its end says which stored proposals it kept",
+      eng.pool_kept("show") == {"900"} and eng.run_judged_everything("show"))
+props, summary, more = run(1, unreadable=["the taste profile"])
+check("a signal it scored without is a line of its own and no stop",
+      more == {"task.del.done.degraded": {"what": DEGRADED}} and summary["degraded"] == DEGRADED
+      and summary["stopped"] == "" and props == [F1], (more, summary))
+props, summary, more = run(1, fallback="Node A")
+check("the node it judged without is in the summary, not in the report",
+      summary["fallback"] == "Node A" and more == {}, (more, summary))
 
 # ── evidence built ahead ───────────────────────────────────────────────────
 run(2)
