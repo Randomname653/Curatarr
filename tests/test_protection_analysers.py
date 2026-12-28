@@ -135,8 +135,8 @@ try:
     # ── the prefix short-circuit ────────────────────────────────────────────
     out = run(MOD.analyze_deletion_comment(1, "Show P", "Keeping: my kid loves it", "anime"))
     check("Keeping: is a keep without a summariser call", out is True and sent == [])
-    check("a keep writes memory, conflicts, taste, protection in that order",
-          kinds() == ["write", "resolve", "taste", "protect"])
+    check("a keep writes memory, conflicts, taste in that order, no protection",
+          kinds() == ["write", "resolve", "taste"])
     check("the keep memory",
           log[0][1] == {"user_id": 1, "memory_type": "explicit_statement",
                         "content": "The user decided to keep 'Show P'. Reason: my kid loves it",
@@ -149,10 +149,6 @@ try:
     check("the keep taste update",
           log[2][1] == {"user_id": 1, "title": "Show P", "sentiment": "positive", "aspects": [],
                         "reason": "my kid loves it", "media_category": "anime"})
-    check("the keep protection line carries the resolution fields",
-          log[3][1:] == (1, "ACTION: PROTECT_MEDIA | TITLE: Show P | REASON: my kid loves it"
-                            " | RESOLUTION: override | CURATOR_STANCE: Plain pitch"
-                            " | OVERRIDE_REASON: Card-button keep with comment"))
 
     out = run(MOD.analyze_deletion_comment(1, "Show D", "Deleted: ", "movie"))
     check("Deleted: with no reason is a delete, no protection", out is False
@@ -193,8 +189,9 @@ try:
     check("a summarised keep writes memory, conflicts, taste, protection",
           kinds() == ["write", "resolve", "taste", "protect"]
           and log[2][1]["aspects"] == ["sitcom"]
-          and log[3][2].startswith(
-              "ACTION: PROTECT_MEDIA | TITLE: Show P | REASON: Shared with my sister"))
+          and log[3][1:] == (1, "ACTION: PROTECT_MEDIA | TITLE: Show P | REASON: Shared with my sister"
+                                " | RESOLUTION: override | CURATOR_STANCE: Plain pitch"
+                                " | OVERRIDE_REASON: Card-button keep with comment"))
 
     reply["content"] = json.dumps({"action": "DELETE", "reason": "Boring"})
     out = run(MOD.analyze_deletion_comment(1, "Show D", "langweilig"))

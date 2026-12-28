@@ -1016,8 +1016,8 @@ def _build_protection_intent_line(
 
     A bare ``ACTION | TITLE | REASON`` triple makes the caller a
     "synthetic caller" per ``handle_protection_intent``'s contract and
-    writes no ``CuratorResolutionLog`` row, which would leave card-button
-    keeps with a typed comment out of the year-in-review and stats.
+    writes no ``CuratorResolutionLog`` row, which would leave keeps read from
+    a card's note out of the year-in-review and stats.
 
     Polarity is read from the latest assistant message in the proposal's
     chat thread (same heuristic as
@@ -1109,8 +1109,8 @@ async def analyze_deletion_comment(user_id: int, title: str, comment: str,
     # Skipping the summariser keeps these paths off a cold or busy model.
     # Aspect extraction is given up here: the auto-prefix strings carry no
     # user-typed reason (in-chat case) or a single short sentence with
-    # little to extract. The taste-vector, memory and protection-intent
-    # calls still fire with the minimal payload.
+    # little to extract. The taste-vector and memory calls still fire with
+    # the minimal payload.
     comment_norm = (comment or "").strip()
     comment_lower = comment_norm.lower()
     short_circuit_action: Optional[str] = None
@@ -1162,15 +1162,9 @@ async def analyze_deletion_comment(user_id: int, title: str, comment: str,
                 reason=short_circuit_reason,
                 media_category=media_category,
             )
-            if is_kept:
-                # Include RESOLUTION + CURATOR_STANCE + OVERRIDE_REASON so
-                # handle_protection_intent writes a ``CuratorResolutionLog``
-                # row and card-button keeps reach the year-in-review / stats.
-                await handle_protection_intent(
-                    user_id,
-                    await run_read(_build_protection_intent_line,
-                                   user_id, title, short_circuit_reason),
-                )
+            # No protection here: the Keep button's own request (/reject)
+            # follows, closes the proposal and logs the keep. It is a 90-day
+            # pause; only the dialog's "Protect permanently" box protects.
         except Exception as e:
             # Exception class + safe str, as in the summariser branch below.
             logger.error(
@@ -1248,8 +1242,9 @@ Output ONLY valid JSON:
             )
             
             if is_kept:
-                # Same full protocol line as the short-circuit branch above,
-                # so the CuratorResolutionLog row is written.
+                # RESOLUTION + CURATOR_STANCE + OVERRIDE_REASON make
+                # handle_protection_intent write a ``CuratorResolutionLog``
+                # row, so the keep reaches the year-in-review / stats.
                 await handle_protection_intent(
                     user_id,
                     await run_read(_build_protection_intent_line,
