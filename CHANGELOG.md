@@ -197,6 +197,7 @@ Condensed release history, newest first.
   instead of only "Note saved" (#291).
 - What follows a finished chat reply (saving it, reading it for a keep or an answer) lives in its
   own service (#292).
+- Bump the github-actions group with 2 updates (#293).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
