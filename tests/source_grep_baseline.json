@@ -117,7 +117,7 @@
   "test_plex_history_safety.py": 2,
   "test_plex_players.py": 4,
   "test_plex_sync_watermark.py": 1,
-  "test_prompt_budget.py": 7,
+  "test_prompt_budget.py": 3,
   "test_proposal_entity.py": 1,
   "test_protection_line_parse.py": 4,
   "test_public_surface.py": 8,

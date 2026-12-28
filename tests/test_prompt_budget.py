@@ -362,12 +362,8 @@ check("build_models --check prints the warning", "curator_fit_warning()" in bm)
 
 # ── chat ────────────────────────────────────────────────────────────────────
 
-chat = (ROOT / "src/routers/chat.py").read_text(encoding="utf-8")
-check("the answer's room shrinks with the window of the host the turn goes to",
-      "return min(4096, host.num_ctx // 4)" in chat
-      and "chat_predict = _chat_predict(chat_host)" in chat
-      and "num_predict=_predict" in chat
-      and "_predict = _chat_predict(_fallback)" in chat)
+# The answer's room shrinks with the window of the host the turn goes to:
+# tests/test_chat_request.py.
 cp = (ROOT / "src/services/curator_principles.py").read_text(encoding="utf-8")
 check("principle extraction keeps the newest turns of a long debate",
       cp.index("keep_tail(convo") < cp.index('_curator_json(_EXTRACT_SYS, "DEBATE:\\n" + convo'))

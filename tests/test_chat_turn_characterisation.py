@@ -31,6 +31,7 @@ import src.services.chat_context as chat_context
 import src.services.chat_messages as chat_messages
 import src.services.chat_prompt as chat_prompt
 import src.services.chat_reply as chat_reply
+import src.services.chat_request as chat_request
 import src.services.chat_title_choice as chat_title_choice
 import src.services.chat_title_detect as chat_title_detect
 import src.services.chat_title_knowledge as chat_title_knowledge
@@ -51,6 +52,7 @@ from src.database.models import (
     ConversationMessage, DeletionProposal, ProtectedMedia, WatchHistoryEntry)
 from src.schemas.chat import DiscussContext
 from src.services.i18n import spec
+from src.services.llm_utils import CURATOR_KEEP_ALIVE
 from src.services.pc_guard import PcLost
 from test_chat_runtime import _OK, _UID, _drain, _live_frames, _stream_rig, _two_hosts
 
@@ -151,7 +153,7 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
             setattr(obj, name, value)
         logs = [(log, log.level) for log in (chat.logger, album_dossier.logger, chat_background.logger,
                                              chat_context.logger, chat_messages.logger, chat_reply.logger,
-                                             chat_title_knowledge.logger)]
+                                             chat_request.logger, chat_title_knowledge.logger)]
         grab = Lines()
         for log, _ in logs:
             log.addHandler(grab)
@@ -822,8 +824,10 @@ def window_and_layout():
             t.log.clear()
             sized = int((sent / 3.2) * 4 / 3)        # a quarter of the window is the answer's
             turn = t.say("hi")
+            window = [e[1]["options"]["num_ctx"] for e in t.rig.events if e[0] == "sent"][-1]
         finally:
             chat.host_for = real
+        check("window: the request asks for the window the messages were fitted to", window == sized, (window, sized))
         check("window: the oldest messages go first, the newest stay",
               2 < len(turn.messages) < whole and turn.messages[-2]["content"].startswith("assistant-9"),
               (whole, len(turn.messages)))
@@ -1021,10 +1025,58 @@ def the_node_leaves():
             check("the turn moves to a smaller window: its messages are fitted again, the newest stay",
                   len(second) < len(first) and second[-1] == first[-1] and second[0]["role"] == "system",
                   (len(first), len(second)))
+            bodies = [e[1] for e in t.rig.events if e[0] == "sent"]
+            check("each host gets the same request with its own window and room for the answer", [
+                (b["model"], b["stream"], b["keep_alive"], b["options"]["temperature"], b["options"]["num_ctx"],
+                 b["options"]["num_predict"], b["options"].get("num_gpu")) for b in bodies] == [
+                (chat.settings.CURATOR_MODEL or chat.settings.BASE_CURATOR_MODEL, True, CURATOR_KEEP_ALIVE, 0.7,
+                 *room) for room in ((16384, 4096, 99), (4096, 1024, None))], [b["options"] for b in bodies])
+            check("...and the log names the host that answers instead", any(
+                x.endswith(f" went away before the reply started - answering on {nas.url}") for x in t.log), t.log)
             check("...and its answer gets the room of that window",
-                  any("window 4096 minus 1024 predict" in x for x in t.log), t.log)
+                  any("window 4096 minus 1024 predict" in x and x.endswith(f" on {nas.url}") for x in t.log), t.log)
+
+        class GoneThenSilent:
+            """The first host goes away, the second takes the request and says nothing."""
+            errors = [PcLost("gone"), httpx.ReadTimeout("silent")]
+
+            def __iter__(self):
+                current[0] = nas
+                raise self.errors.pop(0)
+        current[0] = pc
+        with talk(lines=GoneThenSilent()) as t:
+            turn = t.say("hi", admin=True)
+            check("the second host says nothing: the log names that one, the owner reads how long",
+                  f"[chat] Ollama at {nas.url} sent nothing for 600 s (0 chars received)" in t.log
+                  and "sent no answer for 10 minutes" in turn.data[-2]["token"], (t.log, turn.data[-2]))
     finally:
         restore()
+
+
+def before_the_headers():
+    """Ollama sends its headers with the first token: what goes on until then."""
+    with talk([(chat, "_STILL_WAITING_S", 0.1)], header_delay=0.35, heartbeat=0.05) as t:
+        waits = [s for s in t.say("hi").status if s.startswith("Still waiting")]
+        check("waiting: a minute that has not passed is said as one",
+              waits and all("(1 min)" in s for s in waits), waits)
+    with talk(header_delay=0.5, heartbeat=0.2) as t:
+        frames = t.say("hi").frames
+        first = next(i for i, f in enumerate(frames) if '"token"' in f)
+        check("waiting: a beat just before the first word needs no second one",
+              1 <= frames[:first].count(": keepalive\n\n") <= 2, frames[:first])
+
+    async def leave(t):
+        resp = await t.rig.start("hi")
+        async for f in resp.body_iterator:
+            if f == ": keepalive\n\n":
+                break
+        await resp.body_iterator.aclose()
+        return [task for task in asyncio.all_tasks()
+                if task is not asyncio.current_task() and not task.cancelling()]
+    with talk(header_delay=5.0, heartbeat=0.05) as t:
+        left = asyncio.run(leave(t))
+        check("the client leaves while waiting: the request is taken back at once",
+              left == [] and any(e[0] == "request" for e in t.rig.events) and not t.rig.busy(), left)
 
 
 def gpu_slot():
@@ -1120,6 +1172,7 @@ def gpu_slot():
 
 for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply,
              a_follow_up_that_names_no_title, redirect,
-             title_knowledge, album, discussion, background, window_and_layout, stream, reading, the_node_leaves, gpu_slot):
+             title_knowledge, album, discussion, background, window_and_layout, stream, reading, the_node_leaves,
+             before_the_headers, gpu_slot):
     part()
 check.done()
