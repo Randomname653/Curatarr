@@ -1157,8 +1157,18 @@ async def update_comment(
         is_kept = await analyze_deletion_comment(
             user.id, title, comment, media_category=p_category or "show")
 
+    # is_kept closes the card, so it is the proposal's state, not the verdict:
+    # the protection write can fail, and a Keep button's reason closes nothing.
+    closed = bool(is_kept) and await run_read(_is_rejected, proposal_id)
     # unread: the note is stored, but the model gave no verdict on it.
-    return {"ok": True, "is_kept": bool(is_kept), "unread": is_kept is None}
+    return {"ok": True, "is_kept": closed, "unread": is_kept is None}
+
+
+def _is_rejected(proposal_id: int) -> bool:
+    with get_db_session() as db:
+        return db.query(DeletionProposal.status).filter(
+            DeletionProposal.id == proposal_id).scalar() == "rejected"
+
 
 def _switched_off_message(service: str) -> dict:
     """The refusal for a proposal whose arr is switched off, as an answer's
@@ -1576,7 +1586,9 @@ def _protect_from_proposal(db: Session, user_id: int, p) -> None:
         identifier=p.title,
         title=p.title,
         category=p.category,
-        reason=(p.user_comment or "").strip() or english("stored.kept_from_deletions"),
+        # The Keep dialog's reason is stored as "Keeping: <reason>".
+        reason=((p.user_comment or "").strip().removeprefix("Keeping:").strip()
+                or english("stored.kept_from_deletions")),
         source="manual",
         arr_url=p.arr_url,
     ))
