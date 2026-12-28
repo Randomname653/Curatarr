@@ -8,7 +8,8 @@
 - the FIRST account must be a Jellyfin administrator; later accounts are
   members; a deactivated account stays out;
 - the session Jellyfin opens for the sign-in is closed again;
-- on a Jellyfin install the Plex PIN route is gone, and the reverse.
+- on a Jellyfin install the Plex PIN route is gone, and the reverse;
+- a 200 that is no Jellyfin answer (a proxy's page) reads as "no answer".
 
     python tests/test_jellyfin_signin.py
 """
@@ -23,6 +24,7 @@ import src.database.connection as conn_mod  # noqa: E402
 from src.database.models import User  # noqa: E402
 app_db()
 
+import httpx  # noqa: E402
 from fastapi import BackgroundTasks, HTTPException  # noqa: E402
 
 from media_server_fixtures import JellyfinAuthServer  # noqa: E402
@@ -139,6 +141,62 @@ auth._qc_enabled_cache[:] = [None, 0.0]
 check("Quick Connect off: the login screen hears it, starting it says why",
       call(auth.auth_server())[1]["quick_connect"] is False
       and call(auth.jellyfin_quick_connect(req("10.1.1.1")))[0] == 409)
+
+print("\n-- a 200 that is no Jellyfin answer --")
+
+
+def answer(coro):
+    """``call``, with a crash (the browser's bare 500) as a status too."""
+    try:
+        return call(coro)
+    except Exception as e:  # noqa: BLE001 - what the route let through is the finding
+        return 500, type(e).__name__
+
+
+def garbled(only=None, **body):
+    """The Jellyfin server behind something that answers ``only`` (every
+    path when None) with 200 and ``body``."""
+    real = SERVER.transport()
+
+    async def handler(request):
+        if only is None or request.url.path == only:
+            return httpx.Response(200, **body)
+        return await real.handle_async_request(request)
+    return lambda url, device_id=None: _Orig(url, device_id=device_id,
+                                             transport=httpx.MockTransport(handler))
+
+
+from src.routers import setup  # noqa: E402
+_working = ja.JellyfinAuth
+SERVER.qc_enabled = True
+ADDRESS = "http://192.168.1.5:8096"
+for what, body in (("a web page", {"text": "<html>Please sign in</html>"}), ("a JSON list", {"json": ["x"]})):
+    rate_limit.reset()
+    auth._qc_enabled_cache[:] = [None, 0.0]
+    ja.JellyfinAuth = garbled(**body)
+    check(f"{what}: the login screen still hears it is a Jellyfin install",
+          answer(auth.auth_server()) == (200, {"kind": "jellyfin", "quick_connect": None}))
+    check(f"{what}: starting Quick Connect says Jellyfin did not answer",
+          answer(auth.jellyfin_quick_connect(req()))[0] == 502)
+    check(f"{what}: so does the password sign-in",
+          answer(auth.jellyfin_password_login(pw(username="jane", password="hunter2"), req(),
+                                              BackgroundTasks()))[0] == 502)
+    login_id, nonce = auth._bind_qc("s", "d")
+    check(f"{what}: so does a poll, and the code stays good for the next one",
+          answer(auth.jellyfin_quick_connect_poll(login_id, req(headers={"X-Jellyfin-Login-Nonce": nonce}),
+                                                  BackgroundTasks()))[0] == 502
+          and login_id in auth._qc_logins)
+    check(f"{what}: so does the setup's connect",
+          answer(setup.jellyfin_connect_start(setup.JellyfinConnectRequest(url=ADDRESS), req()))[0] == 502
+          and answer(setup.jellyfin_connect_password(
+              setup.JellyfinPasswordConnect(url=ADDRESS, username="jane", password="hunter2"), req()))[0] == 502)
+rate_limit.reset()
+ja.JellyfinAuth = garbled("/Sessions/Logout", text="OK")
+check("only the closing of the session answers oddly: the sign-in counts",
+      answer(auth.jellyfin_password_login(pw(username="jane", password="hunter2"), req(),
+                                          BackgroundTasks()))[0] == 200)
+ja.JellyfinAuth = _working
+
 settings.JELLYFIN_URL = None
 check("Jellyfin not configured: 503", call(auth.jellyfin_quick_connect(req("10.1.1.2")))[0] == 503)
 settings.MEDIA_SERVER_TYPE = None

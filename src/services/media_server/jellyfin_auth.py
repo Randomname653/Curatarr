@@ -85,7 +85,15 @@ class JellyfinAuth:
             raise JellyfinAuthRefused(f"Jellyfin {path}: HTTP {r.status_code}")
         if r.status_code not in (200, 204):
             raise JellyfinAuthError(f"Jellyfin {path}: HTTP {r.status_code}")
-        return r.json() if r.content else None
+        # A proxy or filter in front of the server can answer 200 with a page
+        # of its own: that is no answer from Jellyfin, not a crash.
+        try:
+            body = r.json() if r.content else None
+        except ValueError as e:
+            raise JellyfinAuthError(f"Jellyfin {path}: the answer is no JSON") from e
+        if body is not None and not isinstance(body, (dict, bool)):   # bool: /QuickConnect/Enabled
+            raise JellyfinAuthError(f"Jellyfin {path}: unexpected {type(body).__name__} in the answer")
+        return body
 
     # ── Quick Connect ───────────────────────────────────────────────────────
     async def quick_connect_enabled(self) -> bool:
