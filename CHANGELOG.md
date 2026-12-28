@@ -190,6 +190,8 @@ Condensed release history, newest first.
   Plex sign-in says what is wrong instead of "Internal Server Error" (#287).
 - The chat's request to Ollama, with its wait and its move to another host, is its own service
   (#288).
+- **Fixed:** on Jellyfin, a proxy's answer in place of the server's no longer counts as an empty
+  library: waiting deletions, music tags, profiles and playlists stay as they are (#289).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
