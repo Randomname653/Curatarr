@@ -904,7 +904,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     domain = discuss_domain or _infer_domain(message.message, message.discuss_context)
 
     if active_title and domain == "music":
-        hidden_metadata_context += await named_album_block(active_title, message.message)
+        hidden_metadata_context += await named_album_block(user.id, active_title, message.message, owner=user.is_admin)
     # How a page works, only when the message is about it (services/app_help):
     # one short curator call, running while the retrieval below runs.
     from src.services.app_help import help_for

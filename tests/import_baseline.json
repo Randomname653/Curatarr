@@ -938,7 +938,6 @@
   "album_dossier -> discogs_offline": 1,
   "album_dossier -> lidarr_discography": 1,
   "album_dossier -> listenbrainz": 1,
-  "album_dossier -> lyrics": 2,
   "album_dossier -> mb_offline": 2,
   "album_dossier -> soulsync_client": 1,
   "album_dossier -> verified_data": 1,

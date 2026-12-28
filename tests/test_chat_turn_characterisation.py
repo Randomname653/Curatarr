@@ -629,8 +629,8 @@ def album():
         asked.append(name)
         return {"id": 1}, albums
 
-    async def dossier(artist, title):
-        asked.append((artist, title))
+    async def dossier(user_id, artist, title, *, owner):
+        asked.append((user_id, artist, title, owner))
         return "DOSSIER-D"
     ask = 'Is Opus Two of "Artist A" worth keeping, the album I mean?'
     lidarr = (album_dossier, "_lidarr_artist_albums", of_artist)
@@ -640,7 +640,11 @@ def album():
 
     extra, _, t = anchored([no_band, lidarr, build], **kw)
     check("album: the named album's dossier is attached", extra == "\nDOSSIER-D\n", extra)
-    check("album: asked for this artist and this album", asked == ["Artist A", ("Artist A", "Opus Two")], asked)
+    check("album: asked for this user, this artist and this album",
+          asked == ["Artist A", (_UID, "Artist A", "Opus Two", False)], asked)
+    asked.clear()
+    anchored([no_band, lidarr, build], admin=True, **kw)
+    check("album: the owner's turn asks as the owner", asked[1:] == [(_UID, "Artist A", "Opus Two", True)], asked)
     for name, patches, text, line in (
             ("no album named", [lidarr, build], 'Is "Artist A" good music?', None),
             ("the artist has none", [(album_dossier, "_lidarr_artist_albums", later((None, []))), build], ask, None),
