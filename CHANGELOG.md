@@ -215,6 +215,8 @@ Condensed release history, newest first.
   chat (#301).
 - **Fixed:** New plays only refresh the recommendations of their own category, and a failed taste
   text no longer replaces the good one (#303).
+- **Fixed:** The curator no longer remembers a wish to keep a title that was deleted right after
+  (#302).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
