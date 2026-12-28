@@ -1068,23 +1068,25 @@ export function discussInChat(type, data) {
 }
 
 // The note saves itself on blur / Ctrl+Enter; the hint line under it says
-// what happened. A note that reads as "keep" closes the proposal.
+// what happened. A note that reads as "keep" closes the proposal; one the model
+// could not read is sent again the next time the field is left.
 export async function saveComment(id) {
   const ta = document.getElementById(`del-comment-${id}`);
   const hint = document.getElementById(`del-note-hint-${id}`);
   if (!ta) return;
   const comment = ta.value.trim();
-  if (comment === (ta.dataset.saved || '')) return;   // nothing new
+  if (comment === (ta.dataset.saved || '') && !ta.dataset.unread) return;   // nothing new
   if (hint) hint.textContent = t('del.saving');
   try {
     const r = await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/comment?comment=${encodeURIComponent(comment)}`, 'POST');
     ta.dataset.saved = comment;
+    ta.dataset.unread = r?.unread ? '1' : '';
     if (r && r.is_kept) {
       if (hint) hint.textContent = t('del.note_kept');
       ta.closest('.card')?.classList.add('done');
       if (state._delProposalsAll) state._delProposalsAll = state._delProposalsAll.filter(p => p.id !== id);
     } else if (hint) {
-      hint.textContent = t(comment ? 'del.note_saved' : 'del.note_cleared');
+      hint.textContent = t(r?.unread ? 'del.note_unread' : comment ? 'del.note_saved' : 'del.note_cleared');
     }
   } catch (e) {
     if (hint) hint.textContent = t('del.note_failed', {error: _errMsg(e)});

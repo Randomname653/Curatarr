@@ -1009,6 +1009,7 @@
  "del.note_ph.other": "e.g. 'Keep — still watching this' or 'Delete — dropped after 2 eps'",
  "del.note_ph.radarr": "e.g. 'Keep — haven't watched it yet' or 'Delete — awful film'",
  "del.note_saved": "Note saved.",
+ "del.note_unread": "Note saved, but the model could not read it, so the proposal stays open. Click into the note and out again to retry, or use Keep or Delete.",
  "del.open_in": "Open in {service}",
  "del.keep_checking": "Checking your keep…",
  "del.keep_checking_title": "You said in the chat that you want to keep this. Curatarr is reading that now; the card goes away by itself.",

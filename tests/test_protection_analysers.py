@@ -204,12 +204,12 @@ try:
 
     reply["status"] = 500
     out = run(MOD.analyze_deletion_comment(1, "Show D", "hmm"))
-    check("a non-200 answer is not a keep and writes nothing", out is False and log == [])
+    check("a non-200 answer is no verdict and writes nothing", out is None and log == [])
     reply["status"] = 200
 
     reply["raise"] = TimeoutError()
     out = run(MOD.analyze_deletion_comment(1, "Show D", "hmm"))
-    check("a transport error is not a keep", out is False and log == [])
+    check("a transport error is no verdict", out is None and log == [])
     reply["raise"] = None
 
     # ── recommendation feedback ─────────────────────────────────────────────
