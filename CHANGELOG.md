@@ -192,6 +192,7 @@ Condensed release history, newest first.
   (#288).
 - **Fixed:** on Jellyfin, a proxy's answer in place of the server's no longer counts as an empty
   library: waiting deletions, music tags, profiles and playlists stay as they are (#289).
+- Load the chat's model from the same service as its request (#290).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
