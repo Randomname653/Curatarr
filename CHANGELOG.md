@@ -186,6 +186,8 @@ Condensed release history, newest first.
 - **Fixed:** when a proxy's page comes back in place of Jellyfin's answer, the login screen stays a
   Jellyfin one and the sign-in says Jellyfin did not answer (#285).
 - The chat's reply is read off Ollama's stream in its own service (#286).
+- **Fixed:** when plex.tv does not answer, the setup still finishes and builds its models, and the
+  Plex sign-in says what is wrong instead of "Internal Server Error" (#287).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
