@@ -27,7 +27,7 @@ chromadb==1.5.9
 # Settings
 pydantic==2.14.4
 pydantic-settings==2.16.4
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 
 # Data
 numpy==2.5.5
