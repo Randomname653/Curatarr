@@ -217,6 +217,8 @@ Condensed release history, newest first.
   text no longer replaces the good one (#303).
 - **Fixed:** The curator no longer remembers a wish to keep a title that was deleted right after
   (#302).
+- **New:** Reconsider no longer deletes a title because of the automatic taste text alone. It uses
+  what you wrote about other titles, can quote it, and gives both sides before its own view (#304).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
