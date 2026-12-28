@@ -628,6 +628,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
         events.append(("system", next((m.get("content") for m in sent.get("messages") or []
                                        if m.get("role") == "system"), "")))
         events.append(("messages", sent.get("messages") or []))
+        events.append(("sent", sent))
         if fail_first is not None and sum(1 for e in events if e[0] == "request") == 1:
             fail_first(request)
         # Ollama sends its headers with the first token: a load or a long
@@ -1048,13 +1049,19 @@ def test_a_silent_ollama_ends_the_turn_with_its_own_line():
 def _two_hosts():
     """The PC (large, 16k) answers the chat role until the test says it left."""
     import src.routers.chat as chat
+    import src.services.chat_request as chat_request
     from src.services.ollama_hosts import OllamaHost
     pc = OllamaHost(url="http://pc:11434", profile="large", num_ctx=16384, gpu={"num_gpu": 99})
     nas = OllamaHost(url="http://nas:30068", profile="small", num_ctx=8192, gpu={})
     current = [pc]
-    saved = chat.host_for
-    chat.host_for = lambda role: current[0]
-    return pc, nas, current, lambda: setattr(chat, "host_for", saved)
+    saved = [(module, module.host_for) for module in (chat, chat_request)]
+    for module, _ in saved:
+        module.host_for = lambda role: current[0]
+
+    def restore():
+        for module, real in saved:
+            module.host_for = real
+    return pc, nas, current, restore
 
 
 def test_the_pc_leaving_before_the_first_word_retries_on_the_main_host():

@@ -1855,6 +1855,9 @@ link and watchlist add.
 - `src/services/chat_slot.py`: the curator's slot on the GPU for one turn
   (`ChatSlot`): the queue with its beats, the look whether the model landed
   partly on the CPU, and handing the slot back, also when the client leaves.
+- `src/services/chat_request.py`: the request for one reply (`ReplyRequest`):
+  what goes to which Ollama, the beats until it answers, and the one move to
+  another host when the node goes away before the first word.
 - `src/services/chat_reply.py`: one reply read off the lines of Ollama's
   stream (`ReplyReader`): the words to show, the text to save, and whether the
   reply is whole (an error line, a length cut or a missing end say no).

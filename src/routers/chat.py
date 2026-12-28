@@ -9,7 +9,7 @@ import logging
 import re
 import weakref
 from collections import OrderedDict
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing
 from datetime import datetime
 from typing import AsyncGenerator
 
@@ -41,6 +41,7 @@ from src.services.chat_entity import (
 )
 from src.services.chat_messages import messages_for
 from src.services.chat_reply import ReplyReader
+from src.services.chat_request import READ_TIMEOUT_S, ReplyRequest, answer_room
 from src.services.chat_slot import ChatSlot
 from src.services.chat_title_choice import choose_title
 from src.services.chat_title_detect import _normalize_typos  # noqa: F401 - hwbench calls it through the router
@@ -53,13 +54,6 @@ from src.services.chat_context import (
 
 logger =logging.getLogger(__name__)
 router = APIRouter()
-
-# Room for the answer: 4096 on the 16k window (a 2048 cap cut long monologues
-# off mid-sentence), a quarter of a smaller window (LLM_PROFILE=small, 8k) so
-# the prompt keeps the rest. Per host: two hosts can run different windows.
-def _chat_predict(host) -> int:
-    return min(4096, host.num_ctx // 4)
-
 
 # ── HELPERS ───────────────────────────────────────────────────────────────────
 
@@ -574,23 +568,10 @@ _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 # inside a <think> block. Proxies drop an idle SSE after 60–100 s and the
 # client's idle watchdog gives up after 45 s.
 _HEARTBEAT_S = 15.0
-# How long a chat turn waits on a silent Ollama: a cold load of the 20 GB
-# model on a partly-CPU host can take minutes before the first word.
-_CHAT_READ_TIMEOUT_S = 600
 # While it waits, the user hears so this often (a silent "thinking…" for
 # ten minutes read as a hang).
 _STILL_WAITING_S = 60.0
 _HEARTBEAT = object()
-
-
-@asynccontextmanager
-async def _closing_response(resp):
-    """What ``client.stream()`` does around a response sent with
-    ``stream=True``: hand it out, close it however the block ends."""
-    try:
-        yield resp
-    finally:
-        await resp.aclose()
 
 
 async def _lines_with_heartbeat(lines, every: float):
@@ -840,7 +821,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     # answer, its url takes the request.
     chat_host = host_for("chat")
     ollama_url = chat_host.url
-    chat_predict = _chat_predict(chat_host)
+    chat_predict = answer_room(chat_host)
 
     # 1. CONTEXT PRE-LOADING & METADATA FETCHING
     active_title = ""
@@ -1070,150 +1051,101 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                           model=curator_model, prompt_tokens=_prompt_tokens,
                           counted=_counted)
                 slot.watch(curator_model)
-                # Timeout raised from 120 s → 600 s: with a partial-CPU fallback
-                # the response can take 5-10 minutes. We'd rather wait it out
-                # than 504 the user mid-stream when their model has spilled.
                 # One retry on the main host when the node goes away
                 # (shutdown, power, a game) BEFORE the reply has a word in it:
                 # services/pc_guard cuts the call off and raises PcLost. Once
                 # tokens went out, the turn ends with a note instead - a reply
                 # cannot be continued by another model.
-                _host, _url, _predict, _msgs = chat_host, ollama_url, chat_predict, messages
-                _attempt = 0
+                request = ReplyRequest(curator_model, messages, chat_host)
                 while True:
                     try:
-                        async with ollama_client(timeout=_CHAT_READ_TIMEOUT_S) as client:
-                            request = client.build_request(
-                                "POST",
-                                f"{_url}/api/chat",
-                                json={
-                                    "model": curator_model,
-                                    "messages": _msgs,
-                                    "stream": True,
-                                    "keep_alive": CURATOR_KEEP_ALIVE,
-                                    # 2048 cut long, in-flight monologues off mid-sentence.
-                                    # 4096 output + CURATOR_NUM_CTX=16384 window (benchmarked:
-                                    # 100% GPU with nomic resident) leaves ~12k
-                                    # input tokens — a very long turn still fits.
-                                    # chat_predict shrinks with a smaller window.
-                                    **curator_options(temperature=0.7, num_predict=_predict,
-                                                      host=_host),
-                                },
-                            )
-                            # Ollama sends its response headers with the first token,
-                            # so a cold load or a long prompt eval happens BEFORE
-                            # client.stream() returns - and the heartbeat below never
-                            # ran there: a long silence and the client's 45 s idle
-                            # watchdog dropped the reply.
-                            sending = asyncio.ensure_future(client.send(request, stream=True))
-                            _sent_at = loop.time()
+                        async with request.connection():
                             _first_at = None
-                            _told = 0
-                            try:
-                                while not sending.done():
-                                    await asyncio.wait({sending}, timeout=_HEARTBEAT_S)
-                                    if not sending.done():
-                                        _waited = loop.time() - _sent_at
-                                        if int(_waited // _STILL_WAITING_S) > _told:
-                                            _told = int(_waited // _STILL_WAITING_S)
-                                            yield _pf("read", "run", _say('chat.status.still_waiting', minutes=max(1, round(_waited / 60))))
-                                        else:
+                            async with aclosing(request.send(_HEARTBEAT_S, _STILL_WAITING_S)) as beats:
+                                async for _minutes in beats:
+                                    yield (_pf("read", "run", _say("chat.status.still_waiting", minutes=_minutes))
+                                           if _minutes else ": keepalive\n\n")
+                                    last_emit = loop.time()
+                            resp = request.response
+                            if resp.status_code != 200:
+                                # A missing model or a crashed runner answers with
+                                # one {"error": …} line and no "done" — it used to
+                                # read as an empty reply, "(no response)".
+                                _body = (await resp.aread())[:500]
+                                logger.error("[chat] Ollama answered %s: %r",
+                                             resp.status_code, _body)
+                                error_text = _say("chat.error.start")
+                            else:
+                                # The heartbeat keeps running until the end, not
+                                # just until the slot is ours: a cold load of the
+                                # 20 GB model or a full 16k-token prompt eval can
+                                # take minutes before the first line, and a <think>
+                                # block streams lines the client never sees.
+                                paced = _lines_with_heartbeat(resp.aiter_lines(), _HEARTBEAT_S)
+                                async with aclosing(paced) as lines:
+                                    async for line in lines:
+                                        if loop.time() - last_emit >= _HEARTBEAT_S:
                                             yield ": keepalive\n\n"
-                                        last_emit = loop.time()
-                            except BaseException:
-                                if not sending.done():
-                                    sending.cancel()
-                                elif not sending.cancelled() and sending.exception() is None:
-                                    await sending.result().aclose()
-                                raise
-                            async with _closing_response(sending.result()) as resp:
-                                if resp.status_code != 200:
-                                    # A missing model or a crashed runner answers with
-                                    # one {"error": …} line and no "done" — it used to
-                                    # read as an empty reply, "(no response)".
-                                    _body = (await resp.aread())[:500]
-                                    logger.error("[chat] Ollama answered %s: %r",
-                                                 resp.status_code, _body)
-                                    error_text = _say("chat.error.start")
-                                else:
-                                    # The heartbeat keeps running until the end, not
-                                    # just until the slot is ours: a cold load of the
-                                    # 20 GB model or a full 16k-token prompt eval can
-                                    # take minutes before the first line, and a <think>
-                                    # block streams lines the client never sees.
-                                    paced = _lines_with_heartbeat(resp.aiter_lines(), _HEARTBEAT_S)
-                                    async with aclosing(paced) as lines:
-                                        async for line in lines:
-                                            if loop.time() - last_emit >= _HEARTBEAT_S:
-                                                yield ": keepalive\n\n"
+                                            last_emit = loop.time()
+                                        if line is _HEARTBEAT or not line:
+                                            continue
+                                        token = reader.feed(line)
+                                        if token is not None:
+                                            if _first_at is None:
+                                                _first_at = loop.time()
+                                                if _progress is not None:
+                                                    yield _pf("write", "run", _say("chat.status.writing"))
+                                            spill = slot.spill()
+                                            if spill:
+                                                yield f"data: {json.dumps({'warning': word(spill['message'], _ui), 'severity': spill.get('severity', 'moderate')})}\n\n"
+                                            if token:
+                                                yield f"data: {json.dumps({'token': token})}\n\n"
                                                 last_emit = loop.time()
-                                            if line is _HEARTBEAT or not line:
-                                                continue
-                                            token = reader.feed(line)
-                                            if token is not None:
-                                                if _first_at is None:
-                                                    _first_at = loop.time()
-                                                    if _progress is not None:
-                                                        yield _pf("write", "run", _say("chat.status.writing"))
-                                                spill = slot.spill()
-                                                if spill:
-                                                    yield f"data: {json.dumps({'warning': word(spill['message'], _ui), 'severity': spill.get('severity', 'moderate')})}\n\n"
-                                                if token:
-                                                    yield f"data: {json.dumps({'token': token})}\n\n"
-                                                    last_emit = loop.time()
-                                            if reader.ended:
-                                                break
-                                    done = reader.done
-                                    if done:
-                                        if _first_at is not None:
-                                            _clock.extra["first_word_s"] = _first_at - _sent_at
-                                        logger.info("%s", _timing_summary(
-                                            _clock, reuse=_reuse, done=done,
-                                            counted_tokens=_prompt_tokens))
-                                        # Ollama's own count of the prompt it read,
-                                        # next to ours: the check on the window.
-                                        # The timing beside it: how long a turn
-                                        # waits for its first word, and on what
-                                        # (loading the model, reading the prompt).
-                                        logger.info(
-                                            "[chat] Ollama read %s prompt tokens "
-                                            "(counted %d, window %d minus %d predict); "
-                                            "first word after %.1f s (load %.1f s, "
-                                            "prompt %.1f s) on %s",
-                                            done.get("prompt_eval_count"),
-                                            _prompt_tokens, _host.num_ctx, _predict,
-                                            ((_first_at or loop.time()) - _sent_at),
-                                            (done.get("load_duration") or 0) / 1e9,
-                                            (done.get("prompt_eval_duration") or 0) / 1e9,
-                                            _url)
-                                        if _progress is not None and _progress.dev:
-                                            yield _pf("write", "done",
-                                                      ollama_read_tokens=done.get("prompt_eval_count"),
-                                                      load_s=round((done.get("load_duration") or 0) / 1e9, 1),
-                                                      read_s=round((done.get("prompt_eval_duration") or 0) / 1e9, 1),
-                                                      write_s=round((done.get("eval_duration") or 0) / 1e9, 1),
-                                                      tokens_out=done.get("eval_count"))
-                                    remainder = reader.close()
-                                    if remainder:
-                                        yield f"data: {json.dumps({'token': remainder})}\n\n"
-                                    if reader.failed:
-                                        error_text = _say("chat.error.finish")
+                                        if reader.ended:
+                                            break
+                                done = reader.done
+                                if done:
+                                    if _first_at is not None:
+                                        _clock.extra["first_word_s"] = _first_at - request.sent_at
+                                    logger.info("%s", _timing_summary(
+                                        _clock, reuse=_reuse, done=done,
+                                        counted_tokens=_prompt_tokens))
+                                    # Ollama's own count of the prompt it read,
+                                    # next to ours: the check on the window.
+                                    # The timing beside it: how long a turn
+                                    # waits for its first word, and on what
+                                    # (loading the model, reading the prompt).
+                                    logger.info(
+                                        "[chat] Ollama read %s prompt tokens "
+                                        "(counted %d, window %d minus %d predict); "
+                                        "first word after %.1f s (load %.1f s, "
+                                        "prompt %.1f s) on %s",
+                                        done.get("prompt_eval_count"),
+                                        _prompt_tokens, request.host.num_ctx, request.predict,
+                                        ((_first_at or loop.time()) - request.sent_at),
+                                        (done.get("load_duration") or 0) / 1e9,
+                                        (done.get("prompt_eval_duration") or 0) / 1e9,
+                                        request.url)
+                                    if _progress is not None and _progress.dev:
+                                        yield _pf("write", "done",
+                                                  ollama_read_tokens=done.get("prompt_eval_count"),
+                                                  load_s=round((done.get("load_duration") or 0) / 1e9, 1),
+                                                  read_s=round((done.get("prompt_eval_duration") or 0) / 1e9, 1),
+                                                  write_s=round((done.get("eval_duration") or 0) / 1e9, 1),
+                                                  tokens_out=done.get("eval_count"))
+                                remainder = reader.close()
+                                if remainder:
+                                    yield f"data: {json.dumps({'token': remainder})}\n\n"
+                                if reader.failed:
+                                    error_text = _say("chat.error.finish")
                         break
                     except PcLost:
-                        _attempt += 1
-                        _fallback = host_for("chat")
-                        if reader.text or _attempt > 1 or _fallback.url == _url:
+                        if reader.text or not request.move():
                             raise
                         from src.services.pc_host import gone_key, node_name as _node
-                        logger.info("[chat] %s went away before the reply "
-                                    "started - answering on %s", _node(), _fallback.url)
                         _gone = _say(gone_key(), node=_node(cap=True))
                         yield f"data: {json.dumps({'status': _gone})}\n\n"
                         last_emit = loop.time()
-                        from src.services.prompt_budget import budget_for as _bf, fit_messages as _fm
-                        _host, _url = _fallback, _fallback.url
-                        _predict = _chat_predict(_fallback)
-                        _msgs, _ = _fm(messages, _bf(_fallback.num_ctx, _predict))
 
             except PcLost:
                 # Mid-reply, or a second loss: the turn is not saved.
@@ -1230,8 +1162,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             except httpx.ReadTimeout:
                 # Ollama took the request and then sent nothing: busy or stuck.
                 logger.error("[chat] Ollama at %s sent nothing for %d s (%d chars "
-                             "received)", _url, _CHAT_READ_TIMEOUT_S, len(reader.text))
-                error_text = (_say("chat.error.silent", minutes=_CHAT_READ_TIMEOUT_S // 60)
+                             "received)", request.url, READ_TIMEOUT_S, len(reader.text))
+                error_text = (_say("chat.error.silent", minutes=READ_TIMEOUT_S // 60)
                               if _owner else _say("chat.error.unreachable"))
 
             except (asyncio.CancelledError, GeneratorExit):
@@ -1323,7 +1255,7 @@ async def _preload_curator(url: str, model: str, predict: int, host) -> None:
     """Load the curator with the reply's own options and no messages: Ollama
     loads and returns. A failure is no error here, the reply loads it then."""
     try:
-        async with ollama_client(timeout=_CHAT_READ_TIMEOUT_S) as client:
+        async with ollama_client(timeout=READ_TIMEOUT_S) as client:
             await client.post(f"{url}/api/chat", json={
                 "model": model, "messages": [], "stream": False,
                 "keep_alive": CURATOR_KEEP_ALIVE,
