@@ -722,6 +722,7 @@ def _live_frames(rig, resident, busy=False, dev=False):
     preloads = []
 
     async def loaded(url=None):
+        rig.events.append(("resident", url))
         return resident
 
     async def preload(*a):

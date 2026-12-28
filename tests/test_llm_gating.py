@@ -377,8 +377,7 @@ check("every chat verified-data lookup skips the summariser steps",
       chat_src.count("await _verified_for_chat(") == 4
       and "allow_summarizer=False" in chat_src)
 # Entity extraction on the curator, never queueing: tests/test_chat_entity.py.
-check("the chat turn takes the gate as INTERACTIVE",
-      'curator_start("chat", priority=INTERACTIVE)' in chat_src)
+# The chat turn takes the gate as INTERACTIVE: tests/test_chat_slot.py.
 check("the warm-up loads with the shared curator payload",
       "curator_payload([], temperature=0.7, num_predict=1, host=host)" in chat_src)
 

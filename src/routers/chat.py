@@ -46,6 +46,7 @@ from src.services.chat_entity import (
     _norm_for_match,  # noqa: F401 - episodic_memory imports it from here
 )
 from src.services.chat_messages import messages_for
+from src.services.chat_slot import ChatSlot
 from src.services.chat_title_choice import choose_title
 from src.services.chat_title_detect import _normalize_typos  # noqa: F401 - hwbench calls it through the router
 from src.services.chat_title_knowledge import title_knowledge
@@ -955,10 +956,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
 
     async def generate() -> AsyncGenerator[str, None]:
         stream_state["started"] = True
-        from src.services.llm_priority import (
-            curator_start, curator_done, check_curator_vram_health, curator_busy,
-            gate_owner, INTERACTIVE,
-        )
+        from src.services.llm_priority import curator_busy, gate_owner
         loop = asyncio.get_running_loop()
 
         # The outer finally owns the in-flight guard for the WHOLE turn —
@@ -990,39 +988,23 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             if _queued:
                 yield _pf("queue", "wait", _queue_line())
 
-            # Queue for the slot WITHOUT going silent: a deletion run can hold
-            # the GPU for minutes, and a proxy drops an idle SSE after 60–100 s
-            # (nginx, Cloudflare) — the client's idle watchdog likewise needs a
-            # pulse. curator_start undoes its own acquire when cancelled, so a
-            # disconnect while queued leaves no slot to release; the one case
-            # to cover is the acquire finishing in the same tick as the cancel.
-            # INTERACTIVE: served before every queued background job, and
-            # preempts an in-flight background_curator_call holding the slot.
             _clock.mark("stream:before_queue")
-            acquire = asyncio.ensure_future(curator_start("chat", priority=INTERACTIVE))
+            slot = ChatSlot()
             try:
-                while not acquire.done():
-                    await asyncio.wait({acquire}, timeout=_HEARTBEAT_S)
-                    if not acquire.done():
+                async with aclosing(slot.queue(_HEARTBEAT_S)) as beats:
+                    async for _ in beats:
                         # Who holds the GPU can change while this turn waits.
                         yield (_pf("queue", "wait", _queue_line()) if _queued and _progress
                                else ": keepalive\n\n")
-                _chat_lane = acquire.result()   # the card this turn holds
                 if _queued:
                     yield _pf("queue", "done")
                 _clock.mark("stream:queue")
             except BaseException:
-                if not acquire.done():
-                    acquire.cancel()
-                elif not acquire.cancelled() and acquire.exception() is None:
-                    curator_done(lane=acquire.result())
+                slot.release()
                 raise
 
-            # Slot acquired — Curator is now actually working. From here on
-            # every yield/await lives inside the try below, whose finally
-            # releases the slot: a cancel landing between the acquire and
-            # the try skipped curator_done() once, and the gate stayed held
-            # forever by a dead "chat" stream.
+            # The slot is held: from here on every yield/await lives inside the
+            # try below, whose finally hands it back.
             full_response = ""
             # Shown to the user, never persisted: an error line saved as an
             # assistant turn poisoned the next turn's context and was fed to
@@ -1031,19 +1013,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             think_filter = ThinkTagStreamFilter(enabled=_cfg.LLM_THINK_TAGS)
             marker_filter = FenceMarkerStreamFilter()
 
-            # VRAM health probe runs in parallel: ~2 s after the curator request
-            # starts the model is loaded, so we sample /api/ps then. If the
-            # curator spilled to CPU (race lost on eviction, or summarizer's
-            # eviction polling timed out), we surface a warning frame to the
-            # frontend so the user knows the response will be slow.
             curator_model = settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL
-
-            async def _delayed_vram_probe():
-                await asyncio.sleep(2.0)
-                return await check_curator_vram_health(curator_model, url=_chat_lane.url)
-
-            health_task = None
-            health_warned = False
 
             try:
                 # Not resident: the model loads first, as its own step (the
@@ -1051,9 +1021,9 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 # Ollama tells nothing while it loads, so the load runs as an
                 # empty request with the reply's own options, then the read.
                 _load_s = None
-                if _progress is not None and _chat_lane.url == ollama_url:   # re-routed: the retry loads it
+                if _progress is not None and slot.url == ollama_url:   # re-routed: the retry loads it
                     from src.services.llm_priority import loaded_models
-                    _resident = await loaded_models(_chat_lane.url)
+                    _resident = await loaded_models(slot.url)
                     from src.services.llm_priority import _is_model
                     if _resident is not None and not any(
                             _is_model(curator_model, m.get("name") or m.get("model") or "")
@@ -1106,7 +1076,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 yield _pf("read", "run", _say("chat.status.reading"),
                           model=curator_model, prompt_tokens=_prompt_tokens,
                           counted=_counted)
-                health_task = asyncio.create_task(_delayed_vram_probe())
+                slot.watch(curator_model)
                 # Timeout raised from 120 s → 600 s: with a partial-CPU fallback
                 # the response can take 5-10 minutes. We'd rather wait it out
                 # than 504 the user mid-stream when their model has spilled.
@@ -1206,21 +1176,9 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                                 if _progress is not None:
                                                     yield _pf("write", "run", _say("chat.status.writing"))
                                             if raw_token:
-                                                # Emit any pending VRAM-fallback warning ONCE,
-                                                # right before the first user-visible token.
-                                                if not health_warned and health_task.done():
-                                                    try:
-                                                        h = health_task.result()
-                                                        if h.get("message"):
-                                                            logger.warning(
-                                                                "[chat] VRAM fallback detected: %s%% on CPU",
-                                                                h.get("cpu_pct"),
-                                                            )
-                                                            yield f"data: {json.dumps({'warning': word(h['message'], _ui), 'severity': h.get('severity', 'moderate')})}\n\n"
-                                                    except Exception:  # noqa: BLE001 - VRAM hint is cosmetic; the reply streams anyway
-                                                        pass
-                                                    health_warned = True
-
+                                                spill = slot.spill()
+                                                if spill:
+                                                    yield f"data: {json.dumps({'warning': word(spill['message'], _ui), 'severity': spill.get('severity', 'moderate')})}\n\n"
                                                 full_response += raw_token
                                                 token = marker_filter.feed(think_filter.feed(raw_token))
                                                 if token:
@@ -1329,11 +1287,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             finally:
                 # The GPU slot goes back the moment Ollama is done; the
                 # in-flight guard stays held until the turn is written.
-                curator_done(lane=_chat_lane)
-                # Cancel the VRAM probe if it's still pending (e.g. very fast
-                # response that finished before the 2 s probe even fired).
-                if health_task and not health_task.done():
-                    health_task.cancel()
+                slot.release()
 
             # Reached only while the client is still connected.
             if error_text:
