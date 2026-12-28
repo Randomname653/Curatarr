@@ -25,7 +25,10 @@ import re
 import time
 from collections import OrderedDict
 from contextvars import ContextVar
-from typing import Optional
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+from src.services.prompt_budget import est_tokens
 
 # Last prompt per user:thread, in memory only. Bounded: one prompt is tens of
 # kilobytes, and a thread nobody writes in again just ages out.
@@ -177,3 +180,57 @@ def summary(clock: TurnClock, *, reuse: Optional[dict] = None,
     parts.append(_fmt_reuse(reuse))
     parts.append(f"turn {clock.since_start():.2f} s")
     return "[chat] timing: " + "; ".join(parts)
+
+
+@dataclass(frozen=True)
+class PromptSize:
+    """What a turn's messages weigh. ``counted``: with the model's own
+    vocabulary, else the tokens are an estimate."""
+    chars: int
+    system_chars: int
+    tokens: int
+    counted: bool
+
+    def near(self, window: int, predict: int) -> bool:
+        """Input and answer share the window: a prompt this close to its part
+        leaves an answer that breaks off."""
+        return self.tokens > (window - predict) * 0.9
+
+    def line(self, window: int, predict: int) -> str:
+        """The log line; near the limit it names the window, so an answer that
+        breaks off has its cause in the log."""
+        near = self.near(window, predict)
+        text = (f"[chat] prompt size{'' if near else ':'} {self.chars} chars "
+                f"({self.tokens} {'tokens' if self.counted else 'tokens estimated'}; "
+                f"system={self.system_chars}, history+user={self.chars - self.system_chars})")
+        if near:
+            text += (f" — near the {window}-token window minus {predict} predict; "
+                     "expect squeezed generation")
+        return text
+
+
+def prompt_size(messages: list, count: Optional[Callable[[str], int]]) -> PromptSize:
+    """Measure ``messages`` with the model's own ``count``, or estimate."""
+    sizes = [(role, len(text), (count or est_tokens)(text) + 4) for role, text in _serialize(messages)]
+    return PromptSize(chars=sum(n for _, n, _ in sizes),
+                      system_chars=sum(n for role, n, _ in sizes if role == "system"),
+                      tokens=sum(t for _, _, t in sizes), counted=count is not None)
+
+
+def read_line(done: dict, *, counted_tokens: int, window: int, predict: int,
+              first_word_s: float, url: str) -> str:
+    """Ollama's own count of the prompt next to ours (the check on the window),
+    and what the first word waited for."""
+    return (f"[chat] Ollama read {done.get('prompt_eval_count')} prompt tokens "
+            f"(counted {counted_tokens}, window {window} minus {predict} predict); "
+            f"first word after {first_word_s:.1f} s (load {_ns(done.get('load_duration')):.1f} s, "
+            f"prompt {_ns(done.get('prompt_eval_duration')):.1f} s) on {url}")
+
+
+def dev_numbers(done: dict) -> dict:
+    """The closing numbers the dev switch shows under a reply."""
+    return {"ollama_read_tokens": done.get("prompt_eval_count"),
+            "load_s": round(_ns(done.get("load_duration")), 1),
+            "read_s": round(_ns(done.get("prompt_eval_duration")), 1),
+            "write_s": round(_ns(done.get("eval_duration")), 1),
+            "tokens_out": done.get("eval_count")}
