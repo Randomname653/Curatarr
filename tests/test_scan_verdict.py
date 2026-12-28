@@ -71,10 +71,11 @@ check.table("the verdict", [
     ("an unfinished watch against a clash is the owner's call",
      THIN, {"owner_record_line": "watched 1x, last Apr 2026, not completed", **THIN_CLASH}, "OWNER CALL"),
     ("'none have watched it' is no record", FACTS, {"owner_record_line": "none have watched it."}, "OWNER CALL"),
-    ("a taste clash quoted on both sides deletes", FACTS, CLASH, "DELETE"),
+    ("the taste text alone does not delete", FACTS, CLASH, "OWNER CALL"),
     ("a clash with only one side quoted is no clash", FACTS, {"taste_line": "tires of courtroom drama"}, "OWNER CALL"),
     ("weak reception text deletes", FACTS, {"weak_reception_line": "Viewers call it slow and forgettable."}, "DELETE"),
-    ("an invented award does not keep", FACTS, {"acclaim_line": "Best Picture winner", **CLASH}, "DELETE"),
+    ("an invented award does not keep", FACTS, {"acclaim_line": "Best Picture winner",
+     "weak_reception_line": "Viewers call it slow and forgettable."}, "DELETE"),
     ("a strong critic line keeps even when the signals call skipped it",
      "TITLE: Film C\n  Critics: Rotten Tomatoes 94%, Metacritic 72/100\nOWNER TASTE: tires of musicals.\nGenres: Musical",
      {"taste_line": "tires of musicals", "clashing_trait_line": "Genres: Musical"}, "KEEP"),
@@ -117,9 +118,9 @@ check.table("record tiers", [
 ], sv.record_strong)
 
 block = sv.result_block("OWNER CALL", [], [])
-check("an empty result says the data does not decide it, naming nothing missing",
-      "does not decide it" in block and "award" not in block.lower(), block)
-v, keep, delete = sv.decide({**NONE, **CLASH}, FACTS)
+check("an empty result says nothing decides it, naming nothing missing",
+      "Nothing on record decides it" in block and "award" not in block.lower(), block)
+v, keep, delete = sv.decide({**NONE, "weak_reception_line": "Viewers call it slow and forgettable."}, FACTS)
 from src.services.verified_data import format_verified_block  # noqa: E402
 
 
@@ -144,16 +145,19 @@ check("only the count is a small prize, a review score is not",
 said = sv.result_block("OWNER CALL", [], [], small)
 check("small prizes are listed apart, as no proof of quality",
       "Small prizes only" in said and "On record for keeping" not in said
-      and "does not decide it" not in said and "Small prizes only" in sv.carried_block(said), said)
+      and "Nothing on record" not in said and "Small prizes only" in sv.carried_block(said), said)
 check("the result lists the quoted lines and the VERDICT line",
       "VERDICT: DELETE" in sv.result_block(v, keep, delete)
-      and "tires of courtroom drama" in sv.result_block(v, keep, delete))
+      and "slow and forgettable" in sv.result_block(v, keep, delete))
 
 check("without a result the scan weighs as before", level2_framing("") == _LEVEL_2_REEVAL_FRAMING)
 framed = level2_framing(block)
 check("with a result the weighing steps give way to explaining it",
       "EVIDENCE BOTH WAYS" not in framed and "4. VERDICT" not in framed
-      and framed.endswith(block) and "CLAIM CHECK" in framed and "UNVERIFIED TESTIMONY" in framed)
+      and framed.endswith(block) and "UNVERIFIED TESTIMONY" in framed)
+check("the claim check is said out loud only when the proposal is taken back",
+      "CLAIM CHECK" not in framed
+      and "CLAIM CHECK" in level2_framing(sv.result_block("KEEP", ["Won 1 Oscar"], [])))
 
 for verdict, says in (("KEEP", "TAKES BACK your deletion proposal"),
                       ("OWNER CALL", "no longer stands as a verdict"),
@@ -165,8 +169,8 @@ for verdict, says in (("KEEP", "TAKES BACK your deletion proposal"),
 
 carried = sv.carried_block(sv.result_block(v, keep, delete))
 check("the carried result keeps the verdict and its lines, not the one-turn instruction",
-      "VERDICT: DELETE" in carried and "tires of courtroom drama" in carried
-      and "Explain this result" not in carried and "OWNER CALL when it points both ways" in carried)
+      "VERDICT: DELETE" in carried and "slow and forgettable" in carried
+      and "Speak to the owner" not in carried and "OWNER CALL when it points both ways" in carried)
 check("...and nothing stored carries nothing", sv.carried_block("") == "" and sv.carried_block(None) == "")
 
 # ── Hardening (outside review 2026-12): where each quote may stand ──────────
@@ -191,7 +195,8 @@ check.table("a quote only counts where that kind of line stands", [
     ("the trait side may not be the taste line itself",
      FENCED, {"taste_line": "tires of sports dramas", "clashing_trait_line": "tires of sports dramas"},
      "OWNER CALL"),
-    ("the real clash still deletes", FENCED, SPORTS, "DELETE"),
+    ("the taste text stops a thin keep",
+     FENCED.replace("6.1/10", "8.1/10"), SPORTS, "OWNER CALL"),
 ], lambda facts, sig, want=None: sv.decide({**NONE, **sig}, facts)[0])
 
 HOUSE = ("TITLE: Series B\nOWNER: not watched by the owner.\n"
@@ -348,10 +353,9 @@ import asyncio  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
 import src.services.llm_errors as _le  # noqa: E402
-import src.services.llm_utils as _lu  # noqa: E402
 
-_real_post, _real_payload = _le.post_chat, _lu.curator_payload
-_lu.curator_payload = lambda *a, **k: {}
+_real_post, _real_payload = _le.post_chat, sv.curator_payload
+sv.curator_payload = lambda *a, **k: {}
 try:
     for label, content in (("an empty answer", ""), ("broken JSON", "{\"acclaim_line\": "),
                            ("an empty object", "{}")):
@@ -363,6 +367,6 @@ try:
             got = str(e)
         check(f"{label} from the model fails the scan as unreadable", got == "unreadable", got)
 finally:
-    _le.post_chat, _lu.curator_payload = _real_post, _real_payload
+    _le.post_chat, sv.curator_payload = _real_post, _real_payload
 
 check.done()

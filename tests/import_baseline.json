@@ -1188,7 +1188,6 @@
   "scan_verdict -> deletion_candidates": 1,
   "scan_verdict -> llm_errors": 2,
   "scan_verdict -> llm_priority": 1,
-  "scan_verdict -> llm_utils": 1,
   "scan_verdict -> pillars": 1,
   "scan_verdict -> turn_progress": 3,
   "scheduler -> app_state": 16,

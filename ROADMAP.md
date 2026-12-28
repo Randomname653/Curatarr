@@ -50,6 +50,13 @@ sales certifications; only lists that rank or award are kept now.
 
 > *TL;DR: music awards, critics' lists and related artists, and a chat that talks about them.*
 
+**Reconsider listens to what you said, not to what it guessed**
+
+The automatic taste text no longer deletes a title on its own. A comment you
+wrote on another title counts when it names something this one has too, and
+the curator can quote it. When the call is yours, it gives the best point on
+each side first and then its own view, without ratings or prizes as the reason.
+
 **Music questions in the chat land on the artist**
 
 Asked about a band by name, the chat sometimes picked a film or short of the
