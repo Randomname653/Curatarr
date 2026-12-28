@@ -1,19 +1,25 @@
 """
 Curatarr - Enrichment item collectors
 
-What an enrichment run is handed and in which order: the *arr listings as
-item rows, the media server's library and music index where no *arr lists
-a category, the watched-first order and the category rotation.
+What an enrichment run is handed and in which order: the watched titles,
+the *arr listings as item rows, the media server's library and music index
+where no *arr lists a category, one item per work out of the three (or the
+items of a fixed list of keys), the watched-first order and the category
+rotation.
 """
 
 import asyncio
 import json
 import logging
+from typing import Optional
 
 from src.config import settings
 from src.database.connection import get_db_session
+from src.database.models import EnrichmentStatus, MediaIdentity, WatchHistoryEntry
 from src.database.runner import run_read
 from src.services.http_client import tls_context
+from src.services.i18n import spec
+from src.services.task_monitor import task_monitor
 
 logger = logging.getLogger(__name__)
 
@@ -273,6 +279,213 @@ async def _collect_library_items(categories: list) -> list:
     logger.info("Library collect (%s): %d items, %d music index artists",
                 ", ".join(cats), len(items), len(music))
     return items + music
+
+
+def _history_dedupe_key(cat: str, series_title, title) -> Optional[str]:
+    """The enrichment run's one-per-title key (the dedupe step), or None for
+    a row it drops: an episode or track with no series/artist, a movie with
+    no title."""
+    if cat in ("show", "anime", "music"):
+        if not series_title:
+            return None
+        return f"{cat}:{series_title.lower().strip()}"
+    if not title:
+        return None
+    return f"movie:{title.lower().strip()}"
+
+
+_ARR_PREFIXES = ("radarr:", "sonarr:", "lidarr:")
+
+
+def _twin_of_watched(item: dict, watch_keys: set) -> bool:
+    """Whether an arr item is left out of a run because a watched title
+    stands in for it. Only music: there the played artist IS the profile.
+    A film or series from Radarr or Sonarr always runs under its own key:
+    a name alone cannot tell a remake from its original, or a series from a
+    film of its name, and the row of an entry left out stays "queued".
+    A twin that has its profile already is a cache hit, no second polish."""
+    if item.get("media_type") != "music":
+        return False
+    key = (item.get("series_title") or item.get("title") or "").lower().strip()
+    return not key or key in watch_keys
+
+
+def _run_dedupe_key(item: dict) -> Optional[str]:
+    """One run, one item per work. An arr item is its own work (its arr id);
+    a watched or library film goes by its TMDB id, else its name; series
+    and artists by their name, per category. None drops the item."""
+    cat = item["media_type"]
+    prk = str(item.get("plex_rating_key") or "")
+    if cat != "music" and prk.startswith(_ARR_PREFIXES):
+        return prk
+    if cat in ("show", "anime", "music"):
+        st = item.get("series_title")
+        return f"{cat}:{st.lower().strip()}" if st else None
+    if item.get("tmdb_id"):
+        return f"movie:tmdb:{item['tmdb_id']}"
+    title = item.get("title")
+    return f"movie:{title.lower().strip()}" if title else None
+
+
+def _collect_history_items(user_id: int, categories: list) -> tuple:
+    """(items, watch_keys): one pitem per title from the user's watch history,
+    plus the lower-cased (series_title or title) of EVERY row for the arr
+    merge. Blocking: run it on a worker thread.
+
+    Columns are streamed and the one-per-title rule is applied while reading,
+    so a long music history never sits in memory, only its titles do."""
+    items: list = []
+    watch_keys: set = set()
+    seen: set = set()
+    W = WatchHistoryEntry
+    with get_db_session() as db:
+        for cat in categories:
+            q = (db.query(W.plex_item_id, W.title, W.series_title, W.tmdb_id)
+                 .filter(W.user_id == user_id, W.media_type == cat)
+                 .execution_options(yield_per=2000))
+            for plex_item_id, title, series_title, tmdb_id in q:
+                wk = (series_title or title or "")
+                if wk:
+                    watch_keys.add(wk.lower().strip())
+                key = _history_dedupe_key(cat, series_title, title)
+                if key is None or key in seen:
+                    continue
+                seen.add(key)
+                items.append({
+                    "plex_rating_key": plex_item_id,
+                    "title": title,
+                    "series_title": series_title,
+                    "media_type": cat,
+                    "tmdb_id": tmdb_id,
+                    "tvdb_id": None,
+                    "imdb_id": None,
+                    "source": "watch_history",
+                })
+    return items, watch_keys
+
+
+async def collect_items(user_id: int, categories: list, source: str, setup_task) -> list:
+    """The items of a normal run, one per work, with the ids the identity
+    table knows: the watched titles, then the *arr listings, then the media
+    server's library where no *arr lists it. ``source`` is watch_history,
+    arr or both; ``setup_task`` is the card that says what is being read."""
+    items: list = []
+    watch_keys: set = set()
+    if source in ("watch_history", "both"):
+        items, watch_keys = await run_read(
+            _collect_history_items, user_id, categories)
+
+    if source in ("arr", "both"):
+        task_monitor.update(setup_task, message=spec("task.enrich.fetching_arr"))
+        arr_items = await _collect_arr_items(categories)
+        for ai in arr_items:
+            if not _twin_of_watched(ai, watch_keys):
+                items.append(ai)
+                if ai["media_type"] == "music":
+                    watch_keys.add((ai.get("series_title") or ai["title"]).lower().strip())
+        logger.info("After ARR merge: %d total items", len(items))
+        for li in await _collect_library_items(categories):
+            key = (li.get("series_title") or li["title"]).lower().strip()
+            if key and key not in watch_keys:
+                items.append(li)
+                watch_keys.add(key)
+
+    deduped = _one_per_work(items)
+    logger.info("Deduped %d -> %d unique items across %s", len(items), len(deduped), categories)
+    await _add_known_ids(deduped)
+    return deduped
+
+
+def _one_per_work(items: list) -> list:
+    """The first item of each work (_run_dedupe_key), as copies."""
+    deduped: list = []
+    seen: set = set()
+    for item in items:
+        key = _run_dedupe_key(item)
+        if key is None:
+            continue
+        if key not in seen:
+            seen.add(key)
+            deduped.append(dict(item))
+    return deduped
+
+
+async def _add_known_ids(items: list) -> None:
+    """Put MediaIdentity's ids on the items, in place. It is the canonical
+    table of resolved ids, so they win over what the listing gave, whatever
+    their magnitude: TMDB series ids exceed one million. An *arr item keeps
+    its *arr's ids."""
+    wh_keys = [i["plex_rating_key"] for i in items if not str(i["plex_rating_key"]).startswith(_ARR_PREFIXES)]
+    if not wh_keys:
+        return
+
+    def _load_ids():
+        with get_db_session() as db:
+            return {
+                mi.plex_rating_key: {
+                    "tvdb_id": mi.tvdb_id, "imdb_id": mi.imdb_id,
+                    "anilist_id": mi.anilist_id, "tmdb_id": mi.tmdb_id,
+                }
+                for mi in db.query(MediaIdentity).filter(
+                    MediaIdentity.plex_rating_key.in_(wh_keys)
+                ).all()
+            }
+
+    id_map = await run_read(_load_ids)
+    for item in items:
+        ids = id_map.get(item["plex_rating_key"], {})
+        if ids.get("tvdb_id"):    item["tvdb_id"]    = ids["tvdb_id"]
+        if ids.get("imdb_id"):    item["imdb_id"]    = ids["imdb_id"]
+        if ids.get("anilist_id"): item["anilist_id"] = ids["anilist_id"]
+        if ids.get("tmdb_id"):
+            item["tmdb_id"] = ids["tmdb_id"]
+
+
+async def targeted_items(keys: list) -> list:
+    """The items of a run over fixed keys (the source upgrade): title and
+    category from EnrichmentStatus, ids from MediaIdentity. A key without a
+    status row is left out."""
+    # ORM rows stay inside the worker; only the item dicts come back.
+    def _hydrate():
+        items = []
+        with get_db_session() as db:
+            es_rows = {
+                es.plex_rating_key: es for es in db.query(EnrichmentStatus).filter(
+                    EnrichmentStatus.plex_rating_key.in_(keys)
+                )
+            }
+            mi_rows = {
+                mi.plex_rating_key: mi for mi in db.query(MediaIdentity).filter(
+                    MediaIdentity.plex_rating_key.in_(keys)
+                )
+            }
+            missing = [k for k in keys if k not in es_rows]
+            if missing:
+                logger.warning("[upgrade] %d of %d specific keys have no EnrichmentStatus row "
+                               "(will skip): %s", len(missing), len(keys),
+                               missing[:5])
+            for prk, es in es_rows.items():
+                mi = mi_rows.get(prk)
+                items.append({
+                    "plex_rating_key": prk,
+                    "title": es.title,
+                    # The one-per-series name of the fetch; the row's title
+                    # is already the series or artist.
+                    "series_title": es.title if es.media_category in ("show","anime","music") else None,
+                    "media_type": es.media_category,
+                    "tmdb_id":    mi.tmdb_id    if mi else None,
+                    "anilist_id": mi.anilist_id if mi else None,
+                    "anidb_id":   mi.anidb_id   if mi else None,
+                    "tvdb_id":    mi.tvdb_id    if mi else None,
+                    "imdb_id":    mi.imdb_id    if mi else None,
+                    "source": "upgrade",
+                })
+        return items
+
+    items = await run_read(_hydrate)
+    logger.info("[upgrade] Targeted re-enrichment: hydrated %d items from %d keys",
+                len(items), len(keys))
+    return items
 
 
 def _enrichment_order(items: list, enriched_at: dict) -> list:

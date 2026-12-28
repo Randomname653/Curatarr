@@ -636,7 +636,7 @@ mirrored). A not-found sentinel written by a FRESH producer round counts an
 attempt: `attempt_count`, `last_attempt_at`, `next_retry_at` (backoff:
 attempts 1 to 2 due on the next run, then 3 → 6 → 12 → 24 days, capped at
 30 days, for ever; owner decision, no terminal state). A cache reconcile
-never counts; a real profile resets the counter. The Step-5 pre-filter holds
+never counts; a real profile resets the counter. The pre-filter holds
 back rows that are not due (and ignored rows) unless `force=True`; a
 category that aborts on the outage guard gets its attempts rolled back.
 Sentinels persist their `sources_state` (per-source `ok | miss | transient
@@ -734,7 +734,7 @@ returns one of THREE shapes the producer must distinguish:
    (`enriched:{cat}:{id_key}`) holds an LLM profile tagged with the current
    `_PROMPT_VERSION`. Producer reconciles the EnrichmentStatus row to
    match and does NOT re-fetch or re-LLM. A cached not_found sentinel no
-   longer short-circuits: the Step-5 pre-filter decides by `next_retry_at`,
+   longer short-circuits: the pre-filter decides by `next_retry_at`,
    and a due item gets a real re-fetch.
 2. A normal raw dict: fresh API data (or a tier-2 `raw:{cat}:{id_key}`
    cache hit). Producer queues it for the consumer's LLM polish.
@@ -893,7 +893,7 @@ quota. Currently `v10` (v1 to v2 was the gpt-oss:20b → granite4.1:8b
 summarizer swap, Pass 99-fu9).
 
 **A bump alone does NOT re-polish already-LLM-done items.** The
-`enrichment_pipeline.py` Step-5 pre-filter skips rows with
+`enrichment_pipeline.py` pre-filter skips rows with
 `EnrichmentStatus.enriched=True AND error IS NULL` and a live profile
 *before* the producer ever consults the cache version. So a bump only
 re-polishes what the producer actually sees (never-enriched + rule-based/failed
@@ -905,7 +905,7 @@ spares the API calls. **Two independent skip layers must BOTH yield**: cache
 `id_key` = `anilist_id or anidb_id or tmdb_id or tvdb_id or title[:40]`.
 **Two key forms:** `fetch_and_prepare_raw` reads the id_key form.
 `_write_enrichment_db` writes the plex_rating_key form, and that one is
-read too: the Step-5 pre-filter looks for a live profile under either form,
+read too: the pre-filter looks for a live profile under either form,
 and the taste engine and the Wrap-Up sound read the plex_rating_key form.
 
 ### 5.5 Transient errors + abort thresholds (Pass 99)
@@ -1052,16 +1052,17 @@ transaction holds the single writer long.
 
 - `src/routers/enrichment.py`: `/api/enrichment`: the run, status, the audit
   and its triage, items, unmatched titles and findings.
-- `src/services/enrichment_items.py`: what a run is handed: the *arr
-  listings as item rows, the media server's library and music index where no
-  *arr lists a category, the watched-first order and the category rotation.
+- `src/services/enrichment_items.py`: what a run is handed: the watched
+  titles, the *arr listings as item rows, the media server's library and
+  music index where no *arr lists a category, one item per work out of them
+  (`collect_items`) or the items of a fixed list of keys (`targeted_items`),
+  the watched-first order and the category rotation.
 - `src/services/enrichment_jobs.py`: the jobs the page starts besides a run:
   the OMDb backfill, the embedding migration, the archive backfill per
   source and the re-summarise of stale summaries, with their run guards.
-- `src/services/enrichment_pipeline.py`: one run: the items it is handed,
-  the pre-filter of live profiles, the per-category fetch lanes feeding the
-  summarizer, the outage abort per lane, its task cards and the taste
-  recompute after.
+- `src/services/enrichment_pipeline.py`: one run: the pre-filter
+  of live profiles, the per-category fetch lanes feeding the summarizer, the
+  outage abort per lane, its task cards and the taste recompute after.
 - `src/services/enrichment_write.py`: what a finished item leaves behind:
   the status row and its not-found backoff, the *arr mirror, the series
   fan-out and the cached profile, plus the outage rollback of attempts and
