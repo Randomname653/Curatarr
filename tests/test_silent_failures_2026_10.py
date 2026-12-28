@@ -148,7 +148,7 @@ def test_thread_anchor_reads_inside_session():
     prompts, feedback = [], []
     real_state()   # the real app_state table
 
-    async def _fake_run(user_id, prompt, media_category=None, quiet_s=0.0):
+    async def _fake_run(user_id, prompt, media_category=None, quiet_s=0.0, thread_id=""):
         prompts.append(prompt)
         return True
 
