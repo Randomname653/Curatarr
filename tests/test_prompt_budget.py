@@ -363,9 +363,6 @@ check("build_models --check prints the warning", "curator_fit_warning()" in bm)
 # ── chat ────────────────────────────────────────────────────────────────────
 
 chat = (ROOT / "src/routers/chat.py").read_text(encoding="utf-8")
-check("the chat fits its messages before streaming",
-      chat.index("messages, _dropped, _left_out = fit_chat(")
-      < re.search(r'"messages": _msgs,\n\s*"stream": True', chat).start())
 check("the answer's room shrinks with the window of the host the turn goes to",
       "return min(4096, host.num_ctx // 4)" in chat
       and "chat_predict = _chat_predict(chat_host)" in chat

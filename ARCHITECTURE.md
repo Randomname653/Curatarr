@@ -1847,6 +1847,9 @@ link and watchlist add.
   the title's record (`background_for`): taste, library items and memories
   close to the message, the conversation so far, the pillars with the learned
   rules, tonight's candidates, and the language and voice to answer in.
+- `src/services/chat_messages.py`: the messages a turn sends (`messages_for`):
+  the system prompt around the turn's blocks, the conversation and the
+  member's words, fitted to the host's window, in either prompt layout.
 - `src/services/chat_prompt.py`: the chat's system prompt in one place; it
   replaced the baked persona, so what the curator says in chat is shaped
   here and in `curator_voice`.
