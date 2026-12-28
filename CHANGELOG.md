@@ -174,6 +174,8 @@ Condensed release history, newest first.
   call" (#278).
 - **Fixed:** Deletion notes no longer hold missing episodes, few awards or missing reviews against a
   title (#279).
+- The messages a chat turn sends to the model are built and fitted to the window in their own
+  service (#280).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
