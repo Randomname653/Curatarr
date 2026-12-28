@@ -171,7 +171,7 @@ Pillar-0 verdict, and you concede to them rather than audit them.
 # What the scan's verdict means for the proposal the curator wrote.
 _RESULT_MEANS = {
     "KEEP": "This TAKES BACK your deletion proposal: say so, name what the proposal missed, "
-            "and make no case for deleting the title.",
+            "and make no case for deleting the title. " + scan_verdict.KEEP_MEANS,
     "OWNER CALL": "Your deletion proposal no longer stands as a verdict: the owner decides.",
     "DELETE": "This CONFIRMS your deletion proposal: say briefly why.",
 }

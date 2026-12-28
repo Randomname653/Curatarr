@@ -1206,6 +1206,11 @@ export async function exitDiscussion() {
   // read the thread id BEFORE we null state.pendingDiscussContext below.
   const tid = _threadIdForContext(state.pendingDiscussContext);
   if (tid && tid !== 'general') {
+    // A Reconsider that ended in KEEP closes its proposal now; the
+    // Deletions list does the same when this call is lost.
+    api('/api/chat/leave', 'POST', { thread_id: tid })
+      .then(r => { for (const title of r?.kept || []) toast(t('del.kept_title', {title}), 'success'); })
+      .catch(e => console.warn('[chat] leave failed', tid, e));
     _flushThreadMemories(tid);
   }
   // Drops the sticky discuss_context so the next message is plain free chat.

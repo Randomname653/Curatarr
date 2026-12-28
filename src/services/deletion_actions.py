@@ -287,6 +287,31 @@ def _transition_if_open(db: Session, p, new_status: str, **extra) -> bool:
     return n == 1
 
 
+def log_kept(db: Session, user_id: int, p, *, agreed: bool = False) -> None:
+    """The resolution-log row of a kept proposal (no commit). ``agreed``: the
+    curator took the proposal back itself. Otherwise its last word in the
+    talk decides: REVERSED is a consensus, anything else an override."""
+    try:
+        stance, polarity = deletion_stance._latest_curator_stance_for_proposal(
+            db, user_id, p.id, fallback_pitch=p.reason,
+        )
+        consensus = agreed or polarity == "REVERSED"
+        resolution_type = "consensus" if consensus else "override"
+        db.add(CuratorResolutionLog(
+            user_id=user_id,
+            title=p.title,
+            category=p.category,
+            outcome="kept",
+            resolution_type=resolution_type,
+            curator_stance=stance,
+            override_reason=None if consensus else "Card-button keep",
+            **safe_fields_for(db, user_id, "kept", resolution_type, p),
+        ))
+        logger.info("📒 [RESOLUTION LOG] user=%d '%s' kept (%s)", user_id, p.title, resolution_type)
+    except Exception as e:
+        logger.warning("[deletion] resolution-log write failed: %s", e)
+
+
 def _protection_for(db: Session, user_id: int, p):
     """The ProtectedMedia row that covers this proposal, or None.
 
