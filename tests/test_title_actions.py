@@ -11,6 +11,7 @@ Every title here is invented.
 from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
+import logging
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -44,6 +45,7 @@ with conn.get_db_session() as db:
     db.commit()
     UID, OWNER = u.id, other.id
     db.add(LibraryItem(plex_rating_key="1234", media_type="movie", title="Film AQ"))
+    db.add(LibraryItem(plex_rating_key="77", media_type="movie", title="Film BI"))
     db.add(LibraryItem(plex_rating_key="999", media_type="movie", title="Film BO",
                        gone_at=datetime(2026, 1, 1)))                     # left the library
     db.add(ProtectedMedia(user_id=UID, identifier="Film BO", title="Film BO", category="show",
@@ -110,6 +112,7 @@ media_server.active_kind = lambda settings=None: "plex"
 try:
     items = [{"key": "1234"}, {"key": None}, {"key": "radarr:12"}]
     asyncio.run(server_links.attach_links(items))
+    row = asyncio.run(ta.title_row(UID, "**Film BI** or **Artist AE**, **Film BO** too", lambda: INDEX))
     with conn.get_db_session() as db:
         db.add_all([CachedRecommendation(user_id=UID, category="movie", lane="library", title="Film AQ",
                                          confidence=0.9, plex_rating_key="1234"),
@@ -124,6 +127,11 @@ finally:
 check("a Plex key links through app.plex.tv; no key, or an arr key, no link",
       items[0]["link"] == server_links.PLEX_WEB.format(mid="MACHINE", key="1234")
       and "link" not in items[1] and "link" not in items[2], items)
+check("a reply's row: a link where the ledger has a key, never the key itself",
+      row == [{"title": "Film BI", "category": "movie", "protected": False,
+               "link": server_links.PLEX_WEB.format(mid="MACHINE", key="77")},
+              {"title": "Artist AE", "category": "music", "protected": False},
+              {"title": "Film BO", "category": "show", "protected": True}], row)
 by = {r["title"]: r for r in out["recommendations"]}
 check("an owned recommendation opens on the server; a discovery pick has no link; no key leaks",
       by["Film AQ"]["link"].endswith("key=%2Flibrary%2Fmetadata%2F1234")
@@ -151,5 +159,30 @@ finally:
     plex_playlists.get_machine_identifier, media_server.active_kind = _saved
     server_links._miss["until"] = 0.0
 check("no machine id: asked once, then remembered until the window passes", len(asked) == 2, asked)
+
+# ── the row never costs the turn ────────────────────────────────────────────
+
+warned = []
+
+
+class _Grab(logging.Handler):
+    def emit(self, record):
+        warned.append((record.levelname, record.getMessage()))
+
+
+def _down():
+    raise ValueError("fake outage")
+
+
+grab = _Grab()
+ta.logger.addHandler(grab)
+try:
+    none = asyncio.run(ta.title_row(UID, "**Not In The Library**", lambda: INDEX))
+    check("a reply without a library title: no row, no warning", none == [] and warned == [], (none, warned))
+    broken = asyncio.run(ta.title_row(UID, "**Film AQ**", _down))
+    check("a library that cannot be read: no row, one warning",
+          broken == [] and warned == [("WARNING", "[chat] title actions unavailable: fake outage")], (broken, warned))
+finally:
+    ta.logger.removeHandler(grab)
 
 check.done()

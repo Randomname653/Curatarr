@@ -46,6 +46,7 @@ from src.services.chat_slot import ChatSlot
 from src.services.chat_title_choice import choose_title
 from src.services.chat_title_detect import _normalize_typos  # noqa: F401 - hwbench calls it through the router
 from src.services.chat_title_knowledge import title_knowledge
+from src.services.title_actions import title_row
 from src.services.chat_context import (
     _build_hidden_context, _build_no_metadata_anchor,  # noqa: F401 - chat_discuss and tone_examples import them from here
     _infer_domain, title_context,
@@ -781,21 +782,10 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                        domain=domain, scan_pid=_scan_pid,
                                        anchor=lambda: _get_thread_active_title(_uid, thread_id)):
                     yield f"data: {json.dumps({'warning': _say('chat.warn.not_saved'), 'severity': 'moderate'})}\n\n"
-                # One-tap actions for the reply's bold library titles: open
-                # on the server, watchlist, keep (services/title_actions).
-                # After the reply, so nothing delays a word of it; a failure
-                # costs the row, never the turn.
-                try:
-                    from src.services.server_links import attach_links
-                    from src.services.title_actions import for_reply
-                    _acts = await run_read(for_reply, _uid, reply, _library_title_index)
-                    if _acts:
-                        await attach_links(_acts)
-                        for _a in _acts:
-                            _a.pop("key", None)
-                        yield f"data: {json.dumps({'titles': _acts})}\n\n"
-                except Exception as _ae:  # noqa: BLE001 - the action row is a convenience
-                    logger.warning("[chat] title actions unavailable: %s", _ae)
+                # After the reply, so nothing delays a word of it.
+                titles = await title_row(_uid, reply, _library_title_index)
+                if titles:
+                    yield f"data: {json.dumps({'titles': titles})}\n\n"
             yield f"data: {json.dumps({'done': True})}\n\n"
         finally:
             _rl.CHAT_IN_FLIGHT.leave(_uid, guard_token)
