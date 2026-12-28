@@ -541,7 +541,7 @@ async def _write_facets_int(fi, cw, es):
 # ── 7. chat ──────────────────────────────────────────────────────────────────
 
 def test_flipflop_probe_failure_skips_detection():
-    import src.routers.chat as chat
+    import src.services.chat_after_turn as after
     import src.services.episodic_memory as em
 
     def _broken():
@@ -554,9 +554,9 @@ def test_flipflop_probe_failure_skips_detection():
         return "protected"
 
     with _patched(conn, get_db_session=_broken), \
-            _patched(em, detect_and_handle_protection=_detect), _logs(chat.__name__) as recs:
-        probe = chat._is_in_flipflop_loop(1, "Film EN", thread_id="deletion_proposal:3")
-        asyncio.run(chat._check_protection_intent_bg(
+            _patched(em, detect_and_handle_protection=_detect), _logs(after.__name__) as recs:
+        probe = after._is_in_flipflop_loop(1, "Film EN", thread_id="deletion_proposal:3")
+        asyncio.run(after._check_protection_intent_bg(
             1, "fine, keep it", "Verdict: retain", anchor_title="Film EN",
             thread_id="deletion_proposal:3"))
     check("flip-flop probe failure reads as UNSETTLED", probe is True)
@@ -565,14 +565,14 @@ def test_flipflop_probe_failure_skips_detection():
 
 
 def test_protection_check_bug_warns():
-    import src.routers.chat as chat
+    import src.services.chat_after_turn as after
     import src.services.episodic_memory as em
 
     async def _detect(*a, **k):
         raise TypeError("prompt builder bug")
 
-    with _patched(em, detect_and_handle_protection=_detect), _logs(chat.__name__) as recs:
-        asyncio.run(chat._check_protection_intent_bg(1, "keep it", "ok"))
+    with _patched(em, detect_and_handle_protection=_detect), _logs(after.__name__) as recs:
+        asyncio.run(after._check_protection_intent_bg(1, "keep it", "ok"))
     check("a protection-detector bug is a WARNING with traceback",
           any(r.levelno >= logging.WARNING and r.exc_info
               and "Protection intent check failed" in r.getMessage() for r in recs))

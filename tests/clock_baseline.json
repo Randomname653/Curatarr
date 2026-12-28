@@ -1,7 +1,7 @@
 {
  "src/cache/metadata_cache.py": 8,
  "src/database/connection.py": 1,
- "src/routers/chat.py": 4,
+ "src/routers/chat.py": 2,
  "src/routers/enrichment.py": 8,
  "src/routers/history.py": 1,
  "src/routers/home.py": 1,

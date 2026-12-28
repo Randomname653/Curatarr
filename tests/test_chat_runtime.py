@@ -335,10 +335,7 @@ def test_respond_leaves_a_verification_question_open_for_the_answer():
     mark = body.index("/read`")
     guard = body.rindex("if (triggerType !== 'verification')", 0, mark)
     assert guard < mark, "Respond must not mark a verification question read"
-    # …and the backend still matches only unanswered (unread) questions.
-    chat = _src("src/routers/chat.py")
-    assert "ProactiveMessage.read == False" in chat[chat.index("async def _check_verification_response"):
-                                                   chat.index("def _revert_verification_claim")]
+    # That the server takes unread questions only: test_chat_after_turn.
 
 
 # ── 5. a background badge poll is not an impression ─────────────────────────
@@ -566,6 +563,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     import httpx
     import src.database.connection as conn
     import src.routers.chat as chat
+    import src.services.chat_after_turn as after
     import src.services.chat_background as chat_background
     import src.services.chat_title_choice as chat_title_choice
     import src.services.curator_principles as curator_principles
@@ -640,7 +638,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
             return httpx.Response(status, json={"error": "model not found"})
         return httpx.Response(200, stream=Body())
 
-    real_persist = chat._persist_turn
+    real_persist = after._persist_turn
 
     def persist(*a, **k):
         events.append(("persist", rl.CHAT_IN_FLIGHT.busy(_UID)))
@@ -656,8 +654,8 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
         (app_help, "help_for", lambda *a: _empty_str()),   # retrieval, like the RAG above
         (chat_title_choice, "_match_library_title", lambda m: None),
         (ctd, "_match_library_title", lambda m: None),
-        (chat, "_persist_turn", persist),
-        (chat, "_schedule_post_turn", lambda *a: events.append("post_turn")),
+        (after, "_persist_turn", persist),
+        (after, "_schedule_post_turn", lambda *a: events.append("post_turn")),
         (em, "retrieve_memories", empty),
         (tc, "counter", lambda *a: none()),     # the estimate: no /api/show in the stream's request log
         (lp, "curator_start", curator_start),
@@ -935,7 +933,7 @@ async def _drain(start):
 
 
 def test_a_failed_write_warns_and_still_finishes_the_turn():
-    import src.routers.chat as chat
+    import src.services.chat_after_turn as after
     with _stream_rig(_OK) as rig:
         # Only the turn's write fails: the pre-stream reads open sessions of
         # their own too, so a get_db_session that always raises would fail
@@ -943,7 +941,7 @@ def test_a_failed_write_warns_and_still_finishes_the_turn():
         def locked(*a, **k):
             raise RuntimeError("database is locked")
 
-        chat._persist_turn = locked           # restored by the rig
+        after._persist_turn = locked           # restored by the rig
         _, frames = _frames(rig)
         assert _tokens(frames) == "Hello there", "the streamed reply stays intact"
         assert any("could not be saved" in f for f in frames)
@@ -975,11 +973,12 @@ def test_waiting_for_ollamas_headers_keeps_the_stream_alive():
 
 def test_a_finished_challenge_stamps_its_proposal_and_nothing_else_does():
     import src.routers.chat as chat
+    import src.services.chat_after_turn as after
     from src.schemas.chat import DiscussContext
     from src.services import scan_verdict as sv
     stamps = []
-    saved = chat._mark_scanned, chat._build_discuss_context_block
-    chat._mark_scanned = lambda uid, pid: stamps.append((uid, pid))
+    saved = after._mark_scanned, chat._build_discuss_context_block
+    after._mark_scanned = lambda uid, pid: stamps.append((uid, pid))
     block = {"text": sv.result_block("KEEP", ["IMDb: 8.0/10 (9,000 votes)"], [])}
 
     async def _discuss(ctx, user_id):
@@ -1002,7 +1001,7 @@ def test_a_finished_challenge_stamps_its_proposal_and_nothing_else_does():
         with _stream_rig(_OK) as rig:
             turn(rig, reevaluate=True)     # the check did not run: no stamp
     finally:
-        chat._mark_scanned, chat._build_discuss_context_block = saved
+        after._mark_scanned, chat._build_discuss_context_block = saved
     assert stamps == [(_UID, 77)], stamps
 
 
@@ -1151,8 +1150,8 @@ def test_a_disconnect_while_queued_releases_slot_and_guard():
 
 
 def test_one_failing_post_turn_step_does_not_skip_the_others():
-    import src.routers.chat as chat
     import src.services.bg_tasks as bg
+    import src.services.chat_after_turn as after
     import src.services.episodic_memory as em
     names = []
 
@@ -1166,7 +1165,7 @@ def test_one_failing_post_turn_step_does_not_skip_the_others():
     orig = bg.track_task, em.schedule_thread_extraction
     bg.track_task, em.schedule_thread_extraction = track, boom
     try:
-        chat._schedule_post_turn(_UID, "general", "keep it", "ok", None)
+        after._schedule_post_turn(_UID, "general", "keep it", "ok", None, lambda: None)
     finally:
         bg.track_task, em.schedule_thread_extraction = orig
     assert names == ["check_protection_intent_bg", "check_verification_response"], names

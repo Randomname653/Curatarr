@@ -445,7 +445,7 @@ with write-back; music stays delete+recreate (album→track expansion).
 
 **Code:** `plex_tech_profiles._prune_stale_tech_profiles`,
 `plex_tech_profiles._LAST_FETCH_COMPLETE`, `size_norms._copy_fingerprint`,
-`chat._check_protection_intent_bg`
+`chat_after_turn._check_protection_intent_bg`
 
 A MediaTechProfile row lives only as long as Plex has its rating key: the
 tech sync prunes the rest, but only for categories whose sections were
@@ -1862,6 +1862,10 @@ link and watchlist add.
 - `src/services/chat_reply.py`: one reply read off the lines of Ollama's
   stream (`ReplyReader`): the words to show, the text to save, and whether the
   reply is whole (an error line, a length cut or a missing end say no).
+- `src/services/chat_after_turn.py`: what becomes of a turn once its reply is
+  whole (`keep_turn`): both messages saved, a re-evaluated proposal stamped,
+  and the background work started (memories, a keep, a settled principle, the
+  answer to a verification question).
 - `src/services/chat_prompt.py`: the chat's system prompt in one place; it
   replaced the baked persona, so what the curator says in chat is shaped
   here and in `curator_voice`.

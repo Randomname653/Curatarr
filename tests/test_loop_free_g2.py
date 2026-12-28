@@ -51,7 +51,7 @@ loop_guard.serving(True)
 MINE = ("src/routers/recommendations.py", "src/routers/music.py", "src/routers/library.py",
         "src/routers/chat.py", "src/services/chat_entity.py", "src/services/chat_discuss.py",
         "src/services/chat_title_knowledge.py", "src/services/chat_background.py",
-        "src/services/deletion_actions.py",
+        "src/services/chat_after_turn.py", "src/services/deletion_actions.py",
         "src/services/deletion_returns.py")
 
 
@@ -205,6 +205,7 @@ check("...interrupted cleared, last run stamped, lease released",
 # ── 5. chat: verification claim + revert, history clear ─────────────────────
 print("chat")
 import src.routers.chat as chat  # noqa: E402
+import src.services.chat_after_turn as after  # noqa: E402
 import src.services.verification_session as vs  # noqa: E402
 
 (qid,) = seed(ProactiveMessage(user_id=1, trigger_type="verification", read=False,
@@ -221,7 +222,7 @@ async def _not_processed(user_id, text, question):
 _vs_real = vs.process_verification_response
 vs.process_verification_response = _not_processed
 try:
-    _, err, sites = guarded(lambda: chat._check_verification_response(
+    _, err, sites = guarded(lambda: after._check_verification_response(
         1, "yes, all of it", f"proactive_message:{qid}"))
 finally:
     vs.process_verification_response = _vs_real

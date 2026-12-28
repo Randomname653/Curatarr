@@ -13,6 +13,7 @@ underneath.
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
+import inspect
 import json
 import logging
 import types
@@ -26,6 +27,7 @@ import src.routers.chat as chat
 import src.services.album_dossier as album_dossier
 import src.services.app_help as app_help
 import src.services.bg_tasks as bg_tasks
+import src.services.chat_after_turn as chat_after_turn
 import src.services.chat_background as chat_background
 import src.services.chat_context as chat_context
 import src.services.chat_messages as chat_messages
@@ -57,6 +59,7 @@ from src.services.llm_utils import CURATOR_KEEP_ALIVE
 from src.services.pc_guard import PcLost
 from test_chat_runtime import _OK, _UID, _drain, _live_frames, _stream_rig, _two_hosts
 
+FOLLOW_UP = chat_after_turn._schedule_post_turn     # the rig of test_chat_runtime takes it out
 TASTE = "Loading taste profile + memories…"
 THINKING = ("Curatarr is thinking…", "Curatarr is reading the conversation…")
 IDENTIFYING = "Identifying media reference…"
@@ -152,8 +155,8 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
         saved = [(obj, name, getattr(obj, name)) for obj, name, _ in table]
         for obj, name, value in table:
             setattr(obj, name, value)
-        logs = [(log, log.level) for log in (chat.logger, album_dossier.logger, chat_background.logger,
-                                             chat_context.logger, chat_messages.logger, chat_reply.logger,
+        logs = [(log, log.level) for log in (chat.logger, album_dossier.logger, chat_after_turn.logger,
+                                             chat_background.logger, chat_context.logger, chat_messages.logger, chat_reply.logger,
                                              chat_request.logger, chat_title_knowledge.logger)]
         grab = Lines()
         for log, _ in logs:
@@ -1262,9 +1265,69 @@ def gpu_slot():
               (raised, freed, t.rig.busy()) == ("no slot", [], False), (raised, freed))
 
 
+def the_turns_end():
+    """What a whole reply leaves behind, seen from the background work."""
+    started, extracted, gated = [], [], []
+
+    def track(coro, name=None):
+        started.append((name, dict(inspect.getcoroutinelocals(coro))))
+        coro.close()
+
+    def gate(text, anchor):
+        gated.append((text, anchor))
+        return True
+    rig = [(chat_after_turn, "_schedule_post_turn", FOLLOW_UP), (bg_tasks, "track_task", track),
+           (episodic_memory, "schedule_thread_extraction", lambda *a, **k: extracted.append((a, k))),
+           (episodic_memory, "protection_gate", gate)]
+
+    with talk(rig, detect={ASK_A: ("Film A", None)}, cascade={"Film A": (FILM_A, "movie")}) as t:
+        t.say(ASK_A)
+        keeps = dict(started).get("check_protection_intent_bg")
+        check("a whole reply: the keep check gets the turn and the title it was about",
+              keeps == {"user_id": _UID, "user_msg": ASK_A, "assistant_msg": "Hello there",
+                        "anchor_title": "Film A", "anchor_category": "movie", "thread_id": "general"}, keeps)
+        check("a whole reply: the check for an answer to a question gets it too",
+              dict(started).get("check_verification_response") == {
+                  "user_id": _UID, "user_message": ASK_A, "thread_id": "general"}, started)
+        check("a whole reply: the memories are read later, in the turn's domain",
+              extracted == [((_UID, "general"), {"media_category": "movie"})], extracted)
+        check("a whole reply: the member's own words are gated", gated == [(ASK_A, "Film A")], gated)
+
+        # The title is read when the turn is saved: corrected meanwhile, the new one counts.
+        gated.clear()
+        real = chat_after_turn._persist_turn
+
+        def corrected(*a):
+            real(*a)
+            chat._set_thread_active_title(_UID, "general", ("Show B", {}, "show"))
+        chat_after_turn._persist_turn = corrected       # restored by the rig
+        t.say(ASK_A)
+        check("a title corrected while the turn is saved: the new one counts", gated == [(ASK_A, "Show B")], gated)
+
+    for name, options in (("a reply that breaks off", {"lines": [{"message": {"content": "Half"}}]}),
+                          ("an empty reply", {"lines": [{"done": True}]}),
+                          ("a refused request", {"status": 500})):
+        started.clear()
+        extracted.clear()
+        with talk(rig, **options) as t:
+            t.say("hi")
+            check(f"{name}: nothing is saved, nothing follows",
+                  (t.rig.rows(), started, extracted) == ([], [], []), (t.rig.rows(), started))
+
+    started.clear()
+    extracted.clear()
+    with talk([*rig, (chat_after_turn, "_persist_turn", down)]) as t:
+        turn = t.say("hi")
+        check("a turn that could not be saved: a warning after the reply, nothing follows",
+              [f for f in turn.data if "warning" in f or "done" in f] == [
+                  {"warning": word(spec("chat.warn.not_saved"), "en"), "severity": "moderate"}, {"done": True}]
+              and not started and not extracted, turn.data)
+        check("...and the log names the thread", "[chat] turn not persisted (thread=general)" in t.log, t.log)
+
+
 for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply,
              a_follow_up_that_names_no_title, redirect,
              title_knowledge, album, discussion, background, window_and_layout, stream, reading, the_node_leaves,
-             before_the_headers, loading, gpu_slot):
+             before_the_headers, loading, gpu_slot, the_turns_end):
     part()
 check.done()

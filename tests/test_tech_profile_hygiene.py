@@ -127,7 +127,6 @@ def test_the_curator_is_told_it_executes_nothing():
     assert "announce exactly that" not in chat, "the old promise made the curator claim a watchlist add plex.tv had refused"
     from src.services.app_context import DISCUSSION_UI_BLOCK
     assert "executes nothing itself" in DISCUSSION_UI_BLOCK
-    assert "trigger_type=\"protection_intent\"" in chat, "the hook's real outcome must reach the bell"
 
 
 if __name__ == "__main__":
