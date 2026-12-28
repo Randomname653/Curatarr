@@ -45,6 +45,7 @@ from src.services.chat_entity import (
     _match_library_title,  # noqa: F401 - episodic_memory imports it from here
     _norm_for_match,  # noqa: F401 - episodic_memory imports it from here
 )
+from src.services.chat_messages import messages_for
 from src.services.chat_title_choice import choose_title
 from src.services.chat_title_detect import _normalize_typos  # noqa: F401 - hwbench calls it through the router
 from src.services.chat_title_knowledge import title_knowledge
@@ -914,54 +915,18 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         title=active_title, switched=topic_changed, category=discuss_domain, domain=domain,
         tonight_ask=tonight_ask, say=_say, status=pre_stream_status)
 
-    from src.services.chat_prompt import LAYOUTS, build_prompt_parts, with_context
-    _layout = settings.CHAT_PROMPT_LAYOUT if settings.CHAT_PROMPT_LAYOUT in LAYOUTS else "classic"
     app_help = await _app_help_task
     # Only the wait left after everything above: help_for ran alongside it.
     _clock.mark("app_help_wait")
-    # user_lang: the answer's language (this message); ui_lang: the language
-    # of the UI the curator points to (the setting) - they can differ.
-    def _parts(**leave_out) -> tuple[str, str]:
-        blocks = {"memory_context": back.memories, "rag_context": back.library, **leave_out}
-        return build_prompt_parts(
-            voice=back.voice, user_lang=back.language, ui_lang=_ui, taste_context=back.taste,
-            discuss_block=discuss_block, active_title=active_title,
-            pillar_framework=back.pillars,
-            hidden_metadata_context=hidden_metadata_context,
-            tonight_context=back.tonight, app_help=app_help, layout=_layout, **blocks)
-
-    def _system(**leave_out) -> str:
-        # The fitting counts the whole of it; in the "cache" layout the
-        # context is moved into the user turn afterwards, same size.
-        system, context = _parts(**leave_out)
-        return f"{system}\n\n{context}" if context else system
-
-    # 3. Build message list with history, fitted HERE rather than by Ollama:
-    # Ollama truncates from the front, which is the system prompt. The model
-    # must see its own last answer, so the background goes before that does -
-    # the library items, then the memories; older turns go oldest-first.
-    # Counted with the model's own vocabulary when it can be (services/
-    # token_count); the 3.2-chars estimate dropped history that fit.
-    from src.services.prompt_budget import budget_for, fit_chat
     from src.services.token_count import counter as _token_counter
     _count = await _token_counter(chat_host.url, settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL)
-    messages, _dropped, _left_out = fit_chat(
-        _system, back.conversation, message.message, budget_for(chat_host.num_ctx, chat_predict),
-        sheds=({"rag_context": ""}, {"rag_context": "", "memory_context": ""}), count=_count)
-    if _left_out:
-        logger.info("[chat] left out %s to keep the last answer in the %d-token window",
-                    " and ".join(sorted(_left_out)), chat_host.num_ctx)
-    if _dropped:
-        logger.info("[chat] dropped the %d oldest history message(s) to fit the "
-                    "%d-token window", _dropped, chat_host.num_ctx)
-    if _layout == "cache":
-        _system_text, _context_text = _parts(**{k: "" for k in _left_out})
-        messages = [{**messages[0], "content": _system_text}, *messages[1:-1],
-                    {**messages[-1], "content": with_context(_context_text, messages[-1]["content"])}]
-    _clock.mark("fit")
+    messages = messages_for(
+        message.message, back, title=active_title, discussion=discuss_block,
+        record=hidden_metadata_context, app_help=app_help, ui_lang=_ui,
+        host=chat_host, predict=chat_predict, count=_count)
     _reuse = prefix_reuse(f"{user.id}:{thread_id}", messages)
 
-    # 4. The user turn is NOT saved here: _persist_turn writes it together
+    # 3. The user turn is NOT saved here: _persist_turn writes it together
     # with the reply once the stream has finished. A turn that never got its
     # answer (client gone, Ollama error) used to leave a lone user row, and
     # the next turn read two user messages in a row and often answered the
@@ -985,7 +950,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         _scan_pid = None   # the check did not run: no stamp, the next press is no "again"
     _user_at = datetime.utcnow()
 
-    # 5. Stream from Ollama
+    # 4. Stream from Ollama
     stream_state = {"started": False}
 
     async def generate() -> AsyncGenerator[str, None]:

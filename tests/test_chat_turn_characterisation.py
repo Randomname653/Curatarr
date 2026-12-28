@@ -24,9 +24,11 @@ import httpx
 import src.database.connection as conn
 import src.routers.chat as chat
 import src.services.album_dossier as album_dossier
+import src.services.app_help as app_help
 import src.services.bg_tasks as bg_tasks
 import src.services.chat_background as chat_background
 import src.services.chat_context as chat_context
+import src.services.chat_messages as chat_messages
 import src.services.chat_prompt as chat_prompt
 import src.services.chat_title_choice as chat_title_choice
 import src.services.chat_title_detect as chat_title_detect
@@ -40,7 +42,9 @@ import src.services.media_enricher as media_enricher
 import src.services.music_metadata as music_metadata
 import src.services.shoko_meta as shoko_meta
 import src.services.title_actions as title_actions
+import src.services.token_count as token_count
 import src.services.tonight as tonight
+import src.services.user_language as user_language
 import src.services.watch_status as watch_status
 from src.database.models import (
     ConversationMessage, DeletionProposal, ProtectedMedia, WatchHistoryEntry)
@@ -144,7 +148,8 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
         for obj, name, value in table:
             setattr(obj, name, value)
         logs = [(log, log.level) for log in (chat.logger, album_dossier.logger, chat_background.logger,
-                                             chat_context.logger, chat_title_knowledge.logger)]
+                                             chat_context.logger, chat_messages.logger,
+                                             chat_title_knowledge.logger)]
         grab = Lines()
         for log, _ in logs:
             log.addHandler(grab)
@@ -763,6 +768,26 @@ def window_and_layout():
               turn.blocks["layout"] == "classic" and "TASTE-T" in turn.messages[0]["content"]
               and turn.messages[-1]["content"] == "hi")
 
+    asked = []
+
+    def heavy(text):                     # ten tokens a character: nothing fits
+        return 10 * len(text)
+
+    async def counter(url, model):
+        asked.append((url, model))
+        return heavy
+    with talk([(app_help, "help_for", later("HELP-H")), (user_language, "ui_language", lambda uid: "de"),
+               (token_count, "counter", counter), (chat.settings, "CURATOR_MODEL", "model-c")]) as t:
+        turn = t.say("hi")
+        check("the builder gets the page help and the language of the pages",
+              (turn.blocks["app_help"], turn.blocks["ui_lang"]) == ("HELP-H", "de"), turn.blocks)
+        size = sum(heavy(m["content"]) + 4 for m in turn.messages)
+        check("the model's own counter counts the prompt in the log, no estimate",
+              any(x.startswith("[chat] prompt size") and f" chars ({size} tokens; " in x for x in t.log), t.log)
+        check("...and decides what fits", "RAG-R" not in turn.messages[0]["content"], t.log)
+        check("the counter is the curator's on the chat's host",
+              asked == [(chat.host_for("chat").url, "model-c")], asked)
+
     async def huge(*a, **k):
         return "RAG-R " * 12000
     for layout in ("classic", "cache"):
@@ -778,7 +803,8 @@ def window_and_layout():
                  for i, role in enumerate(["user", "assistant"] * 5)))
         real = chat.host_for
         chat.host_for = lambda role: types.SimpleNamespace(
-            url="http://main:11434", profile="small", num_ctx=sized, gpu={}, num_gpu=None)
+            url="http://main:11434", profile="small", num_ctx=sized if role == "chat" else 1 << 17,
+            gpu={}, num_gpu=None)
         try:
             sized = 1 << 17
             whole = len(t.say("hi").messages)
