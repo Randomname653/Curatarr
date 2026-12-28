@@ -57,6 +57,7 @@ from src.schemas.chat import DiscussContext
 from src.services.i18n import spec, word
 from src.services.llm_utils import CURATOR_KEEP_ALIVE
 from src.services.pc_guard import PcLost
+from src.services.prompt_budget import est_tokens
 from test_chat_runtime import _OK, _UID, _drain, _live_frames, _stream_rig, _two_hosts
 
 FOLLOW_UP = chat_after_turn._schedule_post_turn     # the rig of test_chat_runtime takes it out
@@ -85,9 +86,12 @@ class Lines(logging.Handler):
     def __init__(self):
         super().__init__(logging.INFO)
         self.seen = []
+        self.warned = []
 
     def emit(self, record):
         self.seen.append(record.getMessage())
+        if record.levelno >= logging.WARNING:
+            self.warned.append(record.getMessage())
 
 
 @contextmanager
@@ -175,7 +179,7 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
                 messages=sent[0] if sent else [], blocks=seen.blocks[-1])
         try:
             yield types.SimpleNamespace(
-                say=say, seen=seen, rig=rig, log=grab.seen, seed=seed, detect=detect,
+                say=say, seen=seen, rig=rig, log=grab.seen, warned=grab.warned, seed=seed, detect=detect,
                 anchor=lambda: chat._get_thread_active_title(_UID, "general"))
         finally:
             for log, level in logs:
@@ -810,7 +814,7 @@ def window_and_layout():
                   "RAG-R" not in sent and "TASTE-T" in sent, len(sent))
             check(f"window, {layout}: logged",
                   any(x.startswith("[chat] left out rag_context to keep the last answer") for x in t.log), t.log)
-    with talk() as t:
+    with talk([(token_count, "counter", later(None))]) as t:
         t.seed(*(message(role, f"{role}-{i} " + "w" * 700, i)
                  for i, role in enumerate(["user", "assistant"] * 5)))
         real = chat.host_for
@@ -828,7 +832,8 @@ def window_and_layout():
             t.log.clear()
             sized = int((sent / 3.2) * 4 / 3)        # a quarter of the window is the answer's
             turn = t.say("hi")
-            window = [e[1]["options"]["num_ctx"] for e in t.rig.events if e[0] == "sent"][-1]
+            window, predict = [(e[1]["options"]["num_ctx"], e[1]["options"]["num_predict"])
+                               for e in t.rig.events if e[0] == "sent"][-1]
         finally:
             chat.host_for = real
         check("window: the request asks for the window the messages were fitted to", window == sized, (window, sized))
@@ -838,8 +843,62 @@ def window_and_layout():
         check("window: the dropped ones are counted in the log",
               any(x.startswith(f"[chat] dropped the {whole - len(turn.messages)} oldest history message(s)")
                   for x in t.log), t.log)
-        check("window: a prompt close to it is warned about",
-              any("expect squeezed generation" in x for x in t.log), t.log)
+        near = [x for x in t.warned if x.startswith("[chat] prompt size")]
+        check("window: a prompt close to it is warned about, with the window it was fitted to",
+              near == [f"{size_line(turn.messages, colon='')} — near the {sized}-token window minus "
+                       f"{predict} predict; expect squeezed generation"], near)
+
+
+def size_line(messages, count=None, colon=":"):
+    """The log line on what ``messages`` weigh; without ``count`` an estimate."""
+    chars = [(m["role"], len(m["content"])) for m in messages]
+    system = sum(n for role, n in chars if role == "system")
+    tokens = sum((count or est_tokens)(m["content"]) + 4 for m in messages)
+    return (f"[chat] prompt size{colon} {sum(n for _, n in chars)} chars "
+            f"({tokens} tokens{'' if count else ' estimated'}; system={system}, "
+            f"history+user={sum(n for _, n in chars) - system})")
+
+
+def the_turns_numbers():
+    """What the prompt weighs and what Ollama says at the end: one set of
+    numbers in the log and on the dev switch's frames."""
+    done = {"done": True, "prompt_eval_count": 1200, "prompt_eval_duration": 6e8}
+
+    def half(text):
+        return len(text) // 2
+
+    for name, count in (("estimated", None), ("counted", half)):
+        with talk([(token_count, "counter", later(count))], lines=[*_OK[:-1], done]) as t:
+            t.seed(message("user", "Earlier words", 2), message("assistant", "Earlier reply", 1))
+            frames, _ = _live_frames(t.rig, resident=None, dev=True)
+            messages = [e[1] for e in t.rig.events if e[0] == "messages"][-1]
+            tokens = sum((count or est_tokens)(m["content"]) + 4 for m in messages)
+            size = [x for x in t.log if x.startswith("[chat] prompt size")]
+            check(f"numbers, {name}: the prompt's size is logged once, without a warning",
+                  size == [size_line(messages, count)] and not t.warned, (size, t.warned))
+            read = next(f for f in frames if f.get("step") == "read")
+            check(f"numbers, {name}: the dev switch reads model and tokens", read.get("dev") == {
+                "model": chat.settings.CURATOR_MODEL or chat.settings.BASE_CURATOR_MODEL,
+                "prompt_tokens": tokens, "counted": count is not None}, read)
+            check(f"numbers, {name}: both closing lines set Ollama's count against ours",
+                  any(x.startswith(f"[chat] Ollama read 1200 prompt tokens (counted {tokens}, window ") for x in t.log)
+                  and any(x.startswith("[chat] timing:") and f"1200 new tokens of ~{tokens} " in x for x in t.log),
+                  t.log)
+            check(f"numbers, {name}: what Ollama leaves out is null or no time",
+                  [f["dev"] for f in frames if (f.get("step"), f.get("state")) == ("write", "done")] == [
+                      {"ollama_read_tokens": 1200, "load_s": 0.0, "read_s": 0.6, "write_s": 0.0,
+                       "tokens_out": None}], frames)
+
+    with talk(lines=[done], header_delay=0.3) as t:
+        t.say("hi")
+        line = next(x for x in t.log if x.startswith("[chat] Ollama read"))
+        waited = float(line.split("first word after ")[1].split(" s")[0])
+        check("numbers: without a word the wait runs to the closing line", 0.3 <= waited < 5, line)
+    with talk() as t:
+        t.say("hi")
+        check("numbers: a closing line without numbers is logged as it is",
+              any(x.startswith("[chat] Ollama read None prompt tokens") and "(load 0.0 s, prompt 0.0 s)" in x
+                  for x in t.log), t.log)
 
 
 # ── the stream itself ───────────────────────────────────────────────────────
@@ -1327,7 +1386,7 @@ def the_turns_end():
 
 for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply,
              a_follow_up_that_names_no_title, redirect,
-             title_knowledge, album, discussion, background, window_and_layout, stream, reading, the_node_leaves,
+             title_knowledge, album, discussion, background, window_and_layout, the_turns_numbers, stream, reading, the_node_leaves,
              before_the_headers, loading, gpu_slot, the_turns_end):
     part()
 check.done()

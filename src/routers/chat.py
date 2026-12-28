@@ -450,7 +450,8 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             return f"data: {json.dumps({'status': text})}\n\n" if text else ""
         return f"data: {json.dumps(_progress.frame(step, state, text, **dev))}\n\n"
     # Where the turn spends its time, logged once at the end (services/chat_timing).
-    from src.services.chat_timing import TurnClock, current_clock, prefix_reuse, summary as _timing_summary
+    from src.services.chat_timing import (
+        TurnClock, current_clock, dev_numbers, prefix_reuse, prompt_size, read_line, summary as _timing_summary)
     _clock = TurnClock()
     current_clock.set(_clock)
     # One host for the whole turn: its window budgets the history and the
@@ -640,37 +641,14 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 if _progress is None:
                     yield f"data: {json.dumps({'status': _say('chat.status.thinking')})}\n\n"
                 last_emit = loop.time()
-                # Context-budget watchdog: input + num_predict share the
-                # CURATOR_NUM_CTX window — past the budget the generation gets
-                # squeezed and dies mid-word (a long reply broke off
-                # after two sentences on a small window). Keep the size
-                # VISIBLE so any truncation names its cause.
                 # History was already fitted when the messages were built; what
                 # is left over budget here is the system prompt itself.
-                # Counted with the model's own vocabulary, as fit_chat did.
-                from src.services.prompt_budget import est_tokens
-                _counted = _count is not None
-                _tok = _count or est_tokens
-                _prompt_chars = sum(len(m.get("content") or "") for m in messages)
-                _sys_chars = sum(len(m.get("content") or "") for m in messages
-                                 if m.get("role") == "system")
-                _hist_chars = _prompt_chars - _sys_chars
-                _prompt_tokens = sum(_tok(m.get("content") or "") + 4 for m in messages)
-                _how = "tokens" if _counted else "tokens estimated"
-                if _prompt_tokens > (chat_host.num_ctx - chat_predict) * 0.9:
-                    logger.warning(
-                        "[chat] prompt size %d chars (%d %s; system=%d, "
-                        "history+user=%d) — near the %d-token window minus %d "
-                        "predict; expect squeezed generation",
-                        _prompt_chars, _prompt_tokens, _how, _sys_chars, _hist_chars,
-                        chat_host.num_ctx, chat_predict)
-                else:
-                    logger.info("[chat] prompt size: %d chars (%d %s; system=%d, "
-                                "history+user=%d)", _prompt_chars, _prompt_tokens, _how,
-                                _sys_chars, _hist_chars)
+                size = prompt_size(messages, _count)
+                logger.log(logging.WARNING if size.near(chat_host.num_ctx, chat_predict) else logging.INFO,
+                           "%s", size.line(chat_host.num_ctx, chat_predict))
                 yield _pf("read", "run", _say("chat.status.reading"),
-                          model=curator_model, prompt_tokens=_prompt_tokens,
-                          counted=_counted)
+                          model=curator_model, prompt_tokens=size.tokens,
+                          counted=size.counted)
                 slot.watch(curator_model)
                 # One retry on the main host when the node goes away
                 # (shutdown, power, a game) BEFORE the reply has a word in it:
@@ -729,30 +707,13 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                                         _clock.extra["first_word_s"] = _first_at - request.sent_at
                                     logger.info("%s", _timing_summary(
                                         _clock, reuse=_reuse, done=done,
-                                        counted_tokens=_prompt_tokens))
-                                    # Ollama's own count of the prompt it read,
-                                    # next to ours: the check on the window.
-                                    # The timing beside it: how long a turn
-                                    # waits for its first word, and on what
-                                    # (loading the model, reading the prompt).
-                                    logger.info(
-                                        "[chat] Ollama read %s prompt tokens "
-                                        "(counted %d, window %d minus %d predict); "
-                                        "first word after %.1f s (load %.1f s, "
-                                        "prompt %.1f s) on %s",
-                                        done.get("prompt_eval_count"),
-                                        _prompt_tokens, request.host.num_ctx, request.predict,
-                                        ((_first_at or loop.time()) - request.sent_at),
-                                        (done.get("load_duration") or 0) / 1e9,
-                                        (done.get("prompt_eval_duration") or 0) / 1e9,
-                                        request.url)
+                                        counted_tokens=size.tokens))
+                                    logger.info("%s", read_line(
+                                        done, counted_tokens=size.tokens, window=request.host.num_ctx,
+                                        predict=request.predict, url=request.url,
+                                        first_word_s=(_first_at or loop.time()) - request.sent_at))
                                     if _progress is not None and _progress.dev:
-                                        yield _pf("write", "done",
-                                                  ollama_read_tokens=done.get("prompt_eval_count"),
-                                                  load_s=round((done.get("load_duration") or 0) / 1e9, 1),
-                                                  read_s=round((done.get("prompt_eval_duration") or 0) / 1e9, 1),
-                                                  write_s=round((done.get("eval_duration") or 0) / 1e9, 1),
-                                                  tokens_out=done.get("eval_count"))
+                                        yield _pf("write", "done", **dev_numbers(done))
                                 remainder = reader.close()
                                 if remainder:
                                     yield f"data: {json.dumps({'token': remainder})}\n\n"

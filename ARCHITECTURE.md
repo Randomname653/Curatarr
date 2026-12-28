@@ -1872,7 +1872,9 @@ link and watchlist add.
 - `src/services/chat_timing.py`: one `[chat] timing:` log line per turn:
   the preparation phases, the wait for the GPU slot, Ollama's load, prompt
   and generation numbers, and how much of the prompt starts like the
-  thread's last one (what the prompt cache can keep; measurement only).
+  thread's last one (what the prompt cache can keep; measurement only). Also
+  what the prompt weighs (`prompt_size`), with a warning near the window, and
+  the numbers in Ollama's closing line for the log and the dev switch.
 - `src/services/curator_voice.py`: the per-user voice (friendly, neutral,
   elite) plus the shared guardrails.
 - `src/services/episodic_memory.py`: the curator's memory: events written as

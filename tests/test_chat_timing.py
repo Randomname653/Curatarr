@@ -88,6 +88,45 @@ line = ct.summary(ct.TurnClock(), reuse={"first": True}, done={})
 check("line without Ollama numbers", line.startswith("[chat] timing: prep")
       and "first turn" in line and "wrote" not in line, line)
 
+# What a prompt weighs: characters by role, tokens with four on top per message.
+MSGS = [{"role": "system", "content": "s" * 320}, {"role": "user", "content": "u" * 32},
+        {"role": "assistant", "content": None}, {}]
+size = ct.prompt_size(MSGS, lambda text: 2 * len(text))
+check("size: characters by role, the model's own count plus four a message",
+      size == ct.PromptSize(chars=352, system_chars=320, tokens=720, counted=True), size)
+size = ct.prompt_size(MSGS, None)
+check("size: without a counter an estimate, and it says so",
+      size == ct.PromptSize(chars=352, system_chars=320, tokens=101 + 11 + 1 + 1 + 16, counted=False), size)
+check("size: no messages weigh nothing",
+      ct.prompt_size([], len) == ct.PromptSize(chars=0, system_chars=0, tokens=0, counted=True))
+check.table("size: near the window from nine tenths of the prompt's part on", [
+    (f"{tokens} of 1000", tokens, near) for tokens, near in ((899, False), (900, False), (901, True))],
+    lambda tokens: ct.PromptSize(1, 1, tokens, True).near(1200, 200))
+check("size: the line of a prompt that fits",
+      ct.PromptSize(352, 320, 900, True).line(1200, 200)
+      == "[chat] prompt size: 352 chars (900 tokens; system=320, history+user=32)")
+check("size: the line near the window names it",
+      ct.PromptSize(352, 320, 901, False).line(1200, 200)
+      == "[chat] prompt size 352 chars (901 tokens estimated; system=320, history+user=32)"
+         " — near the 1200-token window minus 200 predict; expect squeezed generation")
+
+# Ollama's closing line, for the log and for the dev switch.
+DONE = {"prompt_eval_count": 1200, "load_duration": 156e7, "prompt_eval_duration": 64e7,
+        "eval_duration": 214e7, "eval_count": 7}
+AT = dict(counted_tokens=1100, window=4096, predict=512, first_word_s=2.26, url="http://main:11434")
+check("closing: the log line",
+      ct.read_line(DONE, **AT) == "[chat] Ollama read 1200 prompt tokens (counted 1100, window 4096 minus "
+      "512 predict); first word after 2.3 s (load 1.6 s, prompt 0.6 s) on http://main:11434",
+      ct.read_line(DONE, **AT))
+check("closing: the dev switch's numbers",
+      ct.dev_numbers(DONE) == {"ollama_read_tokens": 1200, "load_s": 1.6, "read_s": 0.6,
+                               "write_s": 2.1, "tokens_out": 7}, ct.dev_numbers(DONE))
+for name, bare in (("missing", {}), ("null", dict.fromkeys(DONE))):
+    check(f"closing: {name} numbers are no time and no count",
+          "read None prompt" in ct.read_line(bare, **AT) and "(load 0.0 s, prompt 0.0 s)" in ct.read_line(bare, **AT)
+          and ct.dev_numbers(bare) == {"ollama_read_tokens": None, "load_s": 0.0, "read_s": 0.0,
+                                       "write_s": 0.0, "tokens_out": None}, ct.dev_numbers(bare))
+
 # Code the router calls into marks on the running turn's clock (contextvar),
 # and does nothing outside a turn.
 ct.mark("d:outside")
