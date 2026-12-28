@@ -213,6 +213,8 @@ Condensed release history, newest first.
 - Collect an enrichment run's items in a step of its own (#300).
 - **Fixed:** A title that Reconsider wants to keep no longer stays in Deletions after leaving the
   chat (#301).
+- **Fixed:** New plays only refresh the recommendations of their own category, and a failed taste
+  text no longer replaces the good one (#303).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
