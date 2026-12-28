@@ -173,7 +173,7 @@ print("data_custodian._run_recs")
 _cached = []
 
 
-async def _fake_cache(uid):
+async def _fake_cache(uid, only=None):
     _cached.append(uid)
 
 

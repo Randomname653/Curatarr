@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from src.database.runner import run_read, run_write
+from src.services.clock import utc_now
 from src.services.i18n import spec, num
 
 
@@ -445,7 +446,8 @@ async def _run_recs(deep: bool = False) -> bool:
     post-arr-sync — and only ever for the admin. Returns False when any user
     failed so the task stays due and resumes next tick (the freshness guard
     makes the retry skip users already done)."""
-    from datetime import datetime, timedelta
+    from sqlalchemy import func
+
     from src.database.connection import get_db_session
     from src.database.models import CachedRecommendation, User
     from src.services.app_state import get_state
@@ -457,26 +459,29 @@ async def _run_recs(deep: bool = False) -> bool:
                     db.query(User.id, User.plex_username).filter(User.is_active == True).all()]
 
     def _user_cache_state(uid):
+        """The sampled flag and the categories due: each has its own age. One
+        without any recommendations joins a due one, never starts a run."""
         sampled_flag = get_state(f"recs_all_sampled:user_id={uid}") or ""
         with get_db_session() as db:
-            newest = (db.query(CachedRecommendation.cached_at)
-                      .filter(CachedRecommendation.user_id == uid)
-                      .order_by(CachedRecommendation.cached_at.desc())
-                      .first())
-        return sampled_flag, (tuple(newest) if newest else None)
+            newest = dict(db.query(CachedRecommendation.category, func.max(CachedRecommendation.cached_at))
+                          .filter(CachedRecommendation.user_id == uid)
+                          .group_by(CachedRecommendation.category).all())
+        if sampled_flag or not newest:
+            return sampled_flag, list(sched.REC_CATEGORIES)
+        cutoff = utc_now() - timedelta(hours=_RECS_FRESH_HOURS)
+        due = [c for c in sched.REC_CATEGORIES if not newest.get(c) or newest[c] <= cutoff]
+        return sampled_flag, due if any(c in newest for c in due) else []
 
     users = await run_read(_users)
     all_ok = True
     for uid, uname in users:
-        sampled_flag, newest = await run_read(_user_cache_state, uid)
-        fresh = (newest and newest[0]
-                 and datetime.utcnow() - newest[0] < timedelta(hours=_RECS_FRESH_HOURS))
-        if fresh and not sampled_flag:
+        sampled_flag, due = await run_read(_user_cache_state, uid)
+        if not due:
             continue
         try:
-            logger.info("[custodian] refreshing recommendations for %s%s",
-                        uname, " (all sampled)" if sampled_flag else "")
-            await sched._cache_recommendations(uid)
+            logger.info("[custodian] refreshing recommendations for %s: %s%s",
+                        uname, ", ".join(due), " (all sampled)" if sampled_flag else "")
+            await sched._cache_recommendations(uid, due)
             if not await run_write(_clear_flag_if_unchanged,
                                    f"recs_all_sampled:user_id={uid}", sampled_flag, ""):
                 logger.info("[custodian] %s sampled more recommendations during the "
