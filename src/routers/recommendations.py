@@ -18,15 +18,13 @@ from src.database import get_db
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.database.models import (
-    CuratorResolutionLog,
     DeletionProposal,
     User,
 )
 from src.routers.auth import get_current_user, require_admin
 from src.config import settings
-from src.services.debate_outcome import safe_fields_for
-from src.services import deletion_actions, deletion_candidates, deletion_stance, rec_art
-from src.services import keep_checks
+from src.services import deletion_actions, deletion_candidates, rec_art
+from src.services import keep_checks, kept_verdicts
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
 from src.services.i18n import UserError, error_of, failed, spec, said
@@ -776,6 +774,8 @@ async def _serve_proposals(user_id: int, category: Optional[str], recent_only: b
     """The Deletions view's answer: one page of the stored proposals."""
     from src.services.recommendations_engine import deletion_run_summary
     from src.services import deletion_queue
+    # Reconsidered to KEEP and left without Exit: closed before the list is read.
+    await kept_verdicts.close_left(user_id)
     page = await run_read(_proposal_page, user_id, category, recent_only, recent_days,
                           offset, limit, sort)
     cached = page["proposals"]
@@ -1532,36 +1532,7 @@ def reject_deletion(
     if protect:
         _protect_from_proposal(db, user.id, p)
 
-    try:
-        stance, polarity = deletion_stance._latest_curator_stance_for_proposal(
-            db, user.id, p.id, fallback_pitch=p.reason,
-        )
-        if polarity == "REVERSED":
-            resolution_type = "consensus"
-            override_reason = None
-        else:
-            # Either CONFIRMED (curator held the delete line) or no chat
-            # history at all — either way the user clicking Keep is an
-            # override of the standing delete pitch.
-            resolution_type = "override"
-            override_reason = "Card-button keep"
-        db.add(CuratorResolutionLog(
-            user_id=user.id,
-            title=p.title,
-            category=p.category,
-            outcome="kept",
-            resolution_type=resolution_type,
-            curator_stance=stance,
-            override_reason=override_reason,
-            **safe_fields_for(db, user.id, "kept", resolution_type, p),
-        ))
-        logger.info(
-            "📒 [RESOLUTION LOG] user=%d '%s' kept (%s)%s",
-            user.id, p.title, resolution_type,
-            f" — {override_reason}" if override_reason else "",
-        )
-    except Exception as e:
-        logger.warning("[deletion] resolution-log write failed: %s", e)
+    deletion_actions.log_kept(db, user.id, p)
 
     db.commit()
     return {"ok": True, "protected": protect}

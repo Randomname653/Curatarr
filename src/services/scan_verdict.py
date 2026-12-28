@@ -265,6 +265,11 @@ def result_block(verdict: str, keep: list[str], delete: list[str], small: str = 
     return "\n".join(lines) + "\n"
 
 
+# What a KEEP does (services/kept_verdicts), so the curator promises no more.
+KEEP_MEANS = ("After this talk the title is not proposed again for 90 days. "
+              "It is not protected; do not say it is.")
+
+
 def carried_block(stored: str) -> str:
     """The stored scan result for the turns after the re-evaluation: the
     verdict and its lines, without the one-turn instruction to explain it.
@@ -279,7 +284,8 @@ def carried_block(stored: str) -> str:
             "pressed Reconsider; you explained it in this thread. KEEP or DELETE when the data "
             "points one way, OWNER CALL when it points both ways or neither. Pushback in the chat "
             "does not change it; the owner decides with the Delete or Keep button.]\n"
-            + "\n".join(lines) + "\n")
+            + "\n".join(lines) + "\n"
+            + (KEEP_MEANS + "\n" if verdict_of(stored) == "KEEP" else ""))
 
 
 # Why the check did not run: the English goes into the prompt, the code

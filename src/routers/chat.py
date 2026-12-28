@@ -13,7 +13,7 @@ from contextlib import aclosing
 from datetime import datetime
 from typing import AsyncGenerator
 
-from src.services import keep_checks
+from src.services import keep_checks, kept_verdicts
 from src.services.ollama_hosts import host_for
 from src.services.pc_guard import PcLost, ollama_client
 
@@ -1072,6 +1072,17 @@ async def clear_chat_history(
 
 class FlushMemoriesRequest(BaseModel):
     thread_id: str = "general"
+
+
+@router.post("/leave")
+async def leave_thread(
+    req: FlushMemoriesRequest,
+    user: User = Depends(get_current_user),
+):
+    """"Exit discussion": a proposal the curator took back is closed now. Its
+    own call, as the memory flush can wait minutes for the model."""
+    keep_checks.release(user.id, req.thread_id)
+    return {"ok": True, "kept": await kept_verdicts.close_left(user.id, req.thread_id)}
 
 
 @router.post("/flush-memories")
