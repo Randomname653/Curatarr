@@ -8,8 +8,9 @@ header; no per-user token and no 10.8 route (``/Users/{id}/Items``) is used.
 Item ids leave this module in one spelling only, 32 lower-case hex
 (``normalize_jellyfin_id``), whatever the payload carried.
 
-Every read raises on a transport or HTTP failure: "Jellyfin did not answer"
-must never read as "the library is empty" (design §6.2).
+Every read raises on a transport or HTTP failure and on an answer that is not
+Jellyfin's: "Jellyfin did not answer" must never read as "the library is
+empty" (design §6.2).
 """
 from __future__ import annotations
 
@@ -90,6 +91,16 @@ def to_user_state(user_key: str, item: dict) -> Optional[UserItemState]:
         position_ms=_ms(ud.get("PlaybackPositionTicks")),
         liked=None if likes is None else bool(likes), favorite=bool(ud.get("IsFavorite")),
         duration_ms=_ms(item.get("RunTimeTicks")))
+
+
+def _items_of(body, path: str, key: str = "Items") -> list:
+    """The list under ``key`` of an answer. Jellyfin sends the key for an
+    empty result too; an answer without it came from something in front of
+    the server (a proxy, a login gate), and "empty" would mean "deleted"."""
+    items = body.get(key) if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        raise JellyfinError(f"Jellyfin {path}: the answer holds no item list")
+    return items
 
 
 def _int(value) -> Optional[int]:
@@ -225,14 +236,21 @@ class JellyfinAdapter:
             raise PluginMissing(f"Jellyfin {path}: the Playback Reporting plugin is not installed")
         if r.status_code not in ok:
             raise JellyfinError(f"Jellyfin {path}: HTTP {r.status_code}")
-        return r.json() if r.content else None
+        try:
+            return r.json() if r.content else None
+        except ValueError as e:
+            raise JellyfinError(f"Jellyfin {path}: the answer is not JSON") from e
+
+    async def _get_items(self, client: httpx.AsyncClient, path: str, *,
+                         params: Optional[dict] = None) -> list:
+        return _items_of(await self._get(client, path, params=params), path)
 
     async def _pages(self, path: str, params: dict) -> AsyncIterator[dict]:
         start = 0
         async with self._client() as c:
             while True:
                 body = await self._get(c, path, params={**params, "StartIndex": start, "Limit": _PAGE})
-                page = body.get("Items") or []
+                page = _items_of(body, path)
                 for raw in page:
                     yield raw
                 start += len(page)
@@ -333,8 +351,7 @@ class JellyfinAdapter:
 
     async def _by_ids(self, keys: Sequence[str]) -> list[dict]:
         async with self._client() as c:
-            body = await self._get(c, "/Items", params={"Ids": ",".join(keys), "Fields": _FIELDS})
-        return body.get("Items") or []
+            return await self._get_items(c, "/Items", params={"Ids": ",".join(keys), "Fields": _FIELDS})
 
     async def versions(self, keys: Sequence[str]) -> dict:
         """``{key: [{"resolution", "size_gb", "file"}]}`` - every version's
@@ -364,8 +381,8 @@ class JellyfinAdapter:
         if not k:
             return []
         async with self._client() as c:
-            body = await self._get(c, "/Items", params={"ParentId": k, **_NOT_MISSING, "Fields": _FIELDS})
-        return [it for it in (to_media_item(m) for m in body.get("Items") or []) if it]
+            found = await self._get_items(c, "/Items", params={"ParentId": k, **_NOT_MISSING, "Fields": _FIELDS})
+        return [it for it in (to_media_item(m) for m in found) if it]
 
     async def key_exists(self, key: str) -> bool:
         k = normalize_jellyfin_id(key)
@@ -439,10 +456,10 @@ class JellyfinAdapter:
         out = {}
         for flt, rating in (("Dislikes", 2.0), ("IsFavorite", 10.0), ("Likes", 10.0)):
             async with self._client() as c:
-                body = await self._get(c, "/Items", params={
+                found = await self._get_items(c, "/Items", params={
                     "userId": user.key, "Recursive": "true", "Filters": flt,
                     "IncludeItemTypes": ",".join(kinds), "EnableUserData": "true"})
-            for raw in body.get("Items") or []:
+            for raw in found:
                 key = normalize_jellyfin_id(raw.get("Id"))
                 kind = kinds.get(raw.get("Type") or "")
                 if not key or not kind:
@@ -459,9 +476,8 @@ class JellyfinAdapter:
         if not (u and i):
             return None
         async with self._client() as c:
-            body = await self._get(c, "/Items", params={"userId": u, "Ids": i,
-                                                        "EnableUserData": "true"})
-        found = body.get("Items") or []
+            found = await self._get_items(c, "/Items", params={"userId": u, "Ids": i,
+                                                               "EnableUserData": "true"})
         return to_user_state(u, found[0]) if found else None
 
     async def plays(self, user: ServerUser, *, since: Optional[datetime] = None) -> list[Play]:
@@ -475,9 +491,10 @@ class JellyfinAdapter:
         async with self._client() as c:
             body = await self._send(c, "POST", "/user_usage_stats/submit_custom_query",
                                     json={"CustomQueryString": _REPORT_QUERY, "ReplaceUserId": False})
+        rows = _items_of(body, "/user_usage_stats/submit_custom_query", "results")   # sent when empty too
         cols = [str(x) for x in (body.get("colums") or body.get("columns") or [])]   # the plugin spells it "colums"
         out = []
-        for row in body.get("results") or []:
+        for row in rows:
             rec = dict(zip(cols, row))
             if normalize_jellyfin_id(rec.get("UserId")) != user.key:
                 continue
@@ -557,7 +574,7 @@ class JellyfinAdapter:
         async with self._client() as c:
             for lib in (libs or [None]):
                 q = {**params, "Limit": 20, **({"ParentId": lib} if lib else {})}
-                hits += (await self._get(c, path, params=q)).get("Items") or []
+                hits += await self._get_items(c, path, params=q)
         if artist:
             a = artist.casefold().strip()
             hits = [h for h in hits if a in {str(x.get("Name") or "").casefold()
@@ -577,11 +594,10 @@ class JellyfinAdapter:
         series id in a playlist expands to every episode."""
         async with self._client() as c:
             for extra in ({"IsPlayed": "false"}, {}):
-                body = await self._get(c, "/Items", params={
+                found = await self._get_items(c, "/Items", params={
                     "userId": user.key, "ParentId": series_key, "Recursive": "true",
                     "IncludeItemTypes": "Episode", "SortBy": "ParentIndexNumber,IndexNumber",
                     "SortOrder": "Ascending", "Limit": 1, **extra})
-                found = body.get("Items") or []
                 if found:
                     return normalize_jellyfin_id(found[0].get("Id"))
         return None
@@ -590,11 +606,10 @@ class JellyfinAdapter:
         """The artist's first album this user has not played, else the first."""
         async with self._client() as c:
             for extra in ({"IsPlayed": "false"}, {}):
-                body = await self._get(c, "/Items", params={
+                found = await self._get_items(c, "/Items", params={
                     "userId": user.key, "AlbumArtistIds": artist_key, "Recursive": "true",
                     "IncludeItemTypes": "MusicAlbum", "SortBy": "ProductionYear,SortName",
                     "Limit": 1, **extra})
-                found = body.get("Items") or []
                 if found:
                     return normalize_jellyfin_id(found[0].get("Id"))
         return None
@@ -604,10 +619,10 @@ class JellyfinAdapter:
         """The user's playlists (``{"key", "title"}``), only those named
         ``title`` when given."""
         async with self._client() as c:
-            body = await self._get(c, "/Items", params={"userId": user.key, "Recursive": "true",
-                                                        "IncludeItemTypes": "Playlist"})
+            found = await self._get_items(c, "/Items", params={"userId": user.key, "Recursive": "true",
+                                                               "IncludeItemTypes": "Playlist"})
         return [{"key": normalize_jellyfin_id(i.get("Id")), "title": i.get("Name") or ""}
-                for i in body.get("Items") or []
+                for i in found
                 if normalize_jellyfin_id(i.get("Id")) and (title is None or i.get("Name") == title)]
 
     async def playlist_keys(self, user: ServerUser, title: str, *, aliases: Sequence[str] = ()) -> list[str]:
@@ -618,8 +633,8 @@ class JellyfinAdapter:
         if not mine:
             return []
         async with self._client() as c:
-            body = await self._get(c, f"/Playlists/{mine[0]['key']}/Items", params={"userId": user.key})
-        return [k for k in (normalize_jellyfin_id(i.get("Id")) for i in body.get("Items") or []) if k]
+            found = await self._get_items(c, f"/Playlists/{mine[0]['key']}/Items", params={"userId": user.key})
+        return [k for k in (normalize_jellyfin_id(i.get("Id")) for i in found) if k]
 
     async def upsert_playlist(self, user: ServerUser, title: str, keys: Sequence[str],
                               media_type: str = "Video", *, aliases: Sequence[str] = ()) -> str:
@@ -640,7 +655,7 @@ class JellyfinAdapter:
             pid = mine[0]["key"]
             if mine[0]["title"] != title:
                 await self._send(c, "POST", f"/Playlists/{pid}", json={"Name": title}, ok=(200, 204))
-            current = (await self._get(c, f"/Playlists/{pid}/Items", params={"userId": user.key})).get("Items") or []
+            current = await self._get_items(c, f"/Playlists/{pid}/Items", params={"userId": user.key})
             have = {normalize_jellyfin_id(i.get("Id")): i.get("PlaylistItemId") for i in current}
             drop = [entry for k, entry in have.items() if k not in set(keys) and entry]
             add = [k for k in keys if k not in have]
@@ -656,9 +671,9 @@ class JellyfinAdapter:
         """Every collection (``{"key", "title"}``) whose name starts with
         ``prefix``. Jellyfin collections are server-wide."""
         async with self._client() as c:
-            body = await self._get(c, "/Items", params={"Recursive": "true", "IncludeItemTypes": "BoxSet"})
+            found = await self._get_items(c, "/Items", params={"Recursive": "true", "IncludeItemTypes": "BoxSet"})
         return [{"key": normalize_jellyfin_id(i.get("Id")), "title": i.get("Name") or ""}
-                for i in body.get("Items") or []
+                for i in found
                 if normalize_jellyfin_id(i.get("Id")) and str(i.get("Name") or "").startswith(prefix)]
 
     async def upsert_collection(self, library: Optional[Library], title: str,
@@ -693,7 +708,7 @@ class JellyfinAdapter:
             viewer = next((u for u in users if u.is_admin), users[0] if users else None)
             params = {"ParentId": cid, **({"userId": viewer.key} if viewer else {})}
             have = {normalize_jellyfin_id(i.get("Id"))
-                    for i in (await self._get(c, "/Items", params=params)).get("Items") or []}
+                    for i in await self._get_items(c, "/Items", params=params)}
             drop, add = [k for k in have if k and k not in set(keys)], [k for k in keys if k not in have]
             if drop:
                 await self._send(c, "DELETE", f"/Collections/{cid}/Items",
@@ -795,11 +810,10 @@ class JellyfinAdapter:
         episode_ref = None
         if item.get("Type") == "Series" or not item.get("MediaSources"):
             async with self._client() as c:
-                body = await self._get(c, "/Items", params={
+                eps = await self._get_items(c, "/Items", params={
                     "ParentId": k, "Recursive": "true", "IncludeItemTypes": "Episode",
                     "SortBy": "ParentIndexNumber,IndexNumber", "SortOrder": "Ascending",
                     "Limit": 1, "Fields": _FIELDS})
-            eps = body.get("Items") or []
             if not eps:
                 return {"imdb_id": imdb, "duration_min": 0.0, "episode_ref": None, "streams": []}
             item = eps[0]
@@ -858,9 +872,9 @@ class JellyfinAdapter:
 
         async def albums() -> list:
             async with self._client() as c:
-                body = await self._get(c, "/Items", params={"AlbumArtistIds": key, "Recursive": "true",
-                                                            "IncludeItemTypes": "MusicAlbum"})
-            return [k for k in (normalize_jellyfin_id(i.get("Id")) for i in body.get("Items") or []) if k]
+                found = await self._get_items(c, "/Items", params={"AlbumArtistIds": key, "Recursive": "true",
+                                                                   "IncludeItemTypes": "MusicAlbum"})
+            return [k for k in (normalize_jellyfin_id(i.get("Id")) for i in found) if k]
 
         for album in await albums():
             async with self._client() as c:
