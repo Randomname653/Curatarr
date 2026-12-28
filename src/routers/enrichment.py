@@ -241,54 +241,6 @@ async def enrichment_status(
     }
 
 
-def _history_dedupe_key(cat: str, series_title, title) -> Optional[str]:
-    """The enrichment run's one-per-title key (the dedupe step), or None for
-    a row it drops: an episode or track with no series/artist, a movie with
-    no title."""
-    if cat in ("show", "anime", "music"):
-        if not series_title:
-            return None
-        return f"{cat}:{series_title.lower().strip()}"
-    if not title:
-        return None
-    return f"movie:{title.lower().strip()}"
-
-
-_ARR_PREFIXES = ("radarr:", "sonarr:", "lidarr:")
-
-
-def _twin_of_watched(item: dict, watch_keys: set) -> bool:
-    """Whether an arr item is left out of a run because a watched title
-    stands in for it. Only music: there the played artist IS the profile.
-    A film or series from Radarr or Sonarr always runs under its own key.
-    The plain name check left out films and series for good: a remake
-    behind the original of the same name, a series behind a film of its
-    name (the check knew no category), a watched series' Sonarr entry,
-    whose row then sat at "queued" forever.
-    A twin that has its profile already is a cache hit, no second polish."""
-    if item.get("media_type") != "music":
-        return False
-    key = (item.get("series_title") or item.get("title") or "").lower().strip()
-    return not key or key in watch_keys
-
-
-def _run_dedupe_key(item: dict) -> Optional[str]:
-    """One run, one item per work. An arr item is its own work (its arr id);
-    a watched or library film goes by its TMDB id, else its name; series
-    and artists by their name, per category. None drops the item."""
-    cat = item["media_type"]
-    prk = str(item.get("plex_rating_key") or "")
-    if cat != "music" and prk.startswith(_ARR_PREFIXES):
-        return prk
-    if cat in ("show", "anime", "music"):
-        st = item.get("series_title")
-        return f"{cat}:{st.lower().strip()}" if st else None
-    if item.get("tmdb_id"):
-        return f"movie:tmdb:{item['tmdb_id']}"
-    title = item.get("title")
-    return f"movie:{title.lower().strip()}" if title else None
-
-
 # A music "artist" from Plex's track tags that is really a credit line
 # ("A & B", "A feat. B", "A x B", "A vs. B", "A, B", "A presents B") or a
 # stray tag with no letters ("00", ".dev"). Only consulted AFTER the full
@@ -302,45 +254,6 @@ def _source_answered(raw: Optional[dict]) -> bool:
     state = (raw or {}).get("_sources_state") or {}
     return any(isinstance(st, dict) and st.get("status") == "ok"
                for k, st in state.items() if not str(k).startswith("_"))
-
-
-def _collect_history_items(user_id: int, categories: list) -> tuple:
-    """(items, watch_keys): one pitem per title from the user's watch history,
-    plus the lower-cased (series_title or title) of EVERY row for the arr
-    merge. Blocking: run it on a worker thread.
-
-    This used to load every play as an ORM entity (hundreds of thousands
-    on a large music history) before the dedupe collapsed them to the titles:
-    a 500 MB spike on every enrichment cycle. Columns are streamed and the
-    one-per-title rule is applied while reading, so only the titles are kept."""
-    items: list = []
-    watch_keys: set = set()
-    seen: set = set()
-    W = WatchHistoryEntry
-    with get_db_session() as db:
-        for cat in categories:
-            q = (db.query(W.plex_item_id, W.title, W.series_title, W.tmdb_id)
-                 .filter(W.user_id == user_id, W.media_type == cat)
-                 .execution_options(yield_per=2000))
-            for plex_item_id, title, series_title, tmdb_id in q:
-                wk = (series_title or title or "")
-                if wk:
-                    watch_keys.add(wk.lower().strip())
-                key = _history_dedupe_key(cat, series_title, title)
-                if key is None or key in seen:
-                    continue
-                seen.add(key)
-                items.append({
-                    "plex_rating_key": plex_item_id,
-                    "title": title,
-                    "series_title": series_title,
-                    "media_type": cat,
-                    "tmdb_id": tmdb_id,
-                    "tvdb_id": None,
-                    "imdb_id": None,
-                    "source": "watch_history",
-                })
-    return items, watch_keys
 
 
 def _plex_music_counts(count_vectors=None) -> dict:
@@ -890,7 +803,7 @@ def _enrichment_incomplete_reason(profile: dict, category: str | None = None) ->
     (the Pass-54 "zero rating" class, not_found sentinels) without a
     full-library force-clear. Rule-based fallbacks are deliberately NOT
     flagged here — the normal _run_enrichment(force=False) already keeps
-    retrying those for an LLM upgrade (see the Step-5 pre-filter).
+    retrying those for an LLM upgrade (see the pre-filter).
     """
     if not isinstance(profile, dict):
         return "malformed"
@@ -1054,7 +967,7 @@ async def _audit_enrichments(dry_run: bool, task=None) -> dict:
 
     Requeue = delete the stale ``api_cache`` row AND flip the matching
     ``EnrichmentStatus`` / ``ArrEnrichmentStatus`` rows back to
-    ``enriched=False``. Both are needed: the Step-5 pre-filter skips by
+    ``enriched=False``. Both are needed: the pre-filter skips by
     EnrichmentStatus, the producer skips by cache presence. The next
     ``_run_enrichment(force=False)`` then picks the items up — no
     full-library force-clear.

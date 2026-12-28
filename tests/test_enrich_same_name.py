@@ -19,6 +19,7 @@ conn = app_db()
 
 import src.routers.enrichment as en  # noqa: E402
 import src.services.anime_offline as ao  # noqa: E402
+import src.services.enrichment_items as ei  # noqa: E402
 from src.cache.metadata_cache import MetadataCache  # noqa: E402
 from src.database.models import EnrichmentFinding, MediaMatchOverride  # noqa: E402
 
@@ -30,10 +31,10 @@ print("dedupe")
 def run_items(watched, arr):
     """Steps 2 and 3 of a run, through the run's own helpers."""
     watch_keys = {(w.get("series_title") or w["title"]).lower().strip() for w in watched}
-    items = list(watched) + [a for a in arr if not en._twin_of_watched(a, watch_keys)]
+    items = list(watched) + [a for a in arr if not ei._twin_of_watched(a, watch_keys)]
     out, seen = [], set()
     for it in items:
-        k = en._run_dedupe_key(it)
+        k = ei._run_dedupe_key(it)
         if k is not None and k not in seen:
             seen.add(k)
             out.append(it)

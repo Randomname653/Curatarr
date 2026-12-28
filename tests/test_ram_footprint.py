@@ -83,8 +83,8 @@ with fake_db_session() as s:
 
 # ── 1. enrichment: history -> one pitem per title, streamed ─────────────────
 print("enrichment history collection")
-import src.routers.enrichment as enr  # noqa: E402
-enr.get_db_session = fake_db_session
+import src.services.enrichment_items as ei  # noqa: E402
+ei.get_db_session = fake_db_session
 
 
 def reference(user_id, categories):
@@ -117,7 +117,7 @@ def reference(user_id, categories):
 
 
 cats = ["movie", "show", "anime", "music"]
-got_items, got_keys = enr._collect_history_items(1, cats)
+got_items, got_keys = ei._collect_history_items(1, cats)
 ref_items, ref_keys = reference(1, cats)
 check("one pitem per title: same list as the load-everything version",
       got_items == ref_items)
@@ -126,7 +126,7 @@ check("the arr merge's watch_keys cover EVERY row (also the one the dedupe drops
 check("a 30-play artist, a 12-episode series and a replayed movie are 1 item each",
       len(got_items) == 3)
 check("another user's plays stay out", all(i["title"] != "Someone Else's" for i in got_items))
-check("an unknown category yields nothing", enr._collect_history_items(1, ["anime"]) == ([], set()))
+check("an unknown category yields nothing", ei._collect_history_items(1, ["anime"]) == ([], set()))
 
 # ── 2. taste rebuild: shared strings, chunked profile reads ─────────────────
 print("taste rebuild loads")

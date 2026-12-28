@@ -1,10 +1,9 @@
 """
 Curatarr - Enrichment pipeline
 
-One enrichment run: the items it is handed (watch history, *arr listings,
-the media server's library, or a fixed list of keys), the pre-filter of live
-profiles, the per-category fetch lanes feeding the summarizer, the outage
-abort per lane, the task cards, and the taste vectors recomputed after.
+One enrichment run: the pre-filter of live profiles over the items it is
+handed, the per-category fetch lanes feeding the summarizer, the outage abort
+per lane, the task cards, and the taste vectors recomputed after.
 """
 
 import asyncio
@@ -19,7 +18,7 @@ from src.services import enrichment_state as _ES
 from src.services.activity import fmt_list
 from src.services.app_state import set_state
 from src.services.enrichment_items import (
-    _BATCH_SIZE, _collect_arr_items, _collect_library_items, _enrichment_order, _interleave_by_cat)
+    _BATCH_SIZE, _enrichment_order, _interleave_by_cat, collect_items, targeted_items)
 from src.services.enrichment_write import (
     _build_not_found_sentinel, _raw_source_hash, _rollback_attempts, _write_enrichment_db,
     clear_for_force)
@@ -229,12 +228,8 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
     # block, the set_state calls and task_monitor.create included: an
     # exception before the try would strand the lock until restart.
     try:
-        # The history collection and the run's dedupe rules stay with the
-        # router's other per-user readers; looked up per run, so a router
-        # import never waits on this module.
-        from src.routers.enrichment import (
-            CATEGORIES, _collect_history_items, _run_dedupe_key, _source_answered,
-            _twin_of_watched)
+        # Looked up per run, so a router import never waits on this module.
+        from src.routers.enrichment import CATEGORIES, _source_answered
         from src.services.music_credits import looks_like_credit as _looks_like_credit
         # Normalize legacy source value
         if source == "all":
@@ -266,138 +261,15 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         )
         task_monitor.start(setup_task)
 
-        # Targeted re-enrichment for the source-upgrade job.
-        # ``specific_plex_rating_keys`` short-circuits the watch_history +
-        # ARR collect path — we look up each key directly in EnrichmentStatus
-        # (canonical title + category) and MediaIdentity (cross-ref IDs)
-        # and build pitems in one shot. ``categories`` / ``source`` /
-        # ``limit`` / ``force`` are all ignored in this mode.
         if specific_plex_rating_keys:
-            from src.database.models import MediaIdentity
-            items = []
-            # ORM rows stay inside the worker; only the item dicts come back.
-            def _hydrate():
-                with get_db_session() as db:
-                    # Hydrate from EnrichmentStatus (gives us title + cat for
-                    # the producer) joined with MediaIdentity (gives us tmdb /
-                    # anilist / anidb / tvdb / imdb IDs the producer threads
-                    # into fetch_and_prepare_raw).
-                    es_rows = {
-                        es.plex_rating_key: es for es in db.query(EnrichmentStatus).filter(
-                            EnrichmentStatus.plex_rating_key.in_(specific_plex_rating_keys)
-                        )
-                    }
-                    mi_rows = {
-                        mi.plex_rating_key: mi for mi in db.query(MediaIdentity).filter(
-                            MediaIdentity.plex_rating_key.in_(specific_plex_rating_keys)
-                        )
-                    }
-                    missing = [k for k in specific_plex_rating_keys if k not in es_rows]
-                    if missing:
-                        logger.warning("[upgrade] %d of %d specific keys have no EnrichmentStatus row "
-                                       "(will skip): %s", len(missing), len(specific_plex_rating_keys),
-                                       missing[:5])
-                    for prk, es in es_rows.items():
-                        mi = mi_rows.get(prk)
-                        items.append({
-                            "plex_rating_key": prk,
-                            "title": es.title,
-                            # The producer uses series_title for show/anime/music
-                            # canonical dedup; setting it = title is safe for
-                            # the upgrade path since we're targeting one key.
-                            "series_title": es.title if es.media_category in ("show","anime","music") else None,
-                            "media_type": es.media_category,
-                            "tmdb_id":    mi.tmdb_id    if mi else None,
-                            "anilist_id": mi.anilist_id if mi else None,
-                            "anidb_id":   mi.anidb_id   if mi else None,
-                            "tvdb_id":    mi.tvdb_id    if mi else None,
-                            "imdb_id":    mi.imdb_id    if mi else None,
-                            "source": "upgrade",
-                        })
-
-            await run_read(_hydrate)
-            logger.info("[upgrade] Targeted re-enrichment: hydrated %d items from %d keys",
-                        len(items), len(specific_plex_rating_keys))
-            # The pipeline lanes are built per category: the caller's empty
-            # list made it start 0 lanes and process none of these items, every
-            # hour (log: "N items across []", "0 processed").
-            # Derived here, after the force-clear above: that one wipes whole
-            # categories' caches and must stay a no-op for a targeted run.
+            items = await targeted_items(specific_plex_rating_keys)
+            # The lanes are built per category, so a targeted run takes them
+            # from its items. Derived after the force-clear above, which wipes
+            # whole categories and must stay a no-op for a targeted run.
             categories = sorted({i["media_type"] for i in items if i.get("media_type")})
         else:
-            # Step 1: collect from watch history (skip when arr-only)
-            items = []
-            watch_keys: set = set()
-            if source in ("watch_history", "both"):
-                items, watch_keys = await run_read(
-                    _collect_history_items, user_id, categories)
-
-            # Step 2: merge ARR items when source includes arr
-            if source in ("arr", "both"):
-                task_monitor.update(setup_task, message=spec("task.enrich.fetching_arr"))
-                arr_items = await _collect_arr_items(categories)
-                for ai in arr_items:
-                    if not _twin_of_watched(ai, watch_keys):
-                        items.append(ai)
-                        if ai["media_type"] == "music":
-                            watch_keys.add((ai.get("series_title") or ai["title"]).lower().strip())
-                logger.info("After ARR merge: %d total items", len(items))
-                # The library itself where no *arr lists it (Plex or
-                # Jellyfin alone), behind the watched titles.
-                for li in await _collect_library_items(categories):
-                    key = (li.get("series_title") or li["title"]).lower().strip()
-                    if key and key not in watch_keys:
-                        items.append(li)
-                        watch_keys.add(key)
-
-            # Step 3: deduplicate
-            deduped: list = []
-            seen: set = set()
-            for item in items:
-                key = _run_dedupe_key(item)
-                if key is None:
-                    continue
-                # No magnitude check on ``tmdb_id``: plex_sync writes
-                # series-level ids (via grandparent_key) and TMDB series ids
-                # legitimately exceed 1 M. MediaIdentity is the canonical
-                # override.
-                if key not in seen:
-                    seen.add(key)
-                    deduped.append(dict(item))
-
-            logger.info("Deduped %d -> %d unique items across %s", len(items), len(deduped), categories)
-            items = deduped
-
-            # Step 4: enrich IDs from MediaIdentity (watch history items only)
-            wh_keys = [i["plex_rating_key"] for i in items if not str(i["plex_rating_key"]).startswith(("radarr:", "sonarr:", "lidarr:"))]
-            if wh_keys:
-                from src.database.models import MediaIdentity
-
-                def _load_ids():
-                    with get_db_session() as db:
-                        return {
-                            mi.plex_rating_key: {
-                                "tvdb_id": mi.tvdb_id, "imdb_id": mi.imdb_id,
-                                "anilist_id": mi.anilist_id, "tmdb_id": mi.tmdb_id,
-                            }
-                            for mi in db.query(MediaIdentity).filter(
-                                MediaIdentity.plex_rating_key.in_(wh_keys)
-                            ).all()
-                        }
-
-                id_map = await run_read(_load_ids)
-                for item in items:
-                    ids = id_map.get(item["plex_rating_key"], {})
-                    if ids.get("tvdb_id"):    item["tvdb_id"]    = ids["tvdb_id"]
-                    if ids.get("imdb_id"):    item["imdb_id"]    = ids["imdb_id"]
-                    if ids.get("anilist_id"): item["anilist_id"] = ids["anilist_id"]
-                    # MediaIdentity is the canonical resolved-IDs table — when it
-                    # has a tmdb_id, prefer it over whatever the upstream
-                    # (ARR / Plex Guid) gave us, whatever its magnitude.
-                    if ids.get("tmdb_id"):
-                        item["tmdb_id"] = ids["tmdb_id"]
-
-            # Step 5: pre-filter already-enriched (a forced run takes every item)
+            items = await collect_items(user_id, categories, source, setup_task)
+            # Pre-filter already-enriched (a forced run takes every item)
             if not force:
                 items = await _due_items(items)
 
@@ -450,7 +322,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
             await _run_taste_computation(user_id, categories)
             return
 
-        # Step 6: build interleaved order and start pipeline
+        # Build interleaved order and start pipeline
         by_cat = {cat: [i for i in items if i["media_type"] == cat] for cat in categories}
         active_cats = [cat for cat in categories if by_cat.get(cat)]
         interleaved = _interleave_by_cat(by_cat)

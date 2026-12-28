@@ -25,6 +25,7 @@ from src.services import app_state
 
 app_db()
 
+from src.services import enrichment_items as ei  # noqa: E402
 from src.services import enrichment_pipeline as pipe  # noqa: E402
 from src.services import taste_engine  # noqa: E402
 
@@ -110,8 +111,8 @@ def forced(categories, source, force=True, **kw):
     return EVERY - cached(), own, arr, list(log.lines)
 
 
-real = (pipe._collect_arr_items, pipe._collect_library_items, taste_engine.compute_all_taste_vectors)
-pipe._collect_arr_items = pipe._collect_library_items = nothing
+real = (ei._collect_arr_items, ei._collect_library_items, taste_engine.compute_all_taste_vectors)
+ei._collect_arr_items = ei._collect_library_items = nothing
 taste_engine.compute_all_taste_vectors = nothing
 try:
     print("per source")
@@ -232,6 +233,6 @@ try:
         cache_mod.MetadataCache = MetadataCache
         event.remove(engine, "before_cursor_execute", on_sql)
 finally:
-    (pipe._collect_arr_items, pipe._collect_library_items, taste_engine.compute_all_taste_vectors) = real
+    (ei._collect_arr_items, ei._collect_library_items, taste_engine.compute_all_taste_vectors) = real
 
 check.done()
