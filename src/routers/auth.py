@@ -46,6 +46,30 @@ def _plex_headers(client_id: Optional[str] = None) -> dict:
     return plex_headers(client_id=client_id)
 
 
+def plex_tv_json(resp: httpx.Response, *needed: str) -> dict:
+    """plex.tv's JSON object, or a 502 when a 200 is not one or lacks a
+    ``needed`` field: a proxy or filter in front of it answers for it."""
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or not all(body.get(k) for k in needed):
+        logger.warning("[auth] plex.tv sent an unreadable answer (HTTP %s)", resp.status_code)
+        raise UserError(502, "err.setup.plextv_offline")
+    return body
+
+
+async def _ask_plex_tv(method: str, path: str, **kw) -> httpx.Response:
+    """One request to plex.tv. No answer is a refusal like any other (502):
+    the setup's finish goes on without the sign-in only for those."""
+    try:
+        async with httpx.AsyncClient(verify=tls_context()) as client:
+            return await getattr(client, method)(f"https://plex.tv/api/v2/{path}", timeout=10, **kw)
+    except httpx.HTTPError as e:
+        logger.warning("[auth] plex.tv %s: %s", path.split("/")[0], type(e).__name__)
+        raise UserError(502, "err.setup.plextv_offline") from e
+
+
 # Simple in-memory rate limiting (in production, use Redis or similar)
 poll_rate_limit = {}
 MAX_POLLS_PER_MINUTE = 5
@@ -395,20 +419,15 @@ async def request_plex_pin(request: Request):
     _require_active_server("plex")
     _enforce_pin_create_rate_limit((request.client.host if request.client else "") or "?")
     client_id = settings.PLEX_CLIENT_ID
-    async with httpx.AsyncClient(verify=tls_context()) as client:
-        resp = await client.post(
-            "https://plex.tv/api/v2/pins",
-            headers=_plex_headers(client_id),
-            params={"strong": "true"},
-            timeout=10,
-        )
+    resp = await _ask_plex_tv("post", "pins", headers=_plex_headers(client_id),
+                              params={"strong": "true"})
     if resp.status_code != 201:
         # plex.tv's body went to the client verbatim (audit finding, Info).
         logger.warning("[auth] plex.tv PIN request failed: HTTP %s %s",
                        resp.status_code, resp.text[:300])
         raise UserError(502, "err.auth.plex_refused", status=resp.status_code)
 
-    data = resp.json()
+    data = plex_tv_json(resp, "id", "code")
     pin_id = data["id"]
     code = data["code"]
     auth_url = (
@@ -493,17 +512,11 @@ async def poll_plex_pin(pin_id: int, request: Request, background_tasks: Backgro
     client_id = _check_pin_binding(pin_id, nonce)
     _enforce_poll_rate_limit(pin_id)
 
-    async with httpx.AsyncClient(verify=tls_context()) as client:
-        resp = await client.get(
-            f"https://plex.tv/api/v2/pins/{pin_id}",
-            headers=_plex_headers(client_id),
-            timeout=10,
-        )
+    resp = await _ask_plex_tv("get", f"pins/{pin_id}", headers=_plex_headers(client_id))
     if resp.status_code != 200:
         raise UserError(502, "err.auth.plex_poll")
 
-    data = resp.json()
-    auth_token = data.get("authToken")
+    auth_token = plex_tv_json(resp).get("authToken")
     if not auth_token:
         return {"status": "pending"}
     out = await login_with_plex_token(auth_token, client_id, background_tasks)
@@ -519,17 +532,13 @@ async def login_with_plex_token(auth_token: str, client_id: Optional[str],
     finish (one plex.tv sign-in configures the server and signs the owner in)
     both end here."""
     # Fetch Plex account details
-    async with httpx.AsyncClient(verify=tls_context()) as client:
-        user_resp = await client.get(
-            "https://plex.tv/api/v2/user",
-            headers={**_plex_headers(client_id), "X-Plex-Token": auth_token},
-            timeout=10,
-        )
+    user_resp = await _ask_plex_tv(
+        "get", "user", headers={**_plex_headers(client_id), "X-Plex-Token": auth_token})
     if user_resp.status_code != 200:
         raise UserError(502, "err.auth.plex_user")
 
-    plex_user = user_resp.json()
-    plex_id = str(plex_user.get("id", ""))
+    plex_user = plex_tv_json(user_resp, "id")
+    plex_id = str(plex_user["id"])
     plex_username = plex_user.get("username") or plex_user.get("email", "unknown")
 
     # Upsert user. The handler awaits plex.tv, so every statement runs on the

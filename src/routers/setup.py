@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import Literal, Optional
 
 from src.config import settings
-from src.routers.auth import require_admin_or_first_run, require_admin
+from src.routers.auth import plex_tv_json, require_admin, require_admin_or_first_run
 from src.services.bg_tasks import track_task
 from src.services.http_client import tls_context
 from src.services.endpoint_policy import (
@@ -876,7 +876,7 @@ async def plex_connect_start(request: Request, _gate=Depends(require_admin_or_fi
     if r.status_code != 201:
         logger.warning("[setup] plex.tv PIN request: HTTP %s", r.status_code)
         raise UserError(502, "err.setup.plex_refused", status=r.status_code)
-    pin = r.json()
+    pin = plex_tv_json(r, "id", "code")
     login_id, nonce = bind_pending(pin["id"], client_id)
     # No forwardUrl: plex.tv sent the approving tab back to Curatarr, a
     # second wizard on its first step; the first tab carries on by itself.
@@ -906,7 +906,7 @@ async def plex_connect_poll(login_id: str, request: Request,
         raise UserError(502, "err.setup.plextv_no_answer")
     if r.status_code != 200:
         raise UserError(502, "err.setup.plextv_no_answer")
-    token = r.json().get("authToken")
+    token = plex_tv_json(r).get("authToken")
     if not token:
         return {"status": "pending"}
     drop_pending(login_id)
