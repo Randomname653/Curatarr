@@ -210,6 +210,7 @@ Condensed release history, newest first.
   records are found and fetched again (#298).
 - What a forced enrichment run clears before it starts is one step of its own, next to the
   enrichment writer (#299).
+- Collect an enrichment run's items in a step of its own (#300).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
