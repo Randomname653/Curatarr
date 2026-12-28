@@ -25,6 +25,7 @@ check("...and on the PC when it names none", base_curator_model("http://pc.test:
 settings.PC_BASE_CURATOR_MODEL = "pc-base"
 
 asked: list = []
+limits: list = []
 answer: dict = {}
 
 
@@ -41,6 +42,7 @@ def _handler(req: httpx.Request) -> httpx.Response:
 
 
 def _client(timeout, **kw):
+    limits.append(timeout)
     return httpx.AsyncClient(transport=httpx.MockTransport(_handler), timeout=timeout)
 
 
@@ -57,6 +59,8 @@ answer.update({"curator-bake": 404, "pc-base": 200})
 out = call()
 check("a missing bake falls back to the PC's own base model",
       out == "from pc-base" and asked == ["curator-bake", "pc-base"], (out, asked))
+
+check("a cold start on the server plus a full answer fits the time limit", set(limits) == {300}, limits)
 
 answer.update({"curator-bake": httpx.ReadTimeout("slow")})
 out = call()

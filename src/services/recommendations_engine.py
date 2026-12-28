@@ -517,6 +517,11 @@ CATEGORY_LABELS = {
 }
 
 
+# Loading the curator on the server and a full answer take 80 to 100 s with
+# the card free, more when it is shared. A chat turn interrupts the call.
+_LLM_TIMEOUT_S = 300
+
+
 async def _call_llm(prompt: str, max_tokens: int = 800, skip_priority: bool = False,
                     model_override: Optional[str] = None, host=None) -> Optional[str]:
     """Call curator model, fall back to base model. Signals enrichment to pause.
@@ -536,7 +541,7 @@ async def _call_llm(prompt: str, max_tokens: int = 800, skip_priority: bool = Fa
             settings.CURATOR_MODEL, base_curator_model(host.url)]
         for model in dict.fromkeys(m for m in chain if m):
             try:
-                async with ollama_client(timeout=120) as client:
+                async with ollama_client(timeout=_LLM_TIMEOUT_S) as client:
                     r = await client.post(
                         f"{host.url}/api/chat",
                         json={
