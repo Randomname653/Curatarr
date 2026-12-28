@@ -173,7 +173,7 @@ _RESULT_MEANS = {
     "KEEP": "This TAKES BACK your deletion proposal: say so, name what the proposal missed, "
             "and make no case for deleting the title. " + scan_verdict.KEEP_MEANS,
     "OWNER CALL": "Your deletion proposal no longer stands as a verdict: the owner decides.",
-    "DELETE": "This CONFIRMS your deletion proposal: say briefly why.",
+    "DELETE": "This CONFIRMS your deletion proposal.",
 }
 
 
@@ -184,15 +184,16 @@ def level2_framing(result: str) -> str:
     a result stays for the claim check and the framing's tail."""
     if not result:
         return _LEVEL_2_REEVAL_FRAMING
-    claims = _LEVEL_2_REEVAL_FRAMING[_LEVEL_2_REEVAL_FRAMING.index("0. CLAIM CHECK"):
-                                     _LEVEL_2_REEVAL_FRAMING.index("1. Creator")]
+    verdict = scan_verdict.verdict_of(result)
+    claims = "" if verdict != "KEEP" else _LEVEL_2_REEVAL_FRAMING[
+        _LEVEL_2_REEVAL_FRAMING.index("0. CLAIM CHECK"):_LEVEL_2_REEVAL_FRAMING.index("1. Creator")]
     testimony = _LEVEL_2_REEVAL_FRAMING[_LEVEL_2_REEVAL_FRAMING.index("If the USER then"):]
     return ("\n\n[LEVEL 2 RE-EVALUATION REQUESTED BY USER]\n"
             "The user asked for your deletion proposal above to be checked against the "
             "VERIFIED DATA. Curatarr did that and decided the verdict in the SCAN RESULT "
-            "below. You explain it; you do not judge again.\n"
-            f"{_RESULT_MEANS[scan_verdict.verdict_of(result)]}\n\n{claims}"
-            "2. SCAN RESULT: explain the verdict from its lines and close with its VERDICT line.\n\n"
+            "below. The verdict stands; you do not judge again.\n"
+            f"{_RESULT_MEANS[verdict]}\n\n{claims}"
+            "2. SCAN RESULT: answer as it says and close with its VERDICT line.\n\n"
             "Reason ONLY from the VERIFIED DATA above. Do NOT invent facts, awards, people, "
             "release years, or plot points that are not listed.\n\n"
             + testimony + result)

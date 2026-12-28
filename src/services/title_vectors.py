@@ -20,8 +20,6 @@ import random
 import time
 from typing import Optional
 
-import numpy as np
-
 logger = logging.getLogger(__name__)
 
 # The texts hold plots from outside services: as long as their raw answers stay.
@@ -57,6 +55,7 @@ def _key(text: str, prof: dict) -> str:
 
 def _read(keys: list) -> dict:
     """{key: vector} for the stored ones. Blocking."""
+    import numpy as np  # here, not at the top: the web process starts without it
     from src.cache.metadata_cache import MetadataCache
     with MetadataCache() as cache:
         rows = cache.get_cache_many(keys)
@@ -71,6 +70,7 @@ def _read(keys: list) -> dict:
 
 def _write(vecs: dict) -> None:
     """Blocking."""
+    import numpy as np  # here, not at the top: the web process starts without it
     from src.cache.metadata_cache import MetadataCache
     with MetadataCache() as cache:
         cache.set_cache_many(
