@@ -182,6 +182,7 @@ Condensed release history, newest first.
   another blocked one (#282).
 - **Fixed:** the chat counts your own plays of an album, not everyone's, and knows the album without
   Lidarr too (#283).
+- A chat turn's slot on the GPU is queued for, watched and handed back in its own service (#284).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
