@@ -716,20 +716,16 @@ _OK = [{"message": {"content": "Hello"}}, {"message": {"content": " there"}}, {"
 
 def _live_frames(rig, resident, busy=False, dev=False):
     """A turn run with a live progress channel, as send_message runs it:
-    the frames that went out, decoded."""
-    import src.routers.chat as chat
+    the frames that went out, decoded, and the models loaded ahead (requests
+    without a message)."""
     from src.services import llm_priority as lp
     from src.services import turn_progress
-    preloads = []
 
     async def loaded(url=None):
         rig.events.append(("resident", url))
         return resident
-
-    async def preload(*a):
-        preloads.append(a[1])
-    saved = lp.loaded_models, chat._preload_curator, lp.curator_busy, lp.gate_owner
-    lp.loaded_models, chat._preload_curator = loaded, preload
+    saved = lp.loaded_models, lp.curator_busy, lp.gate_owner
+    lp.loaded_models = loaded
     lp.curator_busy = lambda *a: busy
     lp.gate_owner = lambda *a: "enrichment: summaries"
     try:
@@ -743,7 +739,8 @@ def _live_frames(rig, resident, busy=False, dev=False):
             return [f async for f in resp.body_iterator]
         raw = asyncio.run(run())
     finally:
-        lp.loaded_models, chat._preload_curator, lp.curator_busy, lp.gate_owner = saved
+        lp.loaded_models, lp.curator_busy, lp.gate_owner = saved
+    preloads = [e[1]["model"] for e in rig.events if e[0] == "sent" and not e[1]["messages"]]
     return [json.loads(f[6:]) for f in raw if f.startswith("data: ")], preloads
 
 

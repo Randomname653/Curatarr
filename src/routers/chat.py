@@ -14,7 +14,6 @@ from datetime import datetime
 from typing import AsyncGenerator
 
 from src.services import keep_checks
-from src.services.llm_utils import CURATOR_KEEP_ALIVE, curator_options
 from src.services.ollama_hosts import host_for
 from src.services.pc_guard import PcLost, ollama_client
 
@@ -990,32 +989,17 @@ async def _send_message_guarded(message: ChatMessage, user: User,
             curator_model = settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL
 
             try:
-                # Not resident: the model loads first, as its own step (the
-                # logo stays yellow - the GPU is not on this prompt yet).
-                # Ollama tells nothing while it loads, so the load runs as an
-                # empty request with the reply's own options, then the read.
-                _load_s = None
-                if _progress is not None and slot.url == ollama_url:   # re-routed: the retry loads it
-                    from src.services.llm_priority import loaded_models
-                    _resident = await loaded_models(slot.url)
-                    from src.services.llm_priority import _is_model
-                    if _resident is not None and not any(
-                            _is_model(curator_model, m.get("name") or m.get("model") or "")
-                            for m in _resident):
-                        yield _pf("load", "run", _say("chat.status.loading_model"))
-                        _load_t0 = loop.time()
-                        preload = asyncio.ensure_future(_preload_curator(
-                            ollama_url, curator_model, chat_predict, chat_host))
-                        try:
-                            while not preload.done():
-                                await asyncio.wait({preload}, timeout=_HEARTBEAT_S)
-                                if not preload.done():
-                                    yield ": keepalive\n\n"
-                        except BaseException:
-                            preload.cancel()
-                            raise
-                        _load_s = round(loop.time() - _load_t0, 1)
-                        yield _pf("load", "done", load_s=_load_s)
+                request = ReplyRequest(curator_model, messages, chat_host)
+                # Not loaded: the model loads first, as its own step (the logo
+                # stays yellow - the GPU is not on this prompt yet).
+                if (_progress is not None and slot.url == request.url   # re-routed: the retry loads it
+                        and await request.unloaded()):
+                    yield _pf("load", "run", _say("chat.status.loading_model"))
+                    _load_t0 = loop.time()
+                    async with aclosing(request.load(_HEARTBEAT_S)) as beats:
+                        async for _ in beats:
+                            yield ": keepalive\n\n"
+                    yield _pf("load", "done", load_s=round(loop.time() - _load_t0, 1))
                 if _progress is None:
                     yield f"data: {json.dumps({'status': _say('chat.status.thinking')})}\n\n"
                 last_emit = loop.time()
@@ -1056,7 +1040,6 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 # services/pc_guard cuts the call off and raises PcLost. Once
                 # tokens went out, the turn ends with a note instead - a reply
                 # cannot be continued by another model.
-                request = ReplyRequest(curator_model, messages, chat_host)
                 while True:
                     try:
                         async with request.connection():
@@ -1249,19 +1232,6 @@ class _LiveStatus(list):
         super().append(text)
         from src.services.turn_progress import step
         step("context", "run", text=text)
-
-
-async def _preload_curator(url: str, model: str, predict: int, host) -> None:
-    """Load the curator with the reply's own options and no messages: Ollama
-    loads and returns. A failure is no error here, the reply loads it then."""
-    try:
-        async with ollama_client(timeout=READ_TIMEOUT_S) as client:
-            await client.post(f"{url}/api/chat", json={
-                "model": model, "messages": [], "stream": False,
-                "keep_alive": CURATOR_KEEP_ALIVE,
-                **curator_options(temperature=0.7, num_predict=predict, host=host)})
-    except Exception as e:  # noqa: BLE001 - the reply's own request loads it
-        logger.info("[chat] preload of %s failed (%s); the reply loads it", model, e)
 
 
 def _sse(obj: dict) -> str:
