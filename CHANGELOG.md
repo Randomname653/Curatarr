@@ -202,6 +202,8 @@ Condensed release history, newest first.
   minor); the launchers raise them at the next start (#294).
 - **Fixed:** Keep with a reason typed in pauses a title for 90 days as the dialog says; only
   "Protect permanently" protects it for good (#295).
+- The numbers a chat turn logs (prompt size, Ollama's closing figures) are worked out in one place
+  (#296).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
