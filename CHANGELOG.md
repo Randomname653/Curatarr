@@ -178,6 +178,8 @@ Condensed release history, newest first.
   service (#280).
 - **Fixed:** A refused Spotify or Netflix upload says why (too large for the reverse proxy, or the
   HTTP status) instead of "Unexpected token … is not valid JSON" (#281).
+- **Fixed:** A deleted artist is now blocked in SoulSync even if it shares its MusicBrainz id with
+  another blocked one (#282).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
