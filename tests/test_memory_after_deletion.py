@@ -43,7 +43,7 @@ class _Client:
         prompts.append(json["messages"][0]["content"])
         answer = answers.pop()
         if callable(answer):
-            answer = answer()
+            answer = await asyncio.to_thread(answer)
 
         class R:
             status_code = 200
