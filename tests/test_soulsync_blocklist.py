@@ -53,9 +53,14 @@ class _Server:
             return httpx.Response(self.post_status, json={"error": "nope"})
         import json
         body = json.loads(request.content)
+        # Like SoulSync: an id or a name it has already answers with that entry.
+        mbid = body.get("source_id")
+        for e in self.entries:
+            if (mbid and e.get("musicbrainz_id") == mbid) or e["name"].lower() == body["name"].lower():
+                return httpx.Response(200, json={"success": True, "id": e["id"]})
         if self.keep_post:
             self.entries.append({"id": 40 + len(self.entries), "name": body["name"],
-                                 "entity_type": "artist"})
+                                 "entity_type": "artist", "musicbrainz_id": mbid})
         return httpx.Response(200, json={"success": True, "id": 40})
 
     def client(self):
@@ -104,6 +109,19 @@ def test_an_artist_already_banned_is_not_posted_twice():
         out = _block(srv, "Person AP‐Moss")          # U+2010, as Lidarr spells it
         assert out["ok"] and out["id"] == 7, out
         assert [m for m, _p, _b in srv.calls] == ["GET"]
+    finally:
+        _restore()
+
+
+def test_an_id_banned_under_another_name_gets_the_name_too():
+    """SoulSync keeps one entry per id; the second name would stay free."""
+    _fake_soulsync()
+    try:
+        srv = _Server(entries=[{"id": 7, "name": "Artist A & Artist B", "musicbrainz_id": "mbid-1"}])
+        out = _block(srv, "Artist A", "mbid-1")
+        assert out["ok"] and out["id"] == 41, out
+        assert [e["name"] for e in srv.entries] == ["Artist A & Artist B", "Artist A"], srv.entries
+        assert [m for m, _p, _b in srv.calls] == ["GET", "POST", "GET", "POST", "GET"]
     finally:
         _restore()
 

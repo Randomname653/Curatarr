@@ -475,13 +475,19 @@ async def block_artist(name: str, musicbrainz_id: Optional[str] = None, *,
         if banned:
             return {"ok": True, "id": banned, "error": None}
         body = {"entity_type": "artist", "name": name}
+        bodies = [body]
         if musicbrainz_id:
-            body.update(source="musicbrainz", source_id=musicbrainz_id)
-        r = await c.post(_root() + "/api/blocklist", headers=_headers(), json=body)
-        if r.status_code != 200 or not (r.json() or {}).get("success"):
-            return {"ok": False, "id": None,
-                    **error_of("err.soulsync.refused", code=r.status_code)}
-        banned, _status = await _banned_artist_id(c, name)
+            # SoulSync keeps one entry per id: banned under another name, this
+            # name is still free and goes in alone.
+            bodies.insert(0, {**body, "source": "musicbrainz", "source_id": musicbrainz_id})
+        for body in bodies:
+            r = await c.post(_root() + "/api/blocklist", headers=_headers(), json=body)
+            if r.status_code != 200 or not (r.json() or {}).get("success"):
+                return {"ok": False, "id": None,
+                        **error_of("err.soulsync.refused", code=r.status_code)}
+            banned, _status = await _banned_artist_id(c, name)
+            if banned:
+                break
         if not banned:
             return {"ok": False, "id": None,
                     **error_of("err.soulsync.not_listed")}
