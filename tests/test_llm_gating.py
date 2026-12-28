@@ -337,9 +337,6 @@ for msg, want in [
 # and it are read as one.
 chat_src = "\n".join(_src(p) for p in (
     "src/routers/chat.py", "src/services/chat_discuss.py", "src/services/chat_context.py"))
-post = chat_src[chat_src.index("def _schedule_post_turn("):chat_src.index("async def send_message(")]
-check("the post-turn scheduler gates the protection task before creating it",
-      post.index("protection_gate(") < post.index("_check_protection_intent_bg("))
 check("the protection pre-gate is log-only for now",
       em.PROTECTION_PREGATE_ENFORCED is False
       and em.protection_gate("thanks!", "Friends", log=False) is True

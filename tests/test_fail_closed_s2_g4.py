@@ -81,6 +81,7 @@ def _js_fn(src, name):
 # ── 1. verification answer crash ────────────────────────────────────────────
 print("verification answer crash")
 import src.routers.chat as chat  # noqa: E402
+import src.services.chat_after_turn as after  # noqa: E402
 import src.services.verification_session as vs  # noqa: E402
 
 with conn_mod.get_db_session() as db:
@@ -96,9 +97,9 @@ async def _boom(*a, **k):
 
 _real_pvr = vs.process_verification_response
 vs.process_verification_response = _boom
-cap, undo = captured("src.routers.chat")
+cap, undo = captured(after.__name__)
 try:
-    asyncio.run(chat._check_verification_response(1, "yes, loved it", f"proactive_message:{pm_id}"))
+    asyncio.run(after._check_verification_response(1, "yes, loved it", f"proactive_message:{pm_id}"))
 finally:
     vs.process_verification_response = _real_pvr
     undo()

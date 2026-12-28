@@ -31,6 +31,7 @@ from src.routers.auth import get_current_user
 from src.schemas.chat import ChatMessage
 from src.config import settings
 from src.services.album_dossier import named_album_block
+from src.services.chat_after_turn import keep_turn
 from src.services.chat_background import background_for
 from src.services.chat_entity import (
     _extract_entity_llm,  # noqa: F401 - the hwbench freeze calls it through the router
@@ -66,103 +67,6 @@ def _row_copy(row):
     from sqlalchemy import inspect as _sa_inspect
     return SimpleNamespace(**{a.key: getattr(row, a.key)
                               for a in _sa_inspect(row).mapper.column_attrs})
-
-
-async def _check_verification_response(user_id: int, user_message: str, thread_id: str):
-    """Check if the user is answering a pending verification question.
-
-    A verification question is a ``ProactiveMessage`` (trigger_type
-    "verification"); the user answers it by chatting IN ITS THREAD
-    (``proactive_message:{id}``), exactly like discussing any other
-    proactive message.
-
-    Pass 71: gate strictly on that thread. Before this, ``_check_verification_response``
-    ran after EVERY chat turn and claimed the *newest* pending verification
-    regardless of where the user was — so a message in general chat, a
-    deletion-proposal discussion, or an unrelated proactive thread would
-    consume the question: a wasted summarizer call at best, and at worst the
-    question got marked ``read=True`` by a message that wasn't its answer,
-    so the user's real answer later never matched. The thread IS the
-    relevance signal — deterministic, no LLM. For non-verification threads
-    it now returns before touching the DB at all.
-
-    Atomic claim-then-process: flip ``read=False → True`` on the question;
-    rowcount 1 means we own it, 0 means a concurrent request already did.
-
-    Pass 46 (Bug 1): if ``process_verification_response`` fails (LLM
-    non-200, JSON parse error, exception), we revert the claim so the
-    user's answer isn't silently lost.
-    """
-    # Only a chat turn INSIDE the verification question's own thread can be
-    # an answer to it. General chat / deletion threads / other proactive
-    # threads bail here, before any DB work.
-    if not thread_id or not thread_id.startswith("proactive_message:"):
-        return
-    try:
-        msg_id = int(thread_id.split(":", 1)[1])
-    except (ValueError, IndexError):
-        return
-
-    pending_id = None
-    try:
-        from src.services.verification_session import process_verification_response
-        from src.database.connection import get_db_session
-        from src.database.models import ProactiveMessage
-
-        def _claim():
-            with get_db_session() as db:
-                # The question must BE this thread — a pending verification row
-                # with this exact id. A non-verification proactive message, or
-                # an already-answered one, finds nothing and returns.
-                pending = db.query(ProactiveMessage).filter(
-                    ProactiveMessage.id == msg_id,
-                    ProactiveMessage.user_id == user_id,
-                    ProactiveMessage.trigger_type == "verification",
-                    ProactiveMessage.read == False,
-                ).first()
-                if not pending:
-                    return None
-
-                # Atomic claim — UPDATE ... WHERE read=False returns rowcount=1 only
-                # for the first caller, 0 for any concurrent retry.
-                claimed = db.query(ProactiveMessage).filter(
-                    ProactiveMessage.id == pending.id,
-                    ProactiveMessage.read == False,
-                ).update({"read": True}, synchronize_session=False)
-                db.commit()
-                if not claimed:
-                    return None  # someone else got it
-                return pending.id, pending.trigger_data
-        claim = await run_write(_claim)
-        if claim is None:
-            return
-        pending_id = claim[0]
-        import json as _json
-        question = _json.loads(claim[1] or "{}")
-
-        processed = await process_verification_response(user_id, user_message, question)
-        if not processed:
-            await run_write(_revert_verification_claim, pending_id)
-    except Exception as e:
-        # The user's answer is dropped and the question re-armed: visible.
-        logger.warning("Verification response check failed: %s", e, exc_info=True)
-        if pending_id is not None:
-            await run_write(_revert_verification_claim, pending_id)
-
-
-def _revert_verification_claim(pending_id: int) -> None:
-    """Best-effort flip of ``read`` back to False after a failed process."""
-    try:
-        from src.database.connection import get_db_session
-        from src.database.models import ProactiveMessage
-        with get_db_session() as db:
-            db.query(ProactiveMessage).filter(
-                ProactiveMessage.id == pending_id,
-            ).update({"read": False}, synchronize_session=False)
-            db.commit()
-        logger.info("Verification claim %d reverted — user can answer again", pending_id)
-    except Exception as e:
-        logger.warning("Failed to revert verification claim %d: %s", pending_id, e)
 
 
 # In-memory cache keyed by thread_id → (active_title, payload, domain).
@@ -222,179 +126,6 @@ def _set_thread_active_title(user_id, thread_id: str, value: tuple) -> None:
     _thread_active_title.move_to_end(key)
     while len(_thread_active_title) > _THREAD_TITLE_CAP:
         _thread_active_title.popitem(last=False)
-
-
-# Pass 61: per-exchange memory extraction (``_extract_memories_bg``) was
-# removed — it saw only a single user message and latched intermediate
-# stances from multi-turn conversations as memories. Memory extraction is
-# now DEBOUNCED at the thread level via
-# ``episodic_memory.schedule_thread_extraction`` (see the post-chat
-# background block below).
-
-
-# Pass 49: stance-signal heuristics used by the flip-flop detector. They
-# match the prompt's own pitch / verdict vocabulary plus a handful of
-# natural-language variants. Kept simple on purpose — false negatives
-# (missed flip) are fine, false positives (incorrectly skipping a real
-# resolution) are the bad case. We'd rather miss a Protection write
-# than write one inside a clearly-unsettled negotiation.
-_DELETE_STANCE_TOKENS: tuple[str, ...] = (
-    "verdict: delete", "verdict:delete",
-    "delete it", "delete the", "we should delete",
-    "for deletion",  # pitch opener: "I have suggested X for deletion"
-    "free the", "deletion stands", "the deletion",
-    "doesn't deserve", "it's just bad writing", "lazy writing",
-)
-_KEEP_STANCE_TOKENS: tuple[str, ...] = (
-    "verdict: retain", "verdict:retain",
-    "we keep", "keep it", "stays in your library", "the title stays",
-    "permanently protected", "stand corrected", "i fold",
-    "you're right", "you are right",
-)
-
-
-def _is_in_flipflop_loop(user_id: int, anchor: str, thread_id: str | None = None,
-                         window: int = 6) -> bool:
-    """Pass 49: detect a curator stance flip-flop on ``anchor`` over the
-    last ``window`` assistant turns.
-
-    A "flip" is a transition from a delete-stance utterance to a keep-
-    stance one (or vice versa) where BOTH mention the anchor title.
-    ≥2 flips inside the window ⇒ we're in an unsettled negotiation;
-    the caller bails out without writing protection. Pure DB read, no
-    LLM call — cheap to gate on every check.
-    """
-    if not anchor:
-        return False
-    try:
-        from src.database.connection import get_db_session
-        from src.database.models import ConversationMessage
-        with get_db_session() as db:
-            q = (
-                db.query(ConversationMessage.content)
-                  .filter(
-                      ConversationMessage.user_id == user_id,
-                      ConversationMessage.role == "assistant",
-                  )
-            )
-            # audit 11c: without the thread filter, parallel discussions
-            # cross-triggered / diluted each other's flip detection
-            if thread_id:
-                if thread_id == "general":
-                    q = q.filter((ConversationMessage.thread_id == "general")
-                                 | (ConversationMessage.thread_id.is_(None)))
-                else:
-                    q = q.filter(ConversationMessage.thread_id == thread_id)
-            msgs = (
-                q.order_by(ConversationMessage.created_at.desc())
-                  .limit(window)
-                  .all()
-            )
-        anchor_lower = anchor.lower()
-        stances: list[str] = []
-        for (content,) in reversed(msgs):   # chronological order
-            text = (content or "").lower()
-            if anchor_lower not in text:
-                continue
-            has_del = any(tok in text for tok in _DELETE_STANCE_TOKENS)
-            has_keep = any(tok in text for tok in _KEEP_STANCE_TOKENS)
-            # Tie-break: pitch-style turns mention both ("I suggested
-            # deletion. Reason: …"). When both signals fire we treat it
-            # as 'delete' (it was the curator's actual recommendation
-            # in that turn).
-            if has_del:
-                stances.append("delete")
-            elif has_keep:
-                stances.append("keep")
-        flips = sum(1 for a, b in zip(stances, stances[1:]) if a != b)
-        return flips >= 2
-    except Exception as e:
-        # Fail CLOSED: report "unsettled" so the caller skips the protection
-        # detector this turn. Answering "no flip-flop" ran the detector on
-        # exactly the mid-negotiation turn this guard exists to ignore. A
-        # skipped turn is cheap — the next calm turn is detected normally.
-        logger.warning("[protection] flip-flop probe failed — treating the "
-                       "negotiation as unsettled this turn: %s", e)
-        return True
-
-
-async def _check_protection_intent_bg(
-    user_id: int,
-    user_msg: str,
-    assistant_msg: str,
-    anchor_title: str | None = None,
-    anchor_category: str | None = None,
-    thread_id: str | None = None,
-):
-    """Background task: detect if the user wants to protect a title from deletion.
-
-    Pass 23: ``anchor_title`` resolves pronouns. When the user is in a
-    deletion-proposal thread and says "I'm keeping it" / "we are keeping
-    this show", the title isn't literally in the user message — but we
-    know it from ``_get_thread_active_title(user_id, thread_id)``. Passing it through
-    lets the detector treat the anchor as the implicit subject.
-
-    Pass 49 (flip-flop guard): we bail out without invoking the LLM
-    detector when the recent conversation shows multiple curator stance
-    reversals on ``anchor_title``. Without this guard, the user can
-    arrive at a "PROTECT" result by stress-testing the curator — push
-    until it caves on "keep", and the detector latches that mid-test
-    "Verdict: Retain" turn as a real resolution. The wrapping
-    ``analytical_integrity_rule`` in the system prompt is the primary
-    defense; this guard is the backstop for when the curator caves
-    anyway.
-
-    Pass 66: ``anchor_category`` and ``thread_id`` are threaded through to
-    the detector so it can classify consensus-vs-override and write the
-    ``CuratorResolutionLog`` row. The flip-flop guard stays unchanged and
-    still bails entirely on a thrashing thread — you cannot cleanly
-    classify a resolution against a curator whose stance is reversing, and
-    a missed log row is the acceptable failure mode (a calm follow-up turn
-    re-affirming the keep will be logged normally).
-    """
-    if anchor_title and await run_read(_is_in_flipflop_loop, user_id, anchor_title,
-                                       thread_id=thread_id):
-        logger.info(
-            "[protection] flip-flop loop on %r — skipping detector for this turn",
-            anchor_title,
-        )
-        return
-    try:
-        from src.services.episodic_memory import detect_and_handle_protection
-        result = await detect_and_handle_protection(
-            user_id, user_msg, assistant_msg,
-            anchor_title=anchor_title,
-            anchor_category=anchor_category,
-            thread_id=thread_id,
-        )
-        if result:
-            logger.info("Protection intent handled for user %d: %s", user_id, result)
-            # The reply was streamed before this ran, so the curator could only
-            # announce intent. The REAL outcome (protected; watchlist added or
-            # failed; downscale flagged or not) goes to the bell as a note —
-            # otherwise the curator could announce a watchlist add that plex.tv
-            # refused, or a purge nothing ever performs.
-            try:
-                from src.database.connection import get_db_session as _gds
-                from src.database.models import ProactiveMessage
-
-                from src.services.user_language import ui_language as _uil
-
-                def _note():
-                    text = word(result, _uil(user_id))   # the bell shows it as stored
-                    with _gds() as _db:
-                        _db.add(ProactiveMessage(user_id=user_id, trigger_type="protection_intent",
-                                                 trigger_data=json.dumps({"anchor": anchor_title}),
-                                                 message=text))
-                        _db.commit()
-                await run_write(_note)
-            except Exception as _ne:  # noqa: BLE001
-                # The protection itself landed; only the bell note is lost.
-                logger.warning("protection note not stored: %s", _ne)
-    except Exception as e:
-        # WARNING with traceback: at DEBUG a bug in prompt building/grounding
-        # silently switched "keep this" protection off for every turn.
-        logger.warning("Protection intent check failed: %s", e, exc_info=True)
 
 
 # ── Conversation starters (landing-page chips) ────────────────────────────
@@ -599,100 +330,6 @@ async def _lines_with_heartbeat(lines, every: float):
             # Retrieve the outcome so a read failing on the closed stream is
             # not logged as "Task exception was never retrieved".
             pending.add_done_callback(lambda t: t.cancelled() or t.exception())
-
-
-def _persist_turn(user_id: int, thread_id: str, user_text: str, reply: str,
-                  user_at: datetime) -> None:
-    """The user turn and its reply in ONE commit. Runs on the writer thread
-    (run_write): a synchronous SQLite write on the event loop stalls every
-    request while it waits on the write lock."""
-    from src.database.connection import get_db_session
-    with get_db_session() as db2:
-        db2.add_all([
-            ConversationMessage(user_id=user_id, role="user", content=user_text,
-                                created_at=user_at, tokens_approx=len(user_text) // 4,
-                                thread_id=thread_id),
-            ConversationMessage(user_id=user_id, role="assistant", content=reply,
-                                created_at=datetime.utcnow(), tokens_approx=len(reply) // 4,
-                                thread_id=thread_id),
-        ])
-        db2.commit()
-
-
-def _mark_scanned(user_id: int, proposal_id: int) -> None:
-    """Stamp the owner's proposal with the time its re-evaluation finished."""
-    from src.database.connection import get_db_session
-    from src.database.models import DeletionProposal
-    with get_db_session() as db:
-        db.query(DeletionProposal).filter(
-            DeletionProposal.id == proposal_id, DeletionProposal.user_id == user_id,
-        ).update({"scanned_at": datetime.utcnow()}, synchronize_session=False)
-        db.commit()
-
-
-def _schedule_post_turn(user_id: int, thread_id: str, user_text: str, reply: str,
-                        domain: str | None) -> None:
-    """Fire the post-chat background work for a persisted turn. Each step
-    is isolated: one failing to schedule never skips the others, and none
-    of them can take the already-streamed reply down with it.
-
-    Pass 41: every task goes through ``track_task`` so the GC can't collect
-    it mid-run. Pass 61: memory extraction is DEBOUNCED per thread (a
-    follow-up turn reschedules it), so it fires once over the settled
-    conversation; the debounce task is held in
-    episodic_memory._pending_thread_extracts, so it's GC-safe on its own.
-    """
-    from src.services.bg_tasks import track_task
-    from src.services.episodic_memory import schedule_thread_extraction
-
-    def _extract():
-        schedule_thread_extraction(user_id, thread_id, media_category=domain)
-
-    def _verdict_or_protection():
-        if thread_id.startswith("principle:"):
-            # Principle-review thread: parse the settled decision (adopt /
-            # reject / refined wording) and apply it — a media-protection
-            # scan makes no sense here.
-            try:
-                pid = int(thread_id.split(":", 1)[1])
-            except (ValueError, IndexError):
-                return
-            from src.services.curator_principles import detect_and_apply_principle_verdict
-            track_task(detect_and_apply_principle_verdict(user_id, pid, user_text, reply),
-                       name="principle_verdict_bg")
-            return
-        # Protection intents ("behalten", "keep", "nicht löschen", …). Pass 23:
-        # the thread's anchor title (e.g. the deletion-proposal target) lets
-        # pronoun-only signals like "we are keeping this show" register
-        # against the right title.
-        anchor = _get_thread_active_title(user_id, thread_id)
-        # Lexical pre-gate, before a task even exists: a turn with no keep
-        # cue in the user's own words cannot carry a keep directive.
-        from src.services.episodic_memory import protection_gate
-        if not protection_gate(user_text, anchor[0] if anchor else None):
-            return
-        track_task(
-            _check_protection_intent_bg(
-                user_id, user_text, reply,
-                anchor_title=anchor[0] if anchor else None,
-                anchor_category=anchor[2] if anchor and len(anchor) > 2 else None,
-                thread_id=thread_id,
-            ),
-            name="check_protection_intent_bg",
-        )
-
-    def _verification():
-        # Pass 71: thread_id gates it — only a turn inside the verification
-        # question's own proactive_message thread counts as an answer.
-        track_task(_check_verification_response(user_id, user_text, thread_id),
-                   name="check_verification_response")
-
-    for step in (_extract, _verdict_or_protection, _verification):
-        try:
-            step()
-        except Exception:
-            logger.exception("[chat] post-turn step %s failed (thread=%s)",
-                             step.__name__, thread_id)
 
 
 @router.post("/message")
@@ -902,7 +539,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
         host=chat_host, predict=chat_predict, count=_count)
     _reuse = prefix_reuse(f"{user.id}:{thread_id}", messages)
 
-    # 3. The user turn is NOT saved here: _persist_turn writes it together
+    # 3. The user turn is NOT saved here: keep_turn writes it together
     # with the reply once the stream has finished. A turn that never got its
     # answer (client gone, Ollama error) used to leave a lone user row, and
     # the next turn read two user messages in a row and often answered the
@@ -1179,17 +816,10 @@ async def _send_message_guarded(message: ChatMessage, user: User,
                 yield f"data: {json.dumps({'token': error_text})}\n\n"
             reply = reader.saved
             if reply and not error_text:
-                try:
-                    from src.database.runner import run_write
-                    await run_write(_persist_turn, _uid, thread_id, message.message,
-                                    reply, _user_at)
-                    if _scan_pid:
-                        await run_write(_mark_scanned, _uid, _scan_pid)
-                except Exception:
-                    logger.exception("[chat] turn not persisted (thread=%s)", thread_id)
+                if not await keep_turn(_uid, thread_id, message.message, reply, _user_at,
+                                       domain=domain, scan_pid=_scan_pid,
+                                       anchor=lambda: _get_thread_active_title(_uid, thread_id)):
                     yield f"data: {json.dumps({'warning': _say('chat.warn.not_saved'), 'severity': 'moderate'})}\n\n"
-                else:
-                    _schedule_post_turn(_uid, thread_id, message.message, reply, domain)
                 # One-tap actions for the reply's bold library titles: open
                 # on the server, watchlist, keep (services/title_actions).
                 # After the reply, so nothing delays a word of it; a failure

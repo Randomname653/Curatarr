@@ -20,6 +20,7 @@ from types import SimpleNamespace
 conn = app_db()
 
 import src.routers.chat as chat  # noqa: E402
+import src.services.chat_after_turn as after  # noqa: E402
 import src.services.chat_discuss as cd  # noqa: E402
 import src.services.media_enricher as me  # noqa: E402
 import src.services.reception as reception  # noqa: E402
@@ -227,11 +228,11 @@ try:
     check("...a first one says nothing about an earlier one", "AN EARLIER RE-EVALUATION" not in block2)
 
     # The owner chose "Reconsider again": the turn learns when the last ran.
-    chat._mark_scanned(B, 41)          # another member's stamp does not land
+    after._mark_scanned(B, 41)          # another member's stamp does not land
     with conn.get_db_session() as db:
         check("a scan stamp lands only on the owner's proposal",
               db.get(DeletionProposal, 41).scanned_at is None)
-    chat._mark_scanned(A, 41)
+    after._mark_scanned(A, 41)
     with conn.get_db_session() as db:
         stamp = db.get(DeletionProposal, 41).scanned_at
     check("...the owner's scan is stamped", stamp is not None)
