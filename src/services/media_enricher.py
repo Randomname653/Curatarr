@@ -36,6 +36,7 @@ from src.services.llm_utils import (clean_llm_text, ollama_options,
 logger = logging.getLogger(__name__)
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.services.http_client import tls_context
+from src.services import anime_offline
 from src.services.anilist_client import (  # noqa: F401 - re-exported for callers and tests
     _anilist_note, _anilist_resting, _anilist_set_backoff, _anilist_status, _anilist_wait,
     anilist_candidates, fetch_anilist_full, search_anilist_by_title,
@@ -1174,7 +1175,7 @@ async def _fetch_source(source: str, ctx: dict) -> Optional[dict]:
             return await fetch_mal_data(
                 mal_id=mal_id,
                 title=None if mal_id else title,
-                rejected=rejected.get("mal_id"),
+                rejected=rejected.get("mal_id"), year=ctx.get("year"),
             )
     except Exception as e:
         # A fetcher that RAISES did not say "no record" — a crash is
@@ -1529,7 +1530,7 @@ def _identity_ids(plex_rating_key) -> Optional[dict]:
 
 
 async def fetch_mal_data(mal_id: int = None, title: str = None,
-                         rejected=None) -> Optional[dict]:
+                         rejected=None, year=None) -> Optional[dict]:
     """MyAnimeList's supplement for an anime, from its official API with this
     install's client id (services/mal_source.py); nothing without one. Jikan,
     the keyless scraper it once fell back to, is gone: it
@@ -1537,19 +1538,19 @@ async def fetch_mal_data(mal_id: int = None, title: str = None,
     from src.services import mal_source
     if not mal_source.client_id():
         return None
-    return await _fetch_mal_official(mal_id, title, rejected)
+    return await _fetch_mal_official(mal_id, title, rejected, year)
 
 
 async def _fetch_mal_official(mal_id: int = None, title: str = None,
-                              rejected=None) -> Optional[dict]:
-    """The official API v2: a title search when no MAL id is known (the
-    same closeness check as Jikan's), then the detail record."""
+                              rejected=None, year=None) -> Optional[dict]:
+    """The official API v2: a search by title and year when no MAL id is
+    known, then the detail record."""
     from src.services import mal_source
     _ensure_concurrency_primitives()
     async with _SEM_JIKAN, httpx.AsyncClient(verify=tls_context(), timeout=10) as client:
         if not mal_id and title:
             found = await mal_source.search(client, title, _titles_close_enough,
-                                            set(rejected or ()))
+                                            set(rejected or ()), year=year)
             if found is mal_source.UNAVAILABLE:
                 return TRANSIENT
             mal_id = found
@@ -2342,29 +2343,27 @@ def _rule_based_profile(m: dict) -> dict:
 
 # ── PRODUCER-CONSUMER SPLIT FUNCTIONS ────────────────────────────────────────
 
-async def _offline_anilist_id(title: str, year, mal_id=None) -> Optional[int]:
+async def _offline_anilist_id(title: str, year, mal_id=None, anidb_id=None) -> Optional[int]:
     """AniList id from the offline snapshot when nothing else gave one: by
     the MyAnimeList id first (the snapshot cross-references them: it lets AniList
     supply the text for anime that would otherwise have only MyAnimeList's, so
     AniList's text is read and MyAnimeList's synopsis stays a last resort),
-    else by its names (anime_offline.anilist_for_title): the arr's English
+    else by the TVDB crossref's entry and its names (anime_offline.anilist_for_title): the arr's English
     title is often not what AniList's search knows. Many "not
     found in 2+ rounds" anime resolve that way, each to the right work."""
     try:
-        from src.services.anime_offline import anilist_for_title, lookup
-
         def _find():
             if mal_id:
-                hit = lookup(mal_id=mal_id, year=year)
+                hit = anime_offline.lookup(mal_id=mal_id, year=year)
                 if hit and hit.get("anilist_id"):
                     return hit["anilist_id"]
-            return anilist_for_title(title, year)
+            return anime_offline.anilist_for_title(title, year, anidb_id=anidb_id)
         got = await asyncio.to_thread(_find)
     except Exception as e:  # noqa: BLE001 - a resolution hint; the search still runs
         logger.debug("[anime-offline] lookup for %r failed: %s", title, e)
         return None
     if got:
-        logger.info("[anime-offline] %s (%s) -> AniList %s from the snapshot's names",
+        logger.info("[anime-offline] %s (%s) -> AniList %s from the snapshot",
                     title, year, got)
     return got
 
@@ -2425,10 +2424,11 @@ async def _resolve_item_ids(media_type: str, plex_rating_key, *, tmdb_id, anilis
 
 
 async def _resolve_anime_ids(title: str, year, *, tvdb_id, anilist_id, anidb_id,
-                             mal_id) -> tuple[Optional[int], Optional[int]]:
-    """AniList and AniDB ids for an anime, shared by the bulk and on-demand
-    paths so both agree on which work an item is. Returns
-    ``(anilist_id, anidb_id)``.
+                             mal_id) -> tuple[Optional[int], Optional[int], Optional[int]]:
+    """AniList, AniDB and MyAnimeList ids for an anime, shared by the bulk and
+    on-demand paths so both agree on which work an item is. Returns
+    ``(anilist_id, anidb_id, mal_id)``; the MyAnimeList id is the one of the
+    AniList entry, so both sources describe the same work.
 
     With only a tvdb id, the anime-lists cross-reference maps it to AniDB
     and AniList (far more reliable than a title search). Whatever is still
@@ -2447,8 +2447,10 @@ async def _resolve_anime_ids(title: str, year, *, tvdb_id, anilist_id, anidb_id,
         except Exception as e:
             log_topup_failure(logger, "[anime-lists]", tvdb_id, e)
     if not anilist_id:
-        anilist_id = await _offline_anilist_id(title, year, mal_id) or anilist_id
-    return anilist_id, anidb_id
+        anilist_id = await _offline_anilist_id(title, year, mal_id, anidb_id=anidb_id) or anilist_id
+    if anilist_id and not mal_id:
+        mal_id = (await asyncio.to_thread(anime_offline.lookup, anilist_id=anilist_id) or {}).get("mal_id")
+    return anilist_id, anidb_id, mal_id
 
 
 async def fetch_and_prepare_raw(
@@ -2643,7 +2645,7 @@ async def fetch_and_prepare_raw(
             return raw_data
 
     if is_anime:
-        anilist_id, anidb_id = await _resolve_anime_ids(
+        anilist_id, anidb_id, mal_id = await _resolve_anime_ids(
             title, year, tvdb_id=tvdb_id, anilist_id=anilist_id, anidb_id=anidb_id,
             mal_id=mal_id)
 
@@ -3069,7 +3071,7 @@ async def enrich_media_item(
             return cached_profile
 
     if is_anime:
-        anilist_id, anidb_id = await _resolve_anime_ids(
+        anilist_id, anidb_id, mal_id = await _resolve_anime_ids(
             title, year, tvdb_id=tvdb_id, anilist_id=anilist_id, anidb_id=anidb_id,
             mal_id=mal_id)
 
@@ -3210,7 +3212,7 @@ async def enrich_media_item(
         await asyncio.sleep(0.3)
         jikan_data = await fetch_mal_data(
             mal_id=mal_id_val,
-            title=None if mal_id_val else title,
+            title=None if mal_id_val else title, year=year,
         )
         if jikan_data:
             supplements.append(jikan_data)

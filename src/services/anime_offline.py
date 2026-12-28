@@ -231,34 +231,44 @@ def _rebuild(entries: list[dict]) -> None:
         con.close()
 
 
-def anilist_for_title(title: str, year) -> Optional[int]:
-    """The AniList id of the ONE snapshot entry that carries ``title`` as a
-    name (title or synonym) within a year of ``year``; None when there is
-    none or more than one, or no year to check against. For the arr's
-    English titles AniList's search misses (an English
-    title whose AniList entry carries only the romanised name).
-    Deliberately not via AniDB: that id space drifts, and the crossref's
-    AniDB ids led to sequels and specials (measured)."""
+def anilist_for_title(title: str, year, anidb_id=None) -> Optional[int]:
+    """The AniList id of the snapshot entry an arr series is; None without a
+    year to check, or when it stays a guess. ``anidb_id`` is the TVDB
+    crossref's entry: it settles it in the exact year. A year off it may be a
+    side story, so one entry of that name in the exact year goes first (AniDB
+    ids drift). A film or special counts only under its own title, not a synonym."""
     try:
         year = int(year or 0)
     except (TypeError, ValueError):
         year = 0
-    name = _norm(title or "")
-    if not name or not year or not OFFLINE_DB_PATH.exists():
+    # Sonarr sets a year behind a title that two series share.
+    names = {_norm(title), _norm(re.sub(r"\s*\(\d{4}\)\s*$", "", title or ""))} - {""}
+    if not names or not year or not OFFLINE_DB_PATH.exists():
         return None
+    cols = "SELECT a.anilist, a.year, a.type, a.title FROM offline_anime a "
+    near = "a.anilist IS NOT NULL AND a.year BETWEEN ? AND ?"
     try:
         con = sqlite_connect(OFFLINE_DB_PATH)
         try:
-            ids = {r[0] for r in con.execute(
-                "SELECT a.anilist FROM offline_names n JOIN offline_anime a ON a.id=n.anime_id "
-                "WHERE n.name=? AND a.anilist IS NOT NULL AND a.year BETWEEN ? AND ?",
-                (name, year - 1, year + 1))}
+            rows = [r for n in names for r in con.execute(
+                cols + "JOIN offline_names n ON a.id=n.anime_id WHERE n.name=? AND " + near,  # nosec B608 - literals only
+                (n, year - 1, year + 1))]
+            linked = con.execute(cols + "WHERE a.anidb=? AND " + near,  # nosec B608 - literals only
+                                 (int(anidb_id), year - 1, year + 1)).fetchall() if anidb_id else []
         finally:
             con.close()
     except Exception as e:  # noqa: BLE001 - no snapshot answer, the online search decides
         logger.debug("[anime-offline] anilist_for_title(%r) failed: %s", title, e)
         return None
-    return next(iter(ids)) if len(ids) == 1 else None
+
+    def ids(found, exact=False):
+        return {a for a, y, kind, own in found
+                if (y == year or not exact) and (kind not in ("MOVIE", "SPECIAL") or _norm(own) in names)}
+    for found in (ids(linked, exact=True), ids(rows, exact=True) if linked else (),
+                  ids(linked), ids(rows)):
+        if len(found) == 1:
+            return next(iter(found))
+    return None
 
 
 def names_for(anilist_id) -> Optional[tuple]:

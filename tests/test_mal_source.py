@@ -143,12 +143,34 @@ def test_search_takes_the_close_match_and_skips_rejected():
         _set_id(None)
 
 
+def test_search_checks_the_year_and_prefers_the_series():
+    """A season, a film or a special of the same name is another work."""
+    from src.services.media_enricher import _titles_close_enough
+
+    def node(i, year, kind):
+        return {"node": {"id": i, "title": "Anime G", "start_season": {"year": year},
+                         "media_type": kind}}
+    _set_id("test-client-id")
+    try:
+        def find(rows, year):
+            return _with_client([("/anime", 200, {"data": rows})],
+                                lambda c: ms.search(c, "Anime G", _titles_close_enough,
+                                                    year=year))[0]
+        assert find([node(1, 2022, "movie"), node(2, 2019, "tv")], 2019) == 2
+        assert find([node(1, 2019, "special"), node(2, 2019, "tv")], 2019) == 2
+        assert find([node(1, 2019, "special")], 2019) == 1, "nothing better: the special stands"
+        assert find([node(1, 2022, "movie")], 2019) is None, "no match beats a wrong one"
+        assert find([node(1, 2022, "tv")], None) == 1, "no year to check"
+    finally:
+        _set_id(None)
+
+
 def test_the_enricher_asks_mal_only_with_a_client_id():
     """Jikan, the keyless scraper, is gone: no client id, no MAL."""
     from src.services import media_enricher as me
     seen = []
 
-    async def fake_official(mal_id, title, rejected):
+    async def fake_official(mal_id, title, rejected, year=None):
         seen.append(("mal", mal_id, title))
         return {"source": "mal", "mal_id": mal_id}
 

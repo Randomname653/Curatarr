@@ -6,7 +6,9 @@ item (``wrong_entity:*``) or shares its AniList id with another title
 anime-lists mapping names the AniDB entry of that TVDB series, and the
 offline snapshot names the AniList id of that AniDB entry (year-checked).
 When that chain gives ONE answer and it is not the profile's, the item gets
-an automatic pin on it and re-enriches. A good share of the
+an automatic pin on it and re-enriches. The audit cannot see a record that
+came from MyAnimeList alone, so every stored anime record is compared with
+the snapshot's answer as well (``drifted``). A good share of the
 pending anime findings resolve this way; the rest have several
 AniDB entries per TVDB series (no main one), no AniList id, no mapping, or
 no known arr year (the year check is what keeps a drifted AniDB id out),
@@ -19,6 +21,7 @@ import sqlite3
 from typing import Optional
 
 from src.database.connection import get_db_session
+from src.services import anime_offline
 from src.services.i18n import spec
 
 logger = logging.getLogger(__name__)
@@ -98,15 +101,42 @@ def candidates(db) -> list[dict]:
 def resolve(c: dict, mapping_path=None) -> Optional[int]:
     """The AniList id the crossref names for one candidate, if it differs
     from the profile's; None when the chain breaks or agrees."""
-    from src.services.anime_offline import lookup
     anidb = main_anidb(c["tvdb_id"], mapping_path)
     if not anidb:
         return None
-    hit = lookup(anidb_id=anidb, year=int(c["year"]))
+    hit = anime_offline.lookup(anidb_id=anidb, year=int(c["year"]))
     pick = (hit or {}).get("anilist_id")
     if not pick or str(pick) == str(c.get("profile_anilist_id") or ""):
         return None
     return int(pick)
+
+
+def drifted(db) -> list[dict]:
+    """Sonarr anime whose stored record is another work than the snapshot says
+    (the film, a special or another season), with the right id in ``pick``."""
+    from src.cache.metadata_cache import MetadataCache
+    from src.database.models import (ArrEnrichmentStatus as AES, MediaMatchOverride as MO,
+                                     SeriesEdition as SE)
+    pinned = {a for (a,) in db.query(MO.arr_id).filter(MO.service == "sonarr")}
+    years = dict(db.query(SE.arr_id, SE.year).filter(SE.service == "sonarr", SE.year.isnot(None)))
+    rows = [r for r in db.query(AES.arr_id, AES.title, AES.tmdb_id, AES.tvdb_id).filter(
+                AES.service == "sonarr", AES.category == "anime", AES.tvdb_id.isnot(None))
+            if r.arr_id not in pinned and r.arr_id in years]
+    out = []
+    with MetadataCache() as cache:
+        for i in range(0, len(rows), 100):      # raw records are large: a few at a time
+            part = rows[i:i + 100]
+            raw = cache.get_cache_many([f"raw:anime:{k}" for r in part for k in (r.tmdb_id, r.tvdb_id) if k])
+            for r in part:
+                hit = raw.get(f"raw:anime:{r.tmdb_id}") or raw.get(f"raw:anime:{r.tvdb_id}")
+                rec = (hit or {}).get("response") or {}
+                have = anime_offline.lookup(anilist_id=rec.get("anilist_id"), mal_id=rec.get("mal_id"))
+                pick = have and anime_offline.anilist_for_title(
+                    r.title, years[r.arr_id], anidb_id=main_anidb(r.tvdb_id))
+                if pick and pick != have["anilist_id"]:
+                    out.append({"arr_id": r.arr_id, "title": r.title, "pick": pick,
+                                "profile_anilist_id": have["anilist_id"]})
+    return out
 
 
 def pin(c: dict, anilist_id: int) -> bool:
@@ -126,14 +156,16 @@ def pin(c: dict, anilist_id: int) -> bool:
 
 async def run_anime_crossref(task=None) -> dict:
     """Custodian task: pin and re-enrich every anime finding the crossref
-    settles. No model, no network - two local SQLite files."""
+    settles and every stored record of another work. No model, no network:
+    local SQLite files."""
     from src.database.runner import run_read, run_write
     from src.services.match_override import _purge_and_requeue_item
     from src.services import kb_overview as _kb
 
     def _cands():
         with get_db_session() as db:
-            return candidates(db)
+            found = {c["arr_id"]: c for c in candidates(db)}
+            return list({**found, **{c["arr_id"]: c for c in drifted(db)}}.values())
 
     cands = await run_read(_cands)
     pinned = []
@@ -145,7 +177,7 @@ async def run_anime_crossref(task=None) -> dict:
                                     message=spec("task.crossref.pinned", n=len(pinned)))
             except Exception:  # noqa: BLE001 - progress card only
                 pass
-        anilist = await run_read(resolve, c)
+        anilist = c.get("pick") or await run_read(resolve, c)
         if not anilist or not await run_write(pin, c, anilist):
             continue
         await run_write(_purge_and_requeue_item, "sonarr", c["arr_id"], "anime")
