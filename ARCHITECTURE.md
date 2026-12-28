@@ -1064,7 +1064,8 @@ transaction holds the single writer long.
   recompute after.
 - `src/services/enrichment_write.py`: what a finished item leaves behind:
   the status row and its not-found backoff, the *arr mirror, the series
-  fan-out and the cached profile, plus the outage rollback of attempts.
+  fan-out and the cached profile, plus the outage rollback of attempts and
+  what a forced run clears before it starts.
 - `src/services/match_override.py`: the owner's entity pins behind the
   match picker: the candidate search (arr lookup, TMDB, AniList), pin,
   exclusion and unpin, and the purge that rebuilds the item on the pin.

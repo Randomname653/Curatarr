@@ -21,8 +21,8 @@ from src.services.app_state import set_state
 from src.services.enrichment_items import (
     _BATCH_SIZE, _collect_arr_items, _collect_library_items, _enrichment_order, _interleave_by_cat)
 from src.services.enrichment_write import (
-    _build_not_found_sentinel, _clear_emb_caches, _emb_cache_item_keys, _raw_source_hash,
-    _rollback_attempts, _write_enrichment_db)
+    _build_not_found_sentinel, _raw_source_hash, _rollback_attempts, _write_enrichment_db,
+    clear_for_force)
 from src.services.i18n import spec
 from src.services.task_monitor import task_monitor
 
@@ -241,81 +241,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
             source = "both"
 
         if force:
-            logger.info("Force re-enrichment requested -- clearing cache for %s (source=%s)", categories, source)
-            try:
-                from src.cache.metadata_cache import MetadataCache
-                from src.database.models import ArrEnrichmentStatus
-                # Cache file first (from a worker), then the status rows on
-                # the DB writer thread.
-                def _clear_cache():
-                    # One sqlite3 handle (MetadataCache.conn): two pointed at
-                    # the same file deadlock as concurrent writers.
-                    _mc = MetadataCache()
-                    try:
-                        # Every key in api_cache is prefixed with the
-                        # ``_CACHE_VERSION`` (e.g. "v2:") by ``MetadataCache.set_cache``.
-                        # A bare LIKE 'enriched:{cat}:%' matches zero rows, and a
-                        # forced run would then hit the polished cache instead of
-                        # fetching fresh (and the streaming merge would not fire).
-                        from src.cache.metadata_cache import _CACHE_VERSION as _CV
-                        for cat in categories:
-                            if source in ("watch_history", "both"):
-                                deleted = _mc.conn.execute(
-                                    "DELETE FROM api_cache WHERE cache_key LIKE ?",
-                                    (f"{_CV}:enriched:{cat}:%",)
-                                ).rowcount
-                                logger.info("Cleared %d cache entries for %s", deleted, cat)
-                            elif source == "arr":
-                                # Clear only ARR-sourced cache keys (radarr/sonarr/lidarr prefixes).
-                                deleted = 0
-                                for svc in ("radarr", "sonarr", "lidarr"):
-                                    deleted += _mc.conn.execute(
-                                        "DELETE FROM api_cache WHERE cache_key LIKE ?",
-                                        (f"{_CV}:enriched:{cat}:{svc}:%",)
-                                    ).rowcount
-                                logger.info("Cleared %d ARR cache entries for %s", deleted, cat)
-
-                        # Also wipe the per-item embedding caches.
-                        # ``emb:{pid}`` and ``emb_ts:{pid}`` live with a 90-day TTL
-                        # and gate re-embedding by ts comparison; force-re-enrich
-                        # MUST drop them or the next taste-vector recompute keeps
-                        # reusing vectors built from the now-deleted old profiles.
-                        # Only run on watch_history / both — emb caches are keyed
-                        # by plex_rating_key, which arr-only items don't have.
-                        # Scoped to the REQUESTED categories: the old blanket
-                        # LIKE '%:emb:%' made a one-category force re-enrich
-                        # throw away every other category's vectors too.
-                        if source in ("watch_history", "both"):
-                            emb_deleted, emb_ts_deleted = _clear_emb_caches(
-                                _mc.conn, _emb_cache_item_keys(categories))
-                            logger.info(
-                                "Cleared %d emb + %d emb_ts cache rows for %s",
-                                emb_deleted, emb_ts_deleted, categories,
-                            )
-
-                        _mc.conn.commit()
-                    finally:
-                        _mc.close()
-
-                await asyncio.to_thread(_clear_cache)
-
-                def _reset_status():
-                    with get_db_session() as db:
-                        if source in ("watch_history", "both"):
-                            db.query(EnrichmentStatus).filter(
-                                EnrichmentStatus.media_category.in_(categories)
-                            ).update({"enriched": False, "error": None, "enriched_at": None},
-                                     synchronize_session=False)
-                        if source in ("arr", "both"):
-                            db.query(ArrEnrichmentStatus).filter(
-                                ArrEnrichmentStatus.category.in_(categories)
-                            ).update({"enriched": False, "enriched_at": None},
-                                     synchronize_session=False)
-                        db.commit()
-
-                await run_write(_reset_status)
-            except Exception as e:
-                logger.warning("Force-clear failed: %s", e)
+            await clear_for_force(categories, source)
 
         import json as _json
         # The route already acquired the enrichment_running lock atomically via
