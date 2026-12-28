@@ -889,8 +889,99 @@ def stream():
               "".join(f.get("token", "") for f in turn.data) == "ok <", turn.data)
 
 
+def gpu_slot():
+    """The slot a turn holds: which one it hands back, and when."""
+    held = types.SimpleNamespace(url="http://held:11434")
+    probed, freed, asked, ready = [], [], [], []
+
+    async def start(owner, **kw):
+        asked.append((owner, kw))
+        while not ready:
+            await asyncio.sleep(0.01)
+        return held
+
+    async def refused(owner, **kw):
+        raise RuntimeError("no slot")
+
+    async def probe(model, url=None):
+        probed.append((model, url))
+        raise ValueError("fake outage")
+    rig = [(llm_priority, "curator_start", start), (llm_priority, "curator_busy", lambda *a: True),
+           (llm_priority, "curator_done", lambda **kw: freed.append(kw)),
+           (llm_priority, "check_curator_vram_health", probe), (chat, "_HEARTBEAT_S", 0.03)]
+
+    async def leave_at(t, frame, then=None):
+        """The client goes away while ``frame`` is the last one it got."""
+        resp = await t.rig.start("hi")
+        async for f in resp.body_iterator:
+            if f == frame:
+                if then:
+                    then()
+                    await asyncio.sleep(0.06)
+                break
+        else:
+            raise AssertionError(f"no frame {frame!r}")
+        await resp.body_iterator.aclose()
+        return list(freed)      # by now, not whenever the loop cleans up
+
+    with talk(rig) as t:
+        at_once = asyncio.run(leave_at(t, ": keepalive\n\n", lambda: ready.append(1)))
+        check("the slot arrives as the client leaves the queue: handed back at once, once",
+              at_once == freed == [{"lane": held}] and not t.rig.busy(), freed)
+        freed.clear()
+        asyncio.run(leave_at(t, ""))
+        check("the client leaves with the slot in hand, before the reply: handed back, once",
+              freed == [{"lane": held}] and not t.rig.busy(), freed)
+        check("neither got as far as a request", not any(e[0] == "request" for e in t.rig.events), t.rig.events)
+        check("a chat queues as a user who waits",
+              asked == [("chat", {"priority": llm_priority.INTERACTIVE})] * 2, asked)
+        freed.clear()
+        t.say("hi")
+        check("a turn that waited: its slot is handed back, once", freed == [{"lane": held}], freed)
+        check("a reply shorter than the probe's wait: the card is never asked", probed == [], probed)
+
+    freed.clear()
+    lines = [{"message": {"content": w}} for w in "abcde"] + [{"done": True}]
+    with talk(rig, lines=lines, delay=0.6) as t:
+        turn = t.say("hi")
+        check("the probe asks the card the turn holds about the curator, once",
+              probed == [(chat.settings.CURATOR_MODEL or chat.settings.BASE_CURATOR_MODEL, held.url)], probed)
+        check("a probe that fails costs nothing: no warning, the whole reply",
+              not any("warning" in f for f in turn.data)
+              and "".join(f.get("token", "") for f in turn.data) == "abcde", turn.data)
+
+    async def slow(owner, **kw):
+        await asyncio.sleep(0.1)
+        return held
+    for url, preloaded in ((held.url, 0), (chat.host_for("chat").url, 1)):
+        held.url = url
+        with _stream_rig(heartbeat=0.03) as live:
+            saved, llm_priority.curator_start = llm_priority.curator_start, slow
+            try:
+                frames, preloads = _live_frames(live, resident=[])
+            finally:
+                llm_priority.curator_start = saved
+            asked_at = [e[1] for e in live.events if e[0] == "resident"]
+            where = "the chat's own host" if preloaded else "another host"
+            check(f"the slot is on {where}: " + ("its card is asked, the model loads first" if preloaded
+                                                 else "no look, no loading step"),
+                  (asked_at, len(preloads)) == ([url] * preloaded, preloaded), (asked_at, preloads))
+            check(f"the slot is on {where}: a wait nobody queued for is no queue step",
+                  not any(f.get("step") == "queue" for f in frames), frames)
+
+    freed.clear()
+    with talk([*rig, (llm_priority, "curator_start", refused)]) as t:
+        try:
+            t.say("hi")
+            raised = None
+        except RuntimeError as e:
+            raised = str(e)
+        check("no slot to be had: the turn ends there, nothing is handed back, the guard is free",
+              (raised, freed, t.rig.busy()) == ("no slot", [], False), (raised, freed))
+
+
 for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply,
              a_follow_up_that_names_no_title, redirect,
-             title_knowledge, album, discussion, background, window_and_layout, stream):
+             title_knowledge, album, discussion, background, window_and_layout, stream, gpu_slot):
     part()
 check.done()

@@ -1852,6 +1852,9 @@ link and watchlist add.
 - `src/services/chat_messages.py`: the messages a turn sends (`messages_for`):
   the system prompt around the turn's blocks, the conversation and the
   member's words, fitted to the host's window, in either prompt layout.
+- `src/services/chat_slot.py`: the curator's slot on the GPU for one turn
+  (`ChatSlot`): the queue with its beats, the look whether the model landed
+  partly on the CPU, and handing the slot back, also when the client leaves.
 - `src/services/chat_prompt.py`: the chat's system prompt in one place; it
   replaced the baked persona, so what the curator says in chat is shaped
   here and in `curator_voice`.
