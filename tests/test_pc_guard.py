@@ -183,9 +183,6 @@ unguarded = sorted(f for f in routed if "ollama_client(" not in src[f]
 check(f"every routed model call builds its client with ollama_client ({unguarded or 'all do'})",
       not unguarded)
 check("post_chat (the judge's call) is guarded", "ollama_client(" in src["src/services/llm_errors.py"])
-chat = src["src/routers/chat.py"]
-check("a chat turn retries once on the main host when the PC goes away before the first word",
-      "except PcLost:" in chat and "if full_response or _attempt > 1 or _fallback.url == _url:" in chat
-      and "_msgs, _ = _fm(messages, _bf(_fallback.num_ctx, _predict))" in chat)
+# What a chat turn does when the PC goes away: test_chat_turn_characterisation.py.
 
 check.done()

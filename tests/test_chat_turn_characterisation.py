@@ -30,6 +30,7 @@ import src.services.chat_background as chat_background
 import src.services.chat_context as chat_context
 import src.services.chat_messages as chat_messages
 import src.services.chat_prompt as chat_prompt
+import src.services.chat_reply as chat_reply
 import src.services.chat_title_choice as chat_title_choice
 import src.services.chat_title_detect as chat_title_detect
 import src.services.chat_title_knowledge as chat_title_knowledge
@@ -50,7 +51,8 @@ from src.database.models import (
     ConversationMessage, DeletionProposal, ProtectedMedia, WatchHistoryEntry)
 from src.schemas.chat import DiscussContext
 from src.services.i18n import spec
-from test_chat_runtime import _OK, _UID, _drain, _live_frames, _stream_rig
+from src.services.pc_guard import PcLost
+from test_chat_runtime import _OK, _UID, _drain, _live_frames, _stream_rig, _two_hosts
 
 TASTE = "Loading taste profile + memories…"
 THINKING = ("Curatarr is thinking…", "Curatarr is reading the conversation…")
@@ -148,7 +150,7 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
         for obj, name, value in table:
             setattr(obj, name, value)
         logs = [(log, log.level) for log in (chat.logger, album_dossier.logger, chat_background.logger,
-                                             chat_context.logger, chat_messages.logger,
+                                             chat_context.logger, chat_messages.logger, chat_reply.logger,
                                              chat_title_knowledge.logger)]
         grab = Lines()
         for log, _ in logs:
@@ -854,6 +856,8 @@ def stream():
         turn = t.say("hi", admin=True)
         check("silent mid-reply: the owner reads how long",
               "The model sent no answer for" in turn.data[-2]["token"] and t.rig.rows() == [], turn.data[-2])
+        check("silent mid-reply: the log has how much came",
+              any(x.endswith("(5 chars received)") for x in t.log), t.log)
     with talk(fail_mid=RuntimeError("SECRET-PATH")) as t:
         turn = t.say("hi")
         check("an unexpected failure: a fixed line for the client, nothing saved",
@@ -887,6 +891,140 @@ def stream():
         turn = t.say("hi")
         check("text the filters hold back still arrives by the end",
               "".join(f.get("token", "") for f in turn.data) == "ok <", turn.data)
+
+
+def words(*parts):
+    return [{"message": {"content": p}} for p in parts]
+
+
+def reading():
+    """The reply read off Ollama's lines: what is shown, saved and logged."""
+    cut = "Error: the curator could not finish"
+    marker = "<<<UNTRUSTED_SOURCE:plot>>>"
+    for name, lines, shown, saved, line in (
+            ("words in the closing line count", [*words("ok"), {"done": True, "message": {"content": " end"}}],
+             "ok end", "ok end", None),
+            ("nothing after the closing line is read", [*words("ok"), {"done": True}, *words("LATE")],
+             "ok", "ok", None),
+            ("our own markers are neither shown nor saved",
+             [*words("a ", marker[:9], marker[9:], "b"), {"done": True}], "a b", "a b", None),
+            ("the saved text has no blank ends", [*words("\n ok", " \n"), {"done": True}], "\n ok \n", "ok", None),
+            ("a line without a message is no word", [{}, {"message": {}}, *words("", "ok"), {"done": True}],
+             "ok", "ok", None),
+            ("no word at all: nothing to save", [{"done": True}], "", None, None),
+            ("an error line: its words and the held ones stay out",
+             [*words("ok", " <"), {"error": "E" * 400, "message": {"content": "UNWANTED"}}, *words("LATE\n")],
+             "ok " + cut, None, f"[chat] Ollama stopped mid-reply: {'E' * 300!r}"),
+            ("cut at the length limit: the held words still come",
+             [*words("ok", " <"), {"done": True, "done_reason": "length"}],
+             "ok <" + cut, None, "[chat] reply cut at the length limit (4 chars)"),
+            ("no closing line: the held words stay out", words("ok", " <"),
+             "ok " + cut, None, "[chat] Ollama's stream ended without done (4 chars)")):
+        with talk(lines=lines) as t:
+            turn = t.say("hi")
+            got = "".join(f.get("token", "") for f in turn.data)
+            check(f"reading, {name}: shown",
+                  got.startswith(shown) if shown.endswith(cut) else got == shown, got)
+            check(f"reading, {name}: saved", t.rig.rows() == (
+                [("user", "hi"), ("assistant", saved)] if saved else []), t.rig.rows())
+            fuss = [x for x in t.log if x.startswith(("[chat] Ollama stopped", "[chat] reply cut",
+                                                      "[chat] Ollama's stream"))]
+            check(f"reading, {name}: logged", fuss == ([line] if line else []), fuss)
+            check(f"reading, {name}: the turn ends", turn.data[-1] == {"done": True}, turn.data[-1])
+
+    with talk(lines=[*words("<think>", "hm", "</think>", "ok"), {"done": True}], think_tags=True) as t:
+        turn = t.say("hi")
+        check("reading: thoughts are neither shown nor saved",
+              [f["token"] for f in turn.data if "token" in f] == ["ok"]
+              and t.rig.rows()[-1] == ("assistant", "ok"), (turn.data, t.rig.rows()))
+
+    done = {"done": True, "prompt_eval_count": 1200, "load_duration": 15e8,
+            "prompt_eval_duration": 6e8, "eval_duration": 21e8, "eval_count": 7}
+    with _stream_rig([*words("ok", " <"), done]) as rig:
+        frames, _ = _live_frames(rig, resident=None, dev=True)
+    tail = [f.get("token") or (f["step"], f["state"]) for f in frames
+            if "token" in f or f.get("step") == "write"]
+    check("reading: writing is said before the first word, the numbers before the last held one",
+          tail == [("write", "run"), "ok", " ", ("write", "done"), "<"], tail)
+    with _stream_rig([*words("<"), done]) as rig:
+        frames, _ = _live_frames(rig, resident=None, dev=True)
+    tail = [f.get("token") or (f["step"], f["state"]) for f in frames
+            if "token" in f or f.get("step") == "write"]
+    check("reading: a first word that is held back is a first word",
+          tail == [("write", "run"), ("write", "done"), "<"], tail)
+    with talk(lines=[*words(*"abcdefgh"), {"done": True}], delay=0.05, heartbeat=0.25) as t:
+        frames = t.say("hi").frames
+        first = next(i for i, f in enumerate(frames) if '"token"' in f)
+        check("reading: words that keep coming need no keepalive between them",
+              ": keepalive\n\n" not in frames[first:], frames[first:])
+    with talk(lines=[*words("ok"), done]) as t:
+        t.say("hi")
+        line = next((x for x in t.log if x.startswith("[chat] Ollama read")), "")
+        check("reading: the log has Ollama's own count and times",
+              line.startswith("[chat] Ollama read 1200 prompt tokens (counted ")
+              and "; first word after 0." in line and "(load 1.5 s, prompt 0.6 s) on " in line, line)
+        check("reading: ...and the turn's timing with the first word", any(
+            x.startswith("[chat] timing:") and "first word 0." in x and "1200 new tokens" in x
+            for x in t.log), t.log)
+    with talk(lines=[done]) as t:
+        t.say("hi")
+        check("reading: without a word there is no time of the first one",
+              not any("first word 0." in x for x in t.log if x.startswith("[chat] timing:")), t.log)
+
+
+def the_node_leaves():
+    """The host goes away: before the first word the turn moves once, after it never."""
+    pc, nas, current, restore = _two_hosts()
+    third = types.SimpleNamespace(**{**vars(pc), "url": "http://third:11434"})
+
+    class Leaving:
+        """The lines of a stream cut off after ``said``; the routing moves on."""
+
+        def __init__(self, said, then):
+            self.said, self.then = said, list(then)
+
+        def __iter__(self):
+            yield from self.said
+            current[0] = self.then.pop(0)
+            raise PcLost("gone")
+
+    def asked(t):
+        return [e[1] for e in t.rig.events if e[0] == "request"]
+    try:
+        with talk(lines=Leaving(words("Half"), [nas])) as t:
+            turn = t.say("hi")
+            check("the node leaves after a word: no other host is asked, nothing is saved",
+                  asked(t) == [pc.url + "/api/chat"] and t.rig.rows() == [], (asked(t), t.rig.rows()))
+            check("...and the client reads why",
+                  "went away in the middle of this reply" in turn.data[-2]["token"], turn.data[-2])
+            check("...and the log how far it was",
+                  any(x.endswith("went away mid-reply (4 chars)") for x in t.log), t.log)
+        current[0] = pc
+        with talk(lines=Leaving([], [nas, third])) as t:
+            t.say("hi")
+            check("the second host leaves too: that is the end, a third is not asked",
+                  asked(t) == [pc.url + "/api/chat", nas.url + "/api/chat"] and t.rig.rows() == [], asked(t))
+        current[0] = pc
+        with talk(lines=Leaving([], [pc])) as t:
+            t.say("hi")
+            check("no other host to go to: asked once", asked(t) == [pc.url + "/api/chat"], asked(t))
+
+        def leave(request):
+            current[0] = types.SimpleNamespace(**{**vars(nas), "num_ctx": 4096})
+            raise PcLost("gone", request=request)
+        current[0] = pc
+        with talk(fail_first=leave) as t:
+            t.seed(*(message(role, f"{role}-{i} " + "w" * 1400, i)
+                     for i, role in enumerate(["user", "assistant"] * 8)))
+            t.say("hi")
+            first, second = [e[1] for e in t.rig.events if e[0] == "messages"]
+            check("the turn moves to a smaller window: its messages are fitted again, the newest stay",
+                  len(second) < len(first) and second[-1] == first[-1] and second[0]["role"] == "system",
+                  (len(first), len(second)))
+            check("...and its answer gets the room of that window",
+                  any("window 4096 minus 1024 predict" in x for x in t.log), t.log)
+    finally:
+        restore()
 
 
 def gpu_slot():
@@ -982,6 +1120,6 @@ def gpu_slot():
 
 for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply,
              a_follow_up_that_names_no_title, redirect,
-             title_knowledge, album, discussion, background, window_and_layout, stream, gpu_slot):
+             title_knowledge, album, discussion, background, window_and_layout, stream, reading, the_node_leaves, gpu_slot):
     part()
 check.done()
