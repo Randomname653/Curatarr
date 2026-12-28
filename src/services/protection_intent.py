@@ -1090,7 +1090,11 @@ def _build_protection_intent_line(
     )
 
 
-async def analyze_deletion_comment(user_id: int, title: str, comment: str, media_category: str = "show") -> bool:
+async def analyze_deletion_comment(user_id: int, title: str, comment: str,
+                                   media_category: str = "show") -> Optional[bool]:
+    """What the owner's note on a proposal means, learned from: True for keep,
+    False for delete, None when it could not be read (the model did not answer,
+    or not with a verdict)."""
     from src.services.episodic_memory import (
         resolve_memory_conflicts, update_taste_profile_from_memory, write_memory,
     )
@@ -1253,6 +1257,8 @@ Output ONLY valid JSON:
                 )
 
             return is_kept
+        logger.warning("[COMMENT ANALYSIS] the model answered HTTP %s, the note is unread",
+                       r.status_code)
 
     except Exception as e:
         # A bare ``{e}`` formats to an empty string for httpx timeouts (the
@@ -1269,7 +1275,7 @@ Output ONLY valid JSON:
             exc_info=True,
         )
 
-    return False
+    return None
 
 async def analyze_recommendation_feedback(
     user_id: int, title: str, category: str, user_msgs: list,

@@ -1009,6 +1009,7 @@
  "del.note_ph.other": "z. B. „Behalten – schaue ich noch“ oder „Löschen – nach 2 Folgen abgebrochen“",
  "del.note_ph.radarr": "z. B. „Behalten – noch nicht gesehen“ oder „Löschen – furchtbarer Film“",
  "del.note_saved": "Notiz gespeichert.",
+ "del.note_unread": "Notiz gespeichert, aber das Modell konnte sie nicht lesen, der Vorschlag bleibt also offen. Klick in die Notiz und wieder heraus, um es noch mal zu versuchen, oder nimm „Behalten“ oder „Löschen“.",
  "del.open_in": "In {service} öffnen",
  "del.keep_checking": "Dein „Behalten“ wird geprüft…",
  "del.keep_checking_title": "Du hast im Chat gesagt, dass du das behalten willst. Curatarr liest das gerade; die Karte verschwindet von selbst.",

@@ -1145,7 +1145,7 @@ async def update_comment(
             return p.status, p.title, p.category
     status, title, p_category = await run_write(_save_comment)
 
-    is_kept = False
+    is_kept: Optional[bool] = False
     # A closed proposal (already deleted, or mid-delete) must not learn a
     # "Keeping: …" note from a stale card: the protection path would log a
     # kept resolution for files that are gone.
@@ -1157,7 +1157,8 @@ async def update_comment(
         is_kept = await analyze_deletion_comment(
             user.id, title, comment, media_category=p_category or "show")
 
-    return {"ok": True, "is_kept": is_kept}
+    # unread: the note is stored, but the model gave no verdict on it.
+    return {"ok": True, "is_kept": bool(is_kept), "unread": is_kept is None}
 
 def _switched_off_message(service: str) -> dict:
     """The refusal for a proposal whose arr is switched off, as an answer's
