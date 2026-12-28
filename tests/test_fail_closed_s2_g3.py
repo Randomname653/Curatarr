@@ -265,7 +265,7 @@ async def _chain(user_id=None, categories=None):
     return None
 
 
-async def _refresh_while_sampling(uid):
+async def _refresh_while_sampling(uid, only=None):
     await app_state.aset_state(f"recs_all_sampled:user_id={uid}", "movie,show")
 
 

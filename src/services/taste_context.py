@@ -4,6 +4,7 @@ vectors (scoped to the categories a message is about)."""
 
 import json
 import logging
+import re
 from typing import Optional
 
 import httpx
@@ -15,7 +16,8 @@ from src.database.runner import run_read
 from src.services.episodic_memory import format_memories_for_context, retrieve_memories
 from src.services.llm_utils import detect_user_language, language_directive, strip_think_tags
 from src.services.ollama_hosts import ollama_for
-from src.services.pc_guard import ollama_client
+from src.services.pc_guard import PcLost, ollama_client
+from src.services.taste_text import stats_line
 
 logger = logging.getLogger(__name__)
 
@@ -125,8 +127,6 @@ CRITICAL RULES (YOU MUST OBEY):
 """
 
     try:
-        ollama_url = ollama_for("curator")
-
         # Curator tier first: the taste summary is the justification base
         # for every pitch, every judge verdict (OWNER TASTE line) and the
         # chat opener — quality beats speed here, and it only runs on
@@ -169,7 +169,7 @@ CRITICAL RULES (YOU MUST OBEY):
                 async def _post(model=model):
                     async with ollama_client(timeout=420) as client:
                         return await client.post(
-                            f"{ollama_url}/api/chat",
+                            f"{ollama_for('curator')}/api/chat",
                             json={
                                 "model": model,
                                 "messages": [{"role": "user", "content": prompt}],
@@ -179,7 +179,11 @@ CRITICAL RULES (YOU MUST OBEY):
                             },
                         )
                 if is_curator_model(model):
-                    resp = await background_curator_call("taste summary", _post)
+                    try:
+                        resp = await background_curator_call("taste summary", _post)
+                    except PcLost:
+                        # once more: the server takes the work the PC dropped
+                        resp = await background_curator_call("taste summary", _post)
                 else:
                     await make_room_for_summarizer()
                     resp = await _post()
@@ -202,12 +206,7 @@ CRITICAL RULES (YOU MUST OBEY):
         logger.warning("Taste summary generation failed: %s", e)
 
     # Fallback without LLM
-    return (
-        f"You've watched {watch_count} items ({avg_completion:.0%} avg completion). "
-        f"Top genres: {genres_str}. "
-        + (f"Recurring themes: {themes_str}. " if themes_str else "")
-        + f"Frequently watched: {titles_str}."
-    )
+    return stats_line(watch_count, avg_completion, genres_str, themes_str, titles_str)
 
 
 async def get_user_taste_context(user_id: int, query: str = "",
@@ -286,7 +285,6 @@ async def get_user_taste_context(user_id: int, query: str = "",
 
     # Add per-category LLM summaries for relevant cats only
     if summary_text:
-        import re
         summary_parts = []
         for cat in relevant_cats:
             match = re.search(rf'\[{cat.upper()}\]([^\[]*)', summary_text)

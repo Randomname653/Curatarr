@@ -1327,8 +1327,8 @@ async def job_source_upgrade():
 
 
 async def _recompute_and_cache_recs(user_id: int = None, categories: list = None) -> bool:
-    """Recompute taste vectors (``categories``, default all) then pre-cache
-    recommendations. False when it did not run or failed."""
+    """Recompute taste vectors then pre-cache recommendations, both for
+    ``categories`` (default all). False when it did not run or failed."""
     from src.database.runner import run_read
     if await run_read(_gaming):
         logger.info("[scheduler] Game running — skipping recompute + cache (VRAM)")
@@ -1354,7 +1354,7 @@ async def _recompute_and_cache_recs(user_id: int = None, categories: list = None
 
         # Step 2: Pre-cache recommendations per category
         logger.info("[scheduler] Pre-caching recommendations for user %d", user_id)
-        await _cache_recommendations(user_id)
+        await _cache_recommendations(user_id, categories)
 
         # Step 3: Trigger verification questions
         try:
@@ -1877,8 +1877,12 @@ def _write_rec_lane(user_id: int, cat: str, lane: str, recs: list) -> None:
         db.commit()
 
 
-async def _cache_recommendations(user_id: int):
-    """Pre-generate and store BOTH recommendation lanes for every category:
+REC_CATEGORIES = ("movie", "show", "anime", "music")
+
+
+async def _cache_recommendations(user_id: int, only: list = None):
+    """Pre-generate and store BOTH recommendation lanes for every category
+    (or those in ``only``):
     'library' (owned but unwatched — watch from your shelf) and 'discovery'
     (not owned, taste-fit — worth acquiring). Each lane is cached independently,
     so refreshing or emptying one never wipes the other."""
@@ -1896,7 +1900,7 @@ async def _cache_recommendations(user_id: int):
         from src.services.task_monitor import task_monitor
         from src.database.runner import run_read, run_write
 
-        categories = ["movie", "show", "anime", "music"]
+        categories = [c for c in REC_CATEGORIES if not only or c in only]
         total = 0
 
         # Activity card — this is minutes of curator work (2 lanes × 4

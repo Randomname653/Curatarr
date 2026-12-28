@@ -41,6 +41,7 @@ from src.database.runner import run_read, run_write
 logger = logging.getLogger(__name__)
 
 from src.services.task_monitor import task_monitor
+from src.services.taste_text import is_stats_line
 
 
 # ── RECENCY WEIGHTING ─────────────────────────────────────────────────────────
@@ -1807,8 +1808,20 @@ async def _generate_summaries(user_id: int, all_results: dict, skip_summaries: b
             dropped_titles=res.get("dropped_titles", [])[:5],
             binges=res.get("binges", [])[-3:],
         )
+        if is_stats_line(summary) and await run_read(_has_written_summary, user_id, cat):
+            logger.info("[taste] %d/%s: no new text from the model, the stored one stays", user_id, cat)
+            continue
         summary_parts.append(f"[{cat.upper()}] {summary}")
     return summary_parts
+
+
+def _has_written_summary(user_id: int, cat: str) -> bool:
+    """True when a model-written taste text is stored for this category."""
+    tag = f"[{cat.upper()}] "
+    with get_db_session() as db:
+        stored = db.query(TasteVectorEntry.summary_text).filter(TasteVectorEntry.user_id == user_id).scalar()
+    text = next((p[len(tag):] for p in (stored or "").split("\n\n") if p.startswith(tag)), "")
+    return bool(text.strip()) and not is_stats_line(text)
 
 
 async def compute_all_taste_vectors(user_id: int, categories: list = None,

@@ -23,7 +23,7 @@
  "src/services/credits_index.py": 3,
  "src/services/curation_stats.py": 2,
  "src/services/curator_principles.py": 5,
- "src/services/data_custodian.py": 8,
+ "src/services/data_custodian.py": 7,
  "src/services/debate_outcome.py": 1,
  "src/services/deletion_actions.py": 3,
  "src/services/deletion_returns.py": 3,
