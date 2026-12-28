@@ -5,7 +5,7 @@
 // (services/netflix_import). Profiles left on "skip" are not imported.
 import { EL, EVENT, _errMsg, act, actOn, esc } from './ui.js';
 import { api, authHeaders, endsSession } from './api.js';
-import { dropzoneLeave } from './spotify_import.js';
+import { dropzoneLeave, uploadAnswer } from './spotify_import.js';
 import { t, th } from './i18n.js';
 
 let _users = [];
@@ -82,8 +82,7 @@ export async function uploadNetflix(files) {
   try {
     const r = await fetch('/api/import/netflix/files', {method: 'POST', body: fd, headers: authHeaders('/api/import/')});
     if (await endsSession(r, '/api/import/')) return;
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.detail || t('spotify.upload_failed'));
+    const d = await uploadAnswer(r);
     if (el) el.innerHTML = [
       d.saved.length ? `<div class="test-status ok">${th('spotify.accepted', {n: d.saved.length})}</div>` : '',
       ...d.rejected.map(x => `<div class="test-status err">${esc(x.name)}: ${esc(x.reason)}</div>`),
