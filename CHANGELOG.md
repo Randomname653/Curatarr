@@ -208,6 +208,8 @@ Condensed release history, newest first.
   (#297).
 - **Fixed:** Anime series no longer get the data of their film, a special or a later season; wrong
   records are found and fetched again (#298).
+- What a forced enrichment run clears before it starts is one step of its own, next to the
+  enrichment writer (#299).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
