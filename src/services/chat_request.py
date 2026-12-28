@@ -1,5 +1,6 @@
 """The request for one reply of the curator (``ReplyRequest``): what goes to
-which Ollama, the wait until it answers, and the one move to another host.
+which Ollama, loading the model ahead of it, the wait until it answers, and
+the one move to another host.
 """
 import asyncio
 import logging
@@ -8,7 +9,7 @@ from typing import AsyncGenerator, Optional
 
 import httpx
 
-from src.services import pc_host
+from src.services import llm_priority, pc_host
 from src.services.llm_utils import CURATOR_KEEP_ALIVE, curator_options
 from src.services.ollama_hosts import host_for
 from src.services.pc_guard import ollama_client
@@ -28,8 +29,9 @@ def answer_room(host) -> int:
 
 
 class ReplyRequest:
-    """``send`` it inside ``connection``, then read ``response``. When the node
-    goes away before the reply has a word, ``move`` and send it again."""
+    """``load`` the model if it is ``unloaded``, ``send`` the request inside
+    ``connection``, then read ``response``. When the node goes away
+    before the reply has a word, ``move`` and send it again."""
 
     def __init__(self, model: str, messages: list[dict], host) -> None:
         self.response: Optional[httpx.Response] = None
@@ -43,6 +45,45 @@ class ReplyRequest:
     def _aim(self, host, messages: list[dict]) -> None:
         self.host, self.url, self.predict = host, host.url, answer_room(host)
         self._messages = messages
+
+    def _body(self, messages: list[dict], stream: bool) -> dict:
+        return {
+            "model": self._model,
+            "messages": messages,
+            "stream": stream,
+            "keep_alive": CURATOR_KEEP_ALIVE,
+            **curator_options(temperature=0.7, num_predict=self.predict, host=self.host),
+        }
+
+    async def unloaded(self) -> bool:
+        """The host says the model is not loaded; False when it says nothing."""
+        loaded = await llm_priority.loaded_models(self.url)
+        return loaded is not None and not any(
+            llm_priority._is_model(self._model, m.get("name") or m.get("model") or "")
+            for m in loaded)
+
+    async def load(self, every: float) -> AsyncGenerator[None, None]:
+        """Load the model, with a beat every ``every`` seconds: Ollama tells
+        nothing while it loads. Left early (close it, see ``aclosing``) the
+        load is taken back."""
+        loading = asyncio.ensure_future(self._load())
+        try:
+            while not loading.done():
+                await asyncio.wait({loading}, timeout=every)
+                if not loading.done():
+                    yield
+        except BaseException:
+            loading.cancel()
+            raise
+
+    async def _load(self) -> None:
+        """The reply's own options and no messages: Ollama loads and returns.
+        A failure is no error here, the reply loads it then."""
+        try:
+            async with ollama_client(timeout=READ_TIMEOUT_S) as client:
+                await client.post(f"{self.url}/api/chat", json=self._body([], stream=False))
+        except Exception as e:  # noqa: BLE001 - the reply's own request loads it
+            logger.info("[chat] preload of %s failed (%s); the reply loads it", self._model, e)
 
     @asynccontextmanager
     async def connection(self) -> AsyncGenerator[None, None]:
@@ -63,13 +104,8 @@ class ReplyRequest:
         ``aclosing``) the request is taken back."""
         assert self._client is not None, "not connected"
         loop = asyncio.get_running_loop()
-        request = self._client.build_request("POST", f"{self.url}/api/chat", json={
-            "model": self._model,
-            "messages": self._messages,
-            "stream": True,
-            "keep_alive": CURATOR_KEEP_ALIVE,
-            **curator_options(temperature=0.7, num_predict=self.predict, host=self.host),
-        })
+        request = self._client.build_request("POST", f"{self.url}/api/chat",
+                                             json=self._body(self._messages, stream=True))
         sending = asyncio.ensure_future(self._client.send(request, stream=True))
         self.sent_at = loop.time()
         told = 0

@@ -1,5 +1,5 @@
-"""The request for one reply: what goes over the wire, the beats until Ollama
-answers, leaving in the middle of that, and the one move to another host.
+"""The request for one reply: what goes over the wire, loading the model ahead
+of it, the beats until Ollama answers, leaving in the middle of that, and the one move to another host.
 Only Ollama is faked (httpx.MockTransport).
 
     python tests/test_chat_request.py
@@ -15,9 +15,16 @@ from contextlib import aclosing
 import httpx
 
 import src.services.chat_request as chat_request
+import src.services.llm_priority as llm_priority
 from src.services.chat_request import ReplyRequest, answer_room
 from src.services.llm_utils import CURATOR_KEEP_ALIVE
 from src.services.prompt_budget import budget_for, fit_messages
+
+logs = []
+_grab = logging.Handler(logging.INFO)
+_grab.emit = lambda record: logs.append(record.getMessage())
+chat_request.logger.addHandler(_grab)
+chat_request.logger.setLevel(logging.INFO)
 
 BEAT = 0.03
 NEVER = 1000.0
@@ -113,6 +120,74 @@ def sent():
 
 sent()
 
+# ── loading ahead ───────────────────────────────────────────────────────────
+
+
+def unloaded(loaded, model="curator:x"):
+    asked = []
+
+    async def loaded_models(url=None):
+        asked.append(url)
+        return loaded
+    saved, llm_priority.loaded_models = llm_priority.loaded_models, loaded_models
+    try:
+        return asyncio.run(ReplyRequest(model, TALK, NODE).unloaded()), asked
+    finally:
+        llm_priority.loaded_models = saved
+
+
+for name, loaded, expected in (
+        ("nothing is loaded", [], True),
+        ("Ollama does not say", None, False),
+        ("it is", [{"name": "other:1"}, {"name": "curator:x"}], False),
+        ("it is, named in the other field", [{"name": "", "model": "curator:x"}], False),
+        ("another size of it is", [{"name": "curator:y"}, {}], True)):
+    result = unloaded(loaded)
+    check(f"is it unloaded? {name}: {expected}, by the host's own list", result == (expected, [NODE.url]), result)
+
+
+def loaded_ahead(delay=0.0, error=None, leave=False):
+    ollama = Ollama(delay, error)
+    request = ReplyRequest("curator-x", TALK, NODE)
+
+    async def scenario():
+        beats = []
+        async with aclosing(request.load(BEAT)) as waiting:
+            async for beat in waiting:
+                beats.append(beat)
+                if leave:
+                    break
+        left = [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and not t.cancelling()]
+        await asyncio.sleep(BEAT)
+        return beats, left
+    logs.clear()
+    beats, left = run(ollama, scenario)
+    return types.SimpleNamespace(beats=beats, left=left, ollama=ollama, request=request, logs=list(logs))
+
+
+done = loaded_ahead()
+url, body = done.ollama.sent[0]
+options = body.pop("options")
+check("loading: sent once, to the host's chat address",
+      (len(done.ollama.sent), url, done.beats, done.logs) == (1, "http://node:1/api/chat", [], []), done.ollama.sent)
+check("loading: the model, no messages, not streamed, kept loaded",
+      (body["model"], body["messages"], body["stream"], body["keep_alive"])
+      == ("curator-x", [], False, CURATOR_KEEP_ALIVE), body)
+check("loading: the reply's own options, or Ollama loads it a second time",
+      (options["num_ctx"], options["num_predict"], options["num_gpu"], options["temperature"])
+      == (16384, 4096, 99, 0.7), options)
+check("loading: ten minutes at most, on a connection of its own that is closed",
+      done.ollama.timeouts == [600] and done.ollama.clients[0].is_closed and done.request.response is None)
+done = loaded_ahead(BEAT * 4.5)
+check("loading: a beat each interval", 2 <= len(done.beats) <= 4, done.beats)
+done = loaded_ahead(BEAT * 1.5, httpx.ReadTimeout("silent"))
+check("loading fails: quiet for the turn, a line in the log",
+      done.logs == ["[chat] preload of curator-x failed (silent); the reply loads it"], done.logs)
+done = loaded_ahead(5.0, leave=True)
+check("left while it loads: taken back at once",
+      (len(done.beats), done.left, done.ollama.cancelled, done.ollama.clients[0].is_closed) == (1, [], 1, True),
+      (done.beats, done.left, done.ollama.cancelled))
+
 # ── the wait ────────────────────────────────────────────────────────────────
 
 
@@ -197,15 +272,14 @@ for error in (httpx.ReadTimeout("silent"), asyncio.CancelledError()):
     check(f"left as the request ends with {type(error).__name__}: quiet", fails(error, BEAT * 2) == ("quiet", True))
 
 
-def cancelled():
+def cancelled(waiting):
     ollama = Ollama(5.0)
 
     async def scenario():
         request = ReplyRequest("curator-x", TALK, NODE)
 
         async def turn():
-            async with request.connection():
-                await wait(request)
+            await waiting(request)
         task = asyncio.create_task(turn())
         await asyncio.sleep(BEAT * 1.5)
         task.cancel()
@@ -214,14 +288,25 @@ def cancelled():
     return run(ollama, scenario)
 
 
-check("cancelled while waiting: so is the request", cancelled() == (asyncio.CancelledError, 1))
+async def sending(request):
+    async with request.connection():
+        await wait(request)
+
+
+async def loading(request):
+    async with aclosing(request.load(BEAT)) as beats:
+        async for _ in beats:
+            pass
+
+
+for waiting in (sending, loading):
+    result = cancelled(waiting)
+    check(f"cancelled while {waiting.__name__}: so is the request, and the turn ends",
+          result == (asyncio.CancelledError, 1), result)
 
 # ── the move ────────────────────────────────────────────────────────────────
-logs, roles = [], []
-_grab = logging.Handler(logging.INFO)
-_grab.emit = lambda record: logs.append(record.getMessage())
-chat_request.logger.addHandler(_grab)
-chat_request.logger.setLevel(logging.INFO)
+roles = []
+logs.clear()
 
 
 def answers(where):

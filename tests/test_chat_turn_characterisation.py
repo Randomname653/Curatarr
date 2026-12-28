@@ -46,12 +46,13 @@ import src.services.shoko_meta as shoko_meta
 import src.services.title_actions as title_actions
 import src.services.token_count as token_count
 import src.services.tonight as tonight
+import src.services.turn_progress as turn_progress
 import src.services.user_language as user_language
 import src.services.watch_status as watch_status
 from src.database.models import (
     ConversationMessage, DeletionProposal, ProtectedMedia, WatchHistoryEntry)
 from src.schemas.chat import DiscussContext
-from src.services.i18n import spec
+from src.services.i18n import spec, word
 from src.services.llm_utils import CURATOR_KEEP_ALIVE
 from src.services.pc_guard import PcLost
 from test_chat_runtime import _OK, _UID, _drain, _live_frames, _stream_rig, _two_hosts
@@ -1079,6 +1080,97 @@ def before_the_headers():
               left == [] and any(e[0] == "request" for e in t.rig.events) and not t.rig.busy(), left)
 
 
+def loading():
+    """A model that is not loaded loads first, as a step of its own."""
+    model = chat.settings.CURATOR_MODEL or chat.settings.BASE_CURATOR_MODEL
+    host = chat.host_for("chat")
+    asked = []
+
+    def residents(answer):
+        async def loaded_models(url=None):
+            asked.append(url)
+            return answer
+        return [(llm_priority, "loaded_models", loaded_models)]
+
+    async def live(t, leave=False):
+        """The frames of a turn with its progress shown; ``leave`` at the first beat."""
+        token = turn_progress.current.set(turn_progress.TurnProgress(say=lambda k, **v: k, dev=True))
+        try:
+            resp = await t.rig.start("hi")
+        finally:
+            turn_progress.current.reset(token)
+        frames = []
+        async for f in resp.body_iterator:
+            frames.append(f)
+            if leave and f == ": keepalive\n\n":
+                break
+        await resp.body_iterator.aclose()
+        left = [task for task in asyncio.all_tasks()
+                if task is not asyncio.current_task() and not task.cancelling()]
+        return frames, left
+
+    def steps(frames):
+        data = [json.loads(f[6:]) for f in frames if f.startswith("data: ")]
+        return [f for f in data if "step" in f and f["step"] != "context"]
+
+    def sent(t):
+        return [e[1] for e in t.rig.events if e[0] == "sent"]
+
+    with talk(residents([]), header_delay=0.3, heartbeat=0.07) as t:
+        frames, _ = asyncio.run(live(t))
+        seen = steps(frames)
+        check("loading: its own step, before the read",
+              [(f["step"], f["state"]) for f in seen][:3] == [("load", "run"), ("load", "done"), ("read", "run")]
+              and seen[0]["status"] == word(spec("chat.status.loading_model"), "en"), seen)
+        check("loading: the step says how long it took", 0.3 <= seen[1]["dev"]["load_s"] <= 1.5, seen[1])
+        run_at, done_at = (next(i for i, f in enumerate(frames) if '"load"' in f and f'"{state}"' in f)
+                           for state in ("run", "done"))
+        between = frames[run_at + 1:done_at]
+        check("loading: a beat each interval, nothing else",
+              2 <= len(between) <= 4 and set(between) == {": keepalive\n\n"}, between)
+        load, reply = sent(t)
+        check("loading: the card of the chat's host is asked", asked == [host.url], asked)
+        check("loading: the reply's request without messages and without a stream",
+              (load["messages"], load["stream"]) == ([], False) and reply["messages"] and reply["stream"] is True
+              and {**load, "messages": 0, "stream": 0} == {**reply, "messages": 0, "stream": 0}, load)
+        check("loading: ...to the same address",
+              [e[1] for e in t.rig.events if e[0] == "request"] == [host.url + "/api/chat"] * 2, t.rig.events)
+        check("loading: only the reply is saved", t.rig.rows() == [("user", "hi"), ("assistant", "Hello there")])
+
+    tagged = model if ":" in model else model + ":latest"
+    for name, answer, loads in (
+            ("loaded, by its name", [{"name": "other:1b"}, {"name": tagged}], 0),
+            ("loaded, in the other field", [{"model": tagged}], 0),
+            ("another one is loaded", [{"name": "other:1b"}, {}], 1),
+            ("Ollama does not say", None, 0)):
+        with talk(residents(answer)) as t:
+            frames, _ = asyncio.run(live(t))
+            check(f"loading, {name}: " + ("a step" if loads else "no step"),
+                  (len(sent(t)) - 1, [f["step"] for f in steps(frames)].count("load")) == (loads, 2 * loads), steps(frames))
+
+    asked.clear()
+    with talk(residents([])) as t:
+        t.say("hi")
+        check("without live progress: nothing is asked, the reply loads it", (asked, len(sent(t))) == ([], 1), asked)
+
+    def refuse(request):
+        raise httpx.ConnectError("refused", request=request)
+    with talk(residents([]), fail_first=refuse) as t:
+        frames, _ = asyncio.run(live(t))
+        check("a load that fails: the step ends, the reply comes",
+              [(f["step"], f["state"]) for f in steps(frames)][:2] == [("load", "run"), ("load", "done")]
+              and t.rig.rows() == [("user", "hi"), ("assistant", "Hello there")], frames)
+        check("...and the log says so",
+              f"[chat] preload of {model} failed (refused); the reply loads it" in t.log, t.log)
+
+    with talk(residents([]), header_delay=5.0, heartbeat=0.05) as t:
+        frames, left = asyncio.run(live(t, leave=True))
+        check("the client leaves while the model loads: the load is taken back at once, nothing follows",
+              (left, [m["messages"] for m in sent(t)], steps(frames)[-1]["state"]) == ([], [[]], "run"), (left, frames))
+        check("...slot and guard are free, nothing is saved",
+              "curator_done" in t.rig.events and not t.rig.busy() and t.rig.rows() == [], t.rig.events)
+
+
 def gpu_slot():
     """The slot a turn holds: which one it hands back, and when."""
     held = types.SimpleNamespace(url="http://held:11434")
@@ -1173,6 +1265,6 @@ def gpu_slot():
 for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply,
              a_follow_up_that_names_no_title, redirect,
              title_knowledge, album, discussion, background, window_and_layout, stream, reading, the_node_leaves,
-             before_the_headers, gpu_slot):
+             before_the_headers, loading, gpu_slot):
     part()
 check.done()
