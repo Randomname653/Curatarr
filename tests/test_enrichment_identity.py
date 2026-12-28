@@ -95,7 +95,7 @@ def _run(path, *, pin=None, identity=None, identity_raises=False,
             raise RuntimeError("anime-lists unreadable")
         return _Mapping()
 
-    async def _offline(title, year, mal_id=None):
+    async def _offline(title, year, mal_id=None, anidb_id=None):
         seen["offline_calls"].append((title, year, mal_id))
         return offline
 

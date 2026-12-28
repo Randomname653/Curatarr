@@ -54,7 +54,7 @@ import src.services.anime_offline as ao  # noqa: E402
 real = (ao.lookup, ao.anilist_for_title)
 asked: list = []
 ao.lookup = lambda **kw: (asked.append(("mal", kw.get("mal_id"))) or {"anilist_id": 9001}) if kw.get("mal_id") else None
-ao.anilist_for_title = lambda t, y: asked.append(("title", t)) or None
+ao.anilist_for_title = lambda t, y, anidb_id=None: asked.append(("title", t)) or None
 try:
     got = asyncio.run(me._offline_anilist_id("Anime BJ", 2019, mal_id=5000))
     by_title = asyncio.run(me._offline_anilist_id("Anime BJ", 2019))

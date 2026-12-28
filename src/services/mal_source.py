@@ -42,6 +42,7 @@ _DEMOGRAPHICS = frozenset({"Josei", "Kids", "Seinen", "Shoujo", "Shounen"})
 # Jikan's strings: the tone hints and the adult guard read these.
 _RATING = {"g": "G - All Ages", "pg": "PG - Children", "pg_13": "PG-13 - Teens 13 or older",
            "r": "R - 17+ (violence & profanity)", "r+": "R+ - Mild Nudity", "rx": "Rx - Hentai"}
+_SIDE_TYPES = frozenset({"movie", "special", "tv_special", "pv", "cm", "music"})
 _STATUS = {"finished_airing": "Finished Airing", "currently_airing": "Currently Airing",
            "not_yet_aired": "Not yet aired"}
 
@@ -106,17 +107,20 @@ async def anime(client: httpx.AsyncClient, mal_id: int) -> object:
 
 
 async def search(client: httpx.AsyncClient, title: str,
-                 close: Callable[[str, list], bool], rejected=()) -> object:
+                 close: Callable[[str, list], bool], rejected=(), year=None) -> object:
     """The MAL id of the first result whose titles ``close`` accepts for
-    ``title``, None when none does, or UNAVAILABLE. The owner's rejected ids
-    are skipped."""
+    ``title`` and that started within a year of ``year`` (when known), a series
+    before a film or special; None when none does, or UNAVAILABLE. The owner's
+    rejected ids are skipped."""
     q = (title or "").strip()[:64]
     if len(q) < 3:                      # MAL refuses shorter searches
         return None
     data = await get(client, "/anime", {"q": q, "limit": 8, "nsfw": "true",
-                                        "fields": "id,title,alternative_titles"})
+                                        "fields": "id,title,alternative_titles,start_date,"
+                                                  "start_season,media_type"})
     if data is UNAVAILABLE:
         return UNAVAILABLE
+    side = None
     for row in (data or {}).get("data") or []:
         node = row.get("node") or {}
         if node.get("id") in rejected:
@@ -124,9 +128,22 @@ async def search(client: httpx.AsyncClient, title: str,
         alt = node.get("alternative_titles") or {}
         names = [node.get("title") or "", alt.get("en") or "", alt.get("ja") or "",
                  *(alt.get("synonyms") or [])]
-        if close(title, names):
+        if not close(title, names):
+            continue
+        started = _start_year(node)
+        if year and started and abs(started - int(year)) > 1:
+            continue
+        if node.get("media_type") not in _SIDE_TYPES:
             return node.get("id")
-    return None
+        side = side or node.get("id")
+    return side
+
+
+def _start_year(d: dict) -> Optional[int]:
+    year = (d.get("start_season") or {}).get("year")
+    if not year and (d.get("start_date") or "")[:4].isdigit():
+        year = int(d["start_date"][:4])
+    return year
 
 
 async def reception_stats(client: httpx.AsyncClient, mal_id: int) -> object:
@@ -153,14 +170,11 @@ def to_supplement(d: dict) -> dict:
     so the merge, the tone hints and the adult guard read it unchanged."""
     names = [g.get("name") for g in d.get("genres") or [] if g.get("name")]
     alt = d.get("alternative_titles") or {}
-    year = (d.get("start_season") or {}).get("year")
-    if not year and (d.get("start_date") or "")[:4].isdigit():
-        year = int(d["start_date"][:4])
     return {
         "source": "mal",
         "mal_id": d.get("id"),
         "title": alt.get("en") or d.get("title"),
-        "year": year,
+        "year": _start_year(d),
         "synopsis": (d.get("synopsis") or "")[:800],
         "genres": [n for n in names if n in _GENRES],
         "themes": [n for n in names if n not in _GENRES | _EXPLICIT | _DEMOGRAPHICS],
