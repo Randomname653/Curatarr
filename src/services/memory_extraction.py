@@ -34,11 +34,51 @@ logger = logging.getLogger(__name__)
 _PRINCIPLE_THREADS = ("deletion_proposal:", "starter:")
 
 
+# "The show" without its name says nothing to a reader of the memory alone.
+_VAGUE = re.compile(r"\b(?:the|this) (?:series|show|movie|film|artist|album|track|song|title|anime|one|item)\b", re.I)
+# A wish to keep the title; "does not want to keep" is none.
+_KEEP_WISH = re.compile(r"\b(?:keep(?:ing)?|kept|retain\w*|protect\w*)\b", re.I)
+_NO_KEEP = re.compile(r"\b(?:not|no|never|without|instead of|rather than|\w+n't)\b[^.;,]{0,40}"
+                      r"\b(?:keep(?:ing)?|kept|retain\w*|protect\w*)\b", re.I)
+
+
+def _wants_to_keep(content: str) -> bool:
+    return bool(_KEEP_WISH.search(content)) and not _NO_KEEP.search(content)
+
+
+def _named(content: str, title: str) -> str:
+    """The memory with its title in it, where it only says "the show"."""
+    if title and title.lower() not in content.lower() and _VAGUE.search(content):
+        return f"{content.rstrip()} (about '{title}')"
+    return content
+
+
+def _deleted_after_talk(user_id: int, thread_id: str) -> str:
+    """The title of a deletion talk that was deleted after the user's last
+    message in it, or ""."""
+    from src.database.models import ConversationMessage, DeletionProposal
+    kind, _, tail = (thread_id or "").partition(":")
+    if kind != "deletion_proposal" or not tail.isdigit():
+        return ""
+    with get_db_session() as db:
+        p = db.query(DeletionProposal.title, DeletionProposal.resolved_at).filter(
+            DeletionProposal.id == int(tail), DeletionProposal.user_id == user_id,
+            DeletionProposal.status == "deleted").first()
+        if p is None or p.resolved_at is None:
+            return ""
+        newer = db.query(ConversationMessage.id).filter(
+            ConversationMessage.user_id == user_id, ConversationMessage.role == "user",
+            ConversationMessage.thread_id == thread_id,
+            ConversationMessage.created_at > p.resolved_at).first()
+        return "" if newer else p.title
+
+
 async def _run_memory_extraction(
     user_id: int,
     prompt: str,
     media_category: str = None,
     quiet_s: float = 0.0,
+    thread_id: str = "",
 ) -> None:
     """Send a prepared extraction prompt to the summarizer, parse the JSON,
     write the memories and resolve conflicts for each.
@@ -155,6 +195,8 @@ async def _run_memory_extraction(
     # a failure after the first write still reports success.
     wrote_any = False
     try:
+        # Read now, not with the prompt: the wait for the model can be long.
+        deleted = await run_read(_deleted_after_talk, user_id, thread_id)
         for fact in facts[:2]:  # at most 2 items (prompt rule 9)
             # Small models can emit a bare string or nested list; skip it
             # rather than fail the window.
@@ -183,6 +225,12 @@ async def _run_memory_extraction(
                         fact["content"],
                     )
                     continue
+                if deleted and _wants_to_keep(fact["content"]) and \
+                        title_field.lower() in ("", deleted.lower()):
+                    logger.info("🧠 [MEMORY REJECTED] keep wish for a title deleted since: %r",
+                                fact["content"])
+                    continue
+                fact["content"] = _named(fact["content"], title_field)
                 mem_id = await write_memory(
                     user_id=user_id,
                     memory_type=fact.get("type", "preference"),
@@ -391,7 +439,11 @@ async def extract_memories_from_thread(
             dp = await run_read(_dp)
             if dp and dp.title:
                 anchor_line = (f"CONVERSATION SUBJECT: the deletion of "
-                               f"'{dp.title}' ({dp.category or 'title'}).\n\n")
+                               f"'{dp.title}' ({dp.category or 'title'})."
+                               + (" The user deleted it after these messages: that is the "
+                                  "final position.\n\n"
+                                  if await run_read(_deleted_after_talk, user_id, thread_id)
+                                  else "\n\n"))
     except Exception as e:
         logger.warning("[memory] anchor line failed for %s: %s", thread_id, e)
 
@@ -462,7 +514,7 @@ JSON:"""
         try:
             ok = await _run_memory_extraction(user_id, prompt,
                                               media_category=media_category,
-                                              quiet_s=quiet_s)
+                                              quiet_s=quiet_s, thread_id=thread_id)
         except Exception as e:
             task_monitor.error(_mt, str(e))
             raise

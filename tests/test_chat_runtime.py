@@ -380,7 +380,7 @@ def _run_extract(thread_id, rows, user_id=1):
     session.commit()
     prompts = []
 
-    async def fake_run(uid, prompt, media_category=None, quiet_s=0.0):
+    async def fake_run(uid, prompt, media_category=None, quiet_s=0.0, thread_id=""):
         prompts.append(prompt)
         return True
 
