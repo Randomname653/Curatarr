@@ -43,7 +43,10 @@ import src.services.episode_context as episode_context
 import src.services.episodic_memory as episodic_memory
 import src.services.llm_priority as llm_priority
 import src.services.media_enricher as media_enricher
+import src.services.media_server as media_server
 import src.services.music_metadata as music_metadata
+import src.services.plex_playlists as plex_playlists
+import src.services.server_links as server_links
 import src.services.shoko_meta as shoko_meta
 import src.services.title_actions as title_actions
 import src.services.token_count as token_count
@@ -52,7 +55,7 @@ import src.services.turn_progress as turn_progress
 import src.services.user_language as user_language
 import src.services.watch_status as watch_status
 from src.database.models import (
-    ConversationMessage, DeletionProposal, ProtectedMedia, WatchHistoryEntry)
+    ConversationMessage, DeletionProposal, LibraryItem, ProtectedMedia, WatchHistoryEntry)
 from src.schemas.chat import DiscussContext
 from src.services.i18n import spec, word
 from src.services.llm_utils import CURATOR_KEEP_ALIVE
@@ -61,6 +64,7 @@ from src.services.prompt_budget import est_tokens
 from test_chat_runtime import _OK, _UID, _drain, _live_frames, _stream_rig, _two_hosts
 
 FOLLOW_UP = chat_after_turn._schedule_post_turn     # the rig of test_chat_runtime takes it out
+FOR_REPLY = title_actions.for_reply                 # `talk` takes it out
 TASTE = "Loading taste profile + memories…"
 THINKING = ("Curatarr is thinking…", "Curatarr is reading the conversation…")
 IDENTIFYING = "Identifying media reference…"
@@ -161,7 +165,7 @@ def talk(patches=(), *, detect=None, cascade=None, library=None, lines=_OK, **ri
             setattr(obj, name, value)
         logs = [(log, log.level) for log in (chat.logger, album_dossier.logger, chat_after_turn.logger,
                                              chat_background.logger, chat_context.logger, chat_messages.logger, chat_reply.logger,
-                                             chat_request.logger, chat_title_knowledge.logger)]
+                                             chat_request.logger, chat_title_knowledge.logger, title_actions.logger)]
         grab = Lines()
         for log, _ in logs:
             log.addHandler(grab)
@@ -1384,9 +1388,73 @@ def the_turns_end():
         check("...and the log names the thread", "[chat] turn not persisted (thread=general)" in t.log, t.log)
 
 
+def the_title_row():
+    """The one-tap actions under a reply, after its last word."""
+    index = [("film a", "Film A", "movie"), ("show b", "Show B", "show")]
+    said = "**Show B** or **Film A**, not **Film Z**."
+    rig = [(title_actions, "for_reply", FOR_REPLY), (chat, "_library_title_index", lambda: index),
+           (media_server, "active_kind", lambda *a: "plex"),
+           (plex_playlists, "get_machine_identifier", later("MACHINE")),
+           (server_links, "_miss", {"until": 0.0})]
+    row = {"titles": [
+        {"title": "Show B", "category": "show", "protected": True},
+        {"title": "Film A", "category": "movie", "protected": False,
+         "link": server_links.PLEX_WEB.format(mid="MACHINE", key="1234")}]}
+    lines = [*words(said), {"done": True}]
+
+    def held():
+        seed(LibraryItem(plex_rating_key="1234", media_type="movie", title="Film A"),
+             ProtectedMedia(user_id=_UID, identifier="Show B", title="Show B", category="show", source="manual"),
+             ProtectedMedia(user_id=1, identifier="Film A", title="Film A", category="movie", source="manual"))
+
+    with talk(rig, lines=lines) as t:
+        held()
+        turn = t.say("hi")
+        check("the title row: one frame between the reply and the end, the member's own keeps, no server key",
+              turn.data[-2:] == [row, {"done": True}] and sum("titles" in f for f in turn.data) == 1,
+              turn.data[-3:])
+    with talk([*rig, (chat_after_turn, "_persist_turn", down)], lines=lines) as t:
+        held()
+        turn = t.say("hi")
+        check("a turn that could not be saved: the row still comes, after the warning",
+              "warning" in turn.data[-3] and turn.data[-2:] == [row, {"done": True}], turn.data[-3:])
+
+    async def half(items, *a, **k):
+        items[0]["link"] = "LINK"
+        raise ValueError("fake outage")
+    with talk([*rig, (server_links, "attach_links", half)], lines=lines) as t:
+        turn = t.say("hi")
+        check("links that break off cost the whole row, not the turn",
+              turn.data[-1] == {"done": True} and not any("titles" in f for f in turn.data)
+              and len(t.rig.rows()) == 2 and "[chat] title actions unavailable: fake outage" in t.warned,
+              (turn.data[-2:], t.warned))
+
+    linked, asked = [], []
+
+    async def attach(items, *a, **k):
+        linked.append(items)
+
+    def look(user_id, reply, library):
+        asked.append((user_id, reply, library()))
+        return []
+    spy = [*rig, (title_actions, "for_reply", look), (server_links, "attach_links", attach)]
+    with talk(spy, lines=lines) as t:
+        turn = t.say("hi")
+        check("no title of the library: no links asked, no frame, no warning",
+              asked == [(_UID, said, index)] and not linked and not any("titles" in f for f in turn.data)
+              and not any("title actions" in x for x in t.log), (asked, linked, t.log))
+    for name, options in (("a reply that breaks off", {"lines": words(said)}),
+                          ("an empty reply", {"lines": [{"done": True}]}),
+                          ("a refused request", {"status": 500})):
+        asked.clear()
+        with talk(spy, **options) as t:
+            t.say("hi")
+            check(f"{name}: no titles are looked for", asked == [], asked)
+
+
 for part in (plain, found, found_edges, found_by_domain, not_found, cached, from_the_last_reply,
              a_follow_up_that_names_no_title, redirect,
              title_knowledge, album, discussion, background, window_and_layout, the_turns_numbers, stream, reading, the_node_leaves,
-             before_the_headers, loading, gpu_slot, the_turns_end):
+             before_the_headers, loading, gpu_slot, the_turns_end, the_title_row):
     part()
 check.done()

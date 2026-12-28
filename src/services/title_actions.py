@@ -13,10 +13,15 @@ Open on the server, + Watchlist, Keep. Deterministic, no model, nothing
 about the reply's wording: a title the reply did not set in bold, or one the
 library does not hold, gets no row.
 """
+import logging
 import re
 from typing import Callable
 
+from src.database.runner import run_read
+from src.services import server_links
 from src.services.chat_entity import _norm_for_match
+
+logger = logging.getLogger(__name__)
 
 MAX_TITLES = 4
 _BOLD = re.compile(r"\*\*([^*\n]{2,160})\*\*")
@@ -90,3 +95,19 @@ def for_reply(user_id: int, reply: str, library_index: Callable[[], list]) -> li
             out.append({"title": title, "category": cat, "key": key,
                         "protected": (title, cat) in kept or (title, None) in kept})
     return out
+
+
+async def title_row(user_id: int, reply: str, library_index: Callable[[], list]) -> list[dict]:
+    """[{title, category, protected, link?}] as the client gets it: the rows of
+    ``for_reply`` with the server key turned into a link. Never raises: a
+    failure costs the row, not the turn."""
+    try:
+        rows = await run_read(for_reply, user_id, reply, library_index)
+        if rows:
+            await server_links.attach_links(rows)
+            for row in rows:
+                row.pop("key", None)
+        return rows
+    except Exception as e:  # noqa: BLE001 - the action row is a convenience
+        logger.warning("[chat] title actions unavailable: %s", e)
+        return []

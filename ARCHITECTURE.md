@@ -1801,7 +1801,7 @@ filter reads the message text; rule 8 shapes the answer.
 ### Title actions
 
 **Code:** `src/services/title_actions.py` (`bold_titles`, `match`,
-`for_reply`), `src/services/server_links.py` (`attach_links`),
+`for_reply`, `title_row`), `src/services/server_links.py` (`attach_links`),
 `src/routers/home.py` (`POST /api/home/watchlist`, `POST /api/home/keep`),
 the chat stream's `titles` frame, `frontend/js/chat.js` (`_titleRow`),
 `recs.js`
