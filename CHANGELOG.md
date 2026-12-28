@@ -204,6 +204,8 @@ Condensed release history, newest first.
   "Protect permanently" protects it for good (#295).
 - The numbers a chat turn logs (prompt size, Ollama's closing figures) are worked out in one place
   (#296).
+- The one-tap actions under a chat reply are put together in one place, next to the title matching
+  (#297).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
