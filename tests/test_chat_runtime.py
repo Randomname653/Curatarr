@@ -669,7 +669,7 @@ def _stream_rig(lines=(), first_delay=0.0, delay=0.0, status=200, connect_error=
     if heartbeat is not None:
         patches.append((chat, "_HEARTBEAT_S", heartbeat))
     if think_tags is not None:
-        patches.append((chat._cfg, "LLM_THINK_TAGS", think_tags))
+        patches.append((chat.settings, "LLM_THINK_TAGS", think_tags))
     saved = [(obj, name, getattr(obj, name)) for obj, name, _ in patches]
     for obj, name, value in patches:
         setattr(obj, name, value)
