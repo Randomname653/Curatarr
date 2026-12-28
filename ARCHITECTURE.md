@@ -1653,8 +1653,10 @@ note the claim, and no real delete lasts a day.
   section at the foot of the Wrap-Up; `/debate-labels` shows the
   summarizer's who-convinced-whom labels next to the owner's own words.
 - `src/services/album_dossier.py`: album-level music evidence (type, stock,
-  community standing, owner listening, style) from Lidarr + Last.fm + Discogs.
-  `named_album_block` gives the chat the one its message names.
+  community standing, the user's listening, style) from Lidarr + Last.fm + Discogs.
+  `named_album_block` gives the chat the one its message names, with or
+  without Lidarr. The plays in it are the asking user's; the owner also reads
+  the other members' sum.
 - `src/services/lidarr_discography.py`: one-call Lidarr album summary
   (counts, disk size, monitored-but-fileless ghosts); uncached by design.
 - `src/services/reception.py`: community reception (AniList and TMDB

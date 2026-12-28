@@ -24,14 +24,14 @@ def lists(albums, artist=True):
 
 
 def builds(text):
-    async def fake(artist, title):
-        asked.append(("dossier", artist, title))
+    async def fake(user_id, artist, title, *, owner):
+        asked.append(("dossier", user_id, artist, title, owner))
         return text
     return fake
 
 
 def down(error):
-    async def fake(*args):
+    async def fake(*args, **kwargs):
         raise error
     return fake
 
@@ -49,7 +49,7 @@ def named(message, albums=lists(ALBUMS), dossier=builds("DOSSIER-D")):
     log.addHandler(grab)
     log.setLevel(logging.DEBUG)
     try:
-        text = asyncio.run(album_dossier.named_album_block("Artist A", message))
+        text = asyncio.run(album_dossier.named_album_block(7, "Artist A", message, owner=True))
     finally:
         album_dossier._lidarr_artist_albums, album_dossier.build_album_dossier = saved[:2]
         log.removeHandler(grab)
@@ -64,14 +64,14 @@ got = named(ASK)
 check("a named album: its dossier on lines of its own", got[0] == "\nDOSSIER-D\n", got)
 check("...logged with album and artist",
       got[1] == [(logging.INFO, "[chat] album dossier attached: 'Opus One' (Artist A)")], got)
-check("...asked for this artist and the title as Lidarr writes it",
-      asked == LISTED + [("dossier", "Artist A", "Opus One")], asked)
+check("...asked for this user, this artist and the title as Lidarr writes it",
+      asked == LISTED + [("dossier", 7, "Artist A", "Opus One", True)], asked)
 
 for name, message, title in (
         ("the longest title wins", "opus two live, or not?", "Opus Two Live"),
         ("punctuation around it does not matter", 'Keep "Opus Two"?', "Opus Two")):
     named(message)
-    check(name, asked[1:] == [("dossier", "Artist A", title)], asked)
+    check(name, asked[1:] == [("dossier", 7, "Artist A", title, True)], asked)
 
 for name, message in (("no album named", "Is this artist any good?"),
                       ("only part of a word", "The opus oneself wrote"),

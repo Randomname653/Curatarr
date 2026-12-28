@@ -122,7 +122,7 @@ def build_with_soulsync(ss_result):
     do.STYLES_DB_PATH = Path("__no_such_dir__/discogs_styles.db")
     try:
         return asyncio.run(
-            ad.build_album_dossier("Artist E", "Album F"))
+            ad.build_album_dossier(1, "Artist E", "Album F"))
     finally:
         (ad._lidarr_artist_albums, ad.httpx, sc.album_info,
          mc.MetadataCache, do.STYLES_DB_PATH) = orig

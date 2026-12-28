@@ -13,9 +13,10 @@ probe before wiring: everything is deterministic — no LLM.
               album's ListenBrainz rank within the artist's own catalogue
               by global listens (one token-authed call, 30 d-cached per
               artist — needs LISTENBRAINZ_TOKEN)
-  Owner       the album's TRACKS matched against the listening history:
-              "3/10 tracks played, 12 plays — top: Track G (9)" (the typical
-              case: many artist plays but barely THIS album)
+  Listener    the album's TRACKS matched against the listening history of
+              the user who asks: "3/10 tracks played, 12 plays — top: Track G
+              (9)" (the typical case: many artist plays but barely THIS
+              album); the owner also gets the other members' sum
   Styles      per-work Discogs styles from the offline snapshot, if any
 
 Two LAN calls + one Last.fm call + one ListenBrainz call per dossier;
@@ -33,7 +34,7 @@ import httpx
 from src.config import settings
 from src.services.enrichment_state import log_topup_failure
 from src.database.loop_guard import sqlite_connect
-from src.services import lastfm_budget
+from src.services import lastfm_budget, lyrics
 from src.services.http_client import tls_context
 from src.services.name_script import name_key
 
@@ -71,15 +72,14 @@ def _plex_album(artist_name: str, album_title: str) -> tuple:
     """(artist_obj, album_obj, track titles) from the Plex music index in the
     keys the Lidarr objects carry, or (None, None, [])."""
     try:
-        from src.services.lyrics import plex_artist_lookup, plex_artist_albums, plex_album_tracks
-        a = plex_artist_lookup(name=artist_name)
+        a = lyrics.plex_artist_lookup(name=artist_name)
         if not a:
             return None, None, []
         want = _norm(album_title)
-        alb = next((x for x in plex_artist_albums(a["artist_key"]) if _norm(x.get("album")) == want), None)
+        alb = next((x for x in lyrics.plex_artist_albums(a["artist_key"]) if _norm(x.get("album")) == want), None)
         if not alb:
             return None, None, []
-        tracks = plex_album_tracks(alb["album_key"])
+        tracks = lyrics.plex_album_tracks(alb["album_key"])
     except Exception as e:
         logger.warning("[album] plex index failed for %r / %r: %s", artist_name,
                        album_title, e, exc_info=True)
@@ -123,9 +123,14 @@ def mb_album_line(rg: dict) -> str:
     return "MusicBrainz: " + "; ".join(bits) if bits else ""
 
 
-async def build_album_dossier(artist_name: str, album_title: str) -> Optional[str]:
-    """One evidence block for a single album, or None when the album isn't
-    in Lidarr under this artist. Deterministic — every number has a source."""
+async def build_album_dossier(user_id: int, artist_name: str, album_title: str,
+                              *, owner: bool = False) -> Optional[str]:
+    """One evidence block for a single album, or None when neither Lidarr nor
+    the Plex index has it under this artist. Deterministic — every number has
+    a source.
+
+    The plays are those of ``user_id``. ``owner``: they curate for the
+    household and also read what the others played, as a sum without names."""
     tnames_plex = None
     artist, albums = await _lidarr_artist_albums(artist_name)
     if artist:
@@ -150,7 +155,7 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
     size = (st.get("sizeOnDisk") or 0) / 1e9
     lines.append(f"On disk: {files}/{total_t} tracks, {size:.2f} GB")
 
-    # album tracklist -> owner plays (LAN + one history query)
+    # album tracklist -> plays (LAN + one history query)
     tnames: list[str] = list(tnames_plex or [])
     # Tracklist already known (Plex), or no Lidarr to ask.
     if not tnames and settings.LIDARR_URL:
@@ -169,24 +174,28 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
             from src.database.connection import get_db_session
             from src.database.models import WatchHistoryEntry as W
             with get_db_session() as db:
-                return [tuple(r) for r in (db.query(W.title, func.count(W.id))
+                return [tuple(r) for r in (db.query(W.title, W.user_id == user_id, func.count(W.id))
                         .filter(W.media_type == "music",
                                 W.series_title == artist.get("artistName"),
                                 W.title.in_(tnames))
-                        .group_by(W.title).all())]
+                        .group_by(W.title, W.user_id == user_id).all())]
 
         try:
             from src.database.runner import run_read
             rows = await run_read(_plays)
-            played = {t: n for t, n in rows}
+            played = {t: n for t, own, n in rows if own}
+            others = {t: n for t, own, n in rows if not own}
             if played:
                 top = sorted(played.items(), key=lambda x: -x[1])[:3]
                 top_s = ", ".join(f"{t} ({n})" for t, n in top)
-                lines.append(f"Owner plays: {len(played)}/{len(tnames)} tracks "
+                lines.append(f"User's plays: {len(played)}/{len(tnames)} tracks "
                              f"played, {sum(played.values())} plays — top: {top_s}")
             else:
-                lines.append(f"Owner plays: NONE of the {len(tnames)} tracks "
-                             "appear in the listening history")
+                lines.append(f"User's plays: NONE of the {len(tnames)} tracks "
+                             "appear in their listening history")
+            if owner and others:
+                lines.append(f"Other members' plays: {sum(others.values())} plays of "
+                             f"{len(others)}/{len(tnames)} tracks")
         except Exception as e:
             logger.warning("[album] history match failed: %s", e, exc_info=True)
 
@@ -194,8 +203,7 @@ async def build_album_dossier(artist_name: str, album_title: str) -> Optional[st
     # Lyrics on file for this album (Plex sidecars, src/services/lyrics.py) and
     # the artist's profile sentence: the one place the curator may quote a line.
     try:
-        from src.services.lyrics import album_lyrics_line
-        ll = await asyncio.to_thread(album_lyrics_line, artist.get("artistName") or artist_name,
+        ll = await asyncio.to_thread(lyrics.album_lyrics_line, artist.get("artistName") or artist_name,
                                      alb.get("title") or album_title)
         if ll:
             lines.append(ll)
@@ -349,16 +357,25 @@ def detect_album_in_message(albums: list, message: str) -> Optional[dict]:
     return best
 
 
-async def named_album_block(artist_name: str, message: str) -> str:
+def _plex_albums(artist_name: str) -> list:
+    """The artist's album titles in the Plex music index, keyed as Lidarr's."""
+    a = lyrics.plex_artist_lookup(name=artist_name)
+    return [{"title": x.get("album")} for x in lyrics.plex_artist_albums(a["artist_key"])] if a else []
+
+
+async def named_album_block(user_id: int, artist_name: str, message: str, *, owner: bool) -> str:
     """The dossier of the album of ``artist_name`` a chat message names, as the
-    text that follows the artist's record. "" when it names none, Lidarr has
-    none of the artist, or a lookup fails: the reply does without it."""
+    text that follows the artist's record. "" when it names none, neither
+    Lidarr nor Plex has the artist, or a lookup fails: the reply does without
+    it."""
     try:
-        _, albums = await _lidarr_artist_albums(artist_name)
+        artist, albums = await _lidarr_artist_albums(artist_name)
+        if not artist:   # build_album_dossier falls back the same way
+            albums = await asyncio.to_thread(_plex_albums, artist_name)
         album = detect_album_in_message(albums, message)
         if not album:
             return ""
-        dossier = await build_album_dossier(artist_name, album["title"])
+        dossier = await build_album_dossier(user_id, artist_name, album["title"], owner=owner)
     except Exception as e:
         log_topup_failure(logger, "[chat] album dossier", artist_name, e)
         return ""
