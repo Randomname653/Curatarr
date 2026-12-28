@@ -2627,6 +2627,7 @@
  "spotify.setup_saving": "Konfiguration wird gespeichert…",
  "spotify.started": "Import gestartet – verfolge ihn unter Aktivität. Der Musik-Abgleich ordnet die Titel danach zu.",
  "spotify.upload_failed": "Hochladen fehlgeschlagen",
+ "spotify.upload_too_large": "zu groß zum Hochladen (HTTP 413). Hinter einem Reverse Proxy: dessen Upload-Limit erhöhen.",
  "spotify.uploading": "Wird hochgeladen…",
  "spotify.waiting": {
   "one": "{n} Datei wartet: {list}",

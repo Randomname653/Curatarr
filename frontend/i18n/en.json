@@ -2627,6 +2627,7 @@
  "spotify.setup_saving": "Saving configuration…",
  "spotify.started": "Import started — watch the Activity view. The music matcher resolves the tracks afterwards.",
  "spotify.upload_failed": "upload failed",
+ "spotify.upload_too_large": "too large to upload (HTTP 413). Behind a reverse proxy, raise its upload limit.",
  "spotify.uploading": "Uploading…",
  "spotify.waiting": {
   "one": "{n} file(s) waiting: {list}",

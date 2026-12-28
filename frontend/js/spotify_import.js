@@ -56,6 +56,17 @@ export async function refreshSpotifyPending(p) {
   }
 }
 
+// What the server says to an upload. A reverse proxy over its size limit, a
+// gateway or a crash answers with a page or plain text instead of JSON: the
+// status is then all there is to tell.
+export async function uploadAnswer(r) {
+  const d = await r.json().catch(() => null);
+  if (r.ok && d) return d;
+  if (typeof d?.detail === 'string' && d.detail) throw new Error(d.detail);
+  throw new Error(r.status === 413 ? t('spotify.upload_too_large')
+    : `${t('spotify.upload_failed')} (HTTP ${r.status})`);
+}
+
 export async function uploadSpotify(files, p) {
   if (!files || !files.length) return;
   const el = document.getElementById(p + '-result');
@@ -65,8 +76,7 @@ export async function uploadSpotify(files, p) {
   try {
     const r = await fetch('/api/import/spotify/files', {method: 'POST', body: fd, headers: authHeaders('/api/import/')});
     if (await endsSession(r, '/api/import/')) return;
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.detail || t('spotify.upload_failed'));
+    const d = await uploadAnswer(r);
     if (el) el.innerHTML = [
       d.saved.length ? `<div class="test-status ok">${th('spotify.accepted', {n: d.saved.length})}</div>` : '',
       ...d.rejected.map(x => `<div class="test-status err">${esc(x.name)}: ${esc(x.reason)}</div>`),
