@@ -5,7 +5,7 @@ What one finished enrichment item leaves behind: the status row with its
 error text and not-found backoff, the *arr-keyed mirror, the series fan-out
 and the metadata-cache entries with their lifetimes. Plus the outage
 rollback of attempts, the raw-payload hash behind change-based
-invalidation and the embedding-cache clear a forced run does.
+invalidation and what a forced run clears before it starts.
 """
 
 import asyncio
@@ -410,3 +410,77 @@ def _clear_emb_caches(conn, item_keys: set) -> tuple:
             f"DELETE FROM api_cache WHERE cache_key IN ({','.join('?' * len(chunk))})",  # nosec B608 - placeholders are literal "?" marks, values bound below
             chunk)
     return len(doomed_emb), len(doomed_ts)
+
+
+def _clear_forced_caches(categories: list, source: str) -> None:
+    """Drop the cached profiles of ``categories`` and, where watched titles are
+    part of the run, their embeddings. Blocking: run it on a worker thread."""
+    from src.cache.metadata_cache import _CACHE_VERSION as _CV, MetadataCache
+    # One sqlite3 handle (MetadataCache.conn): two on the same file deadlock
+    # as concurrent writers.
+    _mc = MetadataCache()
+    try:
+        # Every key in api_cache carries the version prefix: a bare
+        # LIKE 'enriched:{cat}:%' matches no row, and the forced run would
+        # then hit the polished cache instead of fetching.
+        for cat in categories:
+            if source in ("watch_history", "both"):
+                deleted = _mc.conn.execute(
+                    "DELETE FROM api_cache WHERE cache_key LIKE ?",
+                    (f"{_CV}:enriched:{cat}:%",)
+                ).rowcount
+                logger.info("Cleared %d cache entries for %s", deleted, cat)
+            elif source == "arr":
+                deleted = 0
+                for svc in ("radarr", "sonarr", "lidarr"):
+                    deleted += _mc.conn.execute(
+                        "DELETE FROM api_cache WHERE cache_key LIKE ?",
+                        (f"{_CV}:enriched:{cat}:{svc}:%",)
+                    ).rowcount
+                logger.info("Cleared %d ARR cache entries for %s", deleted, cat)
+
+        # The embeddings are reused by timestamp: left in place, the next
+        # taste vector would be built from the deleted profiles. Only the
+        # requested categories' vectors go.
+        if source in ("watch_history", "both"):
+            emb_deleted, emb_ts_deleted = _clear_emb_caches(
+                _mc.conn, _emb_cache_item_keys(categories))
+            logger.info(
+                "Cleared %d emb + %d emb_ts cache rows for %s",
+                emb_deleted, emb_ts_deleted, categories,
+            )
+
+        _mc.conn.commit()
+    finally:
+        _mc.close()
+
+
+def _reset_forced_rows(categories: list, source: str) -> None:
+    """Set the status rows of ``categories`` back to not enriched. Attempts
+    and backoff stay. Runs on the DB writer thread."""
+    from src.database.models import ArrEnrichmentStatus
+    with get_db_session() as db:
+        if source in ("watch_history", "both"):
+            db.query(EnrichmentStatus).filter(
+                EnrichmentStatus.media_category.in_(categories)
+            ).update({"enriched": False, "error": None, "enriched_at": None},
+                     synchronize_session=False)
+        if source in ("arr", "both"):
+            db.query(ArrEnrichmentStatus).filter(
+                ArrEnrichmentStatus.category.in_(categories)
+            ).update({"enriched": False, "enriched_at": None},
+                     synchronize_session=False)
+        db.commit()
+
+
+async def clear_for_force(categories: list, source: str) -> None:
+    """What a forced run throws away before it collects its items: the cached
+    profiles first, then the status rows. ``source`` is "watch_history",
+    "arr" or "both"; any other clears nothing. A failure is logged and the
+    run goes on with what is left."""
+    logger.info("Force re-enrichment requested -- clearing cache for %s (source=%s)", categories, source)
+    try:
+        await asyncio.to_thread(_clear_forced_caches, categories, source)
+        await run_write(_reset_forced_rows, categories, source)
+    except Exception as e:
+        logger.warning("Force-clear failed: %s", e)
