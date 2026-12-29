@@ -6,8 +6,8 @@ cache, with only the upstreams stubbed (the fetch, the summarizer and its
 gates, the taste recompute and the verification session): a polished title,
 a miss written as a not-found sentinel, an outage that leaves its title due,
 a live-enriched title filtered out before the run, the nothing-to-do run, a
-forced run's cache clear, and a cancelled run. Plus the small helpers beside
-it (abort counting, the setup card's hand-over line, the taste recompute).
+forced run's cache clear, a cancelled run and a failed one. Plus the small
+helpers beside it (abort counting, the setup card's hand-over line, the taste recompute).
 
     python tests/test_enrichment_pipeline.py
 """
@@ -16,6 +16,8 @@ from _harness import app_db, check  # noqa: I001 - first: temp stores
 import asyncio
 import json
 from datetime import datetime, timezone
+
+from sqlalchemy.exc import OperationalError
 
 from src.cache.metadata_cache import MetadataCache
 from src.database.connection import get_db_session
@@ -28,7 +30,7 @@ with get_db_session() as _db:
     _db.commit()
 
 from src.services import enrichment_pipeline as pipe  # noqa: E402
-from src.services import llm_priority, media_enricher as me, process_monitor  # noqa: E402
+from src.services import llm_priority, media_enricher as me, ollama_hosts, process_monitor  # noqa: E402
 from src.services import taste_engine, verification_session  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
 
@@ -251,12 +253,55 @@ try:
     check("the lock is released and the run is not interrupted",
           app_state.get_state("enrichment_running") == "0"
           and app_state.get_state("enrichment_interrupted") == "0")
+
+    # ── 6. failed: the live card ends as failed, the error reaches the caller
+    print("a failed run")
+
+    def failing_run(owner, name, exc, category="movie"):
+        """A forced run in which ``owner.name`` raises: (what left the run, its cards)."""
+        def boom(*a, **kw):
+            raise exc
+        kept_attr = getattr(owner, name)
+        setattr(owner, name, boom)
+        app_state.set_state("enrichment_running", "1")
+        try:
+            run(pipe._run_enrichment(1, [category], "watch_history", None, force=True))
+            left = None
+        except Exception as e:  # noqa: BLE001 - what leaves the run is the check
+            left = e
+        finally:
+            setattr(owner, name, kept_attr)
+        return left, cards()
+
+    locked = OperationalError("UPDATE app_state SET value=?", ("1",), Exception("database is locked"))
+    left, got = failing_run(pipe, "_enrichment_order", locked)
+    check("a failure while the items are prepared ends the setup card as failed",
+          got == [("error", "OperationalError: (builtins.Exception) database is locked", 0, 0)], got)
+    check("the failure still reaches the caller, the lock is released",
+          left is locked and app_state.get_state("enrichment_running") == "0", left)
+    check("the run stays marked as interrupted, so the next start resumes it",
+          app_state.get_state("enrichment_interrupted") == "1")
+    check("no enrichment card is left running",
+          [t["name"] for t in task_monitor.get_running()] == [], task_monitor.get_running())
+
+    left, got = failing_run(ollama_hosts, "split", TimeoutError())
+    check("a failure in the pipeline ends the run card, the setup card stays done",
+          [c[0] for c in got] == ["done", "error"] and got[-1][1] == "TimeoutError", got)
+    check("that failure reaches the caller too", isinstance(left, TimeoutError), left)
+
+    left, got = failing_run(pipe, "clear_for_force", locked)
+    check("a failure before there is a card passes through unchanged",
+          left is locked and got == [], (left, got))
+
+    run(pipe._run_enrichment(1, ["movie"], "watch_history", None, force=True))
+    got = cards()
+    check("the next run gets cards of its own", [c[0] for c in got] == ["done", "done"], got)
 finally:
     (me.fetch_and_prepare_raw, me.process_and_save, llm_priority.wait_for_enrichment_slot,
      llm_priority.make_room_for_summarizer, process_monitor.is_game_running,
      taste_engine.compute_all_taste_vectors, verification_session.start_verification_session) = real
 
-# ── 6. the helpers beside the runner ──────────────────────────────────────
+# ── 7. the helpers beside the runner ──────────────────────────────────────
 print("helpers")
 TE = me.TMDBTransientError
 check.table("an outage counts toward the abort, a miss beside it does not", [
