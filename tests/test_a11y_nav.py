@@ -556,7 +556,7 @@ const deck = {name: 'deck', focus() { document.activeElement = this; }, removeAt
     [{remove() { if (msg?.includes(document.activeElement)) document.activeElement = body; msg = null; }}],
   insertAdjacentHTML: (_, h) => { msg = h.replace(/<[^>]*>/g, '').split(',').filter(Boolean).map(btn); }};
 const body = {name: 'body'};
-const _el = id => id === 'swipe-deck' ? deck : id === 'swipe-reactions' ? {querySelector: () => react} : null;
+const _el = id => id === 'swipe-deck' ? deck : id === 'swipe-reactions' ? {querySelector: () => react, contains: x => x === react} : null;
 const _ambient = () => {};
 globalThis.document = {activeElement: body};
 %s
@@ -567,6 +567,7 @@ _deckMsg('another,done'); const out = {idle: at()};
 msg[1].focus(); _deckMsg('another,done'); out.same = at();
 _deckMsg(''); out.loading = [at(), deck.tabIndex];
 _deckMsg('retry'); out.next = [at(), deck.tabIndex ?? null];
+react.focus(); _deckMsg('another,done'); out.answers = at();
 console.log(JSON.stringify(out));
 """ % (sel.group(0) if sel else "", "\n".join(helpers), msg)) if msg else None
     check("_deckMsg exists", bool(msg))
@@ -575,6 +576,45 @@ console.log(JSON.stringify(out));
         check("the end screen's redraw keeps focus on the same button", out.get("same") == "done")
         check("a message without a button leaves focus on the deck", out.get("loading") == ["deck", -1])
         check("the next redraw passes it on to its button", out.get("next") == ["retry", None])
+        check("focus on an answer, hidden by a message, moves to the message's button",
+              out.get("answers") == "another")
+
+
+def test_swipe_star_row_returns_focus():
+    """The exact-star row takes focus when it opens. Closing it removes the
+    focused star, so focus goes back to where the row was opened from."""
+    src = _read("swipe.js")
+    opened, closed = _fn(src, "swipeExact"), _fn(src, "_closeExact")
+    state = re.search(r"^let _exactFrom = .*?;", src, re.M)
+    out = _node(r"""
+const body = {name: 'body', focus() {}};
+const btn = name => ({name, focus() { if (!this.gone) document.activeElement = this; }});
+globalThis.document = {activeElement: body};
+const react = btn('answers'), star = btn('star'), liked = btn('liked'), more = btn('synopsis'), tab = btn('tab');
+const row = {_h: '', set innerHTML(h) { this._h = h; if (!h && document.activeElement === star) document.activeElement = body; },
+  get innerHTML() { return this._h; }, contains: x => x === star, querySelector: () => star};
+const _el = id => id === 'swipe-exact' ? row : id === 'swipe-reactions' ? {querySelector: () => react} : null;
+const _queue = [{}], _deckDone = () => false, th = k => k, act = () => '', reactionOf = () => '';
+let _exactOpen = false;
+%s
+%s
+%s
+const at = () => document.activeElement.name, out = {};
+liked.focus(); swipeExact(); out.open = at(); _closeExact(); out.back = [at(), row.hidden];
+liked.focus(); swipeExact(); tab.focus(); _closeExact(); out.moved = at();
+more.focus(); swipeExact(); more.gone = true; _closeExact(); out.gone = at();
+document.activeElement = body; swipeExact(); _closeExact(); out.page = at();
+tab.focus(); _closeExact(); out.shut = at();
+console.log(JSON.stringify(out));
+""" % (state.group(0) if state else "", opened, closed)) if opened and closed else None
+    check("swipeExact and _closeExact exist", bool(opened and closed))
+    if out is not None:
+        check("opening the star row moves focus to a star", out.get("open") == "star")
+        check("closing it returns focus to what opened it", out.get("back") == ["liked", True])
+        check("closing it takes no focus that already left the row", out.get("moved") == "tab")
+        check("when what opened it is gone, focus goes to the answers", out.get("gone") == "answers")
+        check("opened from the page itself, focus stays there", out.get("page") == "body")
+        check("closing a row that is not open moves no focus", out.get("shut") == "tab")
 
 
 # ── 6. the wizard's "connect again" actions keep keyboard focus ──────────────
