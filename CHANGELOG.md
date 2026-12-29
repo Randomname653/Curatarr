@@ -224,6 +224,8 @@ Condensed release history, newest first.
 - **Fixed:** Swipe keeps your keyboard place after exact stars and at the end of a deck (#306).
 - **Fixed:** an enrichment run that fails says so in Activity, instead of showing as running until a
   restart (#307).
+- **Fixed:** The daily lookup of music prizes no longer reads the whole album file, which could slow
+  down the page while it ran (#308).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
