@@ -222,6 +222,8 @@ Condensed release history, newest first.
 - **Fixed:** Recommendations no longer come back empty when the server needs longer to load the
   model (#305).
 - **Fixed:** Swipe keeps your keyboard place after exact stars and at the end of a deck (#306).
+- **Fixed:** an enrichment run that fails says so in Activity, instead of showing as running until a
+  restart (#307).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
