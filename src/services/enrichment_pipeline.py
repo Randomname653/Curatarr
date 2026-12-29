@@ -227,6 +227,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
     # The lock-release finally covers the WHOLE body, the force-clear
     # block, the set_state calls and task_monitor.create included: an
     # exception before the try would strand the lock until restart.
+    setup_task = main_task = None
     try:
         # Looked up per run, so a router import never waits on this module.
         from src.routers.enrichment import CATEGORIES, _source_answered
@@ -885,14 +886,28 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
 
     except asyncio.CancelledError:
         logger.info("Enrichment cancelled")
-        # The card that is still live ends as cancelled — the setup card
-        # finished long ago once the pipeline runs.
-        _live = [t for t in (locals().get("main_task"), locals().get("setup_task")) if t and t.live]
-        if _live:   # a cancel before the setup card exists finds neither
-            task_monitor.skip(_live[0], spec("task.cancelled"))
+        _end_live_card(main_task, setup_task)
         await run_write(set_state, "enrichment_interrupted", "0")
+    except Exception as e:
+        _end_live_card(main_task, setup_task, e)
+        raise
     finally:
         await run_write(set_state, "enrichment_running", "0")
+
+
+def _end_live_card(main_task, setup_task, error: Optional[Exception] = None) -> None:
+    """End the card a stopped run leaves live: as failed with ``error``, else
+    as cancelled. The setup card is done once the pipeline's own card runs; a
+    run that stopped before its first card has neither."""
+    card = next((t for t in (main_task, setup_task) if t and t.live), None)
+    if card is None:
+        return
+    if error is None:
+        task_monitor.skip(card, spec("task.cancelled"))
+    else:
+        # The first line only: SQLAlchemy appends the statement and its parameters.
+        why = (str(error).splitlines() or [""])[0]
+        task_monitor.error(card, f"{type(error).__name__}: {why}" if why else type(error).__name__)
 
 
 def _pipeline_start_line(total: int, categories: list) -> str:
