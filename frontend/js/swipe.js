@@ -85,6 +85,7 @@ let _gen = 1;                 // bumps on every (re)load: late answers of a stal
 let _loading = 0;             // the _gen a fill is running for, 0 when idle
 let _keysBound = false;
 let _exactOpen = false;
+let _exactFrom = null;        // what had focus when the star row opened
 let _undoing = false;
 let _watchlistWarned = false;  // a failed watchlist write is said once per session, not on every card
 let _history = [];            // [{card, cat, kind, seen, stars, want}] this session, oldest first
@@ -378,7 +379,8 @@ function _refocus(deck, at) {
 function _deckMsg(html) {
   const deck = _el('swipe-deck');
   if (!deck) return;
-  const at = _deckFocus(deck);
+  // the answers are hidden while a message shows, so focus on one moves in too
+  const at = _el('swipe-reactions')?.contains(document.activeElement) ? 0 : _deckFocus(deck);
   deck.querySelectorAll('.swipe-card:not(.is-leaving), .swipe-deck-msg').forEach(n => n.remove());
   deck.insertAdjacentHTML('beforeend', `<div class="swipe-deck-msg">${html}</div>`);
   _refocus(deck, at);
@@ -545,6 +547,7 @@ export function swipeExact() {
   const el = _el('swipe-exact');
   if (!el) return;
   _exactOpen = true;
+  _exactFrom = document.activeElement;
   el.innerHTML = `
     <div class="swipe-exact-h">${th('swipe.exact_head')}</div>
     <div class="swipe-exact-row" role="group" aria-label="${th('swipe.stars_aria')}">
@@ -558,10 +561,19 @@ export function swipeExact() {
   el.querySelector('.swipe-star')?.focus();
 }
 
+// Focus inside the row goes back to where it was opened from; when that is
+// gone or on a card now inert, to the answers.
 function _closeExact() {
+  const el = _el('swipe-exact'), from = _exactFrom;
   _exactOpen = false;
-  const el = _el('swipe-exact');
-  if (el) { el.hidden = true; el.innerHTML = ''; }
+  _exactFrom = null;
+  if (!el) return;
+  const had = el.contains(document.activeElement);
+  el.hidden = true;
+  el.innerHTML = '';
+  if (!had || !from) return;
+  from.focus({preventScroll: true});
+  if (document.activeElement !== from) _el('swipe-reactions')?.querySelector('button')?.focus({preventScroll: true});
 }
 
 function _flash(kind) {
