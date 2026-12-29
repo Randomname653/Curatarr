@@ -112,9 +112,15 @@ async def fake_fetch(qids):
     return {q: {"awards": [], "works": [], "influences": [], "labels": []} for q in qids}
 real_fetch, wmf.fetch = wmf.fetch, fake_fetch
 c.set_cache("raw:music:Artist N", {"media_type": "music", "name": "Artist N", "wd_qid": "Q13"})
+dump_ids, mb_offline.wikidata_ids = mb_offline.wikidata_ids, lambda mbids: dict.fromkeys(
+    mbids, {"artist": "Q14", "albums": ["Q77", "Q15"]})
+c.set_cache("raw:music:Artist O", {"media_type": "music", "name": "Artist O", "mbid": "m-o"})
+c.set_cache("raw:music:Artist P", {"media_type": "music", "name": "Artist P", "mbid": "m-p", "wd_qid": "Q16"})
 got = asyncio.run(wmf.refresh())
-check("only ids not stored yet are asked; the answer is stored",
-      sorted(asked) == ["Q13"] and got["stored"] == 1 and wmf.facts_for("Q13") is not None, (asked, got))
+mb_offline.wikidata_ids = dump_ids
+check("only ids not stored yet are asked, the dump's artist id only without an own one; the answer is stored",
+      set(asked) >= {"Q13", "Q14", "Q15", "Q16"} and "Q77" not in asked and "Q11" not in asked
+      and got["stored"] == len(asked) and wmf.facts_for("Q13") is not None, (asked, got))
 wmf.fetch = real_fetch
 mb_offline.by_mbid, mb_offline.albums_of = real
 c.close()

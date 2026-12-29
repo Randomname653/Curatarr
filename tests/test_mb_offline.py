@@ -135,6 +135,31 @@ check("a file from an older schema is due again", not mo._fresh())
 with contextlib.closing(sqlite3.connect(mo.DB_PATH)) as _con:
     _con.execute(f"PRAGMA user_version = {mo.SCHEMA}")
 
+# ── the Wikidata ids of many artists in one go ──────────────────────────────
+NONE = {"artist": "", "albums": []}
+with contextlib.closing(sqlite3.connect(mo.DB_PATH)) as _con, _con:
+    _con.execute("DROP TABLE wikidata")             # a file built before the table
+    for rgid, kind, more, qid in (("w-1", "Album", [], "Q901"), ("w-2", "Album", None, "Q902"),
+                                  ("w-3", "Album", ["Live"], "Q903"), ("w-4", "EP", [], "Q904"),
+                                  ("w-5", "Album", [], None)):
+        doc = {"id": rgid, "title": rgid, "primary-type": kind, "secondary-types": more}
+        _con.execute("INSERT INTO album VALUES (?,?)", (rgid, json.dumps({**doc, "wikidata": qid} if qid else doc)))
+        _con.execute("INSERT INTO album_artist VALUES (?,?,?)", (B, rgid, rgid))
+age = mo.DB_PATH.stat().st_mtime_ns
+opened, _open = [], mo.sqlite_connect
+mo.sqlite_connect = lambda *a, **k: opened.append(1) or _open(*a, **k)
+ids = mo.wikidata_ids([A, B, C])
+check("each artist's own id and the ids of the studio albums, the same ones studio_albums names",
+      ids.get(A) == {"artist": "Q1", "albums": []} and ids.get(B, NONE)["artist"] == ""
+      and ids[B]["albums"] == sorted(a["wikidata"] for a in mo.studio_albums(B) if a.get("wikidata"))
+      == ["Q901", "Q902"] and C not in ids, ids)
+opened.clear()
+mo.wikidata_ids([A, B] + [f"none-{i}" for i in range(2000)])
+check("many artists open the file once", len(opened) == 1, len(opened))
+mo.sqlite_connect = _open
+check("adding the table to an older file does not make the file look new",
+      abs(mo.DB_PATH.stat().st_mtime_ns - age) < 10 ** 7)
+
 # ── a broken stream keeps the old file ──────────────────────────────────────
 before = mo.DB_PATH.stat().st_mtime_ns
 mo.httpx.stream = _serving(_dump(DOCS), albums=_dump(RG, cut=300, member="mbdump/release-group"))
@@ -164,6 +189,7 @@ check("names of an id come from the dump", asyncio.run(mm.artist_names(A)) == ["
 
 # ── switched off: nothing is read, the file goes ────────────────────────────
 settings.LIGHTEN_API_LOAD = False
+check("off: no ids either", mo.wikidata_ids([A]) == {})
 check("off: the dump answers nothing", mo.by_mbid(A) is None and mo.by_name("Artist A") is None)
 got = asyncio.run(mo.refresh())
 check("off: the custodian run deletes the file", got == {"skipped": "off", "removed": True}

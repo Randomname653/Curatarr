@@ -261,6 +261,7 @@ def _build(url: str, names: set, ids: set, progress: dict, stop, max_bytes=None)
         progress.update(file="release-group", seen=0, kept=0)
         albums = _stream(url.replace("/artist.tar.xz", "/release-group.tar.xz"), "mbdump/release-group",
                          lambda f: _scan_albums(f, artists, con, progress), progress, stop, max_bytes)
+        _add_wikidata(con)
         con.execute(f"PRAGMA user_version = {SCHEMA}")
         con.commit()
     except (PermissionError, LookupError, InterruptedError, EOFError, tarfile.TarError,
@@ -279,6 +280,24 @@ def _build(url: str, names: set, ids: set, progress: dict, stop, max_bytes=None)
             con.close()
     os.replace(part, DB_PATH)
     return {"kept": kept, "albums": albums}
+
+
+def _add_wikidata(con) -> None:
+    """The Wikidata ids of the artists and their studio albums in a table of
+    their own, so the prize run need not read every album's document."""
+    from src.services.music_metadata import link_id
+    con.execute("CREATE TABLE wikidata (mbid TEXT, album INTEGER, qid TEXT,"
+                " PRIMARY KEY (mbid, album, qid)) WITHOUT ROWID")
+    con.executemany("INSERT OR IGNORE INTO wikidata VALUES (?, 0, ?)", (
+        (mbid, qid) for mbid, urls in con.execute("SELECT mbid, json_extract(doc, '$.urls') FROM artist"
+                                                  " WHERE doc LIKE '%wikidata.org/wiki/%'").fetchall()
+        if (qid := link_id(json.loads(urls or "{}"), "wikidata"))))
+    # The same albums studio_albums names.
+    con.execute("INSERT OR IGNORE INTO wikidata SELECT x.mbid, 1, json_extract(a.doc, '$.wikidata')"
+                " FROM album a JOIN album_artist x ON x.rgid = a.rgid"
+                " WHERE json_extract(a.doc, '$.wikidata') IS NOT NULL"
+                " AND json_extract(a.doc, '$.\"primary-type\"') = 'Album'"
+                " AND COALESCE(json_array_length(a.doc, '$.\"secondary-types\"'), 0) = 0")
 
 
 # Albums and EPs; singles would triple the file for little the curator reads.
@@ -435,6 +454,38 @@ def albums_of(mbid: str, title: str = "") -> list:
         logger.debug("[mb-dump] album lookup failed: %s", e)
         return []
     return [json.loads(r[0]) for r in rows]
+
+
+def wikidata_ids(mbids) -> dict:
+    """{mbid: {"artist": its Wikidata id or "", "albums": [its studio albums' ids]}}
+    for the artists that have any, over one connection; {} when the dump cannot answer."""
+    if not available():
+        return {}
+    out: dict = {}
+    mbids = list(dict.fromkeys(mbids))
+    try:
+        with _connect() as con:
+            if not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'wikidata'").fetchone():
+                # Built before this table. The age stays the dump's: it decides the next build.
+                st = DB_PATH.stat()
+                with con:
+                    con.execute("BEGIN")
+                    _add_wikidata(con)
+                os.utime(DB_PATH, ns=(st.st_atime_ns, st.st_mtime_ns))
+            for i in range(0, len(mbids), 500):
+                some = mbids[i:i + 500]
+                for mbid, album, qid in con.execute(
+                        "SELECT mbid, album, qid FROM wikidata WHERE mbid IN "  # nosec B608 - only '?' placeholders are interpolated
+                        f"({','.join('?' * len(some))}) ORDER BY mbid, album, qid", some):
+                    one = out.setdefault(mbid, {"artist": "", "albums": []})
+                    if album:
+                        one["albums"].append(qid)
+                    else:
+                        one["artist"] = qid
+    except Exception as e:  # noqa: BLE001 - asked again on the next run
+        logger.warning("[mb-dump] Wikidata ids not read: %s", e)
+        return {}
+    return out
 
 
 def discography(mbid: str, limit: int = 10) -> list:

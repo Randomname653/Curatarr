@@ -168,19 +168,21 @@ def for_artist(raw: dict, cache=None) -> dict:
 
 def library_qids(cache) -> list:
     """Every Wikidata id of the library's artists and their studio albums."""
-    from src.services.mb_offline import studio_albums
+    from src.services.mb_offline import wikidata_ids
+    from src.services.music_metadata import link_id
     keys = sorted(cache.live_key_set("raw:music:"))
-    qids: dict = {}
+    artists = []            # (mbid, the profile's own id)
     for i in range(0, len(keys), 500):
         for entry in cache.get_cache_many(keys[i:i + 500]).values():
             raw = (entry or {}).get("response") or {}
-            q = artist_qid(raw)
-            if q:
+            artists.append((raw.get("mbid"), raw.get("wd_qid") or link_id(raw.get("links") or {}, "wikidata")))
+    dump = wikidata_ids(m for m, _ in artists if m)
+    qids: dict = {}
+    for mbid, own in artists:
+        found = dump.get(mbid) or {}
+        for q in (own or found.get("artist"), *found.get("albums", ())):
+            if q and QID.fullmatch(q):
                 qids[q] = None
-            if raw.get("mbid"):
-                for a in studio_albums(raw["mbid"]):
-                    if QID.fullmatch(a.get("wikidata") or ""):
-                        qids[a["wikidata"]] = None
     return list(qids)
 
 
