@@ -773,9 +773,23 @@ export function keyActivate(event, el) {
   if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); el.click(); }
 }
 
-// A poster whose image failed to load disappears instead of showing the
+// A failed image is asked for twice more: the server may have been too busy
+// to fetch it in time. After that it disappears instead of showing the
 // broken-image glyph; its frame stops shimmering and stays a placeholder.
+const POSTER_RETRY_MS = [5000, 20000];
 export function hideOnError(el) {
+  const tries = Number(el.dataset.tries || 0);
+  if (tries < POSTER_RETRY_MS.length) {
+    el.dataset.tries = tries + 1;
+    // Spread out, so a page of cards does not ask all at once again.
+    setTimeout(() => {
+      if (!el.isConnected) return;
+      const {src, srcset} = el;
+      if (srcset) el.srcset = srcset;
+      el.src = src;             // the same address still starts a new load
+    }, POSTER_RETRY_MS[tries] + Math.random() * 2000);
+    return;
+  }
   el.style.display = 'none';
   el.closest('.glow-interactive')?.classList.add('is-broken');
 }
