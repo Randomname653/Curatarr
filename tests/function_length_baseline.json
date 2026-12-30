@@ -4,7 +4,7 @@
   "src/routers/enrichment.py::_audit_enrichments": 458,
   "src/routers/recommendations.py::get_deletion_proposals": 307,
   "src/services/chat_discuss.py::_build_discuss_context_block": 807,
-  "src/services/enrichment_pipeline.py::_run_enrichment": 694,
+  "src/services/enrichment_pipeline.py::_run_enrichment": 617,
   "src/services/media_enricher.py::fetch_and_prepare_raw": 397,
   "src/services/music_matcher.py::enrich_music_genres_lastfm": 305,
   "src/services/pillars.py::build_evidence": 528,

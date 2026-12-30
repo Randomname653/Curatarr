@@ -2,8 +2,8 @@
 Curatarr - Enrichment pipeline
 
 One enrichment run: the pre-filter of live profiles over the items it is
-handed, the per-category fetch lanes feeding the summarizer, the outage abort
-per lane, the task cards, and the taste vectors recomputed after.
+handed, the per-category fetch lanes feeding the summarizer, the task cards,
+and the taste vectors recomputed after.
 """
 
 import asyncio
@@ -19,9 +19,9 @@ from src.services.activity import fmt_list
 from src.services.app_state import set_state
 from src.services.enrichment_items import (
     _BATCH_SIZE, _enrichment_order, _interleave_by_cat, collect_items, targeted_items)
+from src.services.enrichment_outage import OutageGuard
 from src.services.enrichment_write import (
-    _build_not_found_sentinel, _raw_source_hash, _rollback_attempts, _write_enrichment_db,
-    clear_for_force)
+    _build_not_found_sentinel, _raw_source_hash, _write_enrichment_db, clear_for_force)
 from src.services.i18n import spec
 from src.services.task_monitor import task_monitor
 
@@ -36,40 +36,6 @@ _PREFETCH_DEPTH = 500
 # Not read by the run: the lanes size their own workers (``lane_workers``
 # in ``_producer``).
 _PRODUCER_WORKERS = 8
-
-
-def _counts_toward_abort(te) -> bool:
-    """Whether a transient failure counts toward the lane's abort streak.
-
-    The streak is for an outage: an upstream answering 429/5xx or not at
-    all. A fallback that is down while another source answered with a miss
-    is not one (e.g. Jikan unreachable, AniList answering) — the item
-    still stays due, but the lane goes on with the items the other source
-    can serve, instead of five such items ending it for the run."""
-    sources = getattr(te, "sources", None)
-    if not sources:
-        return True
-    statuses = [st.get("status") for k, st in sources.items()
-                if not str(k).startswith("_") and isinstance(st, dict)]
-    return all(s in ("transient", "skipped") for s in statuses)
-
-
-def _abort_reason(pcat: str, ratio: float, window: int) -> tuple[str, dict]:
-    """Why the outage breaker stopped a category: (log line, task-card spec).
-    A busy MusicBrainz is named as such: its 503s look like misses here, and
-    "not found" sent the owner looking for a fault on our side."""
-    pct = int(ratio * 100)
-    share = f"{pct}% of the last {window} {pcat} items got no data"
-    cat = spec(f"bell.cat.{pcat}")
-    if pcat == "music":
-        from src.services.music_metadata import mb_shed_recently
-        if mb_shed_recently():
-            return (f"MusicBrainz is busy (it answered HTTP 503) — {share}; "
-                    f"music stops for this run and is retried on the next",
-                    spec("task.enrich.abort_mb_busy", cat=cat, pct=pct, n=window))
-    return (f"{share} from any source — a source is likely down; "
-            f"{pcat} stops for this run and is retried on the next",
-            spec("task.enrich.abort_no_source", cat=cat, pct=pct, n=window))
 
 
 def _load_prefilter() -> tuple[set, dict]:
@@ -366,42 +332,22 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         processed_total = 0
         producer_not_found = 0
 
-        # Sliding-window not_found ratio per category. If the
-        # producer writes >50% not_found sentinels in the last
-        # ``_RATIO_WINDOW`` items of a given category, abort the run —
-        # that's a strong signal that an upstream API is degraded (not
-        # that the user genuinely has thousands of un-findable items).
-        # Without it a TMDB outage could poison thousands of movies with
-        # not-found sentinels in a single hour.
-        from collections import deque
         from src.services.media_enricher import TMDBTransientError
-        _RATIO_WINDOW = 50
-        _RATIO_ABORT  = 0.5
-        _rolling: dict[str, deque] = {c: deque(maxlen=_RATIO_WINDOW)
-                                       for c in CATEGORIES}
-        # Per-category transient-error tally — used to back off harder
-        # when one upstream is degraded but the others are fine.
-        _transient_streak: dict[str, int] = {c: 0 for c in CATEGORIES}
-        _producer_abort_reason: dict[str, str] = {}
-        # Keys whose not-found attempt THIS run counted, per category — rolled
-        # back if the category aborts on the outage guard (see after lanes).
-        _attempted_keys: dict[str, set] = {c: set() for c in CATEGORIES}
+        guard = OutageGuard(main_task, CATEGORIES)
 
         async def _process_one(pitem: dict) -> None:
             """Per-item logic, run by N lane workers in parallel. Per-service concurrency caps inside
             ``fetch_and_prepare_raw`` (TMDB 16, OMDb 4, AniList 1-lock,
             Jikan 2, MB 1-semaphore) keep us within each API's rate
-            limits even with 8 workers in flight. The 50%-abort + 429-
-            respect logic is unchanged — rolling-window ratio and per-
-            category streak counters work correctly regardless of
-            processing order.
+            limits even with 8 workers in flight. The outage guard
+            counts per category, whatever the processing order.
             """
             nonlocal processed_total, producer_not_found
             if main_task.status.value == "skipped":
                 return
             pcat = pitem["media_type"]
             canonical = pitem.get("series_title") or pitem["title"]
-            if pcat in _producer_abort_reason:
+            if guard.stopped(pcat):
                 return
             try:
                 raw = await fetch_and_prepare_raw(
@@ -439,8 +385,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     await _write_enrichment_db(pitem, cached_profile, pcat, fresh_attempt=False)
                     processed_total += 1
                     task_monitor.update(main_task, processed=processed_total, total=total)
-                    _rolling[pcat].append("ok")
-                    _transient_streak[pcat] = 0
+                    guard.answered(pcat)
                 elif raw is not None and not raw.get("_not_found"):
                     # Streaming merge — leave the finalizer
                     # transport fields ATTACHED to raw so they ride
@@ -454,8 +399,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     # items pass through, instead of finalizer racing
                     # ahead and the bucket never lighting up.
                     await cat_queues[pcat].put((pitem, raw))
-                    _rolling[pcat].append("ok")
-                    _transient_streak[pcat] = 0   # reset on any success
+                    guard.answered(pcat)
                 else:
                     # No usable API data: a legacy ``None`` or the evidence-
                     # carrying ``_not_found`` dict. NEVER the LLM queue — the
@@ -476,50 +420,12 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     # and nearly all due music misses can be such answers.
                     credit = pcat == "music" and _looks_like_credit(canonical)
                     expected = credit or _source_answered(raw)
-                    if counted and not expected:
-                        _attempted_keys[pcat].add(pitem["plex_rating_key"])
                     producer_not_found += 1
                     processed_total += 1
                     task_monitor.update(main_task, processed=processed_total, total=total)
-                    _rolling[pcat].append("answered" if expected else "not_found")
-
-                    if len(_rolling[pcat]) >= _RATIO_WINDOW:
-                        nf = sum(1 for x in _rolling[pcat] if x == "not_found")
-                        ratio = nf / len(_rolling[pcat])
-                        if ratio >= _RATIO_ABORT and pcat not in _producer_abort_reason:
-                            reason, card = _abort_reason(pcat, ratio, _RATIO_WINDOW)
-                            _producer_abort_reason[pcat] = reason
-                            logger.warning(
-                                "[enrichment][%s] PRODUCER ABORT: %s. "
-                                "Remaining items stay at enriched=False; "
-                                "next run will retry them.", pcat, reason,
-                            )
-                            task_monitor.log(main_task, card, level="warn")
+                    guard.missed(pcat, pitem["plex_rating_key"], counted=counted, expected=expected)
             except TMDBTransientError as te:
-                if not _counts_toward_abort(te):
-                    logger.info(
-                        "[enrichment][%s] '%s' skipped, stays due: %s, another "
-                        "source answered with a miss", pcat, canonical,
-                        te.body_snippet[:80])
-                    return
-                _transient_streak[pcat] += 1
-                logger.warning(
-                    "[enrichment][%s] no source answered (HTTP %d) on '%s' — "
-                    "sleeping %.1fs then skipping (streak=%d). Body: %s",
-                    pcat, te.status_code, canonical, te.retry_after_s,
-                    _transient_streak[pcat], te.body_snippet[:80],
-                )
-                await asyncio.sleep(te.retry_after_s)
-                if _transient_streak[pcat] >= 5 and pcat not in _producer_abort_reason:
-                    reason = (
-                        "5 titles in a row without an answer — backing "
-                        "off this category for the rest of the run"
-                    )
-                    _producer_abort_reason[pcat] = reason
-                    logger.warning("[enrichment][%s] PRODUCER ABORT: %s", pcat, reason)
-                    task_monitor.log(main_task, spec("task.enrich.abort_streak",
-                                                     cat=spec(f"bell.cat.{pcat}")),
-                                     level="warn")
+                await guard.no_answer(pcat, canonical, te)
             except Exception as e:
                 logger.warning("Producer error [%s] '%s': %s", pcat, canonical, e)
 
@@ -539,9 +445,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
             music's back-pressure stays in its own queue; movie/show/anime keep
             fetching at full rate. The consumer rotates fairly across
             ``cat_queues`` (round-robin, ``_CONSUME_BATCH=10`` per cat).
-            ``_process_one``'s per-category abort / rolling-window /
-            transient-streak state is order-independent, so it works
-            across lanes unchanged.
+            The outage guard counts per category, so it works across lanes.
 
             NOTE: the consumer is a single LLM coroutine (~16/min) — THAT,
             not the producer, is the throughput ceiling. (We deliberately do NOT parallelise the consumer:
@@ -603,23 +507,8 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
             )
             await asyncio.gather(*lanes, return_exceptions=True)
 
-            # Outage guard for the attempt counter: a category that aborted
-            # (not-found ratio or transient streak) was most likely NOT
-            # looking at dozens of genuinely unknown titles — give those rows
-            # their attempt back so an API incident cannot eat the library's
-            # retry budget. All lane workers are done here, so the sets are
-            # final.
-            for _cat, _reason in _producer_abort_reason.items():
-                _keys = _attempted_keys.get(_cat) or set()
-                if not _keys:
-                    continue
-                try:
-                    _n = await run_write(_rollback_attempts, _keys)
-                    logger.warning(
-                        "[enrichment][%s] rolled back %d not-found attempts after "
-                        "the abort: %s", _cat, _n, _reason)
-                except Exception as _re:
-                    logger.warning("[enrichment][%s] attempt rollback failed: %s", _cat, _re)
+            # Every lane worker is done here, so what the guard counted is final.
+            await guard.take_back()
 
             if main_task.status.value == "skipped":
                 logger.warning(

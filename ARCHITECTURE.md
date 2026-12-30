@@ -930,7 +930,8 @@ and the taste engine and the Wrap-Up sound read the plex_rating_key form.
   `{"_not_found": True, "_reason", "_sources_state", "_context"}` dict, which
   `_process_one` checks BEFORE the LLM queue (a not-found dict must never be
   polished into a confident fake profile).
-- **50%-not_found abort**: a per-category rolling window (last 50 items); if
+- **50%-not_found abort** (`OutageGuard` in `enrichment_outage.py`, like the
+  next one): a per-category rolling window (last 50 items); if
   >50% are not_found sentinels, the producer aborts that category, almost
   certainly an upstream API outage, not a real findability problem.
 - **5-consecutive-transient abort**: same idea for durable API-down.
@@ -1061,8 +1062,11 @@ transaction holds the single writer long.
   the OMDb backfill, the embedding migration, the archive backfill per
   source and the re-summarise of stale summaries, with their run guards.
 - `src/services/enrichment_pipeline.py`: one run: the pre-filter
-  of live profiles, the per-category fetch lanes feeding the summarizer, the
-  outage abort per lane, its task cards and the taste recompute after.
+  of live profiles, the per-category fetch lanes feeding the summarizer, its
+  task cards and the taste recompute after.
+- `src/services/enrichment_outage.py`: when a run stops asking for a
+  category (`OutageGuard`: the misses among its last titles, the titles in a
+  row no source answered) and the attempts it then takes back.
 - `src/services/enrichment_write.py`: what a finished item leaves behind:
   the status row and its not-found backoff, the *arr mirror, the series
   fan-out and the cached profile, plus the outage rollback of attempts and

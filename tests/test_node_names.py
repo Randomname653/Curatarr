@@ -195,12 +195,7 @@ credits = ["Person AM & Person BD", "90 Track NN feat. Artist DT", "Artist BC vs
 artists = ["Film HP", "Person BM", "ARTIST DY", "Device AB", "Device AD", "Artist GG"]
 check("credit lines and stray tags are recognised; single names are not",
       all(_looks_like_credit(n) for n in credits) and not any(_looks_like_credit(n) for n in artists))
-en_src = (ROOT / "src/services/enrichment_pipeline.py").read_text(encoding="utf-8")
-check("a missed credit keeps its attempt and does not count toward the abort ratio",
-      'credit = pcat == "music" and _looks_like_credit(canonical)' in en_src
-      and "expected = credit or _source_answered(raw)" in en_src
-      and "if counted and not expected:" in en_src
-      and '_rolling[pcat].append("answered" if expected else "not_found")' in en_src)
+# That such a miss does not weigh against its category: test_enrichment_outage.
 
 # ── a source that answered is no outage (a loop on a slow host) ──
 from src.routers.enrichment import _source_answered  # noqa: E402
