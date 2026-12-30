@@ -1038,7 +1038,6 @@
   "enrichment_pipeline -> llm_priority": 1,
   "enrichment_pipeline -> media_enricher": 4,
   "enrichment_pipeline -> music_credits": 1,
-  "enrichment_pipeline -> music_metadata": 1,
   "enrichment_pipeline -> ollama_hosts": 1,
   "enrichment_pipeline -> pc_host": 1,
   "enrichment_pipeline -> process_monitor": 2,

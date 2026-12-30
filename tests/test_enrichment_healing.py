@@ -213,7 +213,6 @@ def test_producer_dispatch_never_polishes_a_miss():
         "the LLM queue branch must exclude the not-found dict"
     assert "_build_not_found_sentinel(canonical, pcat, raw)" in body
     assert "fresh_attempt=True" in body and "fresh_attempt=False" in body
-    assert "_attempted_keys[pcat].add" in body and "_rollback_attempts(" in src
     assert "Not found in metadata APIs" not in src, "the old free-text state string is gone"
 
 

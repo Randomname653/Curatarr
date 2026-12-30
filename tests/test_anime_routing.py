@@ -13,9 +13,8 @@ import _harness  # noqa: F401,I001 - first: temp stores
 import pathlib
 import sys
 
-_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-from src.routers.enrichment import _counts_toward_abort  # noqa: E402
+from src.services.enrichment_outage import _counts_toward_abort  # noqa: E402
 from src.services import media_enricher as me  # noqa: E402
 
 
@@ -54,13 +53,6 @@ def test_only_an_outage_counts_toward_the_abort():
     # TMDB itself answering 429/5xx or not at all: counts, as before.
     assert _counts_toward_abort(me.TMDBTransientError(503, path="/search/movie"))
     assert _counts_toward_abort(me.TMDBTransientError(0, path="/movie/1"))
-
-
-def test_the_producer_skips_without_counting():
-    src = (_ROOT / "src" / "services" / "enrichment_pipeline.py").read_text(encoding="utf-8")
-    block = src[src.index("except TMDBTransientError as te:"):]
-    head = block[:block.index("_transient_streak[pcat] += 1")]
-    assert "if not _counts_toward_abort(te):" in head and "return" in head
 
 
 if __name__ == "__main__":

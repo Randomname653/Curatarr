@@ -1868,7 +1868,7 @@ from src.services.enrichment_write import (  # noqa: E402,F401 - re-exported for
     _build_not_found_sentinel, _clear_emb_caches, _emb_cache_item_keys, _is_rule_based,
     _raw_source_hash, _related_play_keys, _rollback_attempts, _write_enrichment_db)
 from src.services.enrichment_pipeline import (  # noqa: E402,F401 - re-exported for the routes, scheduler, data_custodian and tests
-    _counts_toward_abort, _pipeline_start_line, _run_enrichment, _run_taste_computation)
+    _pipeline_start_line, _run_enrichment, _run_taste_computation)
 
 
 # ---- PROFILE BROWSER + MAPPING STATS ----------------------------------------

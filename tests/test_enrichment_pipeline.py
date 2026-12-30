@@ -29,7 +29,7 @@ with get_db_session() as _db:
     _db.add(User(id=1, plex_user_id="1", plex_username="owner", is_admin=True))
     _db.commit()
 
-from src.services import enrichment_pipeline as pipe  # noqa: E402
+from src.services import enrichment_outage, enrichment_pipeline as pipe  # noqa: E402
 from src.services import llm_priority, media_enricher as me, ollama_hosts, process_monitor  # noqa: E402
 from src.services import taste_engine, verification_session  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
@@ -310,7 +310,7 @@ check.table("an outage counts toward the abort, a miss beside it does not", [
      me.TransientFetchError({"anilist": {"status": "transient"}, "jikan": {"status": "skipped"}}), True),
     ("one source answered with a miss",
      me.TransientFetchError({"anilist": {"status": "miss"}, "jikan": {"status": "transient"}}), False),
-], pipe._counts_toward_abort)
+], enrichment_outage._counts_toward_abort)
 check.table("the setup card's hand-over line", [
     ("four categories", 32, ["music", "movie", "show", "anime"],
      "Starting pipeline: 32 items across music, movie, show, anime (10-item category rotation)"),
