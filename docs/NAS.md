@@ -106,8 +106,14 @@ node gets no work, a call running on it stops and is retried on the server,
 the models leave its card, and the tray icon turns grey. The node card on
 the server says "paused on the PC".
 
+**Only at certain hours.** **Working hours** on the node card limits the
+node to one daily window, for example 23:00 to 08:00, in the server's time.
+Outside it the node gets no work, and a call still running on it stops, as
+when a game starts. **Help now (2 h)** lends the card outside the window for
+two hours.
+
 Settings → Maintenance → **Compute nodes** shows the node's state and its
-update status, and lets you rename it.
+update status, and lets you rename it and set its working hours.
 
 **Same code, same models.** The node only gets work while it runs exactly
 the commit the server runs, and its models match what that code would
@@ -149,16 +155,19 @@ or whether someone is playing.
 - **Embeddings always stay on `OLLAMA_ENDPOINT`.** Every vector has to come
   from the same host.
 
-**Deletion runs wait for the node.** **Run analysis** while the node is
-busy gets queued and starts by itself once it's free. The existing
+**Deletion runs wait for the node** when its model judges better than the
+server's. The benchmark scores decide that: if the server's model is at most
+one point (of 25) behind, the server judges while the node is busy. If the
+benchmark has no score for one of the two, the run waits. **Run analysis**
+then gets queued and starts by itself once the node is free. The existing
 proposals stay in the meantime, and approving or rejecting them needs no
 model.
 
 - **Not forever, though.** Once the node hasn't been free for
   `JUDGE_FALLBACK_HOURS` (default 72; -1 always waits, 0 never does), the
-  server judges with its own model. Each proposal remembers which model
-  judged it, and the node judges the server's proposals again when it's
-  back.
+  server judges with its own model. Each proposal remembers which profile
+  judged it. What a server on the small profile judged, a node on the large
+  one judges again when it's back.
 - **A pool for the days it's off.** Each category keeps up to 50 open
   proposals (`DELETION_POOL_SIZE`), so the Deletions view has something to
   show while the PC is away. A run only judges as many new titles as the
@@ -166,9 +175,9 @@ model.
 - **Verdicts are not paid for twice** (on every install, not only here).
   Each verdict is stored with a fingerprint of everything it rests on: the
   evidence, the principles, the model and its weights, the card's profile.
-  As long as none of that changes, the next run reuses it and walks further
-  down the list instead. A new play, rating, household watch, principle or
-  model update means a fresh verdict.
+  As long as none of that changes, the next run reuses it (for up to 30
+  days) and walks further down the list instead. A new play, rating,
+  household watch, principle or model update means a fresh verdict.
 
 **When the PC leaves mid-work** (shutdown, power cut, a game), Curatarr
 notices within a second and stops waiting for an answer that won't come:
