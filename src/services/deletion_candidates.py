@@ -338,6 +338,18 @@ async def fetch_arr_candidates(category: Optional[str] = None) -> list:
     return candidates
 
 
+def listing_unread(category: str) -> bool:
+    """True when the arr behind ``category`` is set up but its last fetch got
+    no listing, so an empty ``fetch_arr_candidates`` says nothing about the
+    library. Ask right after that call. Music has no single arr: False."""
+    service = {"movie": "radarr", "show": "sonarr", "anime": "sonarr"}.get(category)
+    if not service or not (getattr(settings, f"{service.upper()}_URL")
+                           and getattr(settings, f"{service.upper()}_API_KEY")):
+        return False
+    hit = _ARR_CACHE.get(service)
+    return not hit or time.monotonic() - hit["at"] >= _ARR_CACHE_TTL
+
+
 async def fetch_arr_unwatched(user_id: int, category: Optional[str] = None) -> list:
     """
     Arr items downloaded but not yet watched: the candidate pool for the
