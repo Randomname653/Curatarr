@@ -13,7 +13,6 @@ import _harness  # noqa: F401,I001 - first: temp stores
 import pathlib
 import sys
 
-
 from src.services.enrichment_outage import _counts_toward_abort  # noqa: E402
 from src.services import media_enricher as me  # noqa: E402
 
