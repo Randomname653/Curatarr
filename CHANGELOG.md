@@ -227,6 +227,7 @@ Condensed release history, newest first.
 - **Fixed:** The daily lookup of music prizes no longer reads the whole album file, which could slow
   down the page while it ran (#308).
 - **Fixed:** Posters that did not load in time are tried again instead of staying empty (#309).
+- Stop a category during an outage in a step of its own (#310).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
