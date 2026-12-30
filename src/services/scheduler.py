@@ -1994,16 +1994,18 @@ async def _cache_recommendations(user_id: int, only: list = None):
             # the same unwatched pool, near three recent titles; "Rediscover"
             # (services/rediscover_recs): owned titles loved two years ago and
             # more. Both written even when empty, so a lane about last month's
-            # viewing does not stay.
+            # viewing does not stay; without a listing from the arr, neither is.
             extra_lanes = []
             if task.cancelled:
                 break
             if cat != "music":
-                from src.services.deletion_candidates import fetch_arr_candidates
+                from src.services.deletion_candidates import fetch_arr_candidates, listing_unread
                 from src.services.because_recs import because_recs
                 from src.services.rediscover_recs import rediscover_recs
                 try:
                     owned_all = await fetch_arr_candidates(cat) or []
+                    if not owned_all and listing_unread(cat):
+                        owned_all = None      # no answer is not an empty library
                 except Exception as e:
                     logger.warning("[scheduler] %s owned items unreadable: %s", cat, e)
                     owned_all = None
