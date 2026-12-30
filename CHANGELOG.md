@@ -231,6 +231,7 @@ Condensed release history, newest first.
 - **Fixed:** the log files no longer quote chat messages, memories or reasons, which Delete data
   could not remove, and an unreadable score log no longer keeps a deleted member's uploaded
   histories (#311).
+- **Fixed:** Rediscover no longer empties when Radarr or Sonarr does not answer (#312).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
