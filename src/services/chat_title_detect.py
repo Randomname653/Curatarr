@@ -31,7 +31,7 @@ def _normalize_typos(text: str) -> str:
         text,
     )
     if fixed != text:
-        logger.info("[chat] typo-normalize: %r -> %r", text, fixed)
+        logger.info("[chat] typo-normalize: a ß read as 0 (%d chars)", len(text))
     return fixed
 
 # Does a message likely introduce a NEW title? Regex only, so it runs every turn.

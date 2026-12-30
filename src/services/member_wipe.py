@@ -33,6 +33,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.database.models import Base, User
+from src.services import keep_aspects
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +136,8 @@ def wipe_member(db: Session, user_id: int) -> dict:
     note("app_state", sum(db.execute(text("DELETE FROM app_state WHERE key LIKE :k ESCAPE '\\'"),
                                      {"k": k.replace("_", "\\_")}).rowcount for k in keys))
 
+    keep_aspects.forget(user_id)
+
     user.is_active = False
     user.token_version = (user.token_version or 0) + 1
     user.plex_token = None
@@ -153,11 +156,12 @@ def remove_member_files(user_id: int) -> int:
     import shutil
 
     from src.services import netflix_import, score_log, spotify_import
-    score_log.forget(user_id)
     removed = 0
     for base in (spotify_import.IMPORT_DIR, netflix_import.IMPORT_DIR):
         folder = base / "imported" / str(int(user_id))
         if folder.is_dir():
             removed += sum(1 for f in folder.rglob("*") if f.is_file())
             shutil.rmtree(folder)
+    # Last: an unreadable log raises, and the files must be gone by then.
+    score_log.forget(user_id)
     return removed

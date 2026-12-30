@@ -22,10 +22,13 @@ BUSY_TIMEOUT_S = 15
 # Page cache per pooled connection, in KiB (see _apply_sqlite_pragmas).
 SQLITE_CACHE_KB = 8000
 
+# hide_parameters: a failed statement's error text ends in the log, and its
+# values are what a member wrote.
 # Check if we're using in-memory SQLite and adjust pool settings accordingly
 if "sqlite:///:memory:" in settings.DATABASE_URL:
     engine = create_engine(
         settings.DATABASE_URL,
+        hide_parameters=True,
         connect_args={
             "check_same_thread": False,
         },
@@ -34,6 +37,7 @@ if "sqlite:///:memory:" in settings.DATABASE_URL:
 else:
     engine = create_engine(
         settings.DATABASE_URL,
+        hide_parameters=True,
         connect_args={
             "check_same_thread": False,
             "timeout": BUSY_TIMEOUT_S,  # SQLite connection-level timeout (seconds)
@@ -134,6 +138,7 @@ _write_engine = None
 def _build_write_engine(url):
     eng = create_engine(
         url,
+        hide_parameters=True,
         connect_args={"check_same_thread": False, "timeout": BUSY_TIMEOUT_S},
         pool_size=2,
         max_overflow=2,

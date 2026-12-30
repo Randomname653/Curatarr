@@ -9,6 +9,7 @@ others), and the taste follow-up's play marks in app_state.
 """
 from _harness import app_db, check  # noqa: I001 - first: temp stores
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from sqlalchemy import event  # noqa: E402
 connection = app_db()
 from src.database.models import EpisodicMemory, User  # noqa: E402
 from src.services import data_custodian as dc  # noqa: E402
+from src.services import keep_aspects as ka  # noqa: E402
 from src.services import member_wipe  # noqa: E402
 from src.services.app_state import get_state, set_state  # noqa: E402
 
@@ -55,6 +57,8 @@ def in_file(needle: str) -> int:
 
 check("seeded: the member's text and token are in the file", in_file(MARK) >= 50 and in_file(TOKEN) >= 1)
 
+for uid in (GUEST, OTHER):
+    ka._breadth[ka._breadth_key(uid, "movie")] = {"genre:drama"}
 with connection.get_db_session() as db:
     member_wipe.wipe_member(db, GUEST)
     db.commit()
@@ -65,5 +69,10 @@ check("another member's rows stay", in_file(KEPT) >= 50, in_file(KEPT))
 check("the taste follow-up's play marks are gone, another member's stay",
       get_state(dc._MARKS_KEY.format(GUEST)) is None and get_state(dc._MARKS_KEY.format(OTHER)) is not None,
       get_state(dc._MARKS_KEY.format(GUEST)))
+
+asyncio.run(ka.store_breadth(GUEST, "movie"))
+check("the reasons found too broad are not written back from memory, another member's stay",
+      get_state(ka._breadth_key(GUEST, "movie")) is None and ka._too_broad(OTHER, "movie") == {"genre:drama"},
+      get_state(ka._breadth_key(GUEST, "movie")))
 
 check.done()

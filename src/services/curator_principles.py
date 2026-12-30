@@ -305,8 +305,8 @@ def _reinforce_duplicate(user_id: int, related: str, related_id: int | None = No
                 if row is not None:
                     row.times_reinforced = (row.times_reinforced or 0) + 1
                     db.commit()
-                    logger.info("[principles] reinforced #%d (×%d): %s", row.id,
-                                row.times_reinforced, (row.text or "")[:60])
+                    logger.info("[principles] reinforced #%d (×%d)", row.id,
+                                row.times_reinforced)
                     return
         except Exception as e:
             logger.warning("[principles] reinforce by id failed: %s", e, exc_info=True)
@@ -327,10 +327,10 @@ def _reinforce_duplicate(user_id: int, related: str, related_id: int | None = No
                 if key and key in (row.text or "").lower():
                     row.times_reinforced = (row.times_reinforced or 0) + 1
                     db.commit()
-                    logger.info("[principles] %s #%d (×%d): %s",
+                    logger.info("[principles] %s #%d (×%d)",
                                 "recurrence on REJECTED" if row.status == "rejected"
                                 else "reinforced",
-                                row.id, row.times_reinforced, (row.text or "")[:60])
+                                row.id, row.times_reinforced)
                     return
     except Exception as e:
         logger.warning("[principles] reinforce failed: %s", e, exc_info=True)
@@ -437,8 +437,8 @@ async def capture_principles_from_thread(user_id: int, thread_id: str,
             row_id = await run_write(_store)
             stored.append({"id": row_id, "text": text, "novelty": verdict.lower(),
                            "basis": c.get("basis"), "status": status})
-            logger.info("🧭 [PRINCIPLE %s] %s #%d: %s",
-                        verdict, status, row_id, text[:80])
+            logger.info("🧭 [PRINCIPLE %s] %s #%d",
+                        verdict, status, row_id)
         except Exception as e:
             logger.warning("[principles] store failed: %s", e)
     return stored
@@ -519,8 +519,8 @@ async def detect_and_apply_principle_verdict(user_id: int, principle_id: int,
                                 row.id)
                 elif decision in ("adopt", "adopt_revised"):
                     if refine:
-                        logger.info("🧭 [PRINCIPLE REVIEW] #%d wording refined in review: %s",
-                                    row.id, revised[:90])
+                        logger.info("🧭 [PRINCIPLE REVIEW] #%d wording refined in review",
+                                    row.id)
                         row.text = revised
                         row.origin_summary = ((row.origin_summary or "")
                                               + " | wording refined in owner review").strip(" |")

@@ -1781,7 +1781,7 @@ def _store_taste_blobs(user_id: int, all_results: dict, summary_parts: list, sum
                 # loop.
                 db.commit()
         logger.info("Taste vectors computed and stored for user %d", user_id)
-        logger.info("Summary preview: %s", summary_text[:200] if summary_text else "(empty)")
+        logger.info("Taste summary: %d chars", len(summary_text or ""))
     except Exception as e:
         logger.warning("Could not store EncryptedTasteVector: %s", e)
 
