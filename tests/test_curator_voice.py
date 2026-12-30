@@ -103,9 +103,10 @@ check("the proactive system prompt carries the voice's identity and the guardrai
       cv.IDENTITY["neutral"] in sp and cv.WORK in sp and "Respond in English." in sp)
 check("without a voice it is the plain curator, as before",
       pm._build_system_prompt("Respond in English.").startswith("You are Curatarr, a personal media curator."))
-marathon = pm._compose_prompt({"type": "music_marathon", "hours": 3, "artist": "Some Band"}, "")
+marathon = pm._compose_prompt({"type": "music_marathon", "titles": 9, "artist": "Some Band"}, "")
 check("the music-marathon nudge asks about the music, not for a diagnosis",
-      marathon and "mood, obsession" not in marathon and "the artist or the record" in marathon)
+      marathon and "mood, obsession" not in marathon and "the artist or the record" in marathon
+      and "9 different songs by Some Band in a row" in marathon)
 
 
 # ── starters: the user's voice reaches the request ────────────────────────

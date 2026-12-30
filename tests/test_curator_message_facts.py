@@ -245,7 +245,7 @@ check("a gap from the whole history, skipping a tag whose artists still play",
       got and got["genre"] == "jazz" and got["total_watched"] == 300
       and "300 plays of jazz from 12 artists" in got["facts"][0], got)
 
-trig = {"type": "music_marathon", "artist": "Steady Band", "hours": 3}
+trig = {"type": "music_marathon", "artist": "Steady Band", "titles": 9}
 check("every message about one subject gets its long view",
       pm.long_view_target(trig) == ("music", "Steady Band")
       and pm.long_view_target({"type": "binge_episode", "series": "S"}) == ("show", "S")

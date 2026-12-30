@@ -11,7 +11,7 @@ and picks up the user's earlier answer on the same subject when there is one):
   1.  rewatch           — non-music item watched 3+ times total
   2.  track_obsession   — single song with 50+ lifetime plays (song-level, full history)
   3.  binge_episode     — 3+ episodes of one series in ONE sitting (viewing_sessions)
-  4.  music_marathon    — 3h+ same artist in one session
+  4.  music_marathon    — 8+ different songs by one artist in a row (about an album)
   5.  series_completion — just powered through 8+ episodes recently
   6.  attention_deficit — 4 items started and dropped at <15% in a row
   7.  procrastinator    — series started 90+ days ago, still crawling through it
@@ -70,6 +70,12 @@ _TRIGGER_COOLDOWN_DAYS = 1
 # verification-question >=10 floor — this is for genuinely-obsessive
 # replays ("hundreds of plays" territory), not just a song you liked.
 _TRACK_OBSESSION_THRESHOLD = 50
+# music_marathon: about an album by one artist in a row, up to two songs by
+# others in between, no longer pause than this, and over for at most four hours.
+_ROW_TITLES = 8
+_ROW_OTHERS = 2
+_ROW_PAUSE = timedelta(minutes=45)
+_ROW_FRESH = timedelta(hours=4)
 # The history the detectors read: all of the last 120 days (a heavy
 # listener's 120 days: many thousands of rows), then older films and shows.
 _HISTORY_DAYS = 120
@@ -333,20 +339,38 @@ def detect_binge(entries: list[dict], now: datetime,
     return None
 
 
+def _artist_rows(plays: list[dict]) -> list[dict]:
+    """Music plays (oldest first) as rows of one artist: {"artist", "titles",
+    "end"}. Up to _ROW_OTHERS songs by others in between do not end a row (a
+    guest credit has its own artist name); a longer pause does."""
+    rows: list[dict] = []
+    current: dict = {}
+    for i, e in enumerate(plays):
+        artist = e["series_title"]
+        if not artist:
+            continue
+        r = current.get(artist)
+        if r is None or i - r["index"] - 1 > _ROW_OTHERS or e["viewed_at"] - r["end"] > _ROW_PAUSE:
+            r = current[artist] = {"artist": artist, "titles": set()}
+            rows.append(r)
+        r["titles"].add(normalize_title(e["title"]))
+        r["index"], r["end"] = i, e["viewed_at"]
+    return rows
+
+
 def detect_music_marathon(entries: list[dict], now: datetime,
                           asked_subjects: dict | None = None) -> Optional[dict]:
-    cutoff = now - timedelta(hours=4)
-    recent = [e for e in entries
-              if e["media_type"] == "music" and e["viewed_at"] and e["viewed_at"] >= cutoff]
-    by_artist: dict = {}
-    for e in recent:
-        artist = e["series_title"] or "Unknown"
-        by_artist[artist] = by_artist.get(artist, 0) + (e["duration_ms"] or 200_000)
-    for artist, ms in by_artist.items():
-        if ms / 3_600_000 >= 3.0:
-            if _subject_asked(asked_subjects, "music_marathon", artist, days=7, now=now):
-                continue
-            return {"type": "music_marathon", "artist": artist, "hours": round(ms / 3_600_000, 1)}
+    """About an album's worth of different songs by one artist in a row, over
+    for at most _ROW_FRESH. The newest such row whose artist is not resting."""
+    cutoff = now - timedelta(days=1)
+    plays = sorted((e for e in entries if e["media_type"] == "music" and e["viewed_at"] and e["viewed_at"] >= cutoff),
+                   key=lambda e: e["viewed_at"])
+    for r in sorted(_artist_rows(plays), key=lambda r: r["end"], reverse=True):
+        if len(r["titles"]) < _ROW_TITLES or now - r["end"] > _ROW_FRESH:
+            continue
+        if _subject_asked(asked_subjects, "music_marathon", r["artist"], days=7, now=now):
+            continue
+        return {"type": "music_marathon", "artist": r["artist"], "titles": len(r["titles"])}
     return None
 
 
@@ -1686,7 +1710,7 @@ def _compose_prompt(trigger: dict, taste_blurb: str) -> Optional[str]:
 
     elif t == "music_marathon":
         prompt = (
-            f"The user just listened to {trigger['hours']}h of {trigger['artist']} non-stop.{taste}\n\n"
+            f"The user just listened to {trigger['titles']} different songs by {trigger['artist']} in a row.{taste}\n\n"
             # Was "Ask what's going on — mood, obsession, nostalgia?": it asked
             # for a diagnosis of the listener instead of the music.
             f"Write ONE short message. Ask about the artist or the record itself."
