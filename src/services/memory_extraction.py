@@ -137,8 +137,8 @@ async def _run_memory_extraction(
             facts = json.loads(text)
         except json.JSONDecodeError as je:
             logger.warning(
-                "[memory extraction] JSON parse failed (likely model went off-rails): %s. Raw: %r",
-                je, text[:200],
+                "[memory extraction] JSON parse failed (likely model went off-rails): %s (%d chars)",
+                je, len(text),
             )
             return False
 
@@ -221,14 +221,14 @@ async def _run_memory_extraction(
                     )
                 ):
                     logger.info(
-                        "🧠 [MEMORY REJECTED] pronoun-only without title: %r",
-                        fact["content"],
+                        "🧠 [MEMORY REJECTED] pronoun-only without title (%d chars)",
+                        len(fact["content"]),
                     )
                     continue
                 if deleted and _wants_to_keep(fact["content"]) and \
                         title_field.lower() in ("", deleted.lower()):
                     logger.info("🧠 [MEMORY REJECTED] keep wish for a title deleted since: %r",
-                                fact["content"])
+                                deleted)
                     continue
                 fact["content"] = _named(fact["content"], title_field)
                 mem_id = await write_memory(
@@ -245,7 +245,8 @@ async def _run_memory_extraction(
                 )
                 if mem_id:
                     wrote_any = True
-                    logger.info(f"🧠 [MEMORY SAVED] ID: {mem_id} | Type: {fact.get('type')} | Content: {fact['content']}")
+                    # The id only: Delete data does not reach the log files.
+                    logger.info("🧠 [MEMORY SAVED] ID: %s | Type: %s", mem_id, fact.get("type"))
                     await resolve_memory_conflicts(
                         user_id=user_id,
                         new_memory_id=mem_id,

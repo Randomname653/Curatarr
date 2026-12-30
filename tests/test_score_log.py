@@ -7,6 +7,7 @@ from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
 import json
+import os
 import sqlite3
 import tempfile
 from datetime import datetime, timedelta
@@ -130,4 +131,25 @@ check("a log that cannot be written does not stop a run", len(SEEN) == 5, len(SE
 sl.LOG_PATH = keep
 sl.forget(1)
 check("Delete data empties it", rows("SELECT COUNT(*) FROM items")[0][0] == 0 and rows("SELECT COUNT(*) FROM runs")[0][0] == 0)
+
+# What Delete data and a deleted log leave on disk.
+sl.sqlite_connect = lambda *a, **k: (lambda c: (c.execute("PRAGMA secure_delete=OFF"), c)[1])(sqlite3.connect(*a, **k))
+sl.log_recs(1, "movie", "library", [], [{"title": f"wiped title {n} " + "x" * 80} for n in range(300)])
+sl.forget(1)
+left = sl.LOG_PATH.read_bytes().count(b"wiped title")
+check("... and nothing readable stays in the file's free pages", left == 0, left)
+sl.LOG_PATH.unlink()
+sl.log_recs(1, "movie", "library", [], pool)
+check("a new log is readable by the app's user only",
+      os.name == "nt" or sl.LOG_PATH.stat().st_mode & 0o077 == 0, oct(sl.LOG_PATH.stat().st_mode))
+bdir = tmp / "backups"
+bdir.mkdir()
+sl.backup(str(bdir), "20260101", 7)
+sl.LOG_PATH.unlink()
+sl.backup(str(bdir), "20260102", 7)
+check("a deleted log keeps its last copies for a week", len(list(bdir.glob("score_log_*.db"))) == 1)
+for p in bdir.glob("score_log_*.db"):
+    os.utime(p, (p.stat().st_atime, p.stat().st_mtime - 8 * 86400))
+sl.backup(str(bdir), "20260110", 7)
+check("... then they go too", not list(bdir.glob("score_log_*.db")), list(bdir.iterdir()))
 check.done()

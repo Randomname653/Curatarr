@@ -293,12 +293,12 @@ async def handle_protection_intent(
                             source="discussion",
                             verdict="KEEP_WITH_FLAG" if bloated else None,
                         ))
-                        logger.info(f"🛡️ [PROTECTED MEDIA ADDED] User {user_id} protected '{title}'. Reason: {reason}")
+                        logger.info(f"🛡️ [PROTECTED MEDIA ADDED] User {user_id} protected '{title}'")
                     else:
                         existing.reason = reason
                         if bloated and not existing.verdict:
                             existing.verdict = "KEEP_WITH_FLAG"
-                        logger.info(f"🛡️ [PROTECTED MEDIA UPDATED] User {user_id} updated protection for '{title}'. New Reason: {reason}")
+                        logger.info(f"🛡️ [PROTECTED MEDIA UPDATED] User {user_id} updated protection for '{title}'")
 
                     # Mark open deletion proposals as REJECTED instead of
                     # deleting them. The proposals router already filters out
@@ -395,11 +395,8 @@ async def handle_protection_intent(
                                 **debate,
                             ))
                             logger.info(
-                                "📒 [RESOLUTION LOG] user=%d '%s' kept (%s)%s",
+                                "📒 [RESOLUTION LOG] user=%d '%s' kept (%s)",
                                 user_id, title, resolution_type,
-                                f" — reason={override_reason}" if (
-                                    resolution_type == "override" and override_reason
-                                ) else "",
                             )
                 
                     protected_titles.append(title)
@@ -792,9 +789,9 @@ def protection_gate(user_message: str, anchor_title: Optional[str] = None, *,
     if protection_worth_checking(user_message, anchor_title):
         return True
     if log:
-        logger.info("[protection] pre-gate %s - no keep cue in %r",
+        logger.info("[protection] pre-gate %s - no keep cue in %d chars",
                     "skipped the check" if PROTECTION_PREGATE_ENFORCED
-                    else "would skip it (log-only)", (user_message or "")[:80])
+                    else "would skip it (log-only)", len(user_message or ""))
     return not PROTECTION_PREGATE_ENFORCED
 
 
@@ -959,8 +956,7 @@ async def detect_and_handle_protection(
         if _user_delete_intent(user_message):
             logger.info(
                 "[protection] user_message has explicit delete-intent — "
-                "vetoing PROTECT_MEDIA (anchor=%r). Snippet: %r",
-                anchor_title, (user_message or "")[:120],
+                "vetoing PROTECT_MEDIA (anchor=%r)", anchor_title,
             )
             return None
 
@@ -1130,8 +1126,7 @@ async def analyze_deletion_comment(user_id: int, title: str, comment: str,
         is_kept = short_circuit_action == "KEEP"
         logger.info(
             "🧠 [COMMENT ANALYSIS] Short-circuit: prefix-based action=%s "
-            "(no Summarizer call) — reason=%r",
-            short_circuit_action, short_circuit_reason[:80],
+            "(no Summarizer call)", short_circuit_action,
         )
         verb = "decided to keep" if is_kept else "agreed to delete"
         content = f"The user {verb} '{title}'. Reason: {short_circuit_reason}"
@@ -1345,7 +1340,7 @@ USER MESSAGES:
                 user_id=user_id, new_memory_id=mem_id,
                 new_content=content, metadata={"title": title},
             )
-            logger.info("🧠 [REC FEEDBACK] %s: %s — %s", title, sentiment, reason[:80])
+            logger.info("🧠 [REC FEEDBACK] %s: %s", title, sentiment)
         # Asymmetric elevation: NEGATIVE verdicts on our own recommendations stay ×2 —
         # they are self-correcting. Positive ones clamp to ×1: the system
         # caused the exposure itself, and amplifying its own hits is the

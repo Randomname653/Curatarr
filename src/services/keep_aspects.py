@@ -519,6 +519,13 @@ def _too_broad(user_id: int, category: Optional[str]) -> set:
     return _breadth[k]
 
 
+def forget(user_id: int) -> None:
+    """Delete data: the stored rows go with app_state, this is the memory."""
+    for k in list(_breadth):
+        if k.startswith(f"aspect_breadth:{user_id}:"):
+            _breadth.pop(k, None)
+
+
 async def store_breadth(user_id: int, category: Optional[str]) -> None:
     """Keep what the run just measured, for single titles after a restart."""
     from src.database.runner import run_write

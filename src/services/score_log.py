@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -45,7 +46,9 @@ def enabled() -> bool:
 
 def _open():
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    LOG_PATH.touch(mode=0o600)      # sqlite would create it with the umask's mode
     con = sqlite_connect(LOG_PATH, timeout=30)
+    con.execute("PRAGMA secure_delete=ON")
     con.executescript(_SCHEMA)
     return con
 
@@ -139,8 +142,15 @@ def log_recs(user_id: int, category: str, lane: str, recs: list, pool: list | No
 
 def backup(bdir: str, stamp: str, keep: int) -> None:
     """Copy the log beside the night's database snapshot, the newest
-    ``keep``. The database backup stands without it. Blocking."""
+    ``keep``. The database backup stands without it. Once the log is deleted
+    its copies go too, when they are ``keep`` days old. Blocking."""
     if not LOG_PATH.exists():
+        for old in Path(bdir).glob("score_log_*.db"):
+            try:
+                if time.time() - old.stat().st_mtime > keep * 86400:
+                    old.unlink()
+            except OSError as e:
+                logger.warning("[score-log] old copy not removed: %s", e)
         return
     part, dest = Path(bdir) / "score_log.part", Path(bdir) / f"score_log_{stamp}.db"
     try:

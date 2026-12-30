@@ -13,6 +13,7 @@ from _harness import app_db, check  # noqa: I001 - first: temp stores
 import asyncio
 import csv
 import json
+import sqlite3
 import tempfile
 from pathlib import Path
 
@@ -20,6 +21,7 @@ connection = app_db()
 from src.database.models import User  # noqa: E402
 from src.routers import users as users_router  # noqa: E402
 from src.services import netflix_import as ni  # noqa: E402
+from src.services import score_log  # noqa: E402
 from src.services import spotify_import as si  # noqa: E402
 
 get_db_session = connection.get_db_session
@@ -97,5 +99,19 @@ check("Person PB's files stay",
 with get_db_session() as db:
     res = users_router.delete_user_data(GUEST, db.get(User, ADMIN), db)
 check("running it again is harmless", res["ok"] and "import_files" not in res["deleted"], res)
+
+# A score log that cannot be read: Delete data reports it, but only after the files are gone.
+si.save_upload("Streaming_History_Audio_2026.json", spotify_file("Song O2"))
+si.run_import(OTHER)
+score_log.LOG_PATH = tmp / "score_log.db"
+score_log.LOG_PATH.write_bytes(b"not a database " * 100)
+with get_db_session() as db:
+    try:
+        users_router.delete_user_data(OTHER, db.get(User, ADMIN), db)
+        failed = False
+    except sqlite3.DatabaseError:
+        failed = True
+check("an unreadable score log is not passed over in silence", failed)
+check("...and the member's files are gone all the same", not stored_titles(tmp), stored_titles(tmp))
 
 check.done()
