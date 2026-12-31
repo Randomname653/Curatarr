@@ -236,6 +236,8 @@ Condensed release history, newest first.
 - Bump minimatch from 11.0.18 to 11.0.31 (#314).
 - **New:** The bell asks about an artist after about an album's worth of songs in a row, not only
   after three hours (#315).
+- **Fixed:** Recommendations shows which category you are looking at, also when you come back to it
+  or change the lane (#316).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
