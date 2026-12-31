@@ -30,6 +30,8 @@ Pure: facts in, cards out; nothing is read or written.
 import contextvars
 from typing import Optional
 
+from src.prompts.wrapup import WORTH_SAYING
+
 FLOOR = 0.35
 MAX_CARDS = 12
 
@@ -730,7 +732,7 @@ def sheet_block(cards: list) -> str:
     and the renderings each number may take."""
     if not cards:
         return ""
-    lines = ["WORTH SAYING (ranked — build the story from the top; the rest is background):"]
+    lines = [WORTH_SAYING]
     for c in cards:
         say = say_line(c["say"])
         lines.append(f"{c['id']} [{c['slide']}, {c['score']}] {c['claim']} — why: {c['why']}."

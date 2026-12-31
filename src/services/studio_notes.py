@@ -25,6 +25,7 @@ from typing import Optional
 import httpx
 
 from src.prompts import enrichment as prompts
+from src.prompts.shared import UNTRUSTED_RULE
 from src.config import settings
 from src.services.http_client import USER_AGENT
 from src.services.ollama_hosts import ollama_for
@@ -42,7 +43,7 @@ WIKI_HEADERS = {"User-Agent": USER_AGENT}
 # across every title of that studio or director. A year keeps the cache
 # cheap and lets a correction upstream reach the evidence within it.
 _NOTE_CACHE_DAYS = 365   # NONE results cache too
-from src.services.llm_utils import UNTRUSTED_RULE, fence_untrusted  # noqa: E402
+from src.services.llm_utils import fence_untrusted  # noqa: E402
 from src.services.http_client import tls_context
 
 

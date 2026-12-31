@@ -38,6 +38,7 @@ import re
 from collections import Counter
 from typing import Optional
 
+from src.prompts import wrapup as prompts
 from src.services.i18n import table
 
 logger = logging.getLogger(__name__)
@@ -422,15 +423,15 @@ def check_section(text: str, headline: str, own: list, ev: dict, known_titles: l
     library title it names must be on one of them; no machine name of a
     card (``placeholders``) is said. ``own``: the ids the section is about
     (its card, or the pick)."""
-    faults = []
+    faults, said = [], prompts.FAULTS
     if not text.strip():
-        return ["the section is empty"]
+        return [said["empty"]]
     for n in stray_placeholders(f"{headline}\n{text}", placeholders):
-        faults.append(f"\"{n}\" is a field name, not a word: say the fact itself")
+        faults.append(said["field_name"].format(name=n))
     if _TWO_WAYS.search(f"{headline}\n{text}"):
-        faults.append("\"a | b\" gives two ways to say one fact: write one of them")
+        faults.append(said["two_ways"])
     if len(text) > _TEXT_MAX:
-        faults.append(f"too long ({len(text)} characters, at most {_TEXT_MAX})")
+        faults.append(said["too_long"].format(length=len(text), most=_TEXT_MAX))
     own_ev = [ev[i] for i in own if i in ev]
     # ``free``: numbers any sentence may say - the period's own year
     allowed_own = set().union(*(e["numbers"] for e in own_ev)) | _small() | set(free)
@@ -438,30 +439,30 @@ def check_section(text: str, headline: str, own: list, ev: dict, known_titles: l
     own_values = _values(set().union(*(e["numbers"] - e.get("years", set()) for e in own_ev)))
     exact, bounds = _claims(_strip_titles(headline, own_names))
     for n in exact - allowed_own:
-        faults.append(f"the headline's number {n} is not on the card")
+        faults.append(said["headline_number"].format(n=n))
     for b, strict, phrase in bounds:
         if not _holds(b, strict, own_values, allowed_own):
-            faults.append(f"the headline's \"{phrase}\" is more than the card has")
+            faults.append(said["headline_more"].format(phrase=phrase))
     for sent, cites in _sentences(text):
         cites = cites or [i for i in own if i in ev]
         if not cites:
-            faults.append(f"no citation: \"{sent[:80]}\"")
+            faults.append(said["no_citation"].format(sentence=sent[:80]))
             continue
         unknown = [c for c in cites if c not in ev]
         if unknown:
-            faults.append(f"cites {', '.join(unknown)}, which is not a card")
+            faults.append(said["no_card"].format(ids=", ".join(unknown)))
             continue
         bare = _CITE.sub("", sent)
         allowed = set().union(*(ev[c]["numbers"] for c in cites)) | _small() | set(free)
         names = set().union(*(ev[c].get("names", ()) for c in cites)) | own_names
         exact, bounds = _claims(_strip_titles(bare, names))
         for n in exact - allowed:
-            faults.append(f"the number {n} is not on {', '.join(cites)}: \"{bare.strip()[:80]}\"")
+            faults.append(said["number"].format(n=n, ids=", ".join(cites), sentence=bare.strip()[:80]))
         for b, strict, phrase in bounds:
             if not _holds(b, strict, _values(set().union(
                     *(ev[c]["numbers"] - ev[c].get("years", set()) for c in cites))), allowed - set(free)):
-                faults.append(f"\"{phrase.strip()}\" is more than {', '.join(cites)} has: "
-                              f"\"{bare.strip()[:80]}\"")
+                faults.append(said["more"].format(phrase=phrase.strip(), ids=", ".join(cites),
+                                                  sentence=bare.strip()[:80]))
         titles = set().union(*(ev[c]["titles"] for c in cites)) | set().union(
             *(ev[i]["titles"] for i in own if i in ev))
         # As the title is written: "the community gives it 6.4" does not name
@@ -469,7 +470,7 @@ def check_section(text: str, headline: str, own: list, ev: dict, known_titles: l
         # case, a library with such a title failed every sentence with the word.
         for t in known_titles:
             if len(t) >= 4 and t.lower() not in titles and re.search(rf"(?<!\w){re.escape(t)}(?!\w)", bare):
-                faults.append(f"names {t} without citing the card that has it")
+                faults.append(said["uncited"].format(title=t))
     return faults
 
 
@@ -570,14 +571,6 @@ def default_edit(cards: list, traits: list, picks: dict, lang: str = "en") -> di
             "next_pick": next(iter(picks), ""), "cluster_names": []}
 
 
-# What the editor needs to know about writing in a language. German nouns
-# for a person carry a gender ("-siegerin"), and the member's is not known:
-# the archetype names the way of watching, its line says what was watched.
-_LANGUAGE_NOTES = {
-    "de": ("\n  In German the archetype_title names a way of watching, not a person: no gendered person noun "
-           "(\"Serien-Sprint\", not \"Serien-Sprintsiegerin\"), and the archetype_subhead uses no personal "
-           "pronoun (er, sie) - it says what was watched."),
-}
 # Raw: the regex engine reads the escapes, so a scanner sees the ranges (the
 # regional indicators 1F1E6-1F1FF lie inside 1F000-1FAFF; code scanning 217).
 _EMOJI = re.compile(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]")
@@ -620,84 +613,16 @@ def check_edit(e: dict, cards: list, traits: list, picks: dict, clusters: dict) 
 
 def _card_line(c: dict) -> str:
     from src.services.wrapup_insights import say_line
-    say = say_line(c["say"])
-    return (f"{c['id']} [{c['slide']}] {c['claim']} — why: {c['why']}."
-            + (f" Say one of each: {say}." if say else ""))
-
-
-from src.prompts.voice import WORK  # noqa: E402 - the shared voice law
-
-EDITOR_SYSTEM = """You are Curatarr's editor, planning ONE person's wrap-up from ranked insight
-cards. You choose; you do not write the story yet.
-- arc: 3-7 card ids in the order the story should tell them — open with a number, end on
-  who they were. Prefer high scores; one card per beat is plenty.
-- roast: the card that shows a blind spot or a contradiction in what they chose - never one about
-  how much they watched. toast: the card that shows their strongest taste. Either may also be in
-  the arc.
-- archetype_trait: one of the TRAITS. archetype_title: 2-4 words, a role they earned from
-  it, concrete and a little pointed ("The Midnight Completionist"); never Enthusiast, Lover,
-  Fan, Buff, Aficionado. archetype_subhead: one sentence that earns it from the cards - about
-  what they watched and how, never a verdict on who they are.
-- share_line: under 100 characters, something they would post.
-- next_pick: the U# pick to end on, or "" when there is none.
-- cluster_names: a 2-4 word name for each C# taste cluster, if any.
-- Write archetype_title, archetype_subhead, share_line and cluster_names in {language}, the
-  language of the story, without emojis.{language_note}
-- """ + WORK + """
-Answer with the JSON object only."""
-
-WRITER_SYSTEM = """You are Curatarr, the household's media curator, writing ONE person's wrap-up in {language}.
-FORMAT: one section per ID in the PLAN, in that order, each headed "## <its ID> | <headline>" - never two cards in one section - then ## ROAST, ## TOAST and ## NEXT.
-
-You know them from months of arguing about what stays on the server. Voice: a sharp critic
-friend — dry, specific, affectionate underneath. Never a greeting card.
-""" + WORK + """
-
-## <ID> | <headline, under 60 characters>
-<2-3 sentences about that card>
-
-## ROAST
-<1-2 sentences: the blind spot the roast card proves - tease the choice, never the person>
-## TOAST
-<1-2 sentences: their best taste, with respect>
-## NEXT
-<1-2 sentences: the challenge, around the next pick>
-
-RULES
-- A headline says what the titles and the hours did, never a verdict on the person or their choices.
-- End each sentence (or each two-sentence thought) with the cards it rests on in
-  brackets: [I03] or [I03, I07] or [U1]. Outside the brackets, a title by its name, never its id.
-- Numbers: only the cited cards' own, written as the card writes them or as one of its
-  "Say" renderings. Never compute one.
-- Name a title only when a cited card has it.
-- Wit comes from putting two real facts side by side, not from adjectives.
-- If YOUR WORDS are given, you may quote one back to them where it fits — exactly, in quotes.
-No preamble, no closing remark: only the sections."""
+    return prompts.card(c["id"], c["slide"], c["claim"], c["why"], say_line(c["say"]))
 
 
 def build_writer_brief(plan: list, cards_by_id: dict, edit: dict, picks: dict,
                        quotes: list, sheet: str) -> str:
-    lines = ["PLAN (write these, in order):"]
-    lines += [_card_line(cards_by_id[i]) for i in plan]
-    for k in ("roast", "toast"):
-        lines.append(f"{k.upper()} card: {_card_line(cards_by_id[edit[k]])}")
-    p = picks.get(edit.get("next_pick") or "")
-    if p:
-        lines.append(f"NEXT pick {edit['next_pick']}: {p['title']}"
-                     + (f" ({p['year']})" if p.get("year") else "")
-                     + (f" — {p['reason']}" if p.get("reason") else ""))
-    if quotes:
-        lines.append("YOUR WORDS (things they told you in debates; quote at most one, exactly):")
-        lines += [f"- about {q['title']}: \"{q['text']}\"" for q in quotes]
-    lines.append(f"ARCHETYPE: {edit['archetype_title']} — {edit['archetype_subhead']}")
-    if sheet:
-        lines.append("\nBACKGROUND FACTS (for context; cite only cards):\n" + sheet)
-    # The sections to write, last, where the answer starts: the writer once put
-    # every arc card in one "## I03" section and the whole story fell to the
-    # templates (seen across repeated runs).
-    heads = [f"## {i} |" for i in plan] + ["## ROAST", "## TOAST"] + (["## NEXT"] if p else [])
-    lines.append("\nWRITE THESE SECTIONS, one each, in this order: " + "   ".join(heads))
-    return "\n".join(lines)
+    pick_id = edit.get("next_pick") or ""
+    return prompts.writer_request(
+        plan, [_card_line(cards_by_id[i]) for i in plan], roast=_card_line(cards_by_id[edit["roast"]]),
+        toast=_card_line(cards_by_id[edit["toast"]]), pick_id=pick_id, pick=picks.get(pick_id), quotes=quotes,
+        archetype=f"{edit['archetype_title']} — {edit['archetype_subhead']}", sheet=sheet)
 
 
 # ── the model calls ─────────────────────────────────────────────────────────
@@ -763,14 +688,10 @@ async def write(facts: dict, sheet: str, idx: dict, cards: list, *, quotes: list
     # 1. the editor
     edit, edit_source = None, "fallback"
     try:
-        raw = await _ask([{"role": "system", "content": EDITOR_SYSTEM.format(
-                              language=LANG_NAMES.get(lang, "English"), language_note=_LANGUAGE_NOTES.get(lang, ""))},
-                          {"role": "user", "content": "CARDS:\n" + "\n".join(_card_line(c) for c in cards)
-                           + (f"\nTRAITS: {', '.join(traits)}" if traits else "")
-                           + ("\nPICKS: " + "; ".join(f"{k} {v['title']}" for k, v in picks.items())
-                              if picks else "")
-                           + ("\nCLUSTERS: " + "; ".join(f"{k} around {', '.join(v.get('top_titles') or [])}"
-                                                          for k, v in clusters.items()) if clusters else "")}],
+        raw = await _ask([{"role": "system", "content": prompts.editor(
+                              LANG_NAMES.get(lang, "English"), prompts.LANGUAGE_NOTES.get(lang, ""))},
+                          {"role": "user", "content": prompts.editor_request(
+                              [_card_line(c) for c in cards], traits, picks, clusters)}],
                          fmt=editor_schema(len(cards)), temperature=_TEMP_EDITOR, predict=_PREDICT_EDITOR)
         cand = parse_llm_json(raw)
         if isinstance(cand, dict) and not check_edit(cand, cards, traits, picks, clusters):
@@ -809,7 +730,7 @@ async def write(facts: dict, sheet: str, idx: dict, cards: list, *, quotes: list
     # English line in the brief was copied into the German text.
     brief = build_writer_brief(edit["arc"], cards_by_id, edit, picks, list(quotes),
                                sheet if lang == "en" else "")
-    system = WRITER_SYSTEM.format(language=LANG_NAMES.get(lang, "English"))
+    system = prompts.writer(LANG_NAMES.get(lang, "English"))
 
     def judge(parsed: dict) -> dict:
         out = {}
@@ -817,7 +738,7 @@ async def write(facts: dict, sheet: str, idx: dict, cards: list, *, quotes: list
             head, text = parsed.get(s, ("", ""))
             text = fix_style(tuck_cites(text), names, lang)
             head = fix_style(head, names, lang)
-            faults = check_section(text, head, own[s], ev, known_titles, slots, free) if text else ["missing"]
+            faults = check_section(text, head, own[s], ev, known_titles, slots, free) if text else [prompts.FAULTS["missing"]]
             out[s] = (head, text, faults)
         return out
 
@@ -834,9 +755,7 @@ async def write(facts: dict, sheet: str, idx: dict, cards: list, *, quotes: list
         # 3. one repair turn for the slides that failed, every fault named
         if bad:
             logger.info("[wrapup] %d section(s) back for repair: %s", len(bad), bad)
-            ask = ("These sections need fixing. Send ONLY these sections again, each as its own section "
-                   "headed \"## <its ID> | <headline>\", every rule kept:\n") + "\n".join(
-                f"## {s}: " + "; ".join(f) for s, f in bad.items())
+            ask = prompts.repair_request(bad)
             raw2 = await _ask([{"role": "system", "content": system}, {"role": "user", "content": brief},
                                {"role": "assistant", "content": raw[:4000]},
                                {"role": "user", "content": ask}],

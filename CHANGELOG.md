@@ -256,6 +256,8 @@ Condensed release history, newest first.
   (#325).
 - Internal: the prompts for metadata, lyrics, significance and reviews live in `src/prompts/`
   (#326).
+- Internal: the wrap-up, model check and shared prompts moved to `src/prompts/`, wording unchanged
+  (#327).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
