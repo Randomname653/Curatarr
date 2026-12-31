@@ -660,7 +660,8 @@ async def _build(host: str, desired: str) -> bool:
     if missing), the setup's own steps, then unload it so the next call
     loads the new bake (as model_autobuild does). The running bake is
     replaced only on success."""
-    from src.services.setup_wizard import SUMMARIZER_SYSTEM_PROMPT, create_bake
+    from src.prompts.persona import SUMMARIZER_SYSTEM_PROMPT
+    from src.services.setup_wizard import create_bake
     url = host_url(host)
     if not await _ensure_pulled(url, desired):
         return False

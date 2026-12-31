@@ -1630,7 +1630,8 @@ note the claim, and no real delete lasts a day.
   above).
 - `src/prompts/`: the prompt texts, one file per area, each with who reads it and why it is
   worded so. `deletion.py`, `chat.py`, `app.py` (what the curator knows about the
-  app) and `voice.py` are moved; the other areas still keep theirs in the services.
+  app), `voice.py`, `messages.py` (chat starters and the bell) and `persona.py` (the baked
+  models) are moved; the other areas still keep theirs in the services.
 - `src/services/pillars.py`: the curation court: the 4-pillar constitution,
   `build_evidence` and the judge (4-pillar judge above).
 - `src/services/deletion_returns.py`: deleted titles that came back, and

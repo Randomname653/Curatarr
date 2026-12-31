@@ -52,7 +52,7 @@ def rebake_summarizer(plan: dict, drift, post=None, tags=None, delete=None) -> b
     import httpx
     from src.config import settings
     from src.services.model_check import host_tags
-    from src.services.setup_wizard import SUMMARIZER_SYSTEM_PROMPT
+    from src.prompts.persona import SUMMARIZER_SYSTEM_PROMPT
     name = (settings.SUMMARIZER_MODEL or "").strip()
     if not name.startswith("curatarr-") or not any(d["model"] == name for d in drift or []):
         return False

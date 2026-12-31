@@ -57,9 +57,10 @@ check("the lyrics call asks for its JSON shape (Ollama structured output)",
       fmt.get("type") == "object" and set(fmt.get("required") or []) >= {"lyrical_profile", "themes", "quotes"})
 check("...and its answer still parses", got and got["themes"] == ["leaving", "home"])
 
-wiz = (ROOT / "src/services/setup_wizard.py").read_text(encoding="utf-8")
+from src.prompts.persona import SUMMARIZER_SYSTEM_PROMPT  # noqa: E402
 check("the summariser bake no longer insists on six modes (takes effect on the next build)",
-      "You have SIX distinct task modes" not in wiz and "never comment on the task" in wiz)
+      "You have SIX distinct task modes" not in SUMMARIZER_SYSTEM_PROMPT
+      and "never comment on the task" in SUMMARIZER_SYSTEM_PROMPT)
 sch = ly._PROFILE_SCHEMA["properties"]
 check("the schema carries the checks the cleaner makes (2+ themes, a real profile)",
       sch["themes"]["minItems"] == 2 and sch["lyrical_profile"]["minLength"] >= 20)

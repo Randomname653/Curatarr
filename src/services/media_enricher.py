@@ -2021,7 +2021,7 @@ async def _summarize_with_small_llm(raw_metadata: dict, *, model: Optional[str] 
     # An unbaked base gets the bake's system prompt as a message: the same
     # input the bake would see.
     if model:
-        from src.services.setup_wizard import SUMMARIZER_SYSTEM_PROMPT
+        from src.prompts.persona import SUMMARIZER_SYSTEM_PROMPT
         sys_msgs = [{"role": "system", "content": SUMMARIZER_SYSTEM_PROMPT}]
     else:
         sys_msgs = []
