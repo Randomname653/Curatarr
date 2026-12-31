@@ -246,6 +246,9 @@ Condensed release history, newest first.
   uses the pillar judge (#319).
 - Internal: the prompts for deletions moved to `src/prompts`, each with a note on who reads it and
   why it is worded so. No change in behaviour (#320).
+- Internal: fixed a rounding error that made the AniList rest test fail now and then on Windows
+  (#321).
+- Internal: the chat prompts live in `src/prompts/`, each with a note on why it is there (#322).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
