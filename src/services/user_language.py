@@ -19,6 +19,7 @@ from collections import Counter
 from typing import Optional
 
 from src.database.connection import get_db_session
+from src.services.app_state import set_state
 from src.services.clock import utc_now
 
 _TTL_S = 3600
@@ -56,6 +57,8 @@ def set_setting(user_id: int, value: str) -> str:
     _changes[user_id] = _changes.get(user_id, 0) + 1
     _cache.pop(user_id, None)
     if user_language(user_id) != before:
+        # Stored texts are translated by a custodian job: due at its next tick.
+        set_state("job_last_run:text_translations", "")
         # Openers are written ahead: the ones in the old language go.
         with get_db_session() as db:
             db.query(ChatStarter).filter(ChatStarter.user_id == user_id, ChatStarter.used_at.is_(None)).update(

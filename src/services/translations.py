@@ -1,0 +1,102 @@
+"""Stored translations of texts the curator reads again.
+
+A text that goes back into prompts or comparisons (the taste text) stays in
+English in its own table. A member with another language reads a translation
+from ``text_translations``, made once per text and language by the custodian
+job ``text_translations``; until it is there they read the English one. Another
+language needs nothing here.
+"""
+import hashlib
+import logging
+
+from src.database.connection import get_db_session
+from src.database.models import TasteVectorEntry, TextTranslation, User
+from src.database.runner import run_write
+from src.prompts.translate import TRANSLATE
+from src.services.season_calendar import language_name
+from src.services.taste_text import is_stats_line, join_parts, read_stats_line, split_parts
+from src.services.user_language import user_language
+
+logger = logging.getLogger(__name__)
+
+_BUDGET = 60         # texts a run; the rest waits for the next tick
+_SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
+
+
+def _hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _taste_texts(db) -> list:
+    """[(user id, text)] of the written taste texts; a line of counts has its own words."""
+    return [(uid, text) for uid, stored in db.query(TasteVectorEntry.user_id, TasteVectorEntry.summary_text)
+            for _, text in split_parts(stored) if text and not is_stats_line(text)]
+
+
+# Every place that holds English texts a member reads: fn(db) -> [(user id, text)].
+SOURCES = (_taste_texts,)
+
+
+def shown(db, user_id: int, texts: list, lang: str) -> dict:
+    """{text: its stored translation}, for the texts that have one. Blocking."""
+    if lang == "en" or not texts:
+        return {}
+    by_hash = {_hash(t): t for t in texts}
+    rows = db.query(TextTranslation.source_hash, TextTranslation.text).filter(
+        TextTranslation.user_id == user_id, TextTranslation.lang == lang,
+        TextTranslation.source_hash.in_(list(by_hash))).all()
+    return {by_hash[h]: text for h, text in rows}
+
+
+def taste_shown(db, user_id: int, stored: str, lang: str) -> str:
+    """The stored taste text as ``user_id`` reads it. Blocking."""
+    parts = split_parts(stored)
+    done = shown(db, user_id, [text for _, text in parts], lang)
+    return join_parts([(tag, done.get(text) or read_stats_line(text, lang)) for tag, text in parts])
+
+
+def _pending() -> list:
+    """[(user id, language, text)] still to translate; translations whose
+    English text is gone are deleted. Blocking, writes."""
+    with get_db_session() as db:
+        texts = {(uid, _hash(text)): text for source in SOURCES for uid, text in source(db)}
+        have = set()
+        for row in db.query(TextTranslation.id, TextTranslation.user_id, TextTranslation.source_hash,
+                            TextTranslation.lang).all():
+            if (row.user_id, row.source_hash) in texts:
+                have.add((row.user_id, row.source_hash, row.lang))
+            else:
+                db.query(TextTranslation).filter(TextTranslation.id == row.id).delete()
+        db.commit()
+        active = {uid for (uid,) in db.query(User.id).filter(User.is_active.is_(True))}
+    langs = {uid: user_language(uid) for uid in {uid for uid, _ in texts} & active}
+    return [(uid, langs[uid], text) for (uid, h), text in texts.items()
+            if langs.get(uid, "en") != "en" and (uid, h, langs[uid]) not in have]
+
+
+def _store(user_id: int, lang: str, source: str, text: str) -> None:
+    with get_db_session() as db:
+        db.add(TextTranslation(user_id=user_id, lang=lang, source_hash=_hash(source), text=text))
+        db.commit()
+
+
+async def run_translations(ask, on_text=None) -> bool:
+    """The custodian job. ``ask(system, text, schema, num_predict)`` is the
+    model call, ``on_text(i, total)`` the progress. True when nothing is left."""
+    todo = await run_write(_pending)
+    done = 0
+    for i, (user_id, lang, text) in enumerate(todo[:_BUDGET]):
+        if on_text is not None:
+            on_text(i, len(todo))
+        try:
+            got = await ask(TRANSLATE.format(language=language_name(lang)), text, _SCHEMA, 1200)
+            said = str(got["text"]).strip()
+        except Exception as e:  # noqa: BLE001 - the English text stays, the next run asks again
+            logger.warning("[translations] one text to %s failed (%s): %s", lang, type(e).__name__, e)
+            continue
+        if said:
+            await run_write(_store, user_id, lang, text, said)
+            done += 1
+    if todo:
+        logger.info("[translations] %d of %d text(s) translated", done, len(todo))
+    return done == len(todo)

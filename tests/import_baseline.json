@@ -1212,7 +1212,6 @@
   "swipe -> app_state": 3,
   "sync_health -> app_state": 3,
   "task_monitor -> app_state": 2,
-  "taste_engine -> app_state": 1,
   "taste_engine -> household": 1,
   "taste_engine -> memory_reclaim": 1,
   "taste_engine -> music_credits": 1,

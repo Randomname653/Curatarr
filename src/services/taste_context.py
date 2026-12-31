@@ -20,7 +20,6 @@ from src.services.llm_utils import language_directive, strip_think_tags
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import PcLost, ollama_client
 from src.services.taste_text import stats_line
-from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
 
@@ -87,11 +86,9 @@ async def _generate_taste_summary(
     )
     memory_context = format_memories_for_context(memories)
 
-    # The taste summary is downstream fuel for every pitch, deletion
-    # proposal, and chat opener — if it's written in English it acts as a
-    # hidden English anchor in the system.
-    user_lang = await run_read(user_language, user_id)
-    lang_line = language_directive(user_lang)
+    # Always English: other prompts read it again. The member reads its
+    # translation (services/translations).
+    lang_line = language_directive("en")
 
     prompt = prompts.taste_summary(
         language=lang_line, category=type_label, volume=volume_str, titles=titles_str,
@@ -179,7 +176,7 @@ async def _generate_taste_summary(
         logger.warning("Taste summary generation failed: %s", e)
 
     # Fallback without LLM
-    return stats_line(watch_count, avg_completion, genres_str, themes_str, titles_str, user_lang)
+    return stats_line(watch_count, avg_completion, genres_str, themes_str, titles_str)
 
 
 async def get_user_taste_context(user_id: int, query: str = "",

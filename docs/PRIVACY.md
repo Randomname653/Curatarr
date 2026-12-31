@@ -51,6 +51,7 @@ Everything lives in `data/` and `.env`, in plain files:
 | What | Where | How long |
 |---|---|---|
 | Watch and listening history, ratings, taste profile, chat | SQLite and ChromaDB in `data/` | until you delete it |
+| Translations of your taste text (your own model makes them) | SQLite in `data/` | until the text changes |
 | Your API keys and logins | `.env` | until you change them |
 | Each member's plex.tv token, sign-in sessions | SQLite in `data/` | the next sign-in replaces the token |
 | Raw answers from outside services | metadata cache | 90 days, then deleted daily |

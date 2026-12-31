@@ -252,8 +252,8 @@ TASTE_MEMORIES = "general taste rules exceptions for {kind}"
 # chat and other prompts, so its wording comes back there.
 # Filled in: the language rule, the category, what was counted, the memories, rule 2 with the banned
 # phrases.
-# Why: in the user's language, since an English summary pulled every prompt it was put in towards
-# English. Rule 2 is the list the recommendations use, a copy here fell behind it. No reason on
+# Why: in English for every user, since other prompts read it again; the page shows a translation.
+# Those prompts name their own language. Rule 2 is the list the recommendations use, a copy here fell behind it. No reason on
 # record for the other rules.
 def taste_summary(*, language: str, category: str, volume: str, titles: str, genres: str, moods: str,
                   themes: str, aversions: str, dropped: str, binges: str, memories: str, blacklist: str) -> str:

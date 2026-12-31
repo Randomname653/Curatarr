@@ -1,6 +1,6 @@
-"""What the curator writes ahead is in the member's language: the taste text,
-the openers on the chat page, the questions that need no model, and the
-first short words of a chat.
+"""What the curator writes ahead is in the member's language: the openers
+on the chat page, the questions that need no model, and the first short
+words of a chat. The taste text stays English for the prompts.
 
     python tests/test_texts_in_user_language.py
 """
@@ -19,7 +19,7 @@ import src.services.verification_session as vs  # noqa: E402
 from src.database.connection import get_db_session  # noqa: E402
 from src.database.models import ChatStarter, User  # noqa: E402
 from src.services.llm_utils import detect_user_language  # noqa: E402
-from src.services.taste_text import is_stats_line  # noqa: E402
+from src.services.taste_text import is_stats_line, read_stats_line  # noqa: E402
 from src.services.user_language import set_setting  # noqa: E402
 
 NAMES = {1: "German", 2: "English"}
@@ -55,15 +55,15 @@ lp.background_curator_call = call
 cs.collect_facts = lambda uid, **k: [{"kind": "now"}, {"kind": "last_watched", "title": "Film A"}]
 
 # ── the taste text ──────────────────────────────────────────────────────────
-lines = {}
-for uid, name in NAMES.items():
+for uid in NAMES:
     sent.clear()
-    lines[uid] = asyncio.run(tc._generate_taste_summary(uid, {"Drama": 1.0}, ["Film A"], 40, 0.9, themes=["loss"]))
-    check(f"the taste text is asked for in {name}", f"Respond in {name}" in sent[0], sent[0][:80])
-check("without a model the counts are in the member's language too",
-      lines[1].startswith("Du hast 40 Titel") and lines[2].startswith("You've watched 40 items"), lines)
-check("...and are told from a written text in both", all(map(is_stats_line, lines.values()))
-      and not is_stats_line("Du hast 40 Titel gesehen, und keiner war ein Zufall."))
+    line = asyncio.run(tc._generate_taste_summary(uid, {"Drama": 1.0}, ["Film A"], 40, 0.9, themes=["loss"]))
+    check(f"member {uid}: stored in English, other prompts read it", "Respond in English" in sent[0]
+          and line.startswith("You've watched 40 items") and is_stats_line(line), line)
+check("the line of counts reads in German without a model", read_stats_line(line, "de")
+      == "Du hast 40 Titel gesehen oder gehört (im Schnitt 90% davon). Häufigste Genres: Drama. "
+         "Wiederkehrende Themen: loss. Oft dabei: Film A.", read_stats_line(line, "de"))
+check("a written text stays as it is", read_stats_line("You've watched how trust breaks.", "de") == "You've watched how trust breaks.")
 
 # ── the openers ─────────────────────────────────────────────────────────────
 for uid, name in NAMES.items():

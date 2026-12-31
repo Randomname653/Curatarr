@@ -1260,6 +1260,7 @@
  "job.chat_starters": "Gesprächseinstiege",
  "job.cache_prune": "Abgelaufene Cache-Zeilen",
  "job.retention": "Ausgemusterte Zeilen",
+ "job.text_translations": "Übersetzungen",
  "job.title_vectors": "Titel-Vektoren",
  "job.vector_reconcile": "Vektorspeicher gegen Datenbank",
  "job.spotify_reread": "Spotify-Verlauf neu einlesen",
@@ -3145,6 +3146,7 @@
  "task.reasons.reading": "Lese deine Gründe fürs Behalten und Löschen: {done} von {total}",
  "task.check.progress": "{cat}: {title} (insgesamt {left} ungeprüft)",
  "task.rekey.done": "{moves} Track-IDs umgezogen, {plays} Wiedergaben",
+ "task.translations.writing": "Übersetze gespeicherte Texte…",
  "task.nanogenres.naming": "Benenne Nanogenres…",
  "task.netflix.matching": "Ordne Titel der Bibliothek zu",
  "task.shoko.refreshed": {

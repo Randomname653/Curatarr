@@ -1260,6 +1260,7 @@
  "job.chat_starters": "Conversation starters",
  "job.cache_prune": "Expired cache rows",
  "job.retention": "Retired rows",
+ "job.text_translations": "Translations",
  "job.title_vectors": "Title vectors",
  "job.vector_reconcile": "Vector store vs database",
  "job.spotify_reread": "Spotify history re-read",
@@ -3145,6 +3146,7 @@
  "task.reasons.reading": "Reading your keep and delete reasons: {done} of {total}",
  "task.check.progress": "{cat}: {title} ({left} unchecked overall)",
  "task.rekey.done": "{moves} track ids moved, {plays} plays",
+ "task.translations.writing": "Translating stored texts…",
  "task.nanogenres.naming": "Naming nanogenres…",
  "task.netflix.matching": "Matching titles to the library",
  "task.shoko.refreshed": {

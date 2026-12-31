@@ -41,6 +41,7 @@ from src.database.runner import run_read, run_write
 logger = logging.getLogger(__name__)
 
 from src.services.task_monitor import task_monitor
+from src.services.app_state import aset_state, get_state, set_state
 from src.services.taste_text import is_stats_line
 
 
@@ -95,7 +96,6 @@ async def soulsync_signals() -> dict:
     so a rebuild does not page through the wishlist again, and a failed read
     keeps the last good copy."""
     from src.services import soulsync_client as ss
-    from src.services.app_state import get_state, set_state
     if not ss._configured():
         return {}
     try:
@@ -1905,4 +1905,6 @@ async def _compute_all_taste_vectors(user_id: int, categories: list,
     summary_text = await run_write(_update_plain_taste_stats, user_id, all_results, summary_parts)
     await run_write(_store_taste_blobs, user_id, all_results, summary_parts, summary_text,
                     calibrations=calibrations)
+    if summary_parts:
+        await aset_state("job_last_run:text_translations", "")     # new texts to translate
     return list(all_results)
