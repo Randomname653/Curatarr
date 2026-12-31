@@ -29,6 +29,7 @@ from typing import Optional
 
 import httpx
 
+from src.prompts import enrichment as prompts
 from src.services.i18n import category as cat_name
 from src.services.i18n import num, spec
 from src.config import settings
@@ -102,12 +103,7 @@ def _extract_relations(al: dict) -> list[dict]:
 from src.services.llm_utils import UNTRUSTED_RULE, fence_untrusted  # noqa: E402
 from src.services.http_client import UA, tls_context
 
-_CONDENSE_SYS = (
-    "You write a RECEPTION summary for a media curator's evidence file. "
-    "Use ONLY the material given — never your own knowledge of the title. "
-    "If the material is thin, say so plainly instead of padding. "
-    + UNTRUSTED_RULE
-)
+_CONDENSE_SYS = prompts.RECEPTION_SYSTEM + UNTRUSTED_RULE
 
 
 class TransientSourceError(Exception):
@@ -298,7 +294,7 @@ async def build_reception(title: str, media_type: str, *, year: int = None,
                 if not stats:
                     return None, relations, staff, finale
                 return " ".join(x for x in (
-                    stats, tags, "Audience too small for written reviews.") if x
+                    stats, tags, prompts.NO_REVIEWS) if x
                     ), relations, staff, finale
             lines = [f"TITLE: {named}", stats, tags]
             # Reviews are the lowest-friction text anyone can post about a
@@ -313,12 +309,7 @@ async def build_reception(title: str, media_type: str, *, year: int = None,
                 t = ",".join(rv.get("tags") or [])
                 lines.append(f"\nMAL review ({rv.get('score')}/10, {t}):\n"
                              + fence_untrusted("mal-review", _clip(rv.get('review'), 900)))
-            lines.append("\nTASK: Write RECEPTION — 3 to 5 sentences: the community "
-                         "verdict, what viewers praise, what they slam, and whether "
-                         "opinion is split. Plain prose, no bullet points, no scores "
-                         "invented beyond those above. Attribute the verdict to the "
-                         "reviewers, back each point with one specific they name, and "
-                         "never make their verdict stronger than they do.")
+            lines.append(prompts.RECEPTION_TASK)
             verdict = await _condense("\n".join(x for x in lines if x))
             if not verdict:
                 return (" ".join(x for x in (stats, tags) if x) or None), relations, staff, finale
@@ -335,12 +326,7 @@ async def build_reception(title: str, media_type: str, *, year: int = None,
             rating = (rv.get("author_details") or {}).get("rating")
             lines.append(f"\nTMDB review ({rating}/10):\n"
                          + fence_untrusted("tmdb-review", _clip(rv.get('content'), 800)))
-        lines.append("\nTASK: Write RECEPTION — 3 to 5 sentences: the community "
-                     "verdict, what viewers praise, what they slam, and whether "
-                     "opinion is split. Plain prose, no bullet points, no scores "
-                     "invented beyond those above. Attribute the verdict to the "
-                     "reviewers, back each point with one specific they name, and "
-                     "never make their verdict stronger than they do.")
+        lines.append(prompts.RECEPTION_TASK)
         # Four values, like every other exit from this function. This line
         # returned two, so the caller's `rec, rels, staff, finale = ...` raised
         # on EVERY film and show. The exception was caught and logged at debug
@@ -404,10 +390,7 @@ async def _finale_reception(client: httpx.AsyncClient, al: dict,
         lines.append(f"MAL review ({rv.get('score')}/10, {t}):\n"
                      + fence_untrusted("mal-review", _clip(rv.get('review'), 800)))
     lines.append("")
-    lines.append("TASK: Write FINALE RECEPTION - 2 to 4 sentences on how the "
-                 "series CONCLUDES per these reviews: tonal shifts, departures "
-                 "from the source material, whether the ending divides the "
-                 "community. Plain prose, no invented facts.")
+    lines.append(prompts.FINALE_TASK)
     verdict = await _condense(chr(10).join(lines))
     if not verdict:
         return None

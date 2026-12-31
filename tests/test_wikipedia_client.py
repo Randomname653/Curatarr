@@ -18,7 +18,7 @@ check("media_enricher re-exports the readers its callers import",
       all(getattr(me, n) is getattr(wc, n) for n in (
           "fetch_significance", "fetch_wikipedia_summary", "_wiki_get", "_wiki_hit_matches",
           "_looks_like_cast_list", "_SIG_PROMPT_VERSION", "_SIG_RETRIEVAL_VERSION",
-          "_SIGNIFICANCE_PROMPT", "_SIG_LEAD_CHARS", "_DISAMBIG")))
+          "_SIG_LEAD_CHARS", "_DISAMBIG")))
 
 # ── which search hit is the work ────────────────────────────────────────────
 check("the same title is the same work", wc._wiki_hit_matches("Film R", "Film R", "movie"))

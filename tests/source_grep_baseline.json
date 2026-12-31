@@ -122,7 +122,6 @@
   "test_protection_line_parse.py": 4,
   "test_public_surface.py": 8,
   "test_ram_footprint.py": 3,
-  "test_rating_values.py": 2,
   "test_raw_refresh.py": 9,
   "test_readme_screenshots.py": 3,
   "test_rebind.py": 2,

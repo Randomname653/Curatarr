@@ -1040,7 +1040,7 @@ async def run(families: list[str], data: Path, profile: str, scale: float,
             name = (d.get("director") or "").split(",")[0].strip()
             lead = await sn._wiki_person_lead(name) if name else ""
             if lead:
-                await sn._condense(name, lead, sys_prompt=sn._DIRECTOR_SYS, label="DIRECTOR")
+                await sn._condense(name, lead, sys_prompt=sn.prompts.DIRECTOR_NOTE_SYSTEM, label="DIRECTOR")
     await fam("notes", notes)
 
     async def memory():

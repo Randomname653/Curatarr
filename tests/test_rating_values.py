@@ -11,12 +11,14 @@ profiles carry "N/A". One such profile stopped the whole deletion scan.
 from _harness import check  # noqa: I001 - first: temp stores
 
 import asyncio
+import inspect
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 import src.services.media_enricher as me  # noqa: E402
 import src.services.recommendations_engine as eng  # noqa: E402
+from src.prompts.enrichment import title_profile
 from src.services.rating_value import count_number, prompt_rating, rating_number  # noqa: E402
 
 
@@ -34,9 +36,9 @@ check("vote counts: numbers, digit strings, anything else 0",
 check("the summariser's RATING line says unknown instead of N/A/10 (N/A votes)",
       prompt_rating("N/A", None) == "unknown" and prompt_rating("PG-13 - Teens 13 or older", 5) == "unknown")
 check("...and a real score with its votes", prompt_rating(7.36, "12,345") == "7.4/10 (12,345 votes)")
-src = Path(me.__file__).read_text(encoding="utf-8")
+_blank = dict.fromkeys(inspect.signature(title_profile).parameters, "")
 check("the template no longer builds '<rating>/10 (<votes> votes)' itself",
-      "RATING: {rating}/10 ({votes} votes)" not in src and "RATING: {rating}\n" in src)
+      "\nRATING: unknown\n" in title_profile(**{**_blank, "rating": "unknown"}))
 
 # ── the deletion scorer survives what is in the cache ────────────────────────
 for bad in ("N/A/10 (N/A votes)", "PG-13 - Teens 13 or older", "N/A"):

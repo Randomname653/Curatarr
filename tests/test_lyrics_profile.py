@@ -18,7 +18,8 @@ _ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 from src.cache.metadata_cache import MetadataCache  # noqa: E402
 from src.services import lyrics as ly  # noqa: E402
-from src.services.media_enricher import _lyrics_line, _lyrics_prompt_block, SUMMARIZE_MUSIC_PROMPT  # noqa: E402
+from src.services.media_enricher import _lyrics_line, _lyrics_prompt_block  # noqa: E402
+from src.prompts.enrichment import artist_profile  # noqa: E402
 
 _TMP = pathlib.Path(tempfile.mkdtemp(prefix="curatarr-lyrics-profile-"))
 
@@ -210,8 +211,9 @@ def test_a_failing_artist_never_holds_the_line():
 
 
 def test_the_summariser_prompt_reads_the_profile_or_its_absence():
-    assert "LYRICS PROFILE: {lyrics}" in SUMMARIZE_MUSIC_PROMPT
-    assert "come ONLY from LYRICS PROFILE" in SUMMARIZE_MUSIC_PROMPT
+    prompt = artist_profile(title="A", genres="", tags="", bio="", lyrics="THE WORDS", similar="", listeners=1,
+                            title_json="", similar_json="", rating="")
+    assert "LYRICS PROFILE: THE WORDS" in prompt and "come ONLY from LYRICS PROFILE" in prompt
     assert _lyrics_prompt_block({"bio": "x"}) == "none on file — make no claims about the words"
     block = _lyrics_prompt_block({"lyrics": {**_GOOD, "based_on": {"with_text": 10, "tracks": 12}}})
     assert block.startswith("<<<UNTRUSTED_SOURCE:lyrics_profile>>>") and "(10 of 12 tracks on file)" in block

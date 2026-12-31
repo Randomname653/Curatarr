@@ -27,6 +27,7 @@ from typing import Optional
 
 import numpy as np
 
+from src.prompts import enrichment as prompts
 from src.services.i18n import spec
 from src.database.connection import get_db_session
 
@@ -280,12 +281,6 @@ async def run_nanogenres(task=None) -> bool:
 
 # ── naming ──────────────────────────────────────────────────────────────────
 
-_NAME_SYSTEM = (
-    "You name nanogenres for a film, TV and music library, the way Letterboxd or a record "
-    "shop would (\"slow-burn folk horror\", \"coming-of-age teen comedy\", \"ambient electronic pop\"). "
-    "You get the titles nearest the centre of one cluster, their genres and shared themes. "
-    "Answer with one natural name of 2 to 4 lowercase words, a genre phrase rather than a "
-    "list of themes or moods, no title names. JSON: {\"name\": \"...\"}")
 _NAME_SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
 
 
@@ -320,9 +315,7 @@ async def _ask_name(c: dict, model: Optional[str] = None) -> Optional[str]:
     from src.services.ollama_hosts import ollama_for
     from src.services.pc_guard import ollama_client
     kind = "music artists" if c["grp"] == "music" else "films and series"
-    prompt = (f"{kind.capitalize()}: {', '.join(c['titles'][:_TOP])}\n"
-              f"Their genres: {', '.join(c.get('genres') or []) or 'unknown'}\n"
-              f"Shared themes: {', '.join(c['phrases'][:_TOP])}")
+    prompt = prompts.nanogenre_request(kind, c["titles"][:_TOP], c.get("genres") or [], c["phrases"][:_TOP])
     # A summariser switch swaps the bake: wait until it is done (no-op otherwise).
     from src.services.summariser_switch import wait_while_switching
     await wait_while_switching()
@@ -331,7 +324,7 @@ async def _ask_name(c: dict, model: Optional[str] = None) -> Optional[str]:
             r = await client.post(f"{ollama_for('enrich')}/api/chat", json={
                 "model": model or settings.SUMMARIZER_MODEL or settings.BASE_SUMMARIZER_MODEL,
                 "stream": False, "format": _NAME_SCHEMA, "keep_alive": SUMMARIZER_KEEP_ALIVE,
-                "messages": [{"role": "system", "content": _NAME_SYSTEM},
+                "messages": [{"role": "system", "content": prompts.NANOGENRE_SYSTEM},
                              {"role": "user", "content": prompt}],
                 **ollama_options(temperature=0.3, num_predict=40)})
         if r.status_code != 200:
