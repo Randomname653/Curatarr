@@ -16,6 +16,7 @@ from sqlalchemy.orm import sessionmaker
 
 import src.database.connection as dbc
 import src.services.plex_playlists as pp
+from src.prompts.recommendations import similar_artists
 import src.services.recommendations_engine as eng
 import src.services.soulsync_client as ss
 from src.database.models import Base, CachedRecommendation, LibraryConfig
@@ -198,8 +199,8 @@ check("audio playlist create lives only in plex_playlists.py", offenders == [])
 
 eng_src = (root / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
 check("neighbours line is music-only and taste-gated",
-      'if cat == "music":' in eng_src and "only "
-      in eng_src and "Graph neighbours" in eng_src)
+      'if cat == "music":' in eng_src and "rec_prompts.similar_artists(" in eng_src
+      and "only if taste-fit" in similar_artists(["Artist A"]))
 check("soulsync stays read-only (no request endpoint)",
       "/api/v1/request" not in eng_src
       and "/api/v1/request" not in (root / "src/services/plex_playlists.py").read_text(encoding="utf-8"))

@@ -772,7 +772,6 @@
   "taste_context -> llm_utils",
   "taste_context -> ollama_hosts",
   "taste_context -> pc_guard",
-  "taste_context -> recommendations_engine",
   "taste_engine -> embed_models",
   "taste_engine -> embed_service",
   "taste_engine -> plex_sync",

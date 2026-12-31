@@ -26,6 +26,7 @@ from datetime import date
 from typing import Optional
 
 from src.database.runner import run_read
+from src.prompts import recommendations as prompts
 from src.services.clock import household_now
 from src.services.llm_utils import parse_llm_json, seasonal_context
 
@@ -99,15 +100,10 @@ def _design_prompt(cat: str, n: int, taste: str, titles: list,
     season_line = ""
     if season:
         before = "; ".join(season.get("before") or []) or "—"
-        season_line = (f"\nSEASON SHELF: theme 1 is the household's shelf for {season['label']}. "
-                       f"Watched in this month in earlier years (the mood, not titles to repeat): {before}.")
-    return f"""[MODE: COLLECTION DESIGNER]
-You design {total} themed collection shelves from the household's OWNED {cat} library for their media server.
-HOUSEHOLD TASTE: {taste or "broad, adventurous"}
-{seasonal_context()}{season_line}
-CANDIDATES (owned — pick ONLY from this list, exact spelling): {"; ".join(titles)}
-RULES: exactly {total} theme(s); {MIN_ITEMS + 2}-{MAX_ITEMS} titles each; shelf names short and evocative (2-4 words), names and descriptions in {language}; a one-sentence description each; do NOT reuse last rotation's shelf names: {prev}.
-JSON ONLY: [{{"title": "Winter Noir", "description": "one sentence", "items": ["Exact Title", "..."]}}]"""
+        season_line = prompts.season_shelf(season["label"], before)
+    return prompts.shelves(
+        total, category=cat, taste=taste, season=seasonal_context(), shelf_line=season_line,
+        titles="; ".join(titles), size=f"{MIN_ITEMS + 2}-{MAX_ITEMS}", language=language, used_names=prev)
 
 
 def same_month_before(user_id: int, category: str, today: date, years: int = 3) -> list:

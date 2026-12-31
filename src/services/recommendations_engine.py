@@ -25,6 +25,7 @@ import numpy as np
 
 from src.config import settings
 from src.prompts import deletion as prompts
+from src.prompts import recommendations as rec_prompts
 from src.services.ollama_hosts import OllamaHost, host_for
 from src.services import judge_record, llm_priority
 from src.services.pc_guard import ollama_client
@@ -95,35 +96,6 @@ def _chroma_get_by_ids(ids: list) -> dict:
     the Chroma thread: importing this module no longer builds the client."""
     from src.vector_store.chromadb_wrapper import get_chroma_db
     return get_chroma_db().get_by_ids(ids)
-
-
-# Pass 42 (A4): single source of truth for the LLM-forbidden phrases.
-# Previously this list lived inline in three different prompt strings
-# (recs pitch / external discovery / deletion pitch) and the three
-# slowly drifted — Pass 39 extended the deletion-pitch blacklist with
-# new crutch phrases the code review surfaced, but the recommendation
-# pitch and discovery prompts kept the old shorter list, so banned
-# words still leaked into other surfaces. One constant, one builder,
-# three uses below.
-BLACKLISTED_PITCH_PHRASES: tuple[str, ...] = (
-    # Generic AI clichés
-    "high-octane", "mind-bending", "cyber-rebellion", "adrenaline",
-    "edge-of-your-seat", "relentless", "masterpiece", "epic",
-    "rhythmic propulsion", "kinetic precision",
-    # Curator-coined hooks that became repetitive over many pitches
-    "sakuga density", "narrative propulsion", "lore economy",
-    "exposition bloat", "structural discipline", "thematic depth",
-    "tonal register",
-)
-
-
-def _blacklist_rule(rule_number: int) -> str:
-    """Format the BLACKLIST rule line for a numbered-rule prompt template."""
-    joined = ", ".join(f"'{p}'" for p in BLACKLISTED_PITCH_PHRASES)
-    return (
-        f"{rule_number}. UNIVERSAL BLACKLIST: You are STRICTLY FORBIDDEN from using "
-        f"any of these crutch phrases: {joined}."
-    )
 
 
 # ── Anti-tunneling: domain-specific vocabulary guidelines ─────────────────────
@@ -518,8 +490,7 @@ def _trending_line(titles: list) -> str:
     stays the judge, and partition() strips owned/seen afterwards anyway."""
     if not titles:
         return ""
-    return ("Currently trending this week — consider ONLY those that genuinely "
-            "fit the taste profile: " + ", ".join(titles[:10]))
+    return rec_prompts.trending(titles[:10])
 
 
 async def _get_trending(cat: str) -> list:
@@ -592,7 +563,7 @@ def _rhythm_line(ts: dict) -> str:
     weekend = (dow.get("5") or 0) + (dow.get("6") or 0)
     if weekend > 0.4:
         parts.append("weekend-heavy")
-    return f"Viewing rhythm: {', '.join(parts)}." if parts else ""
+    return rec_prompts.rhythm(parts) if parts else ""
 
 
 def recommendation_score_factors(*, lane: str, confidence=None, fit: dict | None = None,
@@ -779,16 +750,14 @@ async def generate_recommendations(
         except Exception:
             logger.warning("[recs] %s: taste-cluster read failed", cat, exc_info=True)
         if _cl:
-            context_line += ("\nTheir taste here splits into distinct "
-                             "clusters — serve them ALL, not a blend: "
-                             + " | ".join(
-                                 f"{int(float(c.get('share') or 0) * 100)}% around "
-                                 f"{', '.join(str(t) for t in (c.get('top_titles') or [])[:3])}"
-                                 for c in _cl[:5]))
+            context_line += rec_prompts.interests([
+                (int(float(c.get("share") or 0) * 100), [str(t) for t in (c.get("top_titles") or [])[:3]])
+                for c in _cl[:5]])
 
         import re
         match = re.search(rf'\[{re.escape(cat.upper())}\]([^\[]*)', summary_text)
         cat_summary = match.group(1).strip() if match else ""
+        profile = cat_summary or rec_prompts.plain_profile(top_genres, top_titles[:5])
 
         # Both lanes need the user's FULL seen-set for this category (no [:15]
         # cap; matched by stable id + normalised title).
@@ -877,34 +846,11 @@ async def generate_recommendations(
                 _why_by_title.setdefault(normalize_title(i.get("title") or ""),
                                          (i.get("_rec_fit"), vals))
 
-            list_note = ("\nHOW THIS LIST WAS MADE: most of these are on it because they are widely known, "
-                         "some for taste alone, some because they are new. Being widely known is a fair reason "
-                         "to pick a film, but never present it as a taste match.\n"
-                         if any((i.get("_rec_fit") or {}).get("slot") for i in offered) else "")
-            prompt = f"""[MODE: ELITE RECOMMENDATION PITCH]
-You are Curatarr, a highly analytical and slightly opinionated personal media curator.
-
-{lang_directive_str}
-
-USER'S {cat.upper()} TASTE PROFILE:
-{cat_summary or f"Top genres: {', '.join(top_genres)}. Often watches: {', '.join(top_titles[:5])}."}
-{context_line}
-
-AVAILABLE {cat.upper()} LIBRARY (unwatched):
-{items_text}
-{list_note}
-MISSION: Pick the best {min(limit, 5)} recommendations from the library above.
-
-CRITICAL RULES AND GUARDRAILS:
-1. THE PITCH: For each item, write 2-3 sentences that open on one concrete detail of the title itself (premise, creator, setting or form), then the texture/tone, then why it fits this user. Pitch only what its line above gives; no filler, no plot-summary padding.
-2. SYNTHESIZE, DON'T QUOTE: Read the Taste Profile to UNDERSTAND the user, then describe the recommended item in YOUR OWN vocabulary. The profile is reference material for you, not a phrasebook to echo back at them.
-{_blacklist_rule(3)}
-4. NO LAZY ANCHORING: DO NOT explicitly name titles from the Taste Profile (e.g., "If you liked [Title], you'll love this"). The pitch must stand on its own merits.
-5. STANDING USER VALUES: An item tagged "⭐ USER VALUES: …" carries a preference the user has TAUGHT you over time — a treasured franchise, a partner's favourite, cultural/archival weight. When such an item ALSO fits the taste profile, give it clear preference; reflecting what they value is part of the job. But the value is a booster and tie-breaker, NOT an override — do not recommend an item that plainly clashes with the taste profile just because it's flagged.
-6. JSON ONLY: Output as a strictly valid JSON array.
-
-Output format:
-[{{"title": "Exact Title", "reason": "Your elite 2-3 sentence pitch.", "confidence": 0.0-1.0}}]"""
+            how_listed = (rec_prompts.HOW_LISTED
+                          if any((i.get("_rec_fit") or {}).get("slot") for i in offered) else "")
+            prompt = rec_prompts.library(
+                min(limit, 5), category=cat, language=lang_directive_str, profile=profile,
+                context=context_line, titles=items_text, how_listed=how_listed)
 
         else:
             owned = await owned_index(cat)
@@ -921,9 +867,7 @@ Output format:
                 nb = [n for n in await _get_music_neighbors(user_id, top_titles)
                       if _nt(n) not in owned_t and n.lower() not in owned_t]
                 if nb:
-                    trend_block += ("\nGraph neighbours of their favourite "
-                                    "artists (from the listening graph — only "
-                                    "if taste-fit): " + ", ".join(nb[:12]))
+                    trend_block += rec_prompts.similar_artists(nb[:12])
             # Soft nudge: the user's prominent taste anchors are the titles the
             # model is most tempted to echo straight back. Naming them helps —
             # but the HARD guarantee is partition() after parsing, which strips
@@ -931,9 +875,8 @@ Output format:
             avoid_hint = ", ".join(top_titles[:8]) or "—"
             owned_near = await _owned_near_taste(user_id, cat)
             _discovery_prompt = partial(
-                _discovery_prompt_text, cat=cat, noun=noun, lang=lang_directive_str,
-                profile=cat_summary or f"Top genres: {', '.join(top_genres)}. Often watches: {', '.join(top_titles[:5])}.",
-                context=f"{context_line}{trend_block}", avoid_hint=avoid_hint, owned_near=owned_near)
+                rec_prompts.discovery, category=cat, noun=noun, language=lang_directive_str,
+                profile=profile, context=f"{context_line}{trend_block}", known=avoid_hint, owned=owned_near)
             prompt = _discovery_prompt(limit, [])
 
         # Richer 2-3 sentence pitches need more headroom than the old
@@ -980,41 +923,6 @@ Output format:
             all_recs.append(rec)
 
     return all_recs
-
-
-def _discovery_prompt_text(n: int, also_avoid: list, *, cat: str, noun: str, lang: str,
-                           profile: str, context: str, avoid_hint: str, owned_near: list) -> str:
-    """The discovery lane's prompt for ``n`` picks; ``owned_near`` are the
-    owned titles closest to the taste, ``also_avoid`` the titles a refill
-    must not repeat."""
-    owned_block = ("\nALREADY IN THEIR LIBRARY (the owned titles closest to this "
-                   "taste; never suggest these): " + ", ".join(owned_near) if owned_near else "")
-    again = ("\nALREADY SUGGESTED OR ALREADY THEIRS (do not repeat any): "
-             + ", ".join(also_avoid) if also_avoid else "")
-    return f"""[MODE: ELITE EXTERNAL DISCOVERY]
-You are Curatarr, a highly analytical and slightly opinionated personal media curator.
-
-{lang}
-
-USER'S {cat.upper()} TASTE PROFILE:
-{profile}
-{context}
-
-DO NOT suggest these (the user already knows them well) — and do NOT suggest anything they already OWN or have already SEEN. Owned/seen titles are stripped automatically, so any such pick is a wasted slot. Spend every pick on something genuinely NEW to them:
-{avoid_hint}{owned_block}{again}
-
-MISSION: Suggest {n} {cat} {noun} that are NEW to the user — not owned, not already seen/heard.
-
-CRITICAL RULES AND GUARDRAILS:
-1. THE PITCH: Each suggestion needs a 2-3 sentence pitch — the hook, the texture/tone, and why it lands for THIS user; say plainly what might put them off when the title has a clear catch. Direct and opinionated, nothing past the setup, no stock praise, no closing recap.
-2. SYNTHESIZE, DON'T QUOTE: Use the Taste Profile to UNDERSTAND what fits, then describe each suggestion in YOUR OWN vocabulary. Don't narrate the profile back at the user — they wrote those signals, they don't need them echoed.
-{_blacklist_rule(3)}
-4. NO LAZY ANCHORING: DO NOT explicitly name titles from the Taste Profile to draw comparisons.
-5. EXPLORATION QUOTA: make ~15% of the picks (1-2) deliberate stretches slightly OUTSIDE the profile — an adjacent genre, era or tone they haven't tried; start those reasons with "Exploration pick:".
-6. JSON ONLY: Output as a strictly valid JSON array.
-
-Output format:
-[{{"title": "...", "reason": "Your elite 2-3 sentence pitch.", "confidence": 0.0-1.0, "genres": "..."}}]"""
 
 
 _OWNED_NEAR_N = 40

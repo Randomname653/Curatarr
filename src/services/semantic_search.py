@@ -28,6 +28,7 @@ import time
 from collections import OrderedDict
 
 from src.database.runner import run_read
+from src.prompts import recommendations as prompts
 from src.services.watch_status import watched_lookup, watch_tag
 from src.services.llm_utils import scrub_untrusted
 from src.services.pc_guard import ollama_client
@@ -156,15 +157,6 @@ _PARSE_SCHEMA = {
     },
     "required": ["anchor_title", "constraints", "search_text"],
 }
-
-_PARSE_SYS = (
-    "You parse ONE media-library search query. "
-    "anchor_title: the specific title referenced via like/similar-to, else null. "
-    "Titles are often lowercase mid-sentence ('like series a but …' "
-    "references the title Series A). "
-    "constraints: hard requirements or exclusions results must satisfy, as short phrases. "
-    "search_text: a dense content description of what is wanted, WITHOUT the anchor title."
-)
 
 # Deterministic net under the LLM parse: "like <X> but/with/except …" — a
 # tonal query can make the parser miss a lowercase mid-sentence title
@@ -353,9 +345,8 @@ async def _summarizer_json(system: str, user: str, schema: dict,
 
 async def _parse_query(query: str, domain: str = None):
     """Query → {anchor_title, constraints, search_text} or None."""
-    hint = f" (library category: {domain})" if domain else ""
     parsed = await _summarizer_json(
-        _PARSE_SYS, f"QUERY{hint}: {query}", _PARSE_SCHEMA,
+        prompts.SEARCH, prompts.search_request(query, domain), _PARSE_SCHEMA,
         num_predict=220, timeout=_PARSE_TIMEOUT)
     if not isinstance(parsed, dict) or "search_text" not in parsed:
         return None

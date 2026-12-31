@@ -14,6 +14,7 @@ from src.database.connection import get_db_session
 from src.database.models import TasteVectorEntry
 from src.database.runner import run_read
 from src.prompts import memory as prompts
+from src.prompts.recommendations import banned_phrases
 from src.services.episodic_memory import format_memories_for_context, retrieve_memories
 from src.services.llm_utils import detect_user_language, language_directive, strip_think_tags
 from src.services.ollama_hosts import ollama_for
@@ -99,15 +100,11 @@ async def _generate_taste_summary(
     user_lang = await run_read(_lang)
     lang_line = language_directive(user_lang)
 
-    # The canonical BLACKLISTED_PITCH_PHRASES list via ``_blacklist_rule``:
-    # an inline copy drifts out of sync with the pitch surfaces.
-    from src.services.recommendations_engine import _blacklist_rule
-
     prompt = prompts.taste_summary(
         language=lang_line, category=type_label, volume=volume_str, titles=titles_str,
         genres=genres_str, moods=moods_str, themes=themes_str, aversions=aversion_str,
         dropped=dropped_titles_str, binges=binge_line, memories=memory_context,
-        blacklist=_blacklist_rule(2))
+        blacklist=banned_phrases(2))
 
     try:
         # Curator tier first: the taste summary is the justification base

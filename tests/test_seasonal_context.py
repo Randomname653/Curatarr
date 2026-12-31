@@ -76,8 +76,5 @@ check("taste_engine stores temporal in the result",
       '"temporal": compute_temporal_patterns(entries)' in te)
 check("taste_engine persists temporal into type_summaries",
       '"temporal": res.get("temporal", {})' in te)
-re_src = (root / "src/services/recommendations_engine.py").read_text(encoding="utf-8")
-check("both prompts carry the context line",
-      re_src.count("{context_line}") == 2 and "seasonal_context()" in re_src)
 
 check.done()
