@@ -4524,6 +4524,7 @@
  "chat.status.scan_wait": "Die Prüfung wartet auf die Grafikkarte…",
  "chat.status.writing": "Schreibt…",
  "chat.stream.cancelled": "Abgebrochen – nichts wurde gespeichert. Deine Nachricht steht wieder im Eingabefeld.",
+ "stored.no_note": "Curatarr hat diesen Titel vorgeschlagen, konnte aber keine Begründung schreiben. Frag über Besprechen nach.",
  "stored.back_on": "Wieder in der Bibliothek, nachdem es am {date} gelöscht wurde.",
  "stored.back_earlier": "Wieder in der Bibliothek, nachdem es früher gelöscht wurde.",
  "stored.kept_after_return": "Behalten, nachdem es wieder in die Bibliothek kam.",

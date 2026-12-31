@@ -1167,7 +1167,6 @@
   "recommendations_engine -> bg_tasks": 1,
   "recommendations_engine -> enrichment_state": 6,
   "recommendations_engine -> size_norms": 2,
-  "recommendations_engine -> user_language": 1,
   "rediscover_recs -> user_language": 1,
   "scan_verdict -> deletion_candidates": 1,
   "scan_verdict -> llm_errors": 2,

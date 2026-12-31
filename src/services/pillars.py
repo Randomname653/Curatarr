@@ -1301,11 +1301,24 @@ _RECITATION = __import__("re").compile(
     r"|\b(?:you|your library|a palate that)\s+(?:\w+ly\s+)?"
     r"(?:demands?|requires?|craves?|seeks?|rewards?|prizes?|expects?"
     r"|values?|prioriti[sz]es?|favou?rs?|prefers?)"
-    r"|incompatible with your", __import__("re").I)
+    r"|incompatible with your"
+    # The same shapes in German; the verb may stand on either side of "du".
+    r"|\bdein(?:e[nmrs]?)?\s+(?:\w+\s+){0,2}"
+    r"(?:standards?|vorlieben?|präferenz\w*|muster\w*|gaumen|appetit|geschm[aä]ck\w*"
+    r"|ansprüche\w*|anspruch\w*|maßst[aä]b\w*|sehgewohnheit\w*)\b"
+    r"|\bdu\s+(?:\w+\s+){0,2}"
+    r"(?:verlangst|forderst|brauchst|suchst|belohnst|schätzt|erwartest|bevorzugst)\b"
+    r"|\b(?:verlangst|forderst|brauchst|suchst|belohnst|schätzt|erwartest|bevorzugst)\s+du\b"
+    r"|\bdeine\s+(?:bibliothek|sammlung)\s+(?:\w+\s+)?"
+    r"(?:verlangt|fordert|braucht|sucht|belohnt|schätzt|erwartet|bevorzugt)\b"
+    r"|unvereinbar mit dein", __import__("re").I)
 _SIZE_TALK = __import__("re").compile(
     r"\b(?:gigabytes?|\d+(?:\.\d+)?\s*[GM]B|footprint on your dis[kc]"
     r"|disk space|storage space|occupy(?:ing)? space|clear space"
-    r"|free up space|make room|waste of space)\b", __import__("re").I)
+    r"|free up space|make room|waste of space"
+    r"|speicherplatz|speicherbedarf|(?:fest)?plattenplatz|platzverschwendung"
+    r"|platz (?:zu )?(?:schaffen|schafft|machen|freigeben|freimachen|wegnehmen|weg)"
+    r"|platz auf (?:der|deiner) (?:fest)?platte)\b", __import__("re").I)
 
 
 def _monologue_violations(text: str, verdict_kind: Optional[str]) -> list:

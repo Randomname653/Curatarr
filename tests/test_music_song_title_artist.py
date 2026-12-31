@@ -52,6 +52,12 @@ check("deletion: only the played artist is in use", recent == {"Artist B"}, rece
 recent = eng._load_deletion_inputs(1, "movie", [])["recent_watched"]
 check("deletion: a film played lately still is", "Film A" in recent, recent)
 
+from src.services.user_language import set_setting  # noqa: E402
+for lang, name in (("de", "German"), ("en", "English")):
+    set_setting(1, lang)
+    check(f"deletion: the note on a card is written in {name}, the owner's setting",
+          f"Respond in {name}" in eng._load_deletion_inputs(1, "movie", [])["lang_directive_str"])
+
 with sessionmaker(bind=engine)() as db:
     check("judge: the namesake has no plays", pillars._owner_watch(db, 1, {"title": "Artist A"}, "music") is None)
     check("judge: the played artist has one",

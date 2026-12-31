@@ -4524,6 +4524,7 @@
  "chat.status.scan_wait": "The re-check is waiting for the GPU…",
  "chat.status.writing": "Writing…",
  "chat.stream.cancelled": "Cancelled — nothing was saved. Your message is back in the input.",
+ "stored.no_note": "Curatarr flagged this title but couldn't write its reasoning. Use Discuss to ask why.",
  "stored.back_on": "Back in the library after it was deleted on {date}.",
  "stored.back_earlier": "Back in the library after it was deleted earlier.",
  "stored.kept_after_return": "Kept after it came back to the library.",
