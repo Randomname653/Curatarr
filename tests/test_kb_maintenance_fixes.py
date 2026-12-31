@@ -70,7 +70,8 @@ check("a lyric's real words leave out [tags], (asides) and 'Instrumental'",
       ly.real_words("[Verse 1]\nVerse line two (yeah)") == 3 and ly.real_words("[Instrumental]") == 0
       and ly.real_words("Instrumental") == 0)
 check("the prompt shows no example themes for the model to copy",
-      "leaving a small town" not in ly.LYRICS_PROFILE_PROMPT and "grief turned into anger" not in ly.LYRICS_PROFILE_PROMPT)
+      not any(x in ly.lyrics_profile(artist="A", with_text=9, tracks=9, shown=9, max_quote_words=9, lyrics="L", moods="M")
+              for x in ("leaving a small town", "grief turned into anger")))
 check("a profile that copied a former example is made again",
       ly._copied_example({"profile": {"themes": ["Leaving a small town", "rivers"]}})
       and not ly._copied_example({"profile": {"themes": ["anger after a loss"]}}))

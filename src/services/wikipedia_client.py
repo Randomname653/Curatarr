@@ -15,6 +15,7 @@ from typing import Optional
 
 import httpx
 
+from src.prompts.enrichment import SIGNIFICANCE
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import USER_AGENT, tls_context
 from src.services.llm_utils import (SUMMARIZER_KEEP_ALIVE, clean_llm_text, ollama_options,
@@ -106,29 +107,12 @@ def _looks_like_cast_list(text: str) -> bool:
     return len(_CAST_LINE.findall(text or "")) >= 3
 
 
-# The distillation contract, kept as a module constant so its VERSION can be
-# derived from it. A significance value is only as good as the prompt that
-# produced it, and values were stamped "checked" forever: a title distilled
-# under an earlier, weaker version of these rules kept that answer for good.
-# Hashing the text means any future edit here retires the old answers by
-# itself, with no constant to remember to bump.
-_SIGNIFICANCE_PROMPT = """[MODE: SIGNIFICANCE EXTRACTION]
-State the documented historical / cultural significance of "{title}" using ONLY the encyclopedia text below.
-
-Significance means the text EXPLICITLY documents at least one of: awards or nominations; being a genuine first / landmark / genre-defining work; documented influence on later works; a major commercial milestone (best-selling, record-breaking, a very long run, many adaptations); canonical / "classic" status; or the work depicting / examining a serious historical atrocity or systemic injustice (genocide, colonization, residential/boarding-school systems, slavery, internment) — only when the text explicitly describes that as part of the work, and name WHAT it depicts.
-
-These are NOT significance — if the text has only these, there is none: cast or crew names; filming location, production company or funding body; premiere date or platform; a creator's debut; being called "high-profile"; or the plot.
-
-STRICT RULES:
-- Output ONLY the significant facts themselves, as plain prose. NEVER explain your reasoning, mention "the rules" / "qualifying" / "documented milestone", say what does or does not count, or narrate your own filtering (NO "but these are not listed as…", "thus the only qualifying significance is…", "per the rules…"). Just state the facts, or NONE.
-- Use ONLY facts in the text. Do NOT add evaluative words like "pioneering", "landmark", "acclaimed", "influential", "seminal" unless the text itself uses that word about THIS work.
-- Do NOT editorialise or extrapolate (no "part of a surge", "signifies investment", "marks a shift", etc.).
-- 1-3 plain sentences, prose only, no lists or headings.
-- If the text documents no real significance (only production facts, cast, or plot), output exactly: NONE
-
-TEXT:
-{extract}"""
-
+# The stamp on every answer, derived from the prompt (src/prompts/enrichment.py).
+# A significance value is only as good as the prompt that produced it, and values
+# were stamped "checked" forever: a title distilled under an earlier, weaker
+# version of the rules kept that answer for good. Hashing the text means any
+# edit there retires the old answers by itself, with no constant to bump.
+#
 # Which article the distiller was handed matters as much as what it was told to
 # do with it: a perfect prompt over the wrong page yields a confident "NONE".
 # So the stamp covers the retrieval rules as well, and tightening them retires
@@ -140,7 +124,7 @@ _SIG_RETRIEVAL_VERSION = "5"   # 5: word-order-tolerant hit match (JP name reord
                                #    its Wikidata sitelink, before any name
 
 _SIG_PROMPT_VERSION = hashlib.sha1(
-    (_SIGNIFICANCE_PROMPT + _SIG_RETRIEVAL_VERSION).encode("utf-8"),
+    (SIGNIFICANCE + _SIG_RETRIEVAL_VERSION).encode("utf-8"),
     usedforsecurity=False,
 ).hexdigest()[:8]
 
@@ -372,7 +356,7 @@ async def fetch_significance(
     # stamp, so changing it would retire every distilled answer; the scrub
     # removes markup / role markers / special tokens from the article text
     # without touching the template.
-    prompt = _SIGNIFICANCE_PROMPT.format(title=title, extract=scrub_untrusted(extract))
+    prompt = SIGNIFICANCE.format(title=title, extract=scrub_untrusted(extract))
     # The summariser model is configured (and patched by tests and benches) on
     # media_enricher; read it there at call time so there is one value, not a copy.
     from src.services import media_enricher

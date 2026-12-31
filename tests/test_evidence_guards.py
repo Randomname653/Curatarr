@@ -156,8 +156,8 @@ check("a novel outranks a generic story credit",
 # without anyone remembering to bump a constant.
 
 from src.services.media_enricher import (
-    _DISAMBIG, _SIG_LEAD_CHARS, _SIG_PROMPT_VERSION, _SIG_RETRIEVAL_VERSION,
-    _SIGNIFICANCE_PROMPT)
+    _DISAMBIG, _SIG_LEAD_CHARS, _SIG_PROMPT_VERSION, _SIG_RETRIEVAL_VERSION)
+from src.prompts.enrichment import SIGNIFICANCE
 
 # A perfect prompt over the wrong article yields a confident "NONE" — the
 # walker read the page on a street gang and reported that the series named
@@ -165,17 +165,17 @@ from src.services.media_enricher import (
 # that CHOSE the article as well, and tightening them retires those answers.
 check("the version is derived from the prompt AND the retrieval rules",
       _SIG_PROMPT_VERSION == __import__("hashlib").sha1(
-          (_SIGNIFICANCE_PROMPT + _SIG_RETRIEVAL_VERSION).encode("utf-8")
+          (SIGNIFICANCE + _SIG_RETRIEVAL_VERSION).encode("utf-8")
       ).hexdigest()[:8])
 check("editing the prompt would change the version",
       __import__("hashlib").sha1(
-          (_SIGNIFICANCE_PROMPT + " ").encode("utf-8")).hexdigest()[:8]
+          (SIGNIFICANCE + " ").encode("utf-8")).hexdigest()[:8]
       != _SIG_PROMPT_VERSION)
 check("the template still renders both slots",
-      "{title}" in _SIGNIFICANCE_PROMPT and "{extract}" in _SIGNIFICANCE_PROMPT)
+      "{title}" in SIGNIFICANCE and "{extract}" in SIGNIFICANCE)
 check("...and the rules survived the extraction",
-      "NOT significance" in _SIGNIFICANCE_PROMPT
-      and "cast or crew names" in _SIGNIFICANCE_PROMPT)
+      "NOT significance" in SIGNIFICANCE
+      and "cast or crew names" in SIGNIFICANCE)
 
 # That a stamp of older rules is asked again on the top-up, the walker and the
 # just-in-time path, and that a re-check finding nothing clears the old text,

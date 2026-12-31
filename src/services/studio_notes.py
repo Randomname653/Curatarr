@@ -24,6 +24,7 @@ from typing import Optional
 
 import httpx
 
+from src.prompts import enrichment as prompts
 from src.config import settings
 from src.services.http_client import USER_AGENT
 from src.services.ollama_hosts import ollama_for
@@ -44,19 +45,7 @@ _NOTE_CACHE_DAYS = 365   # NONE results cache too
 from src.services.llm_utils import UNTRUSTED_RULE, fence_untrusted  # noqa: E402
 from src.services.http_client import tls_context
 
-_CONDENSE_SYS = (
-    "You write a one-line STUDIO NOTE for a media curator's evidence file. "
-    "Use ONLY the text given. State what the studio is KNOWN FOR — its visual "
-    "style, reputation, signature works. Skip founding dates, corporate "
-    "history and ownership. 2 sentences maximum, plain prose. If the text "
-    "documents no style or reputation, output exactly: NONE")
 
-_DIRECTOR_SYS = (
-    "You write a one-line DIRECTOR NOTE for a media curator's evidence file. "
-    "Use ONLY the text given. State what the director is KNOWN FOR — style, "
-    "reputation, signature works. Skip birth dates, family and biography. "
-    "2 sentences maximum, plain prose. If the text documents no style or "
-    "reputation, output exactly: NONE")
 
 # a person hit must actually be a film person, not a same-named homonym
 _PERSON_HINT = re.compile(r"director|filmmaker|screenwriter|animator|producer", re.I)
@@ -150,7 +139,7 @@ async def _condense(studio: str, extract: str,
                 r = await client.post(f"{ollama_for("enrich")}/api/chat", json={
                     "model": model,
                     "messages": [{"role": "system",
-                                  "content": (sys_prompt or _CONDENSE_SYS) + " " + UNTRUSTED_RULE},
+                                  "content": (sys_prompt or prompts.STUDIO_NOTE_SYSTEM) + " " + UNTRUSTED_RULE},
                                  {"role": "user",
                                   "content": f"{label}: {studio}\n\n"
                                              + fence_untrusted("wikipedia", extract, 2400)}],
@@ -255,7 +244,7 @@ async def ensure_director_note(name: str, cache=None) -> Optional[str]:
             return None        # transient — Wikipedia never answered; no stamp
         note = None
         if extract:
-            out = await _condense(name, extract, sys_prompt=_DIRECTOR_SYS,
+            out = await _condense(name, extract, sys_prompt=prompts.DIRECTOR_NOTE_SYSTEM,
                                   label="DIRECTOR")
             if out is None:
                 return None    # transient — no model answered; no stamp

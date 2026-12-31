@@ -3,7 +3,7 @@
 Replaces an earlier tournament bench (local only), which
 carried its own copies of prompt versions v5-v10. This one copies nothing:
 every call goes through ``media_enricher.summarize_with_small_llm`` - the
-production SUMMARIZE_PROMPT / SUMMARIZE_MUSIC_PROMPT, the untrusted-source
+production prompts (src/prompts/enrichment.py), the untrusted-source
 fences, the archetype-tag filter, the title-number retry, the truncated-JSON
 recovery and the rule-based fallback - against a bake built the way the
 setup builds ``curatarr-summarizer`` (setup_wizard.create_bake with
@@ -62,7 +62,7 @@ NUMBERED_SHARE = 0.1          # of the non-music picks: titles with digits
 BAKE_PREFIX = "bench-summarizer-"
 PROSE = {"video": ("plot_summary", "why_watch", "embedding_text"),
          "music": ("artist_summary", "why_listen", "embedding_text")}
-# Rule 6 of SUMMARIZE_PROMPT: labels the summariser must not project.
+# Rule 6 of prompts.title_profile: labels the summariser must not project.
 EDITORIAL = ("siscon", "incest-coded", "problematic", "edgy", "heteronormative", "male gaze",
              "subver", "deconstruct", "interrogat", "late-capitalist", "psychoanalytic")
 _STOP_CAPS = {"The", "A", "An", "In", "On", "At", "As", "Its", "It", "His", "Her", "Their", "This",
@@ -134,9 +134,9 @@ def latest_snapshot() -> Path:
 # ── checks (pure: tests/test_summarizer_bench.py) ─────────────────────────
 def mood_vocabulary() -> set[str]:
     """The moods the production prompts offer, read from the prompts."""
-    from src.services.media_enricher import SUMMARIZE_MUSIC_PROMPT, SUMMARIZE_PROMPT
+    from src.prompts.enrichment import ARTIST_MOODS, TITLE_MOODS
     found = set()
-    for prompt in (SUMMARIZE_PROMPT, SUMMARIZE_MUSIC_PROMPT):
+    for prompt in (TITLE_MOODS, ARTIST_MOODS):
         block = prompt.split("MOOD REFERENCE", 1)[-1]
         found |= {m.strip().lower() for m in re.findall(r"^- ([a-z][a-z ]+):", block, re.M)}
     return found

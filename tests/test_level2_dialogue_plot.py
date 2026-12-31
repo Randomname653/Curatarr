@@ -85,7 +85,7 @@ check("the transcript is sized to the window, beyond the old 12,000 sample",
 check("the call sees title and dialogue", "Film A" in calls["user"] and "Line two" in calls["user"])
 check("the transcript size leaves room for the answer",
       df.transcript_chars(16384) < (16384 - df._PREDICT) * 3.2)
-check("the instructions describe, never judge", "never judge" in df._SYSTEM)
+check("the instructions describe, never judge", "never judge" in df.prompts.DIALOGUE_SYSTEM)
 
 
 async def no_tx(rk, max_chars=12000):
