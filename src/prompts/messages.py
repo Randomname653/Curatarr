@@ -308,12 +308,12 @@ def one_genre(count: int, genre: str, about: str) -> str:
 
 # Read by: as last_night.
 # Filled in: the titles.
-# Why: no reason on record, also for the 10 minutes: the detector looks for less than 15 percent watched.
+# Why: no reason on record. The 15 percent are the detector's own limit.
 def four_quit(titles: str, about: str) -> str:
     return (
         f"The user just started and immediately quit 4 different things in a row "
-        f"(including {titles}), barely making it past the 10-minute mark "
-        f"on any of them.{about}\n\n"
+        f"(including {titles}), stopping each of them before 15 percent."
+        f"{about}\n\n"
         f"Write a short message asking what put them off, about one of the titles. "
         f"Max 2 sentences."
     )

@@ -34,8 +34,9 @@ from src.services.clock import utc_now
 from src.services.episodic_memory import write_memory
 from src.services.llm_utils import (
     clean_llm_text, strip_think_tags, ollama_options, object_schema,
-    SUMMARIZER_KEEP_ALIVE, detect_user_language, language_directive,
+    SUMMARIZER_KEEP_ALIVE, language_directive,
 )
+from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
 
@@ -505,16 +506,11 @@ async def _start_verification_session(user_id: int, only: Optional[str]) -> Opti
         return None
 
     # Pass 45: compose the question from the structured trigger pattern in
-    # the user's detected language. The English ``question`` field stays
+    # the user's language (services/user_language). The English ``question`` field stays
     # as worst-case fallback if the LLM call fails. Pattern-Hint tells
     # the LLM what the question is FOR, not how to phrase it — that's
     # the LLM's job, in the right language and tone.
-    def _user_lang():
-        with get_db_session() as db:
-            return detect_user_language(user_id, db)
-
-    user_lang = await run_read(_user_lang)
-    lang_line = language_directive(user_lang)
+    lang_line = language_directive(await run_read(user_language, user_id))
 
     trigger = question.get("trigger") or {}
     pattern_hint = _format_pattern_hint(trigger)

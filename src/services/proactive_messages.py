@@ -2011,17 +2011,11 @@ async def _generate_messages(user_id: int) -> int:
             trigger["prior"] = None
 
         logger.info("[proactive] Trigger '%s' (%s) for user %d", trigger["type"], trigger["register"], user_id)
-        # Pass 40: detect the user's chat language so the proactive nudge
-        # arrives in the same language they've been writing in. Falls back
-        # to English when no recent user chat exists.
-        from src.services.llm_utils import detect_user_language, language_directive
-
-        def _lang():
-            with get_db_session() as _ld_db:
-                return detect_user_language(user_id, _ld_db)
-
-        lang = await run_read(_lang)
-        directive = language_directive(lang)
+        # The member's language (services/user_language), as the bell around it.
+        # detect_user_language needs a conversation and answers English here.
+        from src.services.llm_utils import language_directive
+        from src.services.user_language import user_language
+        directive = language_directive(await run_read(user_language, user_id))
         message = await generate_proactive_message(trigger, taste_blurb, lang_directive=directive,
                                                    voice=voice)
         if not message:

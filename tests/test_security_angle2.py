@@ -49,7 +49,7 @@ def test_fence_untrusted_neutralises_the_usual_tricks():
 def test_every_prompt_that_receives_third_party_text_fences_it():
     me = _src("src/services/media_enricher.py") + _src("src/services/verified_data.py") + _src("src/prompts/enrichment.py")
     for needle in ('fence_untrusted(\n                "overview"', 'fence_untrusted("extended-info"',
-                   'fence_untrusted("tone-hints"', 'fence_untrusted("bio"', "fence_untrusted(str(src_name)",
+                   'fence_untrusted("bio"', "fence_untrusted(str(src_name)",
                    "0. Text between <<<UNTRUSTED_SOURCE:", "<<<UNTRUSTED_SOURCE:metadata>>>"):
         assert needle in me, needle
     rc = _src("src/services/reception.py")

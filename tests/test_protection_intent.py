@@ -28,6 +28,13 @@ check.table("_check_protection_pre_gate", [
     ("a question with no keep verb", "tell me all you know about it", True),
     ("a keep directive", "please keep Show B", False),
     ("thanks", "thanks!", False),
+    ("English 'was' is no German question word", "that was great, I will finish it", False),
+    ("German 'was' opens a question", "was weißt du darüber", True),
+    ("a plan to watch it after a question word", "that's what I need, put it on my watchlist", False),
+    ("a German plan to watch it", "ok, wie du sagst, das will ich noch sehen", False),
+    ("a question about the watchlist", "what is on my watchlist?", True),
+    ("a request about the watchlist", "show me my watchlist", True),
+    ("a question word in the middle", "ok, tell me more about it", True),
 ], pi._check_protection_pre_gate)
 
 check("the pre-gate is log-only: a turn without a keep cue still runs",
