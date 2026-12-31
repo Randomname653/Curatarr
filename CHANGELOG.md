@@ -242,6 +242,8 @@ Condensed release history, newest first.
   waiting files (#317).
 - **Fixed:** keeping a film no longer overwrites or misses its protection when a series shares its
   name or TMDB number, and the other way round (#318).
+- Internal: removed the old deletion pitch path and the `PILLARS_ENABLED` switch; every deletion run
+  uses the pillar judge (#319).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
