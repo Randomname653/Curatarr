@@ -73,7 +73,9 @@ for uid, name in NAMES.items():
 FACTS = [{"title": "Series A", "pause": "normal: 1 day"}, {"title": "Series B", "pause": "longer than usual: 60 days"}]
 for said in ("Zwei Folgen Series A, und schon liegt sie auf Eis?", "Hast du Series A aufgegeben?",
              "Series A kommt bei dir ins Stocken.", "Hast du das Interesse an Series A verloren?",
-             "Series A hast du abgebrochen."):
+             "Series A hast du abgebrochen.", "Hast du Series A bewusst ruhen lassen?",
+             "Hast du Series A schleifen lassen?", "Series A ist zu gut, um sie liegen zu lassen.",
+             "Bist du bei Series A gestrandet?", "Sollen wir Series A wiederbeleben?"):
     check(f"scolding over a normal pace is dropped in German: {said}", not cs._pace_ok(said, "Series A", FACTS))
 check("a real break may be named", cs._pace_ok("Hast du Series B aufgegeben?", "Series B", FACTS))
 check("a plain question stays", cs._pace_ok("Wie fandest du die Satire in Series A?", "Series A", FACTS))

@@ -396,7 +396,7 @@ _PACE_RE = re.compile(
     r"(have|has)n'?t touched|barely touch\w*|skipp\w*|slow(ed|ing)? down|"
     r"pac(e|ing)|rhythm|momentum|lost steam|gave up|give up|giving up|"
     r"aufgegeben|aufgeben|abgebroch\w*|abbrech\w*|abbruch|unterbroch\w*|unterbrechung|stock(t|en|te)|"
-    r"stillstand|(auf|aufs) eis|eingeschlafen|schlepp\w*|liegen (gelassen|geblieben|lassen)|hängen geblieben|"
+    r"stillstand|(auf|aufs) eis|eingeschlafen|schlepp\w*|(liegen|ruhen|schleifen) (gelassen|geblieben|(zu )?lassen)|gestrandet|wiederbeleb\w*|hängen geblieben|"
     r"interesse (an .{1,60} )?verloren|halb ?fertig|(nicht|kaum) angerührt|vernachlässig\w*|rhythmus|tempo|"
     r"schwung|kriech\w*)\b", re.IGNORECASE)
 
