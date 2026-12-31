@@ -11,6 +11,7 @@ from cached facts instead of a synopsis stub or its own memory.
 import logging
 from typing import Optional
 
+from src.prompts.shared import VERIFIED_HEAD
 from src.cache.metadata_cache import MetadataCache
 from src.services.llm_utils import scrub_untrusted
 from src.services.rating_value import rating_number
@@ -374,12 +375,9 @@ def format_verified_block(data: Optional[dict], *, header: str = None, judge: bo
     are omitted; the header forbids invention beyond what's listed. "" if no data."""
     if not data:
         return ""
-    lines = [header or (
-        "[VERIFIED DATA — reason ONLY from the facts below; do NOT add plot "
-        "points, people, awards, year, or franchise context not listed here]"
-    )]
+    lines = [header or VERIFIED_HEAD]
     # ONE renderer feeds the chat, the judge and every pitch — so this is
-    # where third-party text is marked as data (llm_utils.UNTRUSTED_RULE
+    # where third-party text is marked as data (prompts.shared.UNTRUSTED_RULE
     # in the system prompts says what the markers mean) and scrubbed of
     # markup / role markers / special tokens before it meets a model.
     lines.append("<<<UNTRUSTED_SOURCE:metadata>>>")

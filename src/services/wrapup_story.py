@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import re
 from typing import Optional
+from src.prompts import wrapup as prompts
 from src.services.clock import household_now
 from src.services.i18n import LANGUAGES, spec, table
 
@@ -459,29 +460,7 @@ def wrapup_discussion_block(facts: dict, story: Optional[dict]) -> str:
     """The discuss-context block for a chat thread about one wrap-up: its fact
     sheet and what the page said. The chat answers from these numbers."""
     sheet, _ = render_fact_sheet(facts)
-    block = ("[CURRENT DISCUSSION CONTEXT]\n"
-             "The user is looking at their wrap-up and wants to talk about it.\n"
-             "WRAP-UP FACTS (computed from their own history — the only numbers you may quote):\n"
-             f"{sheet}\n")
-    if story:
-        block += "WHAT THE PAGE SAYS:"
-        if story.get("archetype_title"):
-            block += f" archetype \"{story['archetype_title']}\""
-        if story.get("archetype_subhead"):
-            block += f" — {story['archetype_subhead']}"
-        block += "\n"
-        # a story borrowed for one medium has slides and no chapters of its own
-        chapters = story.get("era_chapters") or [{"title": s.get("headline"), "commentary": s.get("text")}
-                                                 for s in story.get("slides") or []]
-        for c in chapters:
-            block += f"  Chapter \"{c.get('title', '')}\": {c.get('commentary', '')}\n"
-        rt = story.get("roast_and_toast") or {}
-        if rt:
-            block += f"  Roast: {rt.get('roast', '')}\n  Toast: {rt.get('toast', '')}\n"
-    block += ("Answer their questions from these facts. If they ask for a number that is not "
-              "here, say the wrap-up does not have it rather than estimating one. You may "
-              "disagree with what the page said — it was your own first draft.\n")
-    return block
+    return prompts.discussion(sheet, story)
 
 
 # ── the season: written ahead, so the page opens with a story ──────────────

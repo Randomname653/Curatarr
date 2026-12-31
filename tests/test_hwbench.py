@@ -610,7 +610,7 @@ check("probe: an ignored system message fails (the constitution would never arri
 check("probe: /api/show facts are information, never a verdict (gemma4's template is a renderer stub)",
       _status({"show": {"capabilities": ["completion"], "renderer": "gemma4-large"}}, "info") == "PASS")
 check("probe: the fixtures stay the fictional owner's (setup mini-bench)",
-      "Jane Doe" in __import__("src.services.setup_minibench", fromlist=["x"]).JANE_DOE_TASTE)
+      "Jane Doe" in __import__("src.prompts.model_checks", fromlist=["x"]).JANE_DOE_TASTE)
 import os as _os  # noqa: E402
 import sys as _sys  # noqa: E402
 
