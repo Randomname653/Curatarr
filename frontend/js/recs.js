@@ -291,6 +291,14 @@ export function _recSection(lane, recs) {
   return `<div class="list-head"><span>${esc(m.title)}</span><span class="fw-400 fs-12 t3">· ${esc(m.sub)} · ${recs.length}</span></div>` + recs.map((r, i) => _recCard(r, `${lane}-${i}`)).join('');
 }
 
+// The tab of a category, for a load no tab was pressed for: opening the view,
+// a lane chip, Back from a search. Without it the picks stay filtered and no
+// tab says so, on screen or to a screen reader (aria-selected follows .active).
+function _categoryTab(category) {
+  return [...document.querySelectorAll('#recs-view .cat-tab')]
+    .find(b => JSON.parse(b.dataset.args)[0] === (category || null));
+}
+
 export async function loadRecs(category=null, btn=null, refresh=false) {
   state.currentRecsCategory = category;
   // Whatever was running for the previous tab/category dies first — otherwise
@@ -298,7 +306,7 @@ export async function loadRecs(category=null, btn=null, refresh=false) {
   _stopRecsPoll();
 
   document.querySelectorAll('#recs-view .cat-tab').forEach(b=>b.classList.remove('active'));
-  if(btn) btn.classList.add('active');
+  (btn || _categoryTab(category))?.classList.add('active');
   const el = document.getElementById('recs-content');
   el.innerHTML = skeletonHtml(t('common.loading'));
   // Snapshot the category so a stale tab change can't clobber the active view.
