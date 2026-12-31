@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 
 import src.vector_store.chromadb_wrapper as cw
+from src.prompts.recommendations import interests
 from src.services.taste_engine import _cluster_centroids, _corpus_calibration
 
 
@@ -123,6 +124,6 @@ check("deletion scoring can still read max over centroids (a blob from before si
 check("library-lane ranking is max over centroids",
       "return max(float(np.dot(u, emb_n)) for u in user_vecs_n)" in re_src)
 check("prompts surface the clusters (serve all, not a blend)",
-      "serve them ALL, not a blend" in re_src)
+      "serve them ALL, not a blend" in interests([(40, ["Film A"])]) and "rec_prompts.interests(" in re_src)
 
 check.done()

@@ -134,8 +134,8 @@ check.table("the prompt carries the data lines", [
     ("binges", "- Recent Binges: Show A (6 eps in 5h)\n- User Memories: Prefers subtitles over dubs", True),
     ("domain lock", "This profile covers movies ONLY", True),
 ], lambda needle: needle in prompt)
-from src.services.recommendations_engine import _blacklist_rule  # noqa: E402
-check("rule 2 is the shared pitch blacklist", _blacklist_rule(2) in prompt)
+from src.prompts.recommendations import banned_phrases  # noqa: E402
+check("rule 2 is the shared pitch blacklist", banned_phrases(2) in prompt)
 
 summary([(200, {"message": {"content": "x"}})], media_type="music")
 mp = bodies()[0]["messages"][0]["content"]

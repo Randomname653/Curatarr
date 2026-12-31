@@ -1632,8 +1632,8 @@ note the claim, and no real delete lasts a day.
   worded so. `deletion.py`, `chat.py`, `app.py` (what the curator knows about the
   app), `voice.py`, `messages.py` (chat starters and the bell), `persona.py` (the baked
   models), `memory.py` (memories, check questions, the taste summary), `protection.py`
-  (the scan for a wish to keep) and `principles.py` (learned rules and keep reasons) are
-  moved; the other areas still keep theirs in the services.
+  (the scan for a wish to keep), `principles.py` (learned rules and keep reasons) and
+  `recommendations.py` (picks, shelves, the library search) are moved; the other areas still keep theirs in the services.
 - `src/services/pillars.py`: the curation court: the 4-pillar constitution,
   `build_evidence` and the judge (4-pillar judge above).
 - `src/services/deletion_returns.py`: deleted titles that came back, and

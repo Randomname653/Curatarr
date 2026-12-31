@@ -8,6 +8,7 @@ from _harness import check  # noqa: I001 - first: temp stores
 from pathlib import Path
 
 
+from src.prompts.recommendations import discovery
 from src.services.taste_engine import weighted_mean_embedding
 
 
@@ -60,7 +61,8 @@ check("drop penalty applied in del_score, capped at 20 under mismatch*80",
       "+ drop_penalty" in re_src and "drop_penalty = 20.0 * max(0.0" in re_src)
 check("penalty guarded on drop centroid AND its anchors",
       'p.get("drop_cos") is not None and drop_anchors' in re_src)
+_disc = discovery(5, [], category="movie", noun="titles", language="", profile="", context="", known="", owned=[])
 check("discovery prompt carries the 15% exploration quota",
-      "EXPLORATION QUOTA" in re_src and "Exploration pick:" in re_src)
+      "EXPLORATION QUOTA" in _disc and "Exploration pick:" in _disc)
 
 check.done()

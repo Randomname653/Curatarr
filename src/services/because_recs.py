@@ -25,6 +25,7 @@ from typing import Optional
 
 import numpy as np
 
+from src.prompts.recommendations import because
 from src.services.i18n import spec
 
 logger = logging.getLogger(__name__)
@@ -118,17 +119,8 @@ def _narrate_prompt(anchors: list, picks: list, lang_directive: str) -> str:
         if i.get("_plot"):
             bits.append(flat(i["_plot"])[:160])
         return " | ".join(bits)
-    return f"""[MODE: BECAUSE YOU WATCHED]
-{lang_directive}
-The member recently watched these three:
-{chr(10).join("- " + line(a) for a in anchors)}
-
-These titles from their own library sit close to all three:
-{chr(10).join("- " + line(p) for p in picks)}
-
-For EACH of the second list write one or two sentences on what links it to the three: a shared theme, mood or way of telling, taken from the themes and plots given. Name the link, not a verdict on the member. No facts that are not given above.
-{UNTRUSTED_RULE}
-JSON ONLY: [{{"title": "Exact Title", "reason": "..."}}]"""
+    return because(lang_directive, "\n".join("- " + line(a) for a in anchors),
+                   "\n".join("- " + line(p) for p in picks), UNTRUSTED_RULE)
 
 
 async def because_recs(user_id: int, category: str, unwatched: list, owned: list) -> list:

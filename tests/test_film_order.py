@@ -185,6 +185,24 @@ asyncio.run(eng.generate_recommendations(1, category="movie", arr_library=ranked
 check("the curator is told how the list was made", "widely known" in PROMPTS[0])
 check("... without any vote count", not any(str(v) in PROMPTS[0] for v in list(votes.values())[100:]))
 check("... and not when the taste order was used", "widely known" not in PROMPTS[1])
+PROMPTS_NEW: list = []
+
+
+async def _llm_new(prompt, **k):
+    PROMPTS_NEW.append(prompt)
+    return "[]"
+
+
+async def _no_list(*a, **k):
+    return []
+
+
+saved = eng._call_llm, eng._get_trending, eng._owned_near_taste
+eng._call_llm, eng._get_trending, eng._owned_near_taste = _llm_new, _no_list, _no_list
+asyncio.run(eng.generate_recommendations(1, category="movie"))
+eng._call_llm, eng._get_trending, eng._owned_near_taste = saved
+check("both prompts name the season",
+      all("Seasonal context: it is" in p for p in (PROMPTS[0], PROMPTS_NEW[0])))
 
 print("the taste behind it")
 from src.database.models import EncryptedTasteVector  # noqa: E402
