@@ -367,7 +367,7 @@ check("build_models --check prints the warning", "curator_fit_warning()" in bm)
 # tests/test_chat_request.py.
 cp = (ROOT / "src/services/curator_principles.py").read_text(encoding="utf-8")
 check("principle extraction keeps the newest turns of a long debate",
-      cp.index("keep_tail(convo") < cp.index('_curator_json(_EXTRACT_SYS, "DEBATE:\\n" + convo'))
+      cp.index("keep_tail(convo") < cp.index('_curator_json(prompts.EXTRACT, "DEBATE:\\n" + convo'))
 
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

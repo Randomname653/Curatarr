@@ -27,6 +27,7 @@ from src.database.models import (
     ProactiveMessage, EpisodicMemory, SessionPoll
 )
 from src.config import settings
+from src.prompts import memory as prompts
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import ollama_client
 from src.services.clock import utc_now
@@ -49,50 +50,10 @@ _SENTIMENT_SCHEMA = object_schema(
 )
 
 
-# Pass 45: pattern hints feed Stage-2 LLM composition. Each trigger kind
-# describes the INTENT of the question (what to ask, what tone), not a
-# fixed English template. The LLM fills in the language + voice using
-# the trigger data + per-user language directive.
-_PATTERN_HINTS = {
-    "dropped": (
-        "User dropped this {media_type} at {pct}%{so_far}. Ask what killed it — "
-        "pacing, characters, vibe, or something else."
-    ),
-    "high_replay_episode": (
-        "User rewatched a specific episode ({ep_ref}) of this series "
-        "{plays} times. Ask what about THAT episode specifically keeps "
-        "pulling them back."
-    ),
-    "high_replay_track": (
-        "User played this song {plays} times{artist_clause}. Ask what "
-        "it's giving them — mood, memory, or just a banger they can't "
-        "get enough of."
-    ),
-    "binge": (
-        "User binged {eps} episodes of this {media_type} in a single "
-        "day. Ask if it was unputdownable, or just default-fill because "
-        "nothing else was going on."
-    ),
-    "completed_series": (
-        "User just finished this {media_type}. Ask whether the ending "
-        "landed or fell flat, and whether they'd rewatch."
-    ),
-    "repeat_movie": (
-        "User watched this movie {plays} times. Ask what it gives them "
-        "that keeps pulling them back."
-    ),
-    "conflicted_genre": (
-        "User has conflicted signals about {genre} {media_type} — "
-        "sometimes loves it, sometimes drops early. Ask what the "
-        "deciding factor is for them."
-    ),
-}
-
-
 def _format_pattern_hint(trigger: dict) -> str:
     """Render the pattern-specific instruction line for the LLM prompt."""
     kind = trigger.get("kind")
-    tmpl = _PATTERN_HINTS.get(kind)
+    tmpl = prompts.PATTERN_HINTS.get(kind)
     if not tmpl:
         return ""
     # ``artist_clause`` is conditional on the high_replay_track template —
@@ -559,19 +520,7 @@ async def _start_verification_session(user_id: int, only: Optional[str]) -> Opti
     pattern_hint = _format_pattern_hint(trigger)
     title_or_genre = question.get("title") or question.get("genre", "")
 
-    prompt = f"""[MODE: VERIFICATION QUESTION]
-{lang_line}
-
-You noticed a pattern in the user's watch history. Compose a SHORT (1-2
-sentence) question to ask them about it. Speak directly to the user (du/you).
-Be direct and a little playful — like a friend who actually pays attention.
-Don't start with "Hey" or "Hi". Don't preface with meta-commentary.
-Keep proper nouns (titles, artist names) in their original form.
-
-PATTERN: {pattern_hint}
-SUBJECT: {title_or_genre}
-
-Output ONLY the question text — no quotes, no labels, no explanation."""
+    prompt = prompts.check_question(lang_line, pattern_hint, title_or_genre)
 
     rephrased = question["question"]  # English worst-case fallback
     # Small-model call — wait for the user to go quiet and clear the idle
@@ -661,17 +610,7 @@ async def process_verification_response(
     if not pending_question:
         return False
 
-    prompt = f"""The user was asked: "{pending_question.get('question')}"
-They responded: "{user_message}"
-
-Extract:
-[MODE: SENTIMENT EXTRACTION]
-1. answers_question: true if the response actually answers the question; false for a clarifying question back ("which show?"), filler ("lol", "ok"), or something off-topic
-2. sentiment: positive/negative/neutral/mixed
-3. key_insight: one sentence summary of what this tells us about their taste
-4. update_type: affinity_boost/aversion_boost/ambivalent/context_dependent
-
-Output as JSON only: {{"answers_question": true, "sentiment": "...", "key_insight": "...", "update_type": "..."}}"""
+    prompt = prompts.check_answer(pending_question.get("question"), user_message)
 
     # Small-model call — wait for the user to go quiet and clear the idle
     # curator first: on a 24 GB card the 8B load would unload it under the

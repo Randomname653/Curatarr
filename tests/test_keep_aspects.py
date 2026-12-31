@@ -46,7 +46,7 @@ v = ka.validate({"aspects": [asp("theme", "suspense", polarity="keep")]},
                 "The user finds it lacking suspense from start to end")
 check("...and a keep of what the owner misses stays a keep", v and v[0]["polarity"] == "keep")
 check("the prompt defines polarity by the aspect, not by the title's fate, and keeps absence out of the value",
-      "media WITH this aspect" in ka.SYSTEM and "never its absence" in ka.SYSTEM)
+      "media WITH this aspect" in ka.prompts.REASONS and "never its absence" in ka.prompts.REASONS)
 v = ka.validate({"aspects": [asp("theme", "depth"), asp("style", "substance")]}, "Lacks depth and substance")
 check("'depth' and 'substance' alone are quality words, not general reasons",
       all(a["scope"] == "this_title" for a in v))

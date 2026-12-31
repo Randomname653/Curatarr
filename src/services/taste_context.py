@@ -13,6 +13,7 @@ from src.config import settings
 from src.database.connection import get_db_session
 from src.database.models import TasteVectorEntry
 from src.database.runner import run_read
+from src.prompts import memory as prompts
 from src.services.episodic_memory import format_memories_for_context, retrieve_memories
 from src.services.llm_utils import detect_user_language, language_directive, strip_think_tags
 from src.services.ollama_hosts import ollama_for
@@ -78,7 +79,7 @@ async def _generate_taste_summary(
     # Load domain-filtered memories so music profiles never pull film memories
     memories = await retrieve_memories(
         user_id,
-        f"general taste rules exceptions for {media_type}",
+        prompts.TASTE_MEMORIES.format(kind=media_type),
         top_k=5,
         media_category=media_type,
     )
@@ -102,29 +103,11 @@ async def _generate_taste_summary(
     # an inline copy drifts out of sync with the pitch surfaces.
     from src.services.recommendations_engine import _blacklist_rule
 
-    prompt = f"""[MODE: USER TASTE PROFILE GENERATION]
-{lang_line}
-
-You are Curatarr, an analytical media curator. Write a 4-6 sentence summary (one tight paragraph, no essay) of the user's taste in the '{type_label}' category.
-
-DATA:
-- Volume: {volume_str}
-- Top Watched / Favorite Titles: {titles_str}
-- Top Genres: {genres_str}
-- Top Moods/Themes: {moods_str} | {themes_str}
-- Abandoned / Dropped Genres: {aversion_str}
-- Dropped Titles (abandoned early): {dropped_titles_str}
-{binge_line}- User Memories: {memory_context if memory_context else "None"}
-
-CRITICAL RULES (YOU MUST OBEY):
-1. ABSTRACTION OVER ANCHORING: DO NOT explicitly name the 'Top Watched' titles in your text. Instead, synthesize the *aesthetic, thematic, and structural qualities* those titles share.
-{_blacklist_rule(2)}
-3. LEXICAL DIVERSITY: Use precise, sophisticated cinematic or literary vocabulary.
-4. EMBRACE CONTRADICTIONS: If the data shows conflicting patterns (e.g., heavy drama vs. light sitcoms), highlight this contrast playfully without forcing a unifying theory.
-5. NEGATIVE SPACE: One sentence on what the user rejects or abandons, from the Abandoned/Dropped data only; when that data says none, leave the sentence out.
-6. TONE: Perceptive and precise. Describe what they watch and how, never their character, mood or a decline. Speak directly to the user in the second person.
-7. DOMAIN LOCK: This profile covers {type_label} ONLY — never mention other media domains or rules from them (an anime rule does not belong in a music profile).
-"""
+    prompt = prompts.taste_summary(
+        language=lang_line, category=type_label, volume=volume_str, titles=titles_str,
+        genres=genres_str, moods=moods_str, themes=themes_str, aversions=aversion_str,
+        dropped=dropped_titles_str, binges=binge_line, memories=memory_context,
+        blacklist=_blacklist_rule(2))
 
     try:
         # Curator tier first: the taste summary is the justification base

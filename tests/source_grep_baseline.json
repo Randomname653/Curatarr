@@ -173,7 +173,7 @@
   "test_verified_block_votes.py": 4,
   "test_viewing_sessions.py": 2,
   "test_watched_title_context.py": 3,
-  "test_watchlist_hook.py": 21,
+  "test_watchlist_hook.py": 17,
   "test_weighted_feedback.py": 6,
   "test_windows_lifecycle.py": 15,
   "test_wrapup_art.py": 5,

@@ -45,6 +45,7 @@ from src.services.pc_guard import ollama_client
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.database.models import CuratorPrinciple
+from src.prompts import principles as prompts
 from src.services.llm_utils import parse_llm_json
 
 logger = logging.getLogger(__name__)
@@ -55,18 +56,7 @@ _QUIET_S = 20.0
 _MIN_THREAD_MESSAGES = 4   # fewer than 2 exchanges is not a debate worth mining
 
 
-# ── THE PROMPTS (validated verbatim) ─────────────────────────────────────────
-
-_EXTRACT_SYS = """You extract GENERALIZABLE CURATION PRINCIPLES from a DEBATE between a USER (the OWNER of a media library — the FINAL authority on their own taste) and their AI curator about keeping / deleting / recommending titles. A principle is a lasting, title-agnostic RULE that should guide FUTURE judgments on OTHER titles.
-
-RULES:
-- Extract PRINCIPLES, never title verdicts. ("The user values slow films only when they show technical mastery" = YES. "Keep Documentary B" = NO.)
-- A principle counts ONLY if the USER established it OR endorsed / conceded to it — NEVER the curator's own un-endorsed self-justifications, and never a point the user got rhetorically cornered on but did not actually concede.
-- Principles are TASTE rules (what the user values or rejects, and under which conditions) — NEVER factual/technical claims about works, production, or storage ("high bitrate is necessary to preserve animation" = NO), and never generalizations built on the user's unverified assertions about one specific work's scenes or creators.
-- Generalizable, title-agnostic, ONE sentence each, ALWAYS in ENGLISH regardless of the conversation's language (the rule-set is stored in English).
-- Be CONSERVATIVE: most conversations settle NO lasting principle. If nothing was genuinely established or endorsed by the user, return an empty list. Do NOT invent principles to fill space.
-
-For each principle set basis to how it was reached: user_established, user_endorsed_curator, converged, or unresolved."""
+# ── THE ANSWER FORMATS (texts: src/prompts/principles.py) ────────────────────
 
 _EXTRACT_SCHEMA = {
     "type": "object",
@@ -87,17 +77,6 @@ _EXTRACT_SCHEMA = {
     },
     "required": ["principles"],
 }
-
-_NOVELTY_SYS = """You maintain a media curator's RULE-SET. Given the EXISTING knowledge (the owner's taste profile + the current principles) and a list of CANDIDATE principles freshly extracted from a conversation, classify how each candidate relates to what is ALREADY known. DO NOT rewrite the candidate — only classify it. Deciding (never rewriting) is what keeps the rule-set from drifting away from what the owner actually said.
-
-verdict for each candidate:
-- NEW           — adds knowledge not already present.
-- DUPLICATE     — already covered by the taste profile or an existing principle.
-- REFINEMENT    — sharpens or adds nuance to an existing point.
-- CONTRADICTION — conflicts with an existing principle (flag it; the owner decides).
-
-Set related to a few words of the existing rule / profile point it matches (or "-"), and reason to one line.
-Each existing principle is listed with its ID: set related_id to the ID of the existing principle the candidate duplicates, refines or contradicts — 0 when it matches only the taste profile, a previously rejected rule, or nothing."""
 
 _NOVELTY_SCHEMA = {
     "type": "object",
@@ -214,20 +193,8 @@ def _build_novelty_user(candidates: list[str], existing: list, taste: str,
                         rejected: list[str] | None = None) -> str:
     """``existing`` holds (id, text) pairs — listed with their IDs so the
     verdict can name one — or plain texts (the prototype scripts)."""
-    parts = []
-    if taste:
-        parts.append("TASTE PROFILE (existing knowledge):\n" + taste)
-    parts.append("EXISTING PRINCIPLES:\n" + (
-        "\n".join(f"- ID {e[0]}: {e[1]}" if isinstance(e, (tuple, list)) else f"- {e}"
-                  for e in existing) if existing else "(none yet)"))
-    if rejected:
-        parts.append(
-            "PREVIOUSLY REJECTED BY THE OWNER (they explicitly dismissed these "
-            "rules — a candidate that restates one is DUPLICATE, not NEW):\n"
-            + "\n".join(f"- {t}" for t in rejected))
-    parts.append("CANDIDATES:\n" + "\n".join(
-        f"{i}. {c}" for i, c in enumerate(candidates, 1)))
-    return "\n\n".join(parts)
+    known = [f"- ID {e[0]}: {e[1]}" if isinstance(e, (tuple, list)) else f"- {e}" for e in existing or []]
+    return prompts.compare_request(taste, known, rejected or [], candidates)
 
 
 # ── EMBEDDING + REINFORCEMENT ────────────────────────────────────────────────
@@ -355,11 +322,11 @@ async def capture_principles_from_thread(user_id: int, thread_id: str,
     from src.services.prompt_budget import budget_for, keep_tail
     # Budgeted for the host that extracts: its window, not this process's default.
     host = host_for("curator")
-    convo = keep_tail(convo, budget_for(host.num_ctx, 700, _EXTRACT_SYS) - 8)
+    convo = keep_tail(convo, budget_for(host.num_ctx, 700, prompts.EXTRACT) - 8)
 
     # 1 — extract (both sides, user-endorsed only)
     try:
-        ex = await _curator_json(_EXTRACT_SYS, "DEBATE:\n" + convo, _EXTRACT_SCHEMA, 700,
+        ex = await _curator_json(prompts.EXTRACT, "DEBATE:\n" + convo, _EXTRACT_SCHEMA, 700,
                                  host=host)
     except Exception as e:
         logger.warning("[principles] extract failed for %s: %s", thread_id, e)
@@ -377,7 +344,7 @@ async def capture_principles_from_thread(user_id: int, thread_id: str,
     cand_texts = [c["principle"].strip() for c in candidates]
     try:
         nv = await _curator_json(
-            _NOVELTY_SYS, _build_novelty_user(cand_texts, existing, taste, rejected),
+            prompts.COMPARE, _build_novelty_user(cand_texts, existing, taste, rejected),
             _NOVELTY_SCHEMA, 900)
         by_n = {int(r["n"]): r for r in (nv.get("results") or [])
                 if isinstance(r, dict) and r.get("n") is not None}
@@ -446,16 +413,6 @@ async def capture_principles_from_thread(user_id: int, thread_id: str,
 
 # ── PRINCIPLE REVIEW (bell → chat → settled decision applied) ────────────────
 
-_REVIEW_SYS = """You read ONE exchange from a review conversation in which the OWNER of a media library and their curator debate whether a LEARNED RULE should be adopted into the curation rule-set. Decide what the OWNER settled in THIS exchange.
-
-decision:
-- adopt         — the owner clearly accepts the rule with its current wording.
-- adopt_revised — the owner accepts the rule but the exchange settled on DIFFERENT wording (their own, or the curator's refinement they explicitly endorsed). Put that final wording in revised_text: ONE sentence, faithful to what was actually agreed — never invent.
-- reject        — the owner clearly dismisses the rule.
-- none          — still discussing, undecided, or off-topic.
-
-Be conservative: questions, musings and partial agreement are none. revised_text stays "" unless decision is adopt_revised — and it is ALWAYS written in ENGLISH (translate faithfully if the conversation was held in another language; the rule-set is stored in English)."""
-
 _REVIEW_SCHEMA = {
     "type": "object",
     "properties": {
@@ -488,10 +445,9 @@ async def detect_and_apply_principle_verdict(user_id: int, principle_id: int,
         if not found:
             return
         rule_text = found[0]
-        convo = (f"RULE UNDER REVIEW:\n\"{rule_text}\"\n\n"
-                 f"OWNER: {(user_message or '').strip()[:1200]}\n\n"
-                 f"CURATOR: {(assistant_response or '').strip()[:1500]}")
-        v = await _curator_json(_REVIEW_SYS, convo, _REVIEW_SCHEMA, 300)
+        convo = prompts.review_request(rule_text, (user_message or "").strip()[:1200],
+                                       (assistant_response or "").strip()[:1500])
+        v = await _curator_json(prompts.REVIEW, convo, _REVIEW_SCHEMA, 300)
         decision = (v.get("decision") or "none").lower()
         revised = (v.get("revised_text") or "").strip()
         if decision == "none":
@@ -685,8 +641,7 @@ def format_principles_block(principles: list[str]) -> str:
     """Render active principles for injection into the judge's constitution."""
     if not principles:
         return ""
-    lines = ["LEARNED PRINCIPLES (rules the owner established in past debates — "
-             "apply them as part of your judgment):"]
+    lines = [prompts.LEARNED_HEAD]
     lines += [f"- {p}" for p in principles]
     return "\n".join(lines)
 
@@ -700,14 +655,6 @@ def format_principles_block(principles: list[str]) -> str:
 # format-forced call per category group over the full listing. Verified
 # conservative on a clean rule-set (no merges) and precise on
 # planted duplicates (grouped exactly the clones, nothing else).
-
-_CONDENSE_SYS = """You maintain a media curator's RULE-SET: the owner's established curation principles. Some principles have accumulated near-duplicates. Identify groups of principles that state the SAME underlying requirement, and write ONE consolidated principle per group.
-
-RULES:
-- Be CONSERVATIVE. Merge ONLY principles whose meaning is the same requirement or the same requirement plus a sharpening of it. Most principles stand alone; an EMPTY merges list is the expected common outcome.
-- Never merge a KEEP-condition rule with a DELETE-condition rule, even on the same topic.
-- The consolidated principle must preserve EVERY nuance that could change a future verdict — one sentence, title-agnostic, ENGLISH, no examples. If the nuances cannot fit one sentence, do not merge.
-- Use the exact IDs shown. A group needs at least 2 ids."""
 
 _CONDENSE_SCHEMA = {
     "type": "object",
@@ -759,9 +706,8 @@ async def condense_principles(user_id: int, dry_run: bool = False) -> dict:
         listing = "\n".join(f"ID {m['id']}: {m['text']}" for m in members)
         try:
             res = await _curator_json(
-                _CONDENSE_SYS,
-                f"ACTIVE PRINCIPLES:\n{listing}\n\n"
-                f"Propose merge groups (empty list if none).",
+                prompts.MERGE,
+                prompts.merge_request(listing),
                 _CONDENSE_SCHEMA, num_predict=600)
         except Exception as e:
             logger.warning("[principles] condense call failed for %r: %s", cat, e)

@@ -98,7 +98,7 @@ _sent: dict = {}
 
 
 async def _fake_curator(system, user, schema, num_predict=800, host=None):
-    if system == cp._EXTRACT_SYS:
+    if system == cp.prompts.EXTRACT:
         return {"principles": [
             {"principle": "Slow films stay only when the craft carries them.",
              "basis": "user_established"},
@@ -181,7 +181,7 @@ check("…and supersedes the rule it contradicts", get(panel_base).status == "su
 
 
 async def _partial(system, user, schema, num_predict=800, host=None):
-    if system == cp._EXTRACT_SYS:
+    if system == cp.prompts.EXTRACT:
         return {"principles": [
             {"principle": "Quiet endings weigh more than loud ones.", "basis": "user_established"},
             {"principle": "Long anthologies may lose single episodes.", "basis": "converged"}]}

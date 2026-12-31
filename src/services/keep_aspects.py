@@ -36,6 +36,7 @@ import logging
 import re
 from datetime import datetime
 from typing import Optional
+from src.prompts import principles as prompts
 from src.services.i18n import num, spec, word
 from src.services.name_script import name_key
 
@@ -64,34 +65,6 @@ RUN_BUDGET_DEEP_S = 60 * 60
 _STATEMENT_CHARS = 1500
 _DEBATE_TURN_CHARS = 400
 _DEBATE_MAX_TURNS = 8
-
-SYSTEM = """You turn one statement of a media-library owner into the REASONS it gives for keeping or dropping media, as typed aspects. Answer JSON only.
-
-One aspect per distinct reason:
-- kind:
-  "title"     a reason that is about this one title only and carries to no other (a gift, a family tradition, keep it for now, already watched, a plain verdict like "sounds dull")
-  "franchise" a franchise, film series, universe or collection, by its name
-  "person"    a NAMED actor, director, author, band, artist or a named character. Never a role without a name ("the lead actor")
-  "theme"     what works are about: subject, setting, motif (2-6 words)
-  "style"     how works are made: tone, humour type, visual style, pacing (2-6 words)
-  "genre"     a plain genre (comedy, horror, sci-fi, documentary)
-  "format"    length, runtime, episode count, short-form, live-action vs animation, concert film
-  "social"    who it is watched with or for (partner, friends, household)
-- value: the name or phrase in English, without the subject title in it. Never empty.
-- scope: "this_title" (only the subject), "franchise" (the subject's franchise), "general" (any title with this aspect)
-- polarity: "keep" if the owner wants media WITH this aspect, "drop" if they want media WITHOUT it. It is about the aspect, not about whether this title is kept
-- intensity: "mild" (likes, prefers, seems), "clear" (values, wants, finds), "strong" (loves, hates, always, never, insists, swearing)
-- qualifier: a limit on the reason if the statement gives one ("only the original", "not this version"), else ""
-
-Rules:
-- A quality judgement is not a reason: "well made", "high quality", "good story", "great acting", "boring", "bad" alone are kind "title".
-- The value names the thing itself, never its absence: "no laugh track" is value "laugh track". Something the owner misses or is glad to be without is a general reason (scope "general").
-- One person per aspect: "A and B" are two aspects.
-- Do not invent reasons the statement does not give. A question ("is it any good?") is no reason.
-- At most 6 aspects: the clearest reasons first.
-
-Also give:
-- subject: the title the statement is about, if it names or clearly means one, else ""."""
 
 SCHEMA = {
     "type": "object",
@@ -244,8 +217,7 @@ def pending_sources(limit: int = _BATCH) -> list[dict]:
                 out.append(db_mark)               # nothing said: marked, never asked
                 continue
             verb = "deleted" if outcome == "deleted" else "kept"
-            text = (f"The owner {verb} '{title}' after a discussion. The owner's own words: "
-                    + " / ".join(said))
+            text = prompts.talk_as_statement(verb, title, said)
             out.append({"source_kind": "debate", "source_id": rid, "user_id": uid,
                         "subject": title, "category": cat, "statement": text[:_STATEMENT_CHARS]})
     return out
@@ -300,10 +272,9 @@ async def extract(statement: str, subject: str = "", category: Optional[str] = N
     [] - the statement is marked as read, so one odd answer never holds the
     whole queue."""
     from src.services.curator_principles import _curator_json
-    user = (f"Category: {category or 'any'}\nStored title: {subject or '(none)'}\n"
-            f"Statement: {statement}")
+    user = prompts.reasons_request(category or "any", subject or "(none)", statement)
     try:
-        parsed = await _curator_json(SYSTEM, user, SCHEMA, num_predict=_NUM_PREDICT)
+        parsed = await _curator_json(prompts.REASONS, user, SCHEMA, num_predict=_NUM_PREDICT)
     except ValueError as e:                        # json: a cut or broken answer
         logger.warning("[aspects] unreadable answer, statement marked as read: %s", e)
         return []
