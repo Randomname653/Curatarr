@@ -244,6 +244,8 @@ Condensed release history, newest first.
   name or TMDB number, and the other way round (#318).
 - Internal: removed the old deletion pitch path and the `PILLARS_ENABLED` switch; every deletion run
   uses the pillar judge (#319).
+- Internal: the prompts for deletions moved to `src/prompts`, each with a note on who reads it and
+  why it is worded so. No change in behaviour (#320).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
