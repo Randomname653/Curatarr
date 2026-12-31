@@ -18,6 +18,7 @@ from src.config import settings
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.services.household import is_admin_user
+from src.services.judge_record import protection_row
 from src.services.ollama_hosts import host_for, ollama_for
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import (
@@ -278,10 +279,7 @@ async def handle_protection_intent(
                                        title, _be)
 
                     # Avoid duplicate entries — update reason if already protected
-                    existing = db.query(ProtectedMedia).filter(
-                        ProtectedMedia.user_id == user_id,
-                        ProtectedMedia.identifier == title,
-                    ).first()
+                    existing = protection_row(db, user_id, title, category)
 
                     if not existing:
                         db.add(ProtectedMedia(

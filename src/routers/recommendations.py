@@ -1541,16 +1541,13 @@ def reject_deletion(
 def _protect_from_proposal(db: Session, user_id: int, p) -> None:
     """Upsert a manual protection for a kept proposal (no commit).
 
-    Keyed on the title like every other protection — the engine's protected
-    set matches title OR tmdb id, and the chat path writes title too, so one
-    title never ends up with two rows. An existing judge/chat row keeps its
-    source and reasoning; only a missing one is created."""
+    Keyed on title and category like every other protection — the engine's
+    protected set matches title OR tmdb id, and the chat path writes title
+    too, so one title never ends up with two rows. An existing judge/chat row
+    keeps its source and reasoning; only a missing one is created."""
     from src.database.models import ProtectedMedia
-    exists = db.query(ProtectedMedia).filter(
-        ProtectedMedia.user_id == user_id,
-        ProtectedMedia.identifier == p.title,
-    ).first()
-    if exists:
+    from src.services.judge_record import protection_row
+    if protection_row(db, user_id, p.title, p.category):
         return
     db.add(ProtectedMedia(
         user_id=user_id,
