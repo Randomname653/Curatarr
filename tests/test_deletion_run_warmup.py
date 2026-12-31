@@ -37,11 +37,9 @@ import src.services.size_norms as sn  # noqa: E402
 import src.services.subtitle_signals as subs  # noqa: E402
 import src.services.verdict_cache as vc  # noqa: E402
 import src.services.wikidata as wikidata  # noqa: E402
-from src.config import settings  # noqa: E402
 from src.services.i18n import category as cat_label, spec  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
 
-settings.PILLARS_ENABLED = True
 
 CTX = {"guard_failures": [], "lang_directive_str": "", "user_vector": None,
        "taste_blurb": "", "cal_anchors": None, "corpus_mean": None,

@@ -185,7 +185,6 @@ epm.retrieve_considerations_many = _considerations
 epm.ask_about_saying = _fits
 ka.topic_context = _topics
 ka.aspect_points = _aspect_points
-settings.PILLARS_ENABLED = True
 settings.DELETION_POOL_SIZE = 10
 
 with conn.get_db_session() as db:

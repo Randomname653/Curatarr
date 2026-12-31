@@ -32,7 +32,6 @@ import src.services.recommendations_engine as eng
 import src.services.size_norms as sn
 import src.services.soulsync_client as ss
 import src.vector_store.chromadb_wrapper as cw
-from src.config import settings
 from src.database.models import (Base, EncryptedTasteVector, PlexRating, ProtectedMedia,
                                  TasteVectorEntry, WatchHistoryEntry)
 from _checks import memory_engine, with_users
@@ -152,7 +151,6 @@ llp.resolve_pitcher_model = _pitcher
 ss.watchlist_artists = _no_follows
 ss._configured = lambda: False
 eng._judge_lane = lambda: (False, "test stops before the judge")
-settings.PILLARS_ENABLED = True
 
 considered: list = []
 

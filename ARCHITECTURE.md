@@ -3799,7 +3799,7 @@ What runs beside the app. How the test battery is laid out and run is in
   counts. `self_update.NOT_CODE` names the bot commit, so a node one
   CHANGELOG commit behind the server still counts as on its code.
 - `tests/benchmarks/`: model/prompt benchmarking harness (`curator_bench`,
-  `curator_pipeline_bench`, `num_ctx_bench`, `deletion_talk_bench`,
+  `num_ctx_bench`, `deletion_talk_bench`,
   `embed_bench`, `proactive_bench`, `summarizer_bench`, `tone_bench`,
   `hwbench/` +
   `model_baselines.csv`); measurements land in `docs/BENCHMARKS.md`.

@@ -4679,8 +4679,6 @@
  "task.del.warmed": "{cat}: warmed {sig} significance, {rec} reception, {wd} on-record facts, {sub} dialogue profiles",
  "task.del.yield": "{cat}: yielding the GPU to a waiting request…",
  "task.del.stopping": "{cat}: stopping: {why}; the rest is assessed on the next run",
- "task.del.scored_pitches": "{cat}: scoring done ({n} above threshold); writing pitches for the top {top}…",
- "task.del.pitch": "{cat}: pitch {i}/{of}: {title}",
  "task.vec.no_rows": "No enriched rows",
  "task.vec.reembed_failed": "{n} re-embeds failed (embedder or vector store down?)",
  "llm.fail.infra_offline": "Ollama is not answering",

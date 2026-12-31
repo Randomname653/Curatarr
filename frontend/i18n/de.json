@@ -4679,8 +4679,6 @@
  "task.del.warmed": "{cat}: vorgewärmt: {sig} Bedeutung, {rec} Rezeption, {wd} belegte Fakten, {sub} Dialogprofile",
  "task.del.yield": "{cat}: gebe die GPU für eine wartende Anfrage frei…",
  "task.del.stopping": "{cat}: höre auf: {why}; der Rest wird im nächsten Lauf bewertet",
- "task.del.scored_pitches": "{cat}: Bewertung fertig ({n} über der Schwelle); schreibe Begründungen für die besten {top}…",
- "task.del.pitch": "{cat}: Begründung {i}/{of}: {title}",
  "task.vec.no_rows": "Keine angereicherten Einträge",
  "task.vec.reembed_failed": "{n} Neu-Einbettungen fehlgeschlagen (Embedder oder Vektorspeicher aus?)",
  "llm.fail.infra_offline": "Ollama antwortet nicht",

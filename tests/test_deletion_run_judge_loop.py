@@ -45,7 +45,6 @@ from src.services.i18n import category as cat_label, joined, num, spec  # noqa: 
 from src.services.llm_errors import describe  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
 
-settings.PILLARS_ENABLED = True
 settings.CURATOR_MODEL = "bake-curator"
 HOST = oh.OllamaHost(url="http://judge.invalid:11434", profile="large", num_ctx=8192)
 CTX = {"guard_failures": [], "lang_directive_str": "", "user_vector": None,

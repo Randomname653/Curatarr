@@ -34,7 +34,6 @@ import src.services.recommendations_engine as eng  # noqa: E402
 import src.services.size_norms as sn  # noqa: E402
 import src.services.soulsync_client as ss  # noqa: E402
 import src.vector_store.chromadb_wrapper as cw  # noqa: E402
-from src.config import settings  # noqa: E402
 from src.database.connection import get_db_session  # noqa: E402
 from src.database.models import (ConversationMessage,  # noqa: E402
                                  EncryptedTasteVector, TasteVectorEntry, User)
@@ -96,7 +95,6 @@ llp.resolve_pitcher_model = _pitcher
 eng._judge_lane = lambda: (False, "test stops before the judge")
 epm.retrieve_considerations_many = lambda uid, profiles, **k: _no_cons_many(profiles)
 ss.watchlist_artists = _no_follows
-settings.PILLARS_ENABLED = True
 
 with get_db_session() as db:
     db.add(User(id=1, plex_user_id="1", plex_username="owner", is_admin=True))

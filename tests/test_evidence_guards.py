@@ -374,21 +374,7 @@ check("the reorder rule changed retrieval, so the version stamp moved",
 # declaration / question / register rules, on the built discussion block in
 # test_chat_discuss.py.
 
-# -- the consistency sweep: the law is one law at every site ----------------
-# An adversarial cross-check of the four law sites found the size-license bug
-# had a surviving TWIN: the legacy pitch prompt (PILLARS_ENABLED=false — the
-# .env.example DEFAULT, so active on every fresh install) still told the model
-# to make size "a brief SECONDARY point" in a deletion pitch. It also found
-# rule 7 (analytical integrity) listing only three reversal grounds — giving
-# the persona verbatim cover to dismiss first-party owner evidence as
-# "emotional language" — plus the BEARING boilerplate re-listing delete after
-# expressed interest, the Level-2 spine evaporating after its single
-# reevaluate turn, and size demoting keeps to "gray zone" without ever
-# arguing "for deletion".
-
-# That the legacy pitch argues size only as a downscale note is checked on the
-# prompt a legacy deletion run sends in test_deletion_run_characterisation.py;
-# rule 7 and the size sense rule on the built system prompt in
+# Rule 7 and the size sense rule are checked on the built system prompt in
 # test_chat_prompt.py; the delete path leaving the table, durable concessions
 # and attachment ambiguity on the built discussion block in
 # test_chat_discuss.py; the pillar framework's no-demotion rule in

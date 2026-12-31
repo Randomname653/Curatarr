@@ -144,7 +144,7 @@ eng._record_deletion_run("anime", stopped="waiting for somegame")
 check("a stopped run retires only what it proposed again", retired("anime", ["2"]) == {"2"}
       and eng.pool_kept("anime") is None)
 eng._record_deletion_run("anime", judged=10, flagged=3)
-check("a finished run without a pool (the legacy pitch) replaces the category",
+check("a finished run without a recorded pool replaces the category",
       retired("anime") == {"1", "2", "3", "9"})
 check("the run banner counts what the pool kept", eng.DELETION_RUN_SUMMARY.get("anime", {}).get("kept") == 0)
 eng.DELETION_RUN_SUMMARY.clear()

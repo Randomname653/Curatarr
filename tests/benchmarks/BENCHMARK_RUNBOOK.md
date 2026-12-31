@@ -194,16 +194,11 @@ tests, and **only replaces the curator if it wins the first and the third
 with the second green.** A model that only wins the first points to a
 split (one model for the deletion run, one for chat), not a swap.
 
-1. **Pipeline:**
-   ```
-   python tests/benchmarks/curator_pipeline_bench.py --models <incumbent,candidate>
-   ```
-   Every model writes deletion pitches for the same hardest items of your
-   enrichment cache. It writes a dated `.jsonl` (the source of truth, it
-   survives a crash), a `.md` to read and a `.csv`. This is the old pitch
-   path; the deletion run itself now judges through the pillars, which the
-   hardware matrix's quality phase covers. It stays for comparison with the
-   rows in `model_baselines.csv`.
+1. **Pipeline:** the quality phase of the hardware matrix
+   (`tests/benchmarks/hwbench/`). Every model judges and pitches the same
+   frozen items with the prompts the deletion run sends. Older rows in
+   `model_baselines.csv` come from a script for the old pitch path, which
+   is gone.
 2. **Stress test:** the gate step of the hardware matrix's quality
    phase runs `tests/benchmarks/hwbench/stress_cases.py`. 5 cases, 3 times each, at
    temperature 0, with the production judge prompt and schema. It checks

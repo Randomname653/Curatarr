@@ -163,7 +163,6 @@ eng._bulk_cached_ratings = lambda items, cat: {}
 sn.load_tech_index = lambda: {}
 llp.resolve_pitcher_model = _pitcher
 eng._judge_lane = lambda: (False, "test stops before the judge")
-settings.PILLARS_ENABLED = True
 
 # The considerations hook runs once over the candidates the judge could
 # reach — the last step before judging. Reading the caller's `_consider_slice`

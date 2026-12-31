@@ -234,7 +234,7 @@ async def _main(args: dict) -> dict:
 def child_env(endpoint: str, profile: str, num_ctx: int | None) -> dict:
     return {**os.environ, "OLLAMA_ENDPOINT": endpoint, "LLM_PROFILE": profile,
             "CURATOR_NUM_CTX": str(num_ctx or 0), "CURATOR_NUM_GPU": "99",
-            "PILLARS_ENABLED": "true", "PYTHONIOENCODING": "utf-8"}
+            "PYTHONIOENCODING": "utf-8"}
 
 
 if __name__ == "__main__":

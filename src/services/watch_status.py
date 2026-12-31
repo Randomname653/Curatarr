@@ -88,8 +88,8 @@ def watched_lookup(user_id: int, titles: list, category: str = None) -> dict:
     a video title must match a non-music row, an artist a music row's artist
     (``series_title``; the row's title is a song). Without
     it, a title-only match against a large Spotify history turned a song of
-    Artist E into "you watched Track G 17×" — poisoning the discussion watch-status, the RAG
-    watch-tags and the legacy pitch. ``None`` skips the guard (unknown context)."""
+    Artist E into "you watched Track G 17×" — poisoning the discussion watch-status and the RAG
+    watch-tags. ``None`` skips the guard (unknown context)."""
     titles = [t for t in titles if t]
     if not user_id or not titles:
         return {}

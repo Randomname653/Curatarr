@@ -156,7 +156,6 @@ async def _no_follows():
 epm.retrieve_considerations_many = _no_considerations
 ss.watchlist_artists = _no_follows
 ss._configured = lambda: False
-settings.PILLARS_ENABLED = True
 settings.DELETION_POOL_SIZE = 20
 
 # The scored shortlist, read where the run hands it to the keep-values.

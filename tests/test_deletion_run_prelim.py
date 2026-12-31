@@ -146,7 +146,6 @@ async def _no_considerations(user_id, profiles, media_category=None, top_k=3):
 
 
 epm.retrieve_considerations_many = _no_considerations
-settings.PILLARS_ENABLED = True
 settings.DELETION_POOL_SIZE = 20
 
 

@@ -220,7 +220,7 @@ eng = (ROOT / "src/services/recommendations_engine.py").read_text(encoding="utf-
 pil = (ROOT / "src/services/pillars.py").read_text(encoding="utf-8")
 mu = (ROOT / "src/services/model_updates.py").read_text(encoding="utf-8")
 check("the deletion run and its pillar calls queue as the judge",
-      eng.count('role="judge"') == 2 and pil.count('role="judge"') == 2
+      eng.count('role="judge"') == 1 and pil.count('role="judge"') == 2
       and "curator_done()\n" not in eng)
 # The chat turn asks and releases the lane it holds: test_chat_turn_characterisation.py (gpu_slot).
 check("model updates queue on the host they measure", mu.count("url=endpoint") >= 7)

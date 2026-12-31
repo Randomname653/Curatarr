@@ -1186,7 +1186,7 @@ def _replace_scope(category: str, service: str, proposed_ids):
     - A run that ran to its end as a pool (recommendations_engine.pool_kept)
       retires every proposal of the category it did not keep. The new ones
       it judged are inserted after this, so they are never touched.
-    - One that ran to its end without a pool (the legacy pitch path)
+    - One that ran to its end without a recorded pool
       replaces the category wholesale.
     - One that stopped (the node got busy, a game) retires only the titles
       it proposed again; the rest stay.
