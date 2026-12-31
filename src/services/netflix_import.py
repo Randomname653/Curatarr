@@ -23,6 +23,7 @@ import io
 import logging
 import re
 import zipfile
+from collections import deque
 from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -37,6 +38,9 @@ IMPORT_DIR = ROOT / "data" / "imports" / "netflix"
 MAX_MEMBER_BYTES = 100 * 1024 * 1024
 MAX_TOTAL_BYTES = 400 * 1024 * 1024
 BATCH_SIZE = 5000
+# What a title keeps, as long as its column. The patterns below take quadratic
+# time on a long run of spaces and hold every other thread up meanwhile.
+MAX_TITLE = 512
 # Shorter than this is a trailer that played on its own, a preview while
 # browsing, or a start that was abandoned at once - not a viewing.
 MIN_WATCH_MS = 120_000
@@ -50,13 +54,13 @@ _FULL_MEMBER = re.compile(r"(^|/)ViewingActivity\.csv$", re.I)
 
 # ── the title ───────────────────────────────────────────────────────────────
 
-_EP_NO = re.compile(r"\s*\((?:Episode|Folge|Épisode|Episodio|Aflevering|Afsnit|Odcinek)\s+(\d+)\)\s*$", re.I)
+_EP_NO = re.compile(r"\s*\((?:Episode|Folge|Épisode|Episodio|Aflevering|Afsnit|Odcinek)\s+(\d{1,5})\)\s*$", re.I)
 _NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
               "nine": 9, "ten": 10, "eins": 1, "zwei": 2, "drei": 3, "vier": 4, "fünf": 5}
 _ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10}
 _SEASON = re.compile(
     r"^(?:Season|Staffel|Saison|Temporada|Stagione|Seizoen|Sæson|Series|Serie|Part|Teil|Volume|Vol\.|"
-    r"Book|Buch|Collection)\s+(\d+|[IVX]+|[A-Za-zü]+)$", re.I)
+    r"Book|Buch|Collection)\s+(\d{1,5}|[IVX]+|[A-Za-zü]+)$", re.I)
 _LIMITED = re.compile(r"^(?:Limited Series|Miniseries|Mini-Series|Miniserie|Mini-Serie)$", re.I)
 
 
@@ -73,7 +77,7 @@ def parse_title(raw: str) -> dict:
     an episode when a part names a season ("Season 2", "Staffel 2",
     "Limited Series") or the episode number is given, or when it has three
     parts or more ("Show: Custom Season Name: Episode")."""
-    raw = (raw or "").strip()
+    raw = (raw or "").strip()[:MAX_TITLE]
     ep = None
     m = _EP_NO.search(raw)
     if m:
@@ -107,7 +111,7 @@ def title_ref(raw: str) -> str:
 
 def _hms(s: str) -> Optional[int]:
     """'01:02:03' -> ms; None when it is not a duration ("Not latest view")."""
-    m = re.fullmatch(r"\s*(\d+):(\d{2}):(\d{2})\s*", s or "")
+    m = re.fullmatch(r"\s*(\d{1,4}):(\d{2}):(\d{2})\s*", s or "")
     if not m:
         return None
     h, mi, se = map(int, m.groups())
@@ -205,7 +209,11 @@ def read_rows(text: str, name: str = "") -> dict:
             _drop("under two minutes")
             continue
         # Plex stamps a play when it ends: so does this, from Netflix's start
-        at = at + timedelta(milliseconds=watched)
+        try:
+            at = at + timedelta(milliseconds=watched)
+        except OverflowError:
+            _drop("unreadable time")
+            continue
         profile = (r.get("Profile Name") or "").strip() or "(no profile)"
         out["profiles"][profile] = out["profiles"].get(profile, 0) + 1
         out["rows"].append({"profile": profile, "raw_title": raw, **parse_title(raw), "viewed_at": at,
@@ -279,12 +287,17 @@ def save_upload(filename: str, content: bytes, import_dir: Path = None, *,
         if kind is None:
             rejected.append((Path(name).name, "not a Netflix viewing-history CSV"))
             return
+        try:
+            # Read once as the pending list reads it (line ends translated):
+            # a file that fails there would hide every other one.
+            deque(csv.reader(io.StringIO(text, newline=None)), maxlen=0)
+            kept = _trimmed(text).encode("utf-8") if kind == FULL else data
+        except csv.Error:
+            rejected.append((Path(name).name, "not a readable CSV"))
+            return
         stem = "ViewingActivity" if kind == FULL else Path(_safe_name(name)).stem
         target = import_dir / f"{stem}-{hashlib.sha1(data, usedforsecurity=False).hexdigest()[:8]}.csv"
-        if kind == FULL:
-            target.write_text(_trimmed(text), encoding="utf-8")
-        else:
-            target.write_bytes(data)
+        target.write_bytes(kept)
         saved.append(target.name)
 
     if filename.lower().endswith(".zip"):

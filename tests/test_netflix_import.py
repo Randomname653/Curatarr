@@ -18,6 +18,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import time
 import zipfile
 from contextlib import contextmanager
 from datetime import datetime
@@ -118,6 +119,55 @@ check("a header the import cannot read by name is stored as it came",
 for f in tmp.glob("ViewingActivity-*.csv"):
     if f != stored:
         f.unlink()
+
+
+# ── a damaged or crafted file ───────────────────────────────────────────────
+# The admin uploads what a member hands over. One bad row must not hold the
+# server up, and one bad file must not hide the list the others are removed from.
+def upload_and_list(*rows, header="Title,Date"):
+    """(saved, rejected, pending files) for one CSV; an exception in place of
+    the part that raised."""
+    folder = Path(tempfile.mkdtemp())
+    try:
+        res = ni.save_upload("history.csv", "\n".join((header, *rows, "")).encode(), folder)
+        try:
+            return res["saved"], res["rejected"], ni.pending_files(folder)
+        except Exception as e:  # noqa: BLE001 - the outcome under test
+            return res["saved"], res["rejected"], e
+    except Exception as e:  # noqa: BLE001 - the outcome under test
+        return e, None, None
+    finally:
+        shutil.rmtree(folder)
+
+
+GOOD = '"Film J","1/2/24"'
+FULL_HEAD = "Profile Name,Start Time,Duration,Title,Supplemental Video Type,Device Type,Bookmark"
+FULL_GOOD = "Guest,2026-10-09 19:05:00,02:20:00,Film J,,Smart TV,02:20:00"
+began = time.perf_counter()
+_, _, listed = upload_and_list(f'"Film B{" " * 60_000}x","1/2/24"', GOOD)
+took = time.perf_counter() - began
+check(f"a very long title is read in no time ({took:.2f} s)", took < 1 and listed[0]["plays"] == 2)
+for what, title in (("season", f"Series A: Season {'9' * 5000}: Pilot"),
+                    ("episode", f"Series A: Pilot (Episode {'9' * 5000})"),
+                    ("season the database cannot hold", f"Series A: Season {'9' * 30}: Pilot")):
+    _, _, listed = upload_and_list(f'"{title}","1/2/24"', GOOD)
+    seasons = ni.parse_title(title)["season"] if not isinstance(listed, Exception) else None
+    check(f"an absurd number as the {what} leaves the list readable",
+          not isinstance(listed, Exception) and listed[0]["plays"] == 2 and seasons is None)
+for what, row in (("duration", f"Guest,2026-10-09 19:05:00,{'9' * 5000}:00:00,Film B,,Smart TV,"),
+                  ("end past the last year", "Guest,9999-12-31 23:00:00,02:00:00,Film B,,Smart TV,")):
+    _, _, listed = upload_and_list(row, FULL_GOOD, header=FULL_HEAD)
+    check(f"a play with an absurd {what} is dropped, the rest is read",
+          not isinstance(listed, Exception) and listed[0]["plays"] == 1 and sum(listed[0]["dropped"].values()) == 1)
+for what, header, row in (("simple", "Title,Date", f'"{"y" * 140_000}","1/2/24"'),
+                          ("full", FULL_HEAD, f"Guest,2026-10-09 19:05:00,02:20:00,{'y' * 140_000},,Smart TV,")):
+    saved, rejected, listed = upload_and_list(row, header=header)
+    check(f"a {what} export with a field no CSV reader takes is refused at the upload",
+          saved == [] and len(rejected) == 1 and listed == [])
+mac = Path(tempfile.mkdtemp())
+ni.save_upload("mac.csv", SIMPLE.replace("\n", "\r").encode(), mac)
+check("a simple export with old Mac line ends is still taken", ni.pending_files(mac)[0]["plays"] == 2)
+shutil.rmtree(mac)
 
 # ── the import, against the library ─────────────────────────────────────────
 from _checks import memory_engine  # noqa: E402
