@@ -88,6 +88,21 @@ check("an English reader gets the facts as stored", wrapup._in_language(FACTS, "
 check("facts without nanogenres pass", wrapup._in_language({"top": []}, "de", 1) == {"top": []})
 
 with get_db_session() as db:
+    db.query(TextTranslation).delete()
+    db.commit()
+tried = []
+
+
+async def away(system, text, schema, num_predict):
+    tried.append(text)
+    raise RuntimeError("the card is taken")
+
+
+check("a model that is away ends the run at once, the job stays due",
+      asyncio.run(tr.run_translations(away)) is False and len(tried) == 1, len(tried))
+check("the next run goes on", run() is True and len(rows()) == 9, rows())
+
+with get_db_session() as db:
     db.query(Nanogenre).filter(Nanogenre.name == "space heist").delete()
     db.commit()
 run()

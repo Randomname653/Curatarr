@@ -181,9 +181,12 @@ async def run_translations(ask, on_text=None) -> bool:
                 got = await ask(prompt.format(language=language_name(lang)),
                                 f"{text}\n\n{about}" if about else text, _SCHEMA, 1200)
                 said = str(got["text"]).strip()
-        except Exception as e:  # noqa: BLE001 - the English text stays, the next run asks again
+        except (ValueError, KeyError, TypeError) as e:     # an unreadable answer costs this text only
             logger.warning("[translations] one text to %s failed (%s): %s", lang, type(e).__name__, e)
             continue
+        except Exception as e:  # noqa: BLE001 - the model is away (a game, an outage): the next run goes on
+            logger.info("[translations] stopped, the model is not available (%s): %s", type(e).__name__, e)
+            break
         if said:
             fresh[(lang, text)] = said
             await run_write(_store, user_id, lang, text, said)
