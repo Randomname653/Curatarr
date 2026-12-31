@@ -27,7 +27,7 @@ with conn.get_db_session() as db:
     db.commit()
 
 # ── persona: the baked lines it rewrites are really there ─────────────────
-for line in (cv._BAKED_IDENTITY, cv._BAKED_BRUTAL):
+for line in (cv.BAKED_IDENTITY, cv.BAKED_BRUTAL):
     check(f"the baked persona still has: {line[:48]}…", line in CURATOR_SYSTEM_PROMPT)
 
 for v in cv.VOICES:

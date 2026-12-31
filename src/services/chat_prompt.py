@@ -1,7 +1,7 @@
 """The chat's system prompt, in one place.
 
 The router sends this as the system message of every chat turn, so it
-replaces the baked modelfile persona (setup_wizard.CURATOR_SYSTEM_PROMPT):
+replaces the baked modelfile persona (src/prompts/persona.py):
 what the curator says in chat is shaped here and in curator_voice, not by
 the bake. The benchmarks build their chat turns with the same function and
 fixture blocks, so a chat bench measures the prompt the chat really sends

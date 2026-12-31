@@ -55,6 +55,7 @@ from src.database.runner import run_read, run_write
 from src.database.models import ChatStarter, WatchHistoryEntry
 from src.services.llm_utils import strip_think_tags, curator_options, CURATOR_KEEP_ALIVE
 from src.services.viewing_sessions import rhythm as _viewing_rhythm, sittings as _sittings
+from src.prompts.messages import STARTERS
 from src.services.user_time import to_local, to_utc, user_zone_by_id
 from src.services.i18n import table
 
@@ -415,49 +416,6 @@ def _opening(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9 ]", "", text.lower()).split()[:3])
 
 
-# The voice phrase and the persona sent with it come from the user's voice
-# (services/curator_voice). The forms are defined by what they point at:
-# "a pattern of theirs" invited one-title "shifts" ("pivoting from <a fantasy
-# epic> to <a satire>" - seen in replays), "provoke a defence" invited
-# "defend your binge", and a tonight-pick with no target turned the wit on
-# the user's own viewing ("more rigor than your recent picks").
-_PROMPT = """You are Curatarr, a personal media curator. You write OPENERS: short first messages FROM YOU TO THE USER, shown as clickable chips on your chat page. Clicking one makes you SAY it — the conversation begins with your line, and the user replies to you. Write in YOUR voice, addressed to the user: {voice}
-
-FACTS about this user's recent watching (use them — an opener that names a real title, number or gap beats any clever generality):
-{facts}
-
-Write {n} openers as a JSON array. Each element:
-{{"text": "...", "form": "...", "daypart": "...", "fact": "...",
-  "anchor_title": "... or null", "anchor_media_type": "movie|show|anime|music or null"}}
-
-Rules:
-- "form" must be one of {forms} and every opener must use a DIFFERENT form
-  (question: you ask the user something; observation: you point out one
-  concrete thing from the facts (a number, a rhythm, a title); challenge:
-  you put a pointed take on a title and invite them to argue it; callback:
-  you pick an earlier thread back up; tonight_pick: you offer to pick for
-  tonight - more like a title from the facts, or a genre you name).
-- "text": max 140 characters, no emoji, no quotes around titles needed.
-- "fact": which fact anchored it, in a few words. An opener with no
-  anchoring fact is invalid.
-- "anchor_title"/"anchor_media_type": copied VERBATIM from the fact's
-  title/media_type when the opener is about one specific title; null when
-  it is not (a general tonight-pick, a weekday observation).
-- "daypart": morning|day|evening|night|any — when this opener fits best
-  (a tonight-pick is evening; most others are any).
-- No two openers may open with the same words.
-- "binge" means three or more episodes in ONE sitting: the active_series fact
-  says so ("binge": true) or it was not one. An episode or two an evening is a
-  routine; repeat the rhythm the fact gives, never inflate it.
-- Name today's weekday only when it genuinely matters — such openers are shown today only.
-- A gap, a slowdown or lost interest is news only where the fact's "pause" says longer than usual; otherwise it is the user's own pace, so leave it out. No habit ("your usual Thursday session") the facts do not state.
-- Opinions are about titles; the user's choices, mood and discipline are not yours to grade.
-- Numbers and spans exactly as the facts give them (days stay days).
-- A pattern or shift needs two or more titles behind it; one title is not a trend.
-
-Return ONLY the JSON array."""
-
-
 # User silence a starters refill waits for before taking the GPU.
 _REFILL_QUIET_S = 60.0
 
@@ -470,7 +428,7 @@ async def generate_starters(user_id: int, n: int = 5) -> int:
 
     from src.services import curator_voice
     voice = await run_read(curator_voice.voice_for, user_id)
-    prompt = _PROMPT.format(facts=json.dumps(facts, ensure_ascii=False, indent=1),
+    prompt = STARTERS.format(facts=json.dumps(facts, ensure_ascii=False, indent=1),
                             n=n, forms=list(FORMS), voice=curator_voice.STARTER_VOICE[voice])
     # Sent, not left to the bake: the baked persona is the elite one.
     system = curator_voice.persona(voice)

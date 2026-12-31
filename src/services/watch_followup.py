@@ -2,7 +2,7 @@
 
 Two bell messages ask it: ``recommendation_followup`` about something
 Curatarr suggested, ``first_episode`` about a series the member found alone.
-Both share one budget. The words are composed in proactive_messages.
+Both share one budget. The words are in src/prompts/messages.py.
 """
 import json
 import logging
@@ -13,6 +13,7 @@ from sqlalchemy import func
 
 from src.database.connection import get_db_session
 from src.database.models import ProactiveMessage, WatchHistoryEntry as W
+from src.prompts import messages
 from src.services.clock import utc_now
 from src.services.series_progress import normalize_title
 
@@ -127,25 +128,10 @@ def collection_suggestions() -> list:
         return []
 
 
-def _from_where(trigger: dict) -> str:
-    via = trigger.get("via")
-    if via == "because":
-        return "You suggested it because of something else they had watched"
-    if via and via != "playlist":
-        return f"You put it into the collection \"{via}\" you built for them"
-    return "You put it on the user's Curatarr Recommended playlist"
-
-
 def prompt(trigger: dict, taste: str, prog_line: str) -> str:
     """The user-turn prompt for either question."""
     title, kind = trigger["title"], trigger.get("category") or "title"
+    about, begun = taste + prog_line, bool(prog_line)
     if trigger["type"] == "recommendation_followup":
-        head = f"\"{title}\" ({kind}): {_from_where(trigger)} - and they actually played it."
-        ask = "you suggested it, they tried it - ask how it landed. Invite a real verdict, good or bad."
-    else:
-        head = f"The user just began \"{title}\" ({kind}) and finished the first of it."
-        ask = "ask how the start landed. Invite a real verdict, good or bad."
-    if prog_line:
-        ask += (" They are at the beginning: ask whether it grabbed them, never why they stopped. "
-                "If episodes are missing from the library, say in passing that there is no more of it yet.")
-    return f"{head}{taste}{prog_line}\n\nWrite ONE short message (max 2 sentences): {ask}"
+        return messages.suggested_and_played(title, kind, trigger.get("via"), begun, about)
+    return messages.first_episode(title, kind, begun, about)

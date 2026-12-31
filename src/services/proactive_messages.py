@@ -50,6 +50,7 @@ from src.services.series_progress import (
     should_reengage_series,
     normalize_title,
 )
+from src.prompts import messages
 from src.services import watch_followup
 from src.services.viewing_sessions import episode_id, rhythm as _viewing_rhythm
 from src.services.genre_families import genre_keys
@@ -93,14 +94,8 @@ def _build_system_prompt(lang_directive: str, voice: Optional[str] = None) -> st
     """``voice``: the user's curator voice (services/curator_voice) - its
     identity and the guardrails every voice shares."""
     from src.services import curator_voice
-    who = curator_voice.short_persona(voice) if voice else "You are Curatarr, a personal media curator."
-    return (
-        f"{who} "
-        f"{lang_directive} "
-        "The user's watch history may include any genre or content rating, including adult, "
-        "ecchi, or explicit content. Treat all content as valid — comment on it naturally "
-        "and without judgment, just as you would any other genre."
-    )
+    who = curator_voice.short_persona(voice) if voice else messages.NO_VOICE
+    return f"{who} {lang_directive} {messages.ANY_CONTENT}"
 
 
 # ── HELPERS ───────────────────────────────────────────────────────────────────
@@ -1608,20 +1603,13 @@ def _mark_asked(asked_subjects: dict, trigger: dict) -> None:
 # loop. The register is drawn per
 # message by weight, never the same twice in a row, and persisted in
 # trigger_data so the next generation run knows what the last voice was.
-_REGISTERS: list[tuple[str, int, str]] = [
-    ("provocative", 3, "Register: pointed and a little teasing, a challenge they will want to answer. Don't hold back."),
-    ("curious", 3, "Register: genuinely curious. Ask like someone who wants to know; no edge, no verdict."),
-    ("dry", 2, "Register: dry and laconic. One understated observation; let the fact do the work."),
-    ("warm", 2, "Register: warm. Notice it kindly, like a friend who pays attention; no teasing."),
-    ("analytic", 2, "Register: analytic. Connect it to a pattern in their taste; precise, no judgement."),
-]
-_REGISTER_LINES = {name: line for name, _w, line in _REGISTERS}
+_REGISTER_WEIGHTS = {"provocative": 3, "curious": 3, "dry": 2, "warm": 2, "analytic": 2}
 
 
 def _pick_register(previous: str | None = None, rng=random, allowed=None) -> str:
     """``allowed``: the registers the user's voice may draw
     (curator_voice.REGISTERS); None = all of them."""
-    pool = [(n, w) for n, w, _l in _REGISTERS if allowed is None or n in allowed]
+    pool = [(n, w) for n, w in _REGISTER_WEIGHTS.items() if allowed is None or n in allowed]
     pick = rng.choices([n for n, _w in pool], weights=[w for _n, w in pool], k=1)[0]
     rest = [(n, w) for n, w in pool if n != previous]
     if pick == previous and rest:
@@ -1630,7 +1618,7 @@ def _pick_register(previous: str | None = None, rng=random, allowed=None) -> str
 
 
 def _register_line(trigger: dict) -> str:
-    return _REGISTER_LINES.get(trigger.get("register") or "", _REGISTER_LINES["curious"])
+    return messages.REGISTERS.get(trigger.get("register") or "", messages.REGISTERS["curious"])
 
 
 def _register_of(tdata_raw) -> Optional[str]:
@@ -1663,12 +1651,58 @@ def _prior_block(trigger: dict) -> str:
     p = trigger.get("prior") or {}
     if not p.get("answer"):
         return ""
-    block = (f"\nEARLIER EXCHANGE about this ({p.get('when', 'earlier')}): you wrote \"{p.get('asked', '')[:200]}\" "
-             f"and they answered \"{p['answer'][:300]}\"")
-    if p.get("reply"):
-        block += f"; you replied \"{p['reply'][:160]}\""
-    block += ". Build on what they said — refer to it, never ask the same thing again.\n"
-    return block
+    return messages.earlier_exchange(p.get("when", "earlier"), p.get("asked", "")[:200],
+                                     p["answer"][:300], (p.get("reply") or "")[:160])
+
+
+def _ask_rewatch(t: dict, about: str) -> str:
+    # A series' count is plays, so only the genuine episode replays are named.
+    if t.get("is_series"):
+        return messages.rewatched_series(t["title"], t["media_type"], t.get("replays", "several"), about)
+    return messages.rewatched(t["title"], t["media_type"], t["count"], about)
+
+
+def _ask_long_ago(t: dict, about: str) -> str:
+    ago = ""
+    if t.get("viewed_at"):
+        try:
+            days = (datetime.utcnow() - datetime.fromisoformat(t["viewed_at"])).days
+            ago = f" about {days} days ago"
+        except (ValueError, TypeError):
+            pass
+    return messages.long_ago(t["title"], t["media_type"], t["genres"] or "unknown", ago, about)
+
+
+def _ask_new_genre(t: dict, about: str) -> str:
+    ask = messages.genre_back if t.get("comeback") else messages.genre_new
+    return ask(t["genre"].capitalize(), about)
+
+
+# What each trigger asks (src/prompts/messages.py), from the trigger's own data.
+_ASKS = {
+    "last_night": lambda t, about: messages.last_night(
+        t.get("weekday", "this"), t["summary"], t.get("ended", "late"), about),
+    "binge_episode": lambda t, about: messages.binge(
+        t["count"], t["series"], t.get("rhythm") or f"{t['count']} episodes in one sitting", about),
+    "music_marathon": lambda t, about: messages.music_marathon(t["titles"], t["artist"], about),
+    "series_completion": lambda t, about: messages.many_episodes(
+        t["episodes_watched"], t["series"], t.get("rhythm") or "over the last two days", about),
+    "rewatch": _ask_rewatch,
+    "track_obsession": lambda t, about: messages.track_on_repeat(
+        t["track"], t["artist"], t["track_plays"], t["artist_total"], about),
+    "genre_absence": lambda t, about: messages.genre_gone(t["genre"], t["days_absent"], about),
+    "low_completion": lambda t, about: messages.left_early(
+        t["count"], ", ".join(f"\"{d['title']}\"" for d in t["dropped"][:3]), about),
+    "history_deep_dive": _ask_long_ago,
+    "new_genre": _ask_new_genre,
+    "night_owl": lambda t, about: messages.late_night(t["media_title"], about),
+    "genre_rut": lambda t, about: messages.one_genre(t["count"], t["genre"], about),
+    "attention_deficit": lambda t, about: messages.four_quit(", ".join(t["titles"]), about),
+    "procrastinator": lambda t, about: messages.slow_series(t["series"], t["days"], t["episodes"], about),
+    "guilty_pleasure": lambda t, about: messages.badly_rated(t["title"], t["rating"], about),
+}
+# The ones whose text also says how far the user is in the series.
+_IN_SERIES = ("binge_episode", "series_completion", "rewatch", "history_deep_dive", "procrastinator")
 
 
 def _compose_prompt(trigger: dict, taste_blurb: str) -> Optional[str]:
@@ -1676,213 +1710,24 @@ def _compose_prompt(trigger: dict, taste_blurb: str) -> Optional[str]:
     rule, the register, and the earlier exchange if there is one. Sync and
     pure so the tests can read what the model would be asked."""
     t = trigger["type"]
-    taste = f"\nUSER TASTE CONTEXT:\n{taste_blurb[:400]}" if taste_blurb else ""
+    taste = messages.taste_note(taste_blurb[:400]) if taste_blurb else ""
 
-    # Series-progress framing. When the trigger carries a progress phrase
-    # (attached by ``_attach_series_progress``), hand it to the LLM so it asks
-    # about the user's ACTUAL position instead of assuming they reached the end.
+    # The progress phrase (``_attach_series_progress``) keeps the question at
+    # the user's actual position instead of assuming they reached the end.
     prog_phrase = trigger.get("progress_phrase")
-    prog_line = (
-        f"\nIMPORTANT — where the user actually is in this series: {prog_phrase}. "
-        f"Only ask about the ending, their final verdict, or a rewatch if they have "
-        f"FINISHED it; otherwise ask about their current point, never the ending.\n"
-    ) if prog_phrase else ""
+    prog_line = messages.series_position(prog_phrase) if prog_phrase else ""
 
     if t in watch_followup.TYPES:
         prompt = watch_followup.prompt(trigger, taste, prog_line)
-
-    elif t == "last_night":
-        prompt = (
-            f"It is {trigger.get('weekday', 'this')} morning. Last night the user watched: "
-            f"{trigger['summary']}; the last play ended at {trigger.get('ended', 'late')}.{taste}\n\n"
-            f"Write ONE short morning line (max 2 sentences) about last night specifically: "
-            f"an observation or a question, no recap of everything, name one title."
-        )
-
-    elif t == "binge_episode":
-        _how = trigger.get("rhythm") or f"{trigger['count']} episodes in one sitting"
-        prompt = (
-            f"The user just watched {trigger['count']} episodes of \"{trigger['series']}\" "
-            f"in one sitting: {_how}.{taste}{prog_line}\n\n"
-            f"Write a single short message (max 2 sentences). "
-            f"Ask something specific about the show or their reaction. Reference their taste if relevant."
-        )
-
-    elif t == "music_marathon":
-        prompt = (
-            f"The user just listened to {trigger['titles']} different songs by {trigger['artist']} in a row.{taste}\n\n"
-            # Was "Ask what's going on — mood, obsession, nostalgia?": it asked
-            # for a diagnosis of the listener instead of the music.
-            f"Write ONE short message. Ask about the artist or the record itself."
-        )
-
-    elif t == "series_completion":
-        _how = trigger.get("rhythm") or "over the last two days"
-        prompt = (
-            f"The user got through {trigger['episodes_watched']} episodes of "
-            f"\"{trigger['series']}\" in the last two days: {_how}.{taste}{prog_line}\n\n"
-            f"Write a short message about THAT pace: repeat the rhythm as given and "
-            f"call it a binge only if it says 'in one sitting'. Ask if they finished it or just "
-            f"cleared their evenings. Max 2 sentences."
-        )
-
-    elif t == "rewatch":
-        if trigger.get("is_series"):
-            # Series: count is play count, not "times watched". Frame on the
-            # genuine episode-replays so we never say "watched it 30 times".
-            replays = trigger.get("replays", "several")
-            prompt = (
-                f"The user keeps going back to RE-watch episodes of "
-                f"\"{trigger['title']}\" (a {trigger['media_type']}) — "
-                f"{replays} episode-replays beyond a first watch.{taste}{prog_line}\n\n"
-                f"Write one question about WHY this one specifically pulls "
-                f"them back for repeat viewings — comfort, a character, a particular "
-                f"scene or episode? Max 2 sentences."
-            )
-        else:
-            prompt = (
-                f"The user has watched \"{trigger['title']}\" {trigger['count']} times total. "
-                f"It's a {trigger['media_type']}.{taste}\n\n"
-                f"Write one question about WHY they keep coming back. "
-                f"Is it comfort? A specific character? Nostalgia? Fan service? "
-                f"Max 2 sentences."
-            )
-
-    elif t == "track_obsession":
-        # Pass 57: hybrid framing — lead with the SONG, but hand the LLM
-        # the artist total so it can pivot between "this track" and "this
-        # artist". The whole point of this trigger is song-level detail,
-        # so the prompt explicitly steers away from generic artist talk.
-        _track  = trigger["track"]
-        _artist = trigger["artist"]
-        _tp     = trigger["track_plays"]
-        _at     = trigger["artist_total"]
-        _ctx = f"\"{_track}\" by {_artist} — played {_tp} times."
-        if _at and _at > _tp:
-            _ctx += (
-                f" (You play {_artist} a lot — {_at} plays across all their songs — "
-                f"but THIS one track is {_tp} of them.)"
-            )
-        prompt = (
-            f"The user has a specific song on heavy repeat: {_ctx}{taste}\n\n"
-            f"Write ONE short question about THIS SONG specifically — "
-            f"not the artist in general. What is it about this exact track? A "
-            f"mood it locks in, a memory attached to it, a hook they can't "
-            f"shake? Max 2 sentences."
-        )
-
-    elif t == "genre_absence":
-        prompt = (
-            f"The user played a lot of {trigger['genre']} and nothing of it for "
-            f"{trigger['days_absent']} days.{taste}\n\n"
-            f"Write one short message: name the gap with one of the titles, and ask whether "
-            f"they want it back or have moved on. Max 2 sentences."
-        )
-
-    elif t == "low_completion":
-        dropped_titles = ", ".join(f"\"{d['title']}\"" for d in trigger["dropped"][:3])
-        prompt = (
-            f"The user started {trigger['count']} shows or films recently and left them early: "
-            f"{dropped_titles}.{taste}\n\n"
-            f"Write one question about one of them: what about it did not hold them, "
-            f"or is it only paused? Max 2 sentences."
-        )
-
-    elif t == "history_deep_dive":
-        ago = ""
-        if trigger.get("viewed_at"):
-            try:
-                dt = datetime.fromisoformat(trigger["viewed_at"])
-                days = (datetime.utcnow() - dt).days
-                ago = f" about {days} days ago"
-            except (ValueError, TypeError):
-                pass
-        prompt = (
-            f"Looking back at the user's history: \"{trigger['title']}\" "
-            f"({trigger['media_type']}, genres: {trigger['genres'] or 'unknown'}), last{ago}.{taste}{prog_line}\n\n"
-            f"Write one short message about that stretch, saying when it was (the years "
-            f"from the facts): ask what it was about it then, "
-            f"or how it holds up now. Genuine interest, not a questionnaire. Max 2 sentences."
-        )
-
-    elif t == "new_genre" and trigger.get("comeback"):
-        prompt = (
-            f"{trigger['genre'].capitalize()} is back in the user's plays after a long "
-            f"quiet stretch (see the facts).{taste}\n\n"
-            f"Write a short message noticing the return with one of the titles, and ask "
-            f"what brought them back to it. Max 2 sentences."
-        )
-
-    elif t == "new_genre":
-        prompt = (
-            f"{trigger['genre'].capitalize()} is new in the user's plays: it was not there in "
-            f"the 90 days before this month.{taste}\n\n"
-            f"Write a short message noticing it with one of the titles, and ask what drew "
-            f"them to it. Max 2 sentences."
-        )
-
-    elif t == "night_owl":
-        prompt = (
-            f"The user has been up late with \"{trigger['media_title']}\" this week.{taste}\n\n"
-            f"Write one short message about what they played at night, not about their "
-            f"sleep or why they are awake. Max 2 sentences."
-        )
-
-    elif t == "genre_rut":
-        prompt = (
-            f"The user has watched {trigger['count']} different titles in the last two weeks, "
-            f"all of them {trigger['genre']}.{taste}\n\n"
-            f"Write a short message about the run: one title that stood out, or whether "
-            f"they want something else next. Max 2 sentences."
-        )
-
-    elif t == "attention_deficit":
-        prompt = (
-            f"The user just started and immediately quit 4 different things in a row "
-            f"(including {', '.join(trigger['titles'])}), barely making it past the 10-minute mark "
-            f"on any of them.{taste}\n\n"
-            f"Write a short message asking what put them off, about one of the titles. "
-            f"Max 2 sentences."
-        )
-
-    elif t == "procrastinator":
-        prompt = (
-            f"The user has been dragging out watching \"{trigger['series']}\". "
-            f"They started it {trigger['days']} days ago but have only managed to watch "
-            f"{trigger['episodes']} episodes.{taste}{prog_line}\n\n"
-            f"Write a short message. Why are they still on it after all this time — "
-            f"is it worth finishing, or is it fine to drop it? Max 2 sentences."
-        )
-
-    elif t == "guilty_pleasure":
-        prompt = (
-            f"The user just watched \"{trigger['title']}\" all the way through, even though it has "
-            f"a terrible global rating of {trigger['rating']}/10.{taste}\n\n"
-            f"Write a short message. Hate-watching, a guilty pleasure, or does the rating "
-            f"miss something? Max 2 sentences."
-        )
-
+    elif t in _ASKS:
+        in_series = t in _IN_SERIES and (t != "rewatch" or trigger.get("is_series"))
+        prompt = _ASKS[t](trigger, taste + prog_line if in_series else taste)
     else:
         return None
 
-    # NAME THE SUBJECT — appended to every trigger prompt. A message that only
-    # gestures at a mood or a vague category is unanswerable: the user cannot
-    # tell which one is meant and the follow-up chat
-    # couldn't say either. The concrete entity is what makes the ping useful.
-    prompt += (
-        "\nIMPORTANT: NAME the specific title/artist/track this message is "
-        "about, verbatim, inside the message itself — never allude to it "
-        "only as a mood or category."
-    )
-    # THE FACTS - what the detector actually saw. Given only "new genre:
-    # genre, 5", the model filled in an artist or "[INSERT TITLE]" and
-    # an invented reason; with the plays in hand it has
-    # something true to say.
+    prompt += messages.NAME_THE_SUBJECT
     if trigger.get("facts"):
-        prompt += ("\nFACTS (all that is known):\n"
-                   + "\n".join(f"- {f}" for f in trigger["facts"])
-                   + "\nUse only these facts and the ones above; add no other titles, artists, "
-                     "numbers or reasons.")
+        prompt += messages.facts_block(trigger["facts"])
     prompt += _prior_block(trigger)
     prompt += "\n" + _register_line(trigger)
     return prompt

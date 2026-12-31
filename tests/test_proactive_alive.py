@@ -38,15 +38,15 @@ def test_registers_vary_and_never_repeat_the_previous_one():
     assert seen == {"provocative", "curious", "dry", "warm", "analytic"}
     assert all(pm._pick_register("dry", rng) != "dry" for _ in range(300))
     assert pm._register_line({"register": "warm"}).startswith("Register: warm")
-    assert pm._register_line({}) == pm._REGISTER_LINES["curious"], "unknown or missing register reads as curious"
+    assert pm._register_line({}) == pm.messages.REGISTERS["curious"], "unknown or missing register reads as curious"
     assert pm._register_of('{"register": "dry"}') == "dry" and pm._register_of("nope") is None
 
 
 def test_the_prompt_carries_the_register_and_no_baked_in_tone():
     trigger = {"type": "binge_episode", "series": "Anime V", "count": 4, "rhythm": "4 episodes in one sitting", "register": "warm"}
     p = pm._compose_prompt(trigger, "")
-    assert p.endswith(pm._REGISTER_LINES["warm"])
-    body = p[: -len(pm._REGISTER_LINES["warm"])]          # the register line is the only tone
+    assert p.endswith(pm.messages.REGISTERS["warm"])
+    body = p[: -len(pm.messages.REGISTERS["warm"])]          # the register line is the only tone
     for baked in ("slightly teasing", "maybe provocative", "No filter", "brutally honest", "cheeky", "confrontational"):
         assert baked not in body, baked
     assert "NAME the specific title" in p

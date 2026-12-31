@@ -234,7 +234,7 @@ async def _ollama(endpoint: str, method: str, path: str, **kw) -> httpx.Response
 
 async def _bake(endpoint: str, name: str, base: str) -> None:
     from src.services.llm_utils import CURATOR_NUM_CTX
-    from src.services.setup_wizard import CURATOR_SYSTEM_PROMPT
+    from src.prompts.persona import CURATOR_SYSTEM_PROMPT
     r = await _ollama(endpoint, "POST", "/api/create", json={
         "model": name, "from": base, "system": CURATOR_SYSTEM_PROMPT, "stream": False,
         "parameters": {"temperature": 0.7, "num_ctx": CURATOR_NUM_CTX}})
@@ -408,7 +408,7 @@ async def _run_side(endpoint: str, model: str, sample: list[dict], lang: str) ->
                      "judge_s": round(j, 1), "monologue": text,
                      "monologue_s": round(time.perf_counter() - t0, 1)})
     chats = []
-    from src.services.setup_wizard import CURATOR_SYSTEM_PROMPT
+    from src.prompts.persona import CURATOR_SYSTEM_PROMPT
     for q in CHAT_PROBES:
         t0 = time.perf_counter()
         r = await _ollama(endpoint, "POST", "/api/chat", json={

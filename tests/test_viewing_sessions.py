@@ -185,7 +185,7 @@ def test_the_starter_prompt_forbids_inflating_a_routine_into_a_binge():
     from src.services import chat_starters as cs
     src = pathlib.Path(cs.__file__).read_text(encoding="utf-8")
     assert '"kind": "current_binge"' not in src and '"kind": "active_series"' in src
-    assert "ONE sitting" in cs._PROMPT and "routine" in cs._PROMPT
+    assert "ONE sitting" in cs.STARTERS and "routine" in cs.STARTERS
 
 
 if __name__ == "__main__":

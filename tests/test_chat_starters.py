@@ -269,9 +269,9 @@ def test_starters_are_curator_openers_not_user_prompts():
     title anchor; the reply turn re-injects the opener via the `starter`
     discuss context (server-owned row, ownership check, no persisted fake
     assistant turn)."""
-    assert "OPENERS" in cs._PROMPT
-    assert "Clicking one makes you SAY it" in cs._PROMPT
-    assert "anchor_title" in cs._PROMPT
+    assert "OPENERS" in cs.STARTERS
+    assert "Clicking one makes you SAY it" in cs.STARTERS
+    assert "anchor_title" in cs.STARTERS
 
     # the discussion context builder lives in services/chat_discuss
     chat = _src("routers/chat.py") + "\n" + _src("services/chat_discuss.py")
@@ -384,7 +384,7 @@ def test_the_filter_runs_on_every_candidate_and_the_prompt_names_the_pause():
     src = _src("services/chat_starters.py")
     assert "if not _pace_ok(text, " in src
     assert '"pause": _pause(video, ' in src and src.count('"pause": _pause(') == 3
-    assert "is news only where the fact's \"pause\" says longer than usual" in cs._PROMPT
+    assert "is news only where the fact's \"pause\" says longer than usual" in cs.STARTERS
 
 
 def test_a_started_episode_is_not_zero_episodes():

@@ -262,7 +262,7 @@ def expected_bakes(plan: dict) -> dict:
     name set to a raw base model is nobody's bake."""
     from src.config import settings
     from src.services.llm_utils import CURATOR_NUM_CTX
-    from src.services.setup_wizard import CURATOR_SYSTEM_PROMPT, SUMMARIZER_SYSTEM_PROMPT
+    from src.prompts.persona import CURATOR_SYSTEM_PROMPT, SUMMARIZER_SYSTEM_PROMPT
     ctx = int(plan.get("num_ctx") or CURATOR_NUM_CTX)
     want = {(settings.CURATOR_MODEL or "").strip(): (plan.get("curator"), CURATOR_SYSTEM_PROMPT, ctx),
             (settings.SUMMARIZER_MODEL or "").strip(): (plan.get("summarizer"), SUMMARIZER_SYSTEM_PROMPT, 8192)}

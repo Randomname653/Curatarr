@@ -4,13 +4,14 @@ the user (chat, chat starters, proactive messages).
 Three voices - friendly, neutral, elite - and one set of guardrails they
 share. The texts and why they are worded so: src/prompts/voice.py.
 
-The baked modelfile persona (setup_wizard.CURATOR_SYSTEM_PROMPT) stays as
+The baked modelfile persona (src/prompts/persona.py) stays as
 it is for the judge and the pitches; ``persona`` derives the per-voice
 system prompt from it.
 """
 from typing import Optional
 
 from src.prompts import voice as prompts
+from src.prompts.persona import BAKED_BRUTAL, BAKED_IDENTITY, CURATOR_SYSTEM_PROMPT, PERSONA_IDENTITY
 from src.prompts.voice import (CORRECTIONS, IDENTITY, PATTERNS, REASONS, STARTER_VOICE,  # noqa: F401 - read from here
                                TAKES, VOICE, WORK)
 
@@ -120,28 +121,14 @@ def chat_tone(voice: str) -> str:
     return prompts.tone(VOICE[v])
 
 
-# The baked persona's lines this module rewrites. Pinned by the tests: a
-# rewording in setup_wizard must come here too, or persona() would keep them.
-_BAKED_IDENTITY = ("You are Curatarr, an elite, highly analytical, and uncompromising personal "
-                   "AI media curator.")
-_BAKED_BRUTAL = ("- Direct, brutally honest, and highly opinionated. If something doesn't fit "
-                 "their taste or is objectively poorly executed, say so plainly.")
-_PERSONA_IDENTITY = {
-    "friendly": "You are Curatarr, a friendly and highly analytical personal AI media curator.",
-    "neutral": "You are Curatarr, a highly analytical personal AI media curator.",
-    "elite": _BAKED_IDENTITY,
-}
-
-
 def persona(voice: str) -> str:
     """The curator persona as a system prompt in ``voice``, for calls that
     would otherwise fall back on the baked one (chat starters)."""
-    from src.services.setup_wizard import CURATOR_SYSTEM_PROMPT
     v = normalize(voice) or DEFAULT_VOICE
     lines = "\n".join([f"- VOICE: {VOICE[v]}."] + [f"- {g}" for g in GUARDRAILS])
     return (CURATOR_SYSTEM_PROMPT
-            .replace(_BAKED_IDENTITY, _PERSONA_IDENTITY[v], 1)
-            .replace(_BAKED_BRUTAL, lines, 1))
+            .replace(BAKED_IDENTITY, PERSONA_IDENTITY[v], 1)
+            .replace(BAKED_BRUTAL, lines, 1))
 
 
 def short_persona(voice: str) -> str:
