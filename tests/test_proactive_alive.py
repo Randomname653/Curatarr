@@ -95,9 +95,49 @@ def test_all_subject_keys_join_pattern_and_title_keys():
     assert "series:anime v" in pm._all_subject_keys("rewatch", {"title": "Anime V", "media_type": "anime"})
     keys = pm._all_subject_keys("track_obsession", {"track": "Track EK", "artist": "Artist A"})
     assert "track:track ek" in keys and "artist:artist a" in keys, "a music thread also keys on the artist"
-    assert "artist:artist a" in pm._all_subject_keys("music_marathon", {"artist": "Artist A", "hours": 3.2})
+    assert "artist:artist a" in pm._all_subject_keys("music_marathon", {"artist": "Artist A", "titles": 9})
     assert pm._all_subject_keys("new_genre", {"genre": "Latin"}) == ["new_genre:latin"]
     assert pm._all_subject_keys("last_night", {"date": "2026-09-22", "series": "Anime V"}) == ["last_night:2026-09-22", "series:anime v"]
+
+
+def _songs(artist, n, end, *, step=4, first=1):
+    """n different songs of one artist, the last one played at ``end``."""
+    return [_row(f"{artist} song {first + i}", "music", end - timedelta(minutes=step * (n - 1 - i)), series=artist, dur=None)
+            for i in range(n)]
+
+
+def test_about_an_album_of_one_artist_in_a_row_is_worth_a_message():
+    now = datetime(2026, 9, 22, 20, 0)
+    end = now - timedelta(minutes=20)
+    hit = pm.detect_music_marathon(_songs("Artist A", 8, end), now)
+    assert hit == {"type": "music_marathon", "artist": "Artist A", "titles": 8}
+    assert pm.detect_music_marathon(_songs("Artist A", 7, end), now) is None, "seven songs are not an album"
+    assert pm.detect_music_marathon(_songs("Artist A", 12, now - timedelta(hours=5)), now) is None, "long over"
+    one = [dict(r, title="Same song") for r in _songs("Artist A", 20, end)]
+    assert pm.detect_music_marathon(one, now) is None, "one song on repeat is track_obsession's subject"
+
+
+def test_two_other_songs_do_not_break_the_row_but_a_mix_or_a_long_pause_does():
+    now = datetime(2026, 9, 22, 20, 0)
+    end = now - timedelta(minutes=5)
+    late = _songs("Artist A", 4, end, first=5)
+    early = _songs("Artist A", 4, end - timedelta(minutes=24), first=1)
+    between = _songs("Artist B", 2, end - timedelta(minutes=16))
+    assert pm.detect_music_marathon(early + between + late, now)["titles"] == 8
+    more = _songs("Artist B", 3, end - timedelta(minutes=15), step=3)
+    assert pm.detect_music_marathon(early + more + late, now) is None, "three others: a mix"
+    before = _songs("Artist A", 4, end - timedelta(hours=2), first=1)
+    assert pm.detect_music_marathon(before + late, now) is None, "a pause ends the row"
+    mix = [r for i in range(12) for r in _songs(f"Artist {i}", 1, end - timedelta(minutes=4 * i))]
+    assert pm.detect_music_marathon(mix, now) is None
+
+
+def test_the_same_artist_rests_a_week_and_the_next_one_gets_the_turn():
+    now = datetime(2026, 9, 22, 20, 0)
+    plays = _songs("Artist A", 9, now - timedelta(minutes=5)) + _songs("Artist B", 8, now - timedelta(minutes=60))
+    assert pm.detect_music_marathon(plays, now)["artist"] == "Artist A", "the newest row first"
+    asked = {"subjects": {"music_marathon:artist a": now - timedelta(days=3)}}
+    assert pm.detect_music_marathon(plays, now, asked)["artist"] == "Artist B"
 
 
 def _local_to_utc(local_dt):

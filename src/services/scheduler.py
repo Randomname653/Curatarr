@@ -6,7 +6,7 @@ All scheduled jobs in one place. Started at app startup.
 Schedule:
   Every 24h  — Plex sync (if new items found: recompute taste + cache recs)
   Every 24h  — ARR incremental sync
-  Every 6h   — Check for proactive messages (binge/marathon/completion detection)
+  Every 30m  — Check for proactive messages (binge/marathon/completion detection)
   Every 7d   — Memory decay (reduce importance of old memories)
   Every 7d   — Orphaned section check (notify admin if Plex sections are unmapped)
   02:30      — ARR pre-enrichment batch (fills rating/genre cache before deletion sync)

@@ -681,7 +681,7 @@
  "bell.trigger_desc.last_night": "A short line about last night's watching, delivered in the morning and gone by noon.",
  "bell.trigger_desc.rewatch": "When you've watched a title several times, surface a thought about coming back to it.",
  "bell.trigger_desc.binge_episode": "Notice and comment on heavy back-to-back episode watching.",
- "bell.trigger_desc.music_marathon": "Notice when you spent hours on one artist or album.",
+ "bell.trigger_desc.music_marathon": "Notice when you played about an album's worth of one artist in a row.",
  "bell.trigger_desc.track_obsession": "Surface a single song you've played dozens or hundreds of times - at song level, not just the artist.",
  "bell.trigger_desc.series_completion": "Acknowledge when you finish an entire series.",
  "bell.trigger_desc.attention_deficit": "Notices when several new titles were started and left after an episode or two.",

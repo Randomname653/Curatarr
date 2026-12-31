@@ -681,7 +681,7 @@
  "bell.trigger_desc.last_night": "Eine kurze Zeile zum Schauen vom Vorabend, morgens zugestellt und mittags wieder weg.",
  "bell.trigger_desc.rewatch": "Wenn du einen Titel mehrmals geschaut hast, ein Gedanke dazu, ihn wieder aufzugreifen.",
  "bell.trigger_desc.binge_episode": "Bemerkt viele Folgen am Stück und sagt etwas dazu.",
- "bell.trigger_desc.music_marathon": "Bemerkt, wenn du Stunden mit einem Künstler oder Album verbracht hast.",
+ "bell.trigger_desc.music_marathon": "Bemerkt, wenn du etwa ein Album lang einen Künstler am Stück gehört hast.",
  "bell.trigger_desc.track_obsession": "Holt einen einzelnen Song hervor, den du Dutzende oder Hunderte Male gehört hast - auf Song-Ebene, nicht nur beim Künstler.",
  "bell.trigger_desc.series_completion": "Würdigt, wenn du eine ganze Serie beendest.",
  "bell.trigger_desc.attention_deficit": "Bemerkt, wenn mehrere neue Titel angefangen und nach ein, zwei Folgen liegen gelassen wurden.",
