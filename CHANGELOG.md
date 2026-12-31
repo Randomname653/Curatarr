@@ -254,6 +254,8 @@ Condensed release history, newest first.
 - Internal: the prompts for memories, protection and learned rules live in `src/prompts/` (#324).
 - Internal: the prompts for recommendations, shelves and the library search live in `src/prompts/`
   (#325).
+- Internal: the prompts for metadata, lyrics, significance and reviews live in `src/prompts/`
+  (#326).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
