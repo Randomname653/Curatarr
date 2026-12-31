@@ -134,7 +134,7 @@
   "test_score_factors.py": 9,
   "test_score_sanity.py": 11,
   "test_seasonal_context.py": 4,
-  "test_security_angle2.py": 21,
+  "test_security_angle2.py": 20,
   "test_self_update.py": 6,
   "test_semantic_search.py": 13,
   "test_series_taste_aggregation.py": 6,
