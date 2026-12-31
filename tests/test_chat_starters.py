@@ -280,8 +280,11 @@ def test_starters_are_curator_openers_not_user_prompts():
     branch = branch[:branch.index("Watched-title discussion")]
     # ownership check, opener re-injection, and the role clarification
     assert "ChatStarter.user_id == user_id" in branch
-    assert "YOU (the curator) OPENED this conversation" in branch
-    assert 'refers to the USER, not to you' in branch
+    assert "chat_prompts.starter_opened(srow.text, srow.fact_used)" in branch
+    from src.prompts.chat import starter_opened
+    said = starter_opened("Line A", None)
+    assert 'YOU (the curator) OPENED this conversation with: "Line A"' in said
+    assert 'refers to the USER, not to you' in said
     # an anchored opener grounds the discussion like a title click does
     assert "_verified_for_chat(active_title" in branch
 

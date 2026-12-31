@@ -8,6 +8,7 @@ everything else.
 import logging
 import re as _re
 
+from src.prompts.chat import ENTITY_EXAMPLES, ENTITY_SYSTEM
 from src.services.enrichment_state import log_topup_failure
 from src.services.ollama_hosts import host_for
 from src.services.pc_guard import ollama_client
@@ -308,25 +309,11 @@ def _match_library_title_typo(tokens: list) -> tuple[str, str] | None:
 # asking it costs no load at all (it starts warming it when cold). The
 # summariser bake's MODE prompt does not exist in the curator bake, hence the
 # neutral system message (it overrides the baked persona, as the judge's does).
-_ENTITY_SYSTEM = (
-    "Extract the single most prominent media title (movie, TV show, anime, "
-    "music artist, album or track) the message refers to. Extract the full "
-    "proper noun exactly (\"Film B\", not "
-    "\"Jesus\"). If no specific media title is named, return an empty title. "
-    "Answer with JSON only.")
-# Small models (profile "small") often answered no title for a name in plain
-# sight; worked examples fix that. Large models picked side names from them, so
-# only small ones get them.
-_ENTITY_EXAMPLES = (
-    'Examples: "Did Artist A ever win a Grammy?" -> {"title": "Artist A"}. '
-    '"Mit wem hat Band B zusammengearbeitet?" -> {"title": "Band B"}. '
-    '"Is Film C worth watching?" -> {"title": "Film C"}. '
-    '"What should I watch tonight?" -> {"title": ""}.')
 
 
 def entity_system(profile: str | None) -> str:
     """The extraction's system message for a host of ``profile``."""
-    return _ENTITY_SYSTEM + ("\n" + _ENTITY_EXAMPLES if profile == "small" else "")
+    return ENTITY_SYSTEM + ("\n" + ENTITY_EXAMPLES if profile == "small" else "")
 
 
 _ENTITY_SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}},

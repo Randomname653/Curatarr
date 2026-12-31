@@ -444,6 +444,83 @@ def scanned_before(when: str) -> str:
 
 # ── The talk about a deletion ─────────────────────────────────────────────────
 
+
+# Read by: the curator, top of a talk about a deletion proposal.
+# Filled in: the title, the reason on the card, the score in percent, the size, the status.
+# Why: "the files on disk now", since the size was read as that of the whole series. No reason on
+# record for the score, which is no confidence.
+def proposal_opened(title: str, reason: str, confidence: int, size_gb: float, status: str) -> str:
+    return (
+        "[CURRENT DISCUSSION CONTEXT]\n"
+        f"You previously suggested deleting '{title}'.\n"
+        f"  Reason: {reason}\n"
+        f"  Confidence: {confidence}%\n"
+        f"  Storage to free: {size_gb:.1f} GB (the files on disk now)\n"
+        f"  Status: {status}\n"
+        "The user is now responding to that suggestion.\n"
+    )
+
+
+# Read by: the curator, in that talk.
+# Filled in: other library entries with the same title, or "none".
+# Why: it offered to search the library, which it cannot.
+def same_title(entries: str) -> str:
+    return (f"SAME TITLE ELSEWHERE IN THE LIBRARY: {entries}. "
+            "(Looked up by the app; you cannot search the library yourself.)\n")
+
+
+# Read by: the curator, in that talk.
+# Filled in: the day the title came into the library.
+# Why: the owner asks for it, but waiting time is no argument, also where an old proposal used it.
+def added_on(day: str) -> str:
+    return (f"ADDED TO THE LIBRARY: {day}. (Only for a question about it. How long a "
+            "title waited says nothing for or against it, also where your proposal said so.)\n")
+
+
+# Read by: the curator, in the Reconsider turn.
+# Filled in: the title, the fenced findings.
+# Why: a short read of the subtitles in a call of its own; the raw text outweighed the plot.
+def dialogue_read(title: str, findings: str) -> str:
+    return (
+        f"\nDIALOGUE FINDINGS for '{title}' (a separate "
+        f"read of its subtitle track, possibly a translation; "
+        f"how it talks, not what happens):\n"
+        f"{findings}\n")
+
+
+# Read by: the curator, in that talk.
+# Filled in: whether the plot is complete, the fenced plot.
+# Why: the article's plot is more precise than a synopsis; a cut one says so.
+def wikipedia_plot(whole: bool, plot: str) -> str:
+    return ("\nPLOT (Wikipedia, " + (
+        "complete, ending included" if whole else "cut off before the end")
+        + "; the story as it happens — reason from this, not "
+        "from a synopsis):\n" + plot + "\n")
+
+
+# Read by: the curator, in that talk.
+# Filled in: the rest of the article, fenced.
+# Why: see wikipedia_plot.
+def wikipedia_rest(text: str) -> str:
+    return ("\nWIKIPEDIA (article excerpt — verified grounding; reason "
+            "from this and don't contradict it):\n"
+            + text + "\n")
+
+
+# Read by: the curator, when only the synopsis and genres stored with the proposal exist.
+# Why: called authoritative, the block was topped up from memory, and an old series was told as its remake.
+PARTIAL_METADATA = (
+    "\n[PARTIAL METADATA — proposal-time snapshot]\n"
+    "This is ALL the verified data available for this title — "
+    "synopsis and genres only. It does NOT include year, studio, "
+    "or which entry in a franchise this is. Reason ONLY from the "
+    "lines below. Do NOT add plot points, release year, studio, "
+    "production details, or franchise context from training "
+    "memory — if it isn't listed here, you don't know it for "
+    "this discussion. If the user asks for something not covered, "
+    "say so plainly.\n"
+)
+
 # Read by: the curator, every turn of a talk about a deletion proposal.
 # Why: the owner's own viewings were dismissed as sentiment, since the server only knows what was
 # played here, and the delete button was offered again after the owner had decided. Standing firm
