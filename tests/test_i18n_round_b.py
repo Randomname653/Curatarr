@@ -186,10 +186,10 @@ from src.routers import wrapup as wr  # noqa: E402
 from src.services import milestones as ms  # noqa: E402
 from src.services.wrapup_insights import mine  # noqa: E402
 
-said = wr._in_language(FACTS, "de")
+said = wr._in_language(FACTS, "de", 1)
 check("the traits' evidence in German on the page; the stored facts stay English",
       said["traits"][0]["evidence"] == "45 % nach 23 Uhr" and FACTS["traits"][0]["evidence"] == "45% after 23:00"
-      and wr._in_language(FACTS, "en") is FACTS, said["traits"])
+      and wr._in_language(FACTS, "en", 1) is FACTS, said["traits"])
 check("a milestone's phrase in German, the English one unchanged for the curator",
       ms.phrase({"kind": "films", "value": 100}, "de") == "100. Film geschaut"
       and ms.phrase({"kind": "films", "value": 1}, "de") == "Erster Film geschaut"

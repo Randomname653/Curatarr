@@ -11,9 +11,9 @@ import logging
 import re
 
 from src.database.connection import get_db_session
-from src.database.models import CuratorPrinciple, ProtectedMedia, TasteVectorEntry, TextTranslation, User
+from src.database.models import CuratorPrinciple, Nanogenre, ProtectedMedia, TasteVectorEntry, TextTranslation, User
 from src.database.runner import run_write
-from src.prompts.translate import TRANSLATE
+from src.prompts.translate import NANOGENRE, TRANSLATE
 from src.services.season_calendar import language_name
 from src.services.stored_text import on_read
 from src.services.taste_text import is_stats_line, join_parts, read_stats_line, split_parts
@@ -62,8 +62,19 @@ def _protection_reasons(db) -> list:
     return [(uid, _split_reason(r)[1]) for uid, r in rows if r and r.strip() and on_read(r) == r]
 
 
-# Every place that holds English texts a member reads: fn(db) -> [(user id, text)].
-SOURCES = (_taste_texts, _rules, _protection_reasons)
+def _nanogenres(db) -> list:
+    """The film and series nanogenres for every member, with what they stand
+    for. The music ones are style names, the same in every language."""
+    users = [uid for (uid,) in db.query(User.id)]
+    rows = db.query(Nanogenre.name, Nanogenre.top_genres, Nanogenre.top_phrases).filter(
+        Nanogenre.grp == "video", Nanogenre.name.isnot(None)).all()
+    return [(uid, name, f"Genres: {(genres or '')[:160]}\nPhrases: {(phrases or '')[:200]}")
+            for name, genres, phrases in rows for uid in users]
+
+
+# Every place that holds English texts a member reads: fn(db) -> [(user id, text)];
+# a nanogenre's third part is what it stands for, and gives it its own prompt.
+SOURCES = (_taste_texts, _nanogenres, _rules, _protection_reasons)
 
 
 def shown(db, user_id: int, texts: list, lang: str) -> dict:
@@ -98,23 +109,55 @@ def reasons_shown(db, user_id: int, reasons: list, lang: str) -> dict:
     return out
 
 
-def _pending() -> list:
-    """[(user id, language, text)] still to translate; translations whose
-    English text is gone are deleted. Blocking, writes."""
+def names_shown(ng: dict, done: dict) -> dict:
+    """The Wrap-Up's nanogenres with the names in ``done``; two that read the
+    same share their hours. A copy. Pure."""
+    def months(row: dict) -> dict:
+        out: dict = {}
+        for name, hours in row.items():
+            out[done.get(name, name)] = round(out.get(done.get(name, name), 0) + hours, 1)
+        return out
+    return {**ng, "top": [{**x, "name": done.get(x["name"], x["name"])} for x in ng.get("top") or []],
+            "new_to_you": [done.get(x, x) for x in ng.get("new_to_you") or []],
+            "by_month": {m: months(row) for m, row in (ng.get("by_month") or {}).items()}}
+
+
+def nanogenres_shown(user_id: int, ng: dict, lang: str) -> dict:
+    """The Wrap-Up's nanogenres as ``user_id`` reads them. Blocking."""
+    names = {x["name"] for x in ng.get("top") or []} | set(ng.get("new_to_you") or [])
+    names |= {n for row in (ng.get("by_month") or {}).values() for n in row}
     with get_db_session() as db:
-        texts = {(uid, _hash(text)): text for source in SOURCES for uid, text in source(db)}
-        have = set()
+        return names_shown(ng, shown(db, user_id, list(names), lang))
+
+
+def _pending() -> list:
+    """[(user id, language, text, what it stands for or None)] still to
+    translate; translations whose English text is gone are deleted, and one
+    another member already has is copied. Blocking, writes."""
+    with get_db_session() as db:
+        texts = {(uid, _hash(text)): (text, about[0] if about else None)
+                 for source in SOURCES for uid, text, *about in source(db)}
+        have, said = set(), {}
         for row in db.query(TextTranslation.id, TextTranslation.user_id, TextTranslation.source_hash,
-                            TextTranslation.lang).all():
+                            TextTranslation.lang, TextTranslation.text).all():
             if (row.user_id, row.source_hash) in texts:
                 have.add((row.user_id, row.source_hash, row.lang))
+                said[(row.source_hash, row.lang)] = row.text
             else:
                 db.query(TextTranslation).filter(TextTranslation.id == row.id).delete()
         db.commit()
         active = {uid for (uid,) in db.query(User.id).filter(User.is_active.is_(True))}
     langs = {uid: user_language(uid) for uid in {uid for uid, _ in texts} & active}
-    return [(uid, langs[uid], text) for (uid, h), text in texts.items()
-            if langs.get(uid, "en") != "en" and (uid, h, langs[uid]) not in have]
+    todo = []
+    for (uid, h), (text, about) in texts.items():
+        lang = langs.get(uid, "en")
+        if lang == "en" or (uid, h, lang) in have:
+            continue
+        if (h, lang) in said:
+            _store(uid, lang, text, said[(h, lang)])
+        else:
+            todo.append((uid, lang, text, about))
+    return todo
 
 
 def _store(user_id: int, lang: str, source: str, text: str) -> None:
@@ -127,17 +170,22 @@ async def run_translations(ask, on_text=None) -> bool:
     """The custodian job. ``ask(system, text, schema, num_predict)`` is the
     model call, ``on_text(i, total)`` the progress. True when nothing is left."""
     todo = await run_write(_pending)
-    done = 0
-    for i, (user_id, lang, text) in enumerate(todo[:_BUDGET]):
+    done, fresh = 0, {}
+    for i, (user_id, lang, text, about) in enumerate(todo[:_BUDGET]):
         if on_text is not None:
             on_text(i, len(todo))
+        prompt = NANOGENRE if about else TRANSLATE
         try:
-            got = await ask(TRANSLATE.format(language=language_name(lang)), text, _SCHEMA, 1200)
-            said = str(got["text"]).strip()
+            said = fresh.get((lang, text))
+            if said is None:
+                got = await ask(prompt.format(language=language_name(lang)),
+                                f"{text}\n\n{about}" if about else text, _SCHEMA, 1200)
+                said = str(got["text"]).strip()
         except Exception as e:  # noqa: BLE001 - the English text stays, the next run asks again
             logger.warning("[translations] one text to %s failed (%s): %s", lang, type(e).__name__, e)
             continue
         if said:
+            fresh[(lang, text)] = said
             await run_write(_store, user_id, lang, text, said)
             done += 1
     if todo:

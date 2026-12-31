@@ -15,6 +15,7 @@ from src.services.i18n import UserError, spec
 
 from src.database.models import User
 from src.routers.auth import get_current_user
+from src.services.translations import nanogenres_shown
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -471,7 +472,7 @@ async def get_wrapup(scope: str = "all", period: str = "30d",
     # stored facts stay English - the curator reads them.
     lang = await run_read(ui_language, user.id)
     return {
-        "facts": _in_language(facts, lang),
+        "facts": await run_read(_in_language, facts, lang, user.id),
         # what is worth saying, ranked (services/wrapup_insights)
         "insights": mine(facts, lang=lang),
         "story": story,
@@ -587,10 +588,14 @@ def _decades_prev(user_id: int, scope: str, period: str):
     return (f.get("eras") or {}).get("decades") or None
 
 
-def _in_language(facts: dict, lang: str) -> dict:
-    """The facts as the page shows them: the traits' evidence in ``lang``.
-    A copy; the stored facts are not touched."""
-    if lang == "en" or not facts.get("traits"):
+def _in_language(facts: dict, lang: str, user_id: int) -> dict:
+    """The facts as the page shows them: the traits' evidence and the
+    nanogenres in ``lang``. A copy; the stored facts are not touched. Blocking."""
+    if lang == "en":
+        return facts
+    if facts.get("nanogenres"):
+        facts = {**facts, "nanogenres": nanogenres_shown(user_id, facts["nanogenres"], lang)}
+    if not facts.get("traits"):
         return facts
     from src.services.wrapup_facts import derive_traits
     said = {x["key"]: x["evidence"] for x in derive_traits(facts, datetime.utcnow(), lang=lang)}
