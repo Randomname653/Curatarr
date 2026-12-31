@@ -438,7 +438,8 @@ m_ok = asyncio.run(run_measure("http://192.0.2.10:11434", [], 19.5, 19.9))
 check("remote Ollama + plausible ps: Ollama's figure is used",
       m_ok["residency"]["vram_gb"] == 19.5 and m_ok["residency"]["vram_source"] == "ollama")
 check("the reviewer is told 'not measurable', never a None or a fake number",
-      ev._gb(None) == "not measurable" and ev._gb(19.9) == "19.9")
+      "VRAM GB old/new: not measurable/19.9." in ev.prompts.measured(
+          {"vram_gb": {"old": None, "new": 19.9}}, _t := {"new": 0, "old": 0, "tie": 0, "position_flips": 0}, _t, [], []))
 
 # ── Windows event loop + noisy speed probes ───────────────────────────────
 import src.services.setup_wizard as _sw  # noqa: E402
@@ -503,7 +504,7 @@ check("pair: a side spreading > 35 % around its median is unstable, a steady one
       pair["old"]["unstable"] and not pair["new"]["unstable"])
 _us = {**base_summary, "speed_unstable": True, "gen_tok_s": {"old": 36.0, "new": 20.0}}
 check("guards: no speed rule fires on an unstable measurement", ev.guards(_us) == [])
-lines = ev._numbers({**_us, "gen_tok_s_reads": {"old": [38.0, 11.2, 36.0], "new": [20.0]},
+lines = ev.prompts.measured({**_us, "gen_tok_s_reads": {"old": [38.0, 11.2, 36.0], "new": [20.0]},
                      "verdicts_same": 10, "verdicts_compared": 10},
                     {"new": 0, "old": 2, "tie": 8, "position_flips": 3},
                     {"new": 1, "old": 0, "tie": 2, "position_flips": 0}, [], [])

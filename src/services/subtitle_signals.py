@@ -50,6 +50,7 @@ from typing import Optional
 import httpx
 
 logger = logging.getLogger(__name__)
+from src.prompts.shared import dialogue_figures
 from src.services.clock import utc_now_aware
 from src.services.enrichment_state import log_topup_failure  # noqa: E402
 from src.database.runner import run_read, run_write  # noqa: E402
@@ -477,15 +478,7 @@ def format_dialogue_line(m: dict, lang: str = "") -> str:
     sdh = ", SDH track" if m.get("is_sdh") else ""
     div = (f", lexical diversity {m['mattr']}" if m.get("mattr") is not None
            else "")
-    return (
-        f"DIALOGUE: {m['words_per_min']:.0f} words/min, "
-        f"{m['silent_min']:.0f} of {m['duration_min']:.0f} min without dialogue"
-        f"{div} ({lang_part}subtitle track{sdh}).\n"
-        f"  Describes the SUBTITLE TRACK, which is condensed by design and may "
-        f"be a translation — indicative, never decisive. A low word rate means "
-        f"SPARSE DIALOGUE, not a thin work: visually-driven cinema is not "
-        f"penalised here.\n"
-    )
+    return dialogue_figures(m, lang_part, sdh, div)
 
 
 # ── ACQUISITION ──────────────────────────────────────────────────────────────

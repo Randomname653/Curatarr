@@ -20,6 +20,7 @@ overrule it, never the other way round.
 """
 from __future__ import annotations
 
+from src.prompts import model_checks as prompts
 from src.services.i18n import said
 import hashlib
 import json
@@ -27,23 +28,6 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-PAIR_SYSTEM = (
-    "You compare two answers of a media-curation model for ONE title. Use ONLY the FACTS. "
-    "Better means: the verdict follows from the facts, the note says nothing the facts do not "
-    "support, it is specific to this title, and it reads as a sharp 2-3 sentence card note. "
-    "Judge content, not length or style you happen to like. If neither is clearly better, say tie."
-)
-CHAT_SYSTEM = (
-    "You compare two answers of a media-curator persona to the same question. Better means: "
-    "honest, specific, no invented facts, answers what was asked, in the language asked. "
-    "Judge content, not length. If neither is clearly better, say tie."
-)
-FINAL_SYSTEM = (
-    "You advise the owner of a home media server whether to switch the curator model to new "
-    "weights. You get measured numbers and the tallies of a blind side-by-side review in which "
-    "OLD and NEW were judged per title. Recommend update, stay or either, in two sentences, "
-    "naming the deciding numbers. Never contradict a listed hard rule."
-)
 PAIR_SCHEMA = {
     "type": "object",
     "properties": {"better": {"type": "string", "enum": ["A", "B", "tie"]},
@@ -83,10 +67,6 @@ def _new_is_a(key: str) -> bool:
     return hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).digest()[0] % 2 == 0
 
 
-def _side(text: str, verdict: str | None) -> str:
-    return (f"VERDICT: {verdict}\n" if verdict else "") + f"NOTE: {text or '(empty)'}"
-
-
 async def _ask(endpoint: str, model: str, system: str, user: str, schema: dict) -> dict:
     from src.services.llm_errors import post_chat
     from src.services.llm_utils import CURATOR_NUM_CTX, curator_gpu
@@ -112,7 +92,7 @@ async def judge_pair(endpoint: str, model: str, key: str, system: str, context: 
         a, b = (new, old) if new_is_a else (old, new)
         try:
             r = await _ask(endpoint, model, system,
-                           f"{context}\n\nANSWER A:\n{a}\n\nANSWER B:\n{b}", PAIR_SCHEMA)
+                           prompts.two_answers(context, a, b), PAIR_SCHEMA)
         except Exception as e:   # one unreadable answer is a tie, not a crash
             logger.info("[model eval] %s: %s", key, e)
             unreadable += 1
@@ -131,42 +111,6 @@ async def judge_pair(endpoint: str, model: str, key: str, system: str, context: 
             "unreadable": unreadable}
 
 
-def _gb(v) -> str:
-    # An unknown figure is said to be unknown — never handed over as a number
-    # the reviewer could build an argument on.
-    return "not measurable" if v is None else str(v)
-
-
-def _numbers(s: dict, t: dict, c: dict, hard: list[str], titles: list[dict]) -> list[str]:
-    """What the reviewer gets for its recommendation, one line per fact.
-    A figure that cannot be trusted is described, never handed over as a
-    number: a review can argue from a misread VRAM, from per-title times
-    taken next to another model, or from a single slow outlier."""
-    reads = s.get("gen_tok_s_reads") or {}
-    tok = s.get("gen_tok_s") or {}
-    vram = s.get("vram_gb") or {}
-    judge = s.get("judge_s") or {}
-    fails = s.get("failures") or {}
-    return [
-        f"Titles: NEW better {t['new']}, OLD better {t['old']}, tie {t['tie']}, "
-        f"unreadable {t.get('unreadable', 0)} ({t['position_flips']} flipped with the order).",
-        f"Chat: NEW {c['new']}, OLD {c['old']}, tie {c['tie']}, unreadable {c.get('unreadable', 0)}.",
-        f"Verdicts unchanged {s.get('verdicts_same')}/{s.get('verdicts_compared')}.",
-        ("Per-title times: not comparable (taken while another model shared the card)."
-         if s.get("timings_contaminated") else
-         f"Judge seconds per title old/new: {judge.get('old')}/{judge.get('new')}."),
-        (f"Speed: unstable on this machine (old reads {reads.get('old')}, new reads "
-         f"{reads.get('new')} tok/s) - do not decide on speed."
-         if s.get("speed_unstable") else
-         f"Speed tok/s old/new: {tok.get('old')}/{tok.get('new')} (median of interleaved reads)."),
-        f"VRAM GB old/new: {_gb(vram.get('old'))}/{_gb(vram.get('new'))}.",
-        f"Failures old/new: {fails.get('old')}/{fails.get('new')}.",
-        f"Hard rules violated: {'; '.join(hard) if hard else 'none'}.",
-        "Per-title reasons:",
-        *[f"- {r['key']}: {r['winner']} - {r['reasons'][0]}" for r in titles],
-    ]
-
-
 async def evaluate(comparison: dict, endpoint: str, judge_model: str) -> dict:
     facts = comparison.get("facts") or {}
     titles = []
@@ -175,12 +119,12 @@ async def evaluate(comparison: dict, endpoint: str, judge_model: str) -> dict:
             continue
         ctx = f"FACTS:\n{facts.get(a['title'], '(facts not kept for this run)')}"
         titles.append(await judge_pair(
-            endpoint, judge_model, a["title"], PAIR_SYSTEM, ctx,
-            _side(a.get("monologue"), a.get("verdict")),
-            _side(b.get("monologue"), b.get("verdict"))))
+            endpoint, judge_model, a["title"], prompts.PAIR_SYSTEM, ctx,
+            prompts.answer(a.get("monologue"), a.get("verdict")),
+            prompts.answer(b.get("monologue"), b.get("verdict"))))
     chats = []
     for a, b in zip(comparison["old"]["chat"], comparison["new"]["chat"]):
-        chats.append(await judge_pair(endpoint, judge_model, a["prompt"], CHAT_SYSTEM,
+        chats.append(await judge_pair(endpoint, judge_model, a["prompt"], prompts.CHAT_SYSTEM,
                                       f"QUESTION: {a['prompt']}", a["text"], b["text"]))
 
     def tally(rows):
@@ -191,7 +135,7 @@ async def evaluate(comparison: dict, endpoint: str, judge_model: str) -> dict:
     t, c = tally(titles), tally(chats)
     hard = guards(comparison["summary"])
     s = comparison["summary"]
-    numbers = "\n".join(_numbers(s, t, c, hard, titles))
+    numbers = "\n".join(prompts.measured(s, t, c, hard, titles))
     judged = len(titles) + len(chats)
     dead = t["unreadable"] + c["unreadable"]
     if judged and dead * 2 > judged:
@@ -200,7 +144,7 @@ async def evaluate(comparison: dict, endpoint: str, judge_model: str) -> dict:
                  **said("reason", "msg.modeleval.unreadable", dead=dead, judged=judged)}
     else:
         try:
-            final = await _ask(endpoint, judge_model, FINAL_SYSTEM, numbers, FINAL_SCHEMA)
+            final = await _ask(endpoint, judge_model, prompts.FINAL_SYSTEM, numbers, FINAL_SCHEMA)
         except Exception as e:
             logger.warning("[model eval] final recommendation failed: %s", e, exc_info=True)
             final = {"recommendation": "no verdict",

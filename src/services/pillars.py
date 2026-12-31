@@ -39,6 +39,7 @@ from pydantic import (BaseModel, BeforeValidator, ConfigDict, Field,
 
 from src.database.runner import run_read
 from src.prompts import deletion as prompts
+from src.prompts.shared import UNTRUSTED_RULE
 from src.services import saying_fit
 from src.services.llm_utils import curator_payload
 from src.services.pc_guard import ollama_client
@@ -55,7 +56,7 @@ def judge_system_prompt(law_extra: str = "", profile: Optional[str] = None) -> s
     untrusted-data rule (which names the fence markers the evidence uses),
     and any learned principles. build_evidence budgets the facts against
     exactly this text."""
-    from src.services.llm_utils import UNTRUSTED_RULE, llm_profile
+    from src.services.llm_utils import llm_profile
     law = (prompts.PILLAR_CONSTITUTION_COMPACT if (profile or llm_profile()) == "small"
            else prompts.PILLAR_CONSTITUTION)
     return law + "\n\n" + UNTRUSTED_RULE + (f"\n\n{law_extra}" if law_extra else "")

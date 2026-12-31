@@ -26,6 +26,7 @@ from typing import Optional
 import numpy as np
 
 from src.prompts.recommendations import because
+from src.prompts.shared import UNTRUSTED_RULE
 from src.services.i18n import spec
 
 logger = logging.getLogger(__name__)
@@ -105,7 +106,7 @@ def _doc_id(item: dict) -> str:
 
 
 def _narrate_prompt(anchors: list, picks: list, lang_directive: str) -> str:
-    from src.services.llm_utils import UNTRUSTED_RULE, scrub_untrusted
+    from src.services.llm_utils import scrub_untrusted
 
     def flat(text) -> str:
         # Titles, themes and plots are third-party text; a line break in

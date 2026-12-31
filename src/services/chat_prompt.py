@@ -16,10 +16,11 @@ from src.prompts import chat as prompts
 from src.prompts.chat import (ANALYTICAL_INTEGRITY_RULE, CONTEXT_CLOSE, CONTEXT_OPEN, CONVERSATION_RULE,
                               DEBATE_REMINDER, EARLIER_CHATS_RULE, NO_INVENTION_RULE,
                               NO_MONOLOGUE_RULE, TOPIC_LOCK_RULE, focus_line)
+from src.prompts.shared import UNTRUSTED_RULE
 from src.services import curator_voice
 from src.services.app_context import (APP_MAP_TEMPLATE, LIBRARY_ACTIONS_BLOCK,
                                       LIBRARY_ACTIONS_TEMPLATE, render)
-from src.services.llm_utils import UNTRUSTED_RULE, language_directive
+from src.services.llm_utils import language_directive
 
 # NO LIBRARY ACTIONS rule — Curatarr currently has NO automated add pipeline
 # to Sonarr / Radarr / Lidarr. The curator was happily replying "Good.

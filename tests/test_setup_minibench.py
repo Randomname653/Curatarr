@@ -13,6 +13,7 @@ import asyncio
 from pathlib import Path
 
 
+from src.prompts.model_checks import JANE_DOE_TASTE  # noqa: E402
 from src.services import setup_minibench as mb  # noqa: E402
 
 
@@ -45,7 +46,7 @@ check("the comfort line is the matrix's",
 # ── fixtures: a fictional owner only ───────────────────────────────────────
 facts = "\n".join(f for _, f in mb.FIXTURES)
 check("two fixture titles, both carry Jane Doe's taste",
-      len(mb.FIXTURES) == 2 and all(mb.JANE_DOE_TASTE in f for _, f in mb.FIXTURES))
+      len(mb.FIXTURES) == 2 and all(JANE_DOE_TASTE in f for _, f in mb.FIXTURES))
 check("no fixture claims the owner watched anything, and no household engagement",
       all("not watched by the owner" in f and "none have watched it" in f for _, f in mb.FIXTURES))
 check("no OWNER SIGNAL lines (those are a real user's words)",

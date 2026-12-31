@@ -1633,9 +1633,11 @@ note the claim, and no real delete lasts a day.
   app), `voice.py`, `messages.py` (chat starters and the bell), `persona.py` (the baked
   models), `memory.py` (memories, check questions, the taste summary), `protection.py`
   (the scan for a wish to keep), `principles.py` (learned rules and keep reasons),
-  `recommendations.py` (picks, shelves, the library search) and `enrichment.py` (what the
-  summariser makes of metadata, lyrics, articles and reviews) are moved; the wrap-up and the
-  model checks still keep theirs in the services.
+  `recommendations.py` (picks, shelves, the library search), `enrichment.py` (what the
+  summariser makes of metadata, lyrics, articles and reviews), `wrapup.py`, `model_checks.py`
+  (speed check, old against new weights) and `shared.py` (lines several prompts use). The
+  short fact lines stay with the code that computes them, the wrap-up's card sentences in
+  `frontend/i18n`.
 - `src/services/pillars.py`: the curation court: the 4-pillar constitution,
   `build_evidence` and the judge (4-pillar judge above).
 - `src/services/deletion_returns.py`: deleted titles that came back, and

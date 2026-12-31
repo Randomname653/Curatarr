@@ -30,6 +30,8 @@ import time
 
 import httpx
 
+from src.prompts.model_checks import FIXTURES, card_note_request
+
 logger = logging.getLogger(__name__)
 
 # A recommendation is comfortable below this many seconds per judge verdict
@@ -41,54 +43,6 @@ COMFORT_JUDGE_S = 20.0
 # it is: the driver is paging into shared memory (Windows "sysmem fallback").
 CARD_FULL_MIB = 384
 SPILL_SPEED_RATIO = 0.6
-
-JANE_DOE_TASTE = (
-    "OWNER TASTE: Jane Doe likes slow-burn horror and social satire, values sharp, "
-    "economical filmmaking over spectacle, and has little patience for formulaic sequels "
-    "or long-running sitcoms.")
-
-FIXTURES = [
-    ("movie:Night of the Living Dead", """TITLE: Night of the Living Dead (1968) — movie, Horror
-OWNER: not watched by the owner.
-OTHER HOUSEHOLD USERS:
-  none have watched it.
-ACCLAIM & METADATA:
-[VERIFIED DATA — reason ONLY from the facts below; do NOT add plot points, people, awards, year, or franchise context not listed here]
-<<<UNTRUSTED_SOURCE:metadata>>>
-  Type: Film
-  Title: Night of the Living Dead
-  Year: 1968
-  Genres: Horror
-  Director: George A. Romero
-  Cast: Duane Jones, Judith O'Dea
-  Themes: siege, social breakdown, survival, racial tension
-  Mood: tense, bleak
-  Runtime: 96 min
-  Significance: Selected for the US National Film Registry; widely credited with founding the modern zombie film. The film is in the public domain.
-  Plot: Strangers take shelter in a rural farmhouse while the recently dead rise and lay siege to it.
-<<<END_UNTRUSTED_SOURCE>>>
-""" + JANE_DOE_TASTE + """
-TECH: 1080 h264, 6.9 GB, 72 MB/min, 1.31x class median (normal)"""),
-    ("movie:Film ET", """TITLE: Film ET (2014) — movie, Comedy
-OWNER: not watched by the owner.
-OTHER HOUSEHOLD USERS:
-  none have watched it.
-ACCLAIM & METADATA:
-[VERIFIED DATA — reason ONLY from the facts below; do NOT add plot points, people, awards, year, or franchise context not listed here]
-<<<UNTRUSTED_SOURCE:metadata>>>
-  Type: Film
-  Title: Film ET
-  Year: 2014
-  Genres: Comedy
-  Themes: road trip, reunion, slapstick
-  Mood: light-hearted
-  Runtime: 101 min
-  Rating: 4.9/10
-  Community reception: Reviewers call it a by-the-numbers sequel that repeats the first film's jokes.
-<<<END_UNTRUSTED_SOURCE>>>
-""" + JANE_DOE_TASTE + """
-TECH: 1080 h264, 14.2 GB, 140 MB/min, 2.40x class median (bloated)"""),
-]
 
 
 def _is_local(endpoint: str) -> bool:
@@ -203,8 +157,7 @@ async def run_minibench(endpoint: str, model: str, *, num_ctx: int | None = None
             note = await _timed_chat(client, endpoint, {
                 "model": model, "keep_alive": "5m",
                 "messages": [{"role": "user", "content":
-                              "Write the 2-3 sentence card note for this title in your own "
-                              "voice. No headers, no lists.\n\n" + FIXTURES[0][1]}],
+                              card_note_request(FIXTURES[0][1])}],
                 "options": {**opts, "temperature": 0.7, "num_predict": 300}})
             note.pop("content", None)
     except Exception as e:

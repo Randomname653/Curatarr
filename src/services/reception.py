@@ -30,6 +30,7 @@ from typing import Optional
 import httpx
 
 from src.prompts import enrichment as prompts
+from src.prompts.shared import UNTRUSTED_RULE
 from src.services.i18n import category as cat_name
 from src.services.i18n import num, spec
 from src.config import settings
@@ -100,7 +101,7 @@ def _extract_relations(al: dict) -> list[dict]:
                      "anilist_id": node.get("id"), "mal_id": node.get("idMal")})
     return rels[:_MAX_RELATIONS]
 
-from src.services.llm_utils import UNTRUSTED_RULE, fence_untrusted  # noqa: E402
+from src.services.llm_utils import fence_untrusted  # noqa: E402
 from src.services.http_client import UA, tls_context
 
 _CONDENSE_SYS = prompts.RECEPTION_SYSTEM + UNTRUSTED_RULE

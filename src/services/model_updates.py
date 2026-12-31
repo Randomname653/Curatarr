@@ -40,6 +40,7 @@ import time
 
 import httpx
 
+from src.prompts.model_checks import CHAT_PROBES, SPEED_PROBES
 from src.services.clock import utc_now_aware
 from src.services.i18n import keyed, spec
 from src.database.runner import run_read, run_write
@@ -53,11 +54,6 @@ LOCK_KEY = "model_update_compare"
 REGISTRY = "https://registry.ollama.ai"
 TEST_BAKE = "curatarr-update-test"
 SAMPLE_TITLES = 10
-CHAT_PROBES = (
-    "What separates a slow-burn thriller that earns its pace from one that just drags?",
-    "Give me your honest one-paragraph take on long-running anime that never adapt their ending.",
-    "Warum altern manche Sitcoms schlecht und andere nicht? Zwei Sätze.",
-)
 _FROM = re.compile(r"^FROM\s+.*?sha256[-:]([0-9a-f]{64})", re.M | re.I)
 
 
@@ -288,13 +284,6 @@ async def _alone(endpoint: str, model: str) -> None:
                 await _evict_model(name, url=endpoint)
     except (httpx.HTTPError, ValueError):
         pass
-
-
-SPEED_PROBES = (
-    "Describe, in about 120 words, what a film archivist does all day.",
-    "Explain, in about 120 words, why some series lose their audience in season two.",
-    "Summarise, in about 120 words, how a record label decides which album to reissue.",
-)
 
 
 async def _speed(endpoint: str, model: str, probes: int = 3) -> dict:

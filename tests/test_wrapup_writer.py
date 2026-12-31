@@ -271,10 +271,10 @@ check("a field name in the archetype falls back to the earned line",
       slot not in story["archetype_subhead"], story["archetype_subhead"])
 
 from src.services.curator_voice import WORK  # noqa: E402
+_e, _w = ww.prompts.editor("German", ""), ww.prompts.writer("German")
 check("the editor and the writer carry the voice's law: the work, never the person (the archetype too)",
-      WORK in ww.EDITOR_SYSTEM and WORK in ww.WRITER_SYSTEM.format(language="German")
-      and "never a verdict on who they are" in ww.EDITOR_SYSTEM)
-_w = ww.WRITER_SYSTEM.format(language="German")
+      WORK in _e and WORK in _w
+      and "never a verdict on who they are" in _e)
 fmt = next(line for line in _w.splitlines() if line.startswith("FORMAT:"))
 check("the writer's format rule is one short line at the top, before the voice and the content rules: "
       "a section per arc ID, never two cards in one (all arc cards came back in one '## I03' section)",

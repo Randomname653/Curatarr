@@ -16,6 +16,7 @@ from datetime import datetime
 
 import numpy as np
 
+from src.prompts import shared as prompts
 from src.database.connection import get_db_session
 from src.database.models import MediaTechProfile, MediaSizeNorm
 
@@ -331,8 +332,7 @@ def _dup_note(prof: dict) -> str:
     v = prof.get("versions", 1) or 1
     red = prof.get("redundant_mb", 0) or 0
     if v > 1 and red >= 500:   # >= 0.5 GB of redundant copies is worth mentioning
-        return (f" DUPLICATE: keeps {v} versions of this title — ~{red / 1024:.1f} GB "
-                f"is redundant; the lower-quality copy can be removed without losing it.")
+        return prompts.two_versions(v, red / 1024)
     return ""
 
 
@@ -412,8 +412,7 @@ def _cross_dup_note(tmdb_id, tvdb_id, media_type: str = None) -> str:
     hit = hit or idx.get(("tvdb", "tv", _coerce_int(tvdb_id)))
     if hit and hit[1] >= 500:
         n, red = hit
-        return (f" DUPLICATE: this title exists as {n} separate library copies — "
-                f"~{red / 1024:.1f} GB redundant; keep one.")
+        return prompts.two_copies(n, red / 1024)
     return ""
 
 
@@ -479,7 +478,7 @@ def size_context_for(*, tmdb_id=None, tvdb_id=None, plex_rating_key=None,
     gb = (prof["size_mb"] or 0) / 1024
     if not o:
         # No class norm yet, but a redundant duplicate is still worth flagging.
-        return f"SIZE CONTEXT: {gb:.0f} GB.{dup}" if dup else ""
+        return prompts.size(gb, dup) if dup else ""
     # Surface size to the curator ONLY when it is genuinely actionable as a
     # deletion argument: a BLOATED outlier (a real storage win) or a redundant
     # duplicate. NORMAL is not a flaw, and LEAN (a small / low-bitrate file)
@@ -502,14 +501,9 @@ def size_context_for(*, tmdb_id=None, tvdb_id=None, plex_rating_key=None,
         codec = (prof["codec"] or "?") + (" REMUX" if prof.get("is_remux") else "")
         klass = "REMUX class" if prof.get("is_remux") else "class"
         eps = (f", {prof['item_count']} episodes" if prof.get("item_count", 1) > 1 else "")
-        return (f"SIZE CONTEXT: {gb:.0f} GB — {res} {codec}{eps}, "
-                f"{o['mb_per_min']:.0f} MB/min vs {klass} median {o['median']:.0f} "
-                f"({ratio:.1f}×, ~{waste_gb:.0f} GB reclaimable above the {klass} norm) "
-                f"— GENUINELY oversized for its class. This argues a DOWNSCALE of "
-                f"the FILE on a keep, never deletion of the WORK — not a reason, "
-                f"tiebreaker, or closer for a delete, and 'delete now, re-acquire "
-                f"leaner later' is not a path to offer: the downscale flag IS the "
-                f"lean path.{dup}")
+        return prompts.oversized(
+            gb, res=res, codec=codec, episodes=eps, mb_per_min=o["mb_per_min"], klass=klass,
+            median=o["median"], ratio=ratio, waste_gb=waste_gb, duplicate=dup)
     # Trivial waste, or normal/lean → flag ONLY a duplicate if present; never a
     # size verdict the curator could misframe as "waste" on a small file.
-    return f"SIZE CONTEXT: {gb:.0f} GB.{dup}" if dup else ""
+    return prompts.size(gb, dup) if dup else ""
