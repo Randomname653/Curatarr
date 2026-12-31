@@ -40,6 +40,7 @@ from src.database.runner import run_read, run_write
 from src.database.models import EpisodicMemory
 from src.services.taste_vectors import merge_feedback_into_vector
 from src.config import settings
+from src.prompts import memory as prompts
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import (
@@ -49,7 +50,7 @@ from src.services.llm_utils import (
 from src.services.protection_intent import (  # noqa: F401  re-exports
     PROTECTION_PREGATE_ENFORCED, _ACTION_FIELDS, _AFFIRM_ONLY,
     _ASSISTANT_DELETE_STANCE_TOKENS, _DELETION_COMMENT_SCHEMA, _KEEP_CUES,
-    _MAX_PROTECT_ACTIONS_PER_TURN, _NEGATIONS, _PROTECTION_SYSTEM,
+    _MAX_PROTECT_ACTIONS_PER_TURN, _NEGATIONS,
     _REC_FEEDBACK_SCHEMA, _USER_DELETE_INTENT_TOKENS,
     _build_protection_intent_line, _build_protection_prompt,
     _call_protection_classifier, _check_protection_pre_gate,
@@ -428,24 +429,9 @@ async def resolve_memory_conflicts(user_id: int, new_memory_id: int, new_content
     if not target_memories:
         return
 
-    # A title-less memory used to be framed as "regarding the title ''".
-    subject = f"the title '{title}'" if title else "the user's general preferences"
     crash_logged = False
     for old_id, old_content in target_memories:
-        prompt = f"""[MODE: MEMORY CONFLICT RESOLUTION]
-Analyze how the NEW memory relates to the OLD memory regarding {subject}.
-
-OLD MEMORY: "{old_content}"
-NEW MEMORY: "{new_content}"
-
-Evaluate the relationship:
-- "CONTRADICTION": They are exact opposites (e.g., hating vs. loving). One must be false.
-- "REAFFIRMATION": The NEW repeats, restates, or strengthens the SAME point or sentiment as the OLD — the user is reinforcing a standing preference, not changing it.
-- "NUANCE": A DIFFERENT but compatible aspect, or a genuine partial shift in opinion that doesn't completely invalidate the old one.
-- "UNRELATED": They talk about completely different things — OR either memory is situational or momentary (tonight, right now, this week, "in the mood for"). A passing mood never contradicts a standing taste.
-
-Output ONLY a JSON block:
-{{"status": "CONTRADICTION" | "REAFFIRMATION" | "NUANCE" | "UNRELATED", "reason": "brief explanation"}}"""
+        prompt = prompts.conflict(title, old_content, new_content)
 
         try:
             async with ollama_client(timeout=20) as client:
@@ -1155,17 +1141,10 @@ def format_memories_for_context(memories: list) -> str:
     if not memories:
         return ""
 
-    lines = ["[MEMORIES — retrieved from episodic store]"]
+    lines = [prompts.MEMORIES_HEAD]
     for m in memories:
         age = f"{m['age_days']}d ago" if m['age_days'] > 0 else "today"
-        prefix = {
-            "explicit_statement": "📌 Stated preference",
-            "feedback":           "👍/👎 Feedback",
-            "taste_observation":  "🔍 Observed",
-            "preference_shift":   "📈 Trend",
-            "viewing_pattern":    "🕐 Pattern",
-            "conversation":       "💬 Discussed",
-        }.get(m["type"], "•")
+        prefix = prompts.MEMORY_KINDS.get(m["type"], "•")
         lines.append(f"  {prefix} ({age}): {m['content']}")
 
     return "\n".join(lines)

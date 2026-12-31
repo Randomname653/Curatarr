@@ -292,7 +292,5 @@ for name in replay.KA_SETS:
     check(f"{name}: every case runs through the production builders",
           len(rows) == len(json.loads((replay.KA_CASES / f"{name}.json").read_text(encoding="utf-8"))["cases"])
           and all("ok" in r["score"] for r in rows))
-check("the memory-conflict prompt is still found in production",
-      all(f"{{{k}}}" in replay.conflict_template() for k in ("subject", "old_content", "new_content")))
 
 check.done()

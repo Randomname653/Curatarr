@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from src.config import settings
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
+from src.prompts import memory as prompts
 from src.services.household import is_admin_user
 from src.services.i18n import spec
 from src.services.llm_utils import clean_llm_text, ollama_options, SUMMARIZER_KEEP_ALIVE
@@ -398,9 +399,7 @@ async def extract_memories_from_thread(
 
             pm = await run_read(_pm)
             if pm and pm.message:
-                anchor_line = ("CONVERSATION SUBJECT (the assistant's opening that the "
-                               "user is replying to — context ONLY, extract nothing "
-                               f"from it): {pm.message[:300]}\n\n")
+                anchor_line = prompts.opening_subject(pm.message[:300])
             if pm and pm.trigger_type == "recommendation_followup":
                 try:
                     td = json.loads(pm.trigger_data or "{}")
@@ -423,11 +422,8 @@ async def extract_memories_from_thread(
 
             cs = await run_read(_cs)
             if cs and cs.anchor_title:
-                # Without the title, "I liked it" became a title-less memory.
-                anchor_line = (f"CONVERSATION SUBJECT: '{cs.anchor_title}' "
-                               f"({cs.anchor_media_type or 'title'}). The "
-                               "assistant's opening, context ONLY, extract "
-                               f"nothing from it: {(cs.text or '')[:300]}\n\n")
+                anchor_line = prompts.starter_subject(
+                    cs.anchor_title, cs.anchor_media_type or "title", (cs.text or "")[:300])
         elif thread_id.startswith("deletion_proposal:"):
             from src.database.models import DeletionProposal as _DP
 
@@ -439,65 +435,14 @@ async def extract_memories_from_thread(
 
             dp = await run_read(_dp)
             if dp and dp.title:
-                anchor_line = (f"CONVERSATION SUBJECT: the deletion of "
-                               f"'{dp.title}' ({dp.category or 'title'})."
-                               + (" The user deleted it after these messages: that is the "
-                                  "final position.\n\n"
-                                  if await run_read(_deleted_after_talk, user_id, thread_id)
-                                  else "\n\n"))
+                anchor_line = prompts.deletion_subject(
+                    dp.title, dp.category or "title",
+                    bool(await run_read(_deleted_after_talk, user_id, thread_id)))
     except Exception as e:
         logger.warning("[memory] anchor line failed for %s: %s", thread_id, e)
 
     numbered = "\n".join(f"{i}. {m[:600]}" for i, m in enumerate(user_msgs, 1))
-    prompt = f"""[MODE: LONG-TERM MEMORY EXTRACTION]
-{anchor_line}Below is the sequence of the USER's messages from one conversation, oldest first.
-The assistant's replies are intentionally NOT shown — the assistant sometimes
-hallucinates facts (wrong director, wrong year, invented plots) and we don't
-want those polluting long-term memory.
-
-IMPORTANT — the user may DEVELOP or REVISE their position across the
-conversation: they might start by defending a title, then realise they only
-ever watched clips of it, then agree it should go. Extract the user's FINAL,
-SETTLED preference — the position they land on by the LAST message — NOT the
-intermediate stances they moved through on the way there.
-
-Output ONLY a valid JSON list. If there is no timeless memory to extract, output: []
-
-Each item must be exactly: {{"content": "...", "type": "...", "title": "..."}}
-
-CRITICAL RULES FOR EXTRACTION:
-1. ATOMIC & CONSOLIDATED: Condense the core preference into a single punchy sentence.
-   Do NOT split related thoughts into multiple list items. Combine them.
-2. NO TRANSIENT ACTIONS: Never extract current actions, chat requests, or arguments
-   with the AI ("you are wrong", "stop saying", etc.).
-3. NO PLOT SUMMARIES: Do not explain the plot or premise of titles.
-4. USER WORDS ONLY: Only extract what the user explicitly typed. Tolerate typos and
-   informal grammar — extract the INTENT, not a verbatim quote.
-5. NO 'WHY' = NO MEMORY: If the user names titles without saying *why* they like or
-   dislike them, output [].
-6. NO FACTUAL CORRECTIONS: A correcting frame ("actually it's from 2019 not 2001",
-   "that's wrong, X is actually Y") is a fact-check on something previously
-   discussed, NOT a taste signal. Skip it unless the user ALSO explicitly
-   expresses a stable like/dislike about the title in the same conversation.
-7. THIRD PERSON & ENGLISH: Write 'content' in English ("The user values...").
-8. TITLE USAGE: General preference → 'title' EMPTY ("").
-9. MAX ITEMS: Never output more than 2 items.
-10. WHEN IN DOUBT: prefer [] over a vague memory. Memories are forever; bad
-    memories accumulate and pollute future recommendations.
-11. NO PRONOUN MEMORIES: If the content uses a vague reference like "the
-    series", "the show", "the movie", "the artist", "the album", "the
-    track", "this title", "it", "this", then the 'title' field MUST be
-    non-empty AND must name the specific title the reference points to.
-    If you cannot identify the specific title (e.g. the user only said
-    "keep it" without naming the show), output []. A memory like "The
-    user wants to keep the series" with title="" is USELESS — it tells
-    future recommendations nothing actionable. Better no memory than a
-    pronoun-only one.
-
-USER MESSAGES (oldest → newest):
-{numbered}
-
-JSON:"""
+    prompt = prompts.extract(anchor_line, numbered)
 
     if not any(_PREF_CUES.search(m) for m in user_msgs):
         # Pre-gate: with no preference cue (prompt rule 5) the model would

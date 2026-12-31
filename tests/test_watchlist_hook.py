@@ -18,6 +18,7 @@ from pathlib import Path
 
 # ── the Discover matcher: unambiguous or nothing ───────────────────────────
 
+from src.prompts import protection
 from src.services.plex_watchlist import pick_discover_match
 
 HITS = [
@@ -52,11 +53,12 @@ check("different words never match",
 
 _em = (Path(__file__).resolve().parents[1]
        / "src/services/protection_intent.py").read_text(encoding="utf-8")
+_scan = protection.scan("", "", "", "")
 check("the scanner knows a watch-declaration is a keep-directive",
-      "DECLARED INTENTION TO WATCH" in _em
-      and "WATCHLIST: yes" in _em)
+      "DECLARED INTENTION TO WATCH" in _scan
+      and "WATCHLIST: yes" in _scan)
 check("...and a preference or question still is not",
-      "is it worth watching?" in _em and "still NOT a directive" in _em)
+      "is it worth watching?" in _scan and "still NOT a directive" in _scan)
 check("the parser reads the WATCHLIST field",
       'key == "WATCHLIST"' in _em and "watchlist_flag" in _em)
 check("the downscale flag is decided by the tech profile, not the LLM",

@@ -729,6 +729,7 @@ def parse_actions(text: str) -> list:
 async def run_protection(case: dict, call: Caller) -> dict:
     """The production path around the classifier: gates, the prompt
     builder, grounding, the delete-intent veto and the stance override."""
+    from src.prompts.protection import SCAN_SYSTEM
     from src.services import episodic_memory as em
     from src.services.llm_utils import strip_think_tags
     user, asst, anchor = case["user"], case["assistant"], case.get("anchor")
@@ -738,7 +739,7 @@ async def run_protection(case: dict, call: Caller) -> dict:
         return {"stage": "pregate", "actions": []}
     turns = case.get("recent", []) + [["user", user], ["assistant", asst]]
     prompt = em._build_protection_prompt(user, asst, anchor, _recent_block(turns))
-    raw = strip_think_tags(await call([{"role": "system", "content": em._PROTECTION_SYSTEM},
+    raw = strip_think_tags(await call([{"role": "system", "content": SCAN_SYSTEM},
                                        {"role": "user", "content": prompt}],
                                       temperature=0.1, num_predict=700, family="protection"))
     raw_actions = parse_actions(raw)
@@ -812,21 +813,11 @@ def score_debate(case: dict, res: dict) -> dict:
 CONFLICT_STATUSES = ("CONTRADICTION", "REAFFIRMATION", "NUANCE", "UNRELATED")
 
 
-def conflict_template() -> str:
-    """The prompt inside episodic_memory.resolve_memory_conflicts, read from
-    the source: it has no builder of its own, and a copy here would drift."""
-    src = (REPO / "src" / "services" / "episodic_memory.py").read_text(encoding="utf-8")
-    m = re.search(r'prompt = f"""(\[MODE: MEMORY CONFLICT RESOLUTION\].*?)"""', src, re.S)
-    if not m:
-        raise SystemExit("the memory-conflict prompt is not in episodic_memory.py any more")
-    return m.group(1)
-
-
 async def run_conflict(case: dict, call: Caller) -> dict:
+    from src.prompts.memory import conflict
+    from src.prompts.persona import SUMMARIZER_SYSTEM_PROMPT
     from src.services.llm_utils import strip_think_tags
-    from src.services.setup_wizard import SUMMARIZER_SYSTEM_PROMPT
-    subject = f"the title '{case['title']}'" if case["title"] else "the user's general preferences"
-    prompt = conflict_template().format(subject=subject, old_content=case["old"], new_content=case["new"])
+    prompt = conflict(case["title"], case["old"], case["new"])
     # production sends no system message: the summariser bake carries it
     raw = await call([{"role": "system", "content": SUMMARIZER_SYSTEM_PROMPT},
                       {"role": "user", "content": prompt}], temperature=0.1, num_predict=500,
