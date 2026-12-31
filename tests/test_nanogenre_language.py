@@ -81,6 +81,8 @@ check("the Wrap-Up names them in German, music as it was",
       and shown["new_to_you"] == ["Weltraum-Coup"] and shown["top"][0]["hours"] == 5, shown)
 check("two names that read the same share one band of the river",
       shown["by_month"] == {"2026-01": {"Kleinstadtdrama": 3.5, "dark synth pop": 1.0}}, shown["by_month"])
+check("... and one line under new to you", tr.names_shown(
+    {"new_to_you": ["quiet town drama", "small town drama"]}, SAID)["new_to_you"] == ["Kleinstadtdrama"])
 check("the stored facts stay English", json.dumps(FACTS) == before)
 check("an English reader gets the facts as stored", wrapup._in_language(FACTS, "en", 3) is FACTS)
 check("facts without nanogenres pass", wrapup._in_language({"top": []}, "de", 1) == {"top": []})

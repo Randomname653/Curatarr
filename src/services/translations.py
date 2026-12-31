@@ -118,7 +118,7 @@ def names_shown(ng: dict, done: dict) -> dict:
             out[done.get(name, name)] = round(out.get(done.get(name, name), 0) + hours, 1)
         return out
     return {**ng, "top": [{**x, "name": done.get(x["name"], x["name"])} for x in ng.get("top") or []],
-            "new_to_you": [done.get(x, x) for x in ng.get("new_to_you") or []],
+            "new_to_you": list(dict.fromkeys(done.get(x, x) for x in ng.get("new_to_you") or [])),
             "by_month": {m: months(row) for m, row in (ng.get("by_month") or {}).items()}}
 
 
