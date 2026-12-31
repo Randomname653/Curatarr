@@ -241,7 +241,7 @@ SQLite via SQLAlchemy 2.0, WAL mode. The tables that matter:
 | `proactive_messages` | Curator-initiated nudges | `trigger_type`, `read` flag |
 | `conversation_messages` | Chat history | `thread_id` isolates topics: `general` / `deletion_proposal:{id}` / `proactive_message:{id}`. Drives language detection. |
 | `episodic_memories` | Extracted taste/feedback/protection memories | `memory_type`, `media_category`, vector-searched globally per user |
-| `protected_media` | Deletion whitelist | `identifier` = TMDB/AniList id OR exact title |
+| `protected_media` | Deletion whitelist | `identifier` = TMDB/AniList id OR exact title, one row per category (NULL covers all; `judge_record.protection_row`) |
 | `protection_history` | What a protection was | its state before it was lifted, changed by the judge or downscaled (`services/judge_record`) |
 | `music_tags` | Plex's moods and styles | one row per artist / album / track, kind and tag; a complete walk of a section replaces its rows (`services/music_tags`) |
 | `judge_verdicts` | The judge's verdicts, kept | one row per title and change of verdict, with the findings, score and size; the same verdict again only counts `scans` (`services/judge_record`) |

@@ -13,6 +13,7 @@ kept" had nothing to stand on.
 * ``archive_protection`` copies a ``ProtectedMedia`` row's state into
   ``protection_history`` before it is lifted or changed. The live table
   stays as every reader expects it.
+* ``protection_row`` finds the row a new keep of a title updates.
 """
 from __future__ import annotations
 
@@ -84,6 +85,20 @@ async def keep_verdict(*args, **kwargs) -> None:
     except Exception as e:  # noqa: BLE001
         logger.warning("[judge record] verdict for %r not kept: %s",
                        (args[1] if len(args) > 1 else {}).get("title"), e)
+
+
+def protection_row(db, user_id: int, identifier: str, category: Optional[str]):
+    """The user's ProtectedMedia row that already covers this title, or None.
+
+    TMDB numbers films and series separately and names repeat across
+    categories, so a row of another category is another title's. A row without
+    a category covers all of them. Without ``category`` any row of the
+    identifier will do."""
+    from src.database.models import ProtectedMedia as P
+    q = db.query(P).filter(P.user_id == user_id, P.identifier == identifier)
+    if category:
+        q = q.filter((P.category == category) | P.category.is_(None)).order_by(P.category.is_(None))
+    return q.first()
 
 
 def archive_protection(db, row, kind: str, *, by_user_id: Optional[int] = None,

@@ -1324,10 +1324,7 @@ def _persist_judge_protection(user_id: int, item: dict, category: str,
     reason = _format_pillar_reason(verdict_obj)
     try:
         with get_db_session() as db:
-            row = (db.query(ProtectedMedia)
-                     .filter(ProtectedMedia.user_id == user_id,
-                             ProtectedMedia.identifier == identifier)
-                     .first())
+            row = judge_record.protection_row(db, user_id, identifier, category)
             if row:
                 if (row.source or "manual") != "manual":
                     if row.verdict != verdict_str:
