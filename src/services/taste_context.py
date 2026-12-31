@@ -16,10 +16,11 @@ from src.database.runner import run_read
 from src.prompts import memory as prompts
 from src.prompts.recommendations import banned_phrases
 from src.services.episodic_memory import format_memories_for_context, retrieve_memories
-from src.services.llm_utils import detect_user_language, language_directive, strip_think_tags
+from src.services.llm_utils import language_directive, strip_think_tags
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import PcLost, ollama_client
 from src.services.taste_text import stats_line
+from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
 
@@ -88,16 +89,8 @@ async def _generate_taste_summary(
 
     # The taste summary is downstream fuel for every pitch, deletion
     # proposal, and chat opener — if it's written in English it acts as a
-    # hidden English anchor in the system. Detect the user's chat language
-    # and pass the directive in so the summary lands in the same language as
-    # the other LLM surfaces.
-    from src.database.connection import get_db_session
-
-    def _lang():
-        with get_db_session() as _db:
-            return detect_user_language(user_id, _db)
-
-    user_lang = await run_read(_lang)
+    # hidden English anchor in the system.
+    user_lang = await run_read(user_language, user_id)
     lang_line = language_directive(user_lang)
 
     prompt = prompts.taste_summary(
@@ -186,7 +179,7 @@ async def _generate_taste_summary(
         logger.warning("Taste summary generation failed: %s", e)
 
     # Fallback without LLM
-    return stats_line(watch_count, avg_completion, genres_str, themes_str, titles_str)
+    return stats_line(watch_count, avg_completion, genres_str, themes_str, titles_str, user_lang)
 
 
 async def get_user_taste_context(user_id: int, query: str = "",

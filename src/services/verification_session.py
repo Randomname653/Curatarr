@@ -36,6 +36,7 @@ from src.services.llm_utils import (
     clean_llm_text, strip_think_tags, ollama_options, object_schema,
     SUMMARIZER_KEEP_ALIVE, language_directive,
 )
+from src.services.i18n import category, t, word
 from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
@@ -131,6 +132,14 @@ def _ended(db, play, now: datetime) -> bool:
     return str(play.plex_item_id) not in {str(item[0]) for item in json.loads(read.items or "[]")}
 
 
+def plain_question(trigger: dict, lang: str) -> str:
+    """The question as a fixed sentence, for when no model words it."""
+    said = {**trigger, "artist": trigger.get("artist") or "?",
+            "category": word(category(trigger.get("media_type") or ""), lang)}
+    kind, n = trigger["kind"], trigger.get("episodes")
+    return t(f"ask.{kind}_after" if n else f"ask.{kind}", lang, **said, n=n)
+
+
 def _dropped_questions(db, user_id: int, now: datetime) -> list:
     """One question per film or series the member just left, newest first."""
     recent = (db.query(WatchHistoryEntry)
@@ -154,15 +163,13 @@ def _dropped_questions(db, user_id: int, now: datetime) -> list:
             "type": "dropped",
             "priority": 1,
             "title": title,
-            # ``trigger`` carries the pattern for the model's wording in the
-            # user's language; ``question`` is the English fallback.
+            # What the model words the question from, and plain_question without one.
             "trigger": {"kind": "dropped", "title": title, "pct": pct,
-                        "media_type": media_type, "so_far": so_far},
-            "question": (f"You bailed on {title!r} at {pct}%" + (f", after {so_far}" if so_far else "")
-                         + " — what killed it for you? Pacing, characters, or something else?"),
+                        "media_type": media_type, "so_far": so_far, "episodes": done},
             "context": {"media_type": media_type},
             "until": (at + _DROP_WINDOW).isoformat(),
         })
+        questions[-1]["question"] = plain_question(questions[-1]["trigger"], "en")
     return questions
 
 
@@ -276,7 +283,6 @@ def _verification_questions(user_id: int, sonarr_index: Optional[dict] = None) -
                 "trigger": {"kind": "high_replay_episode", "title": series,
                             "ep_ref": ep_ref, "plays": row.plays,
                             "media_type": row.media_type},
-                "question": f"You've rewatched {series!r} {ep_ref} {row.plays} times. What's in that episode that keeps pulling you back?",
                 "context": {"media_type": row.media_type, "episode": ep_ref},
             })
 
@@ -303,7 +309,6 @@ def _verification_questions(user_id: int, sonarr_index: Optional[dict] = None) -
                 "plays": row.plays,
                 "trigger": {"kind": "high_replay_track", "title": row.title,
                             "artist": row.series_title or None, "plays": row.plays},
-                "question": f"You've played {row.title!r} by {row.series_title or '?'} {row.plays} times. What's it doing for you — mood, memories, or just a banger?",
                 "context": {"media_type": "music"},
             })
 
@@ -337,7 +342,6 @@ def _verification_questions(user_id: int, sonarr_index: Optional[dict] = None) -
                 "plays": row.eps,
                 "trigger": {"kind": "binge", "title": row.series_title,
                             "eps": row.eps, "media_type": row.media_type},
-                "question": f"You smashed through {row.eps} episodes of {row.series_title!r} in a single day. Was that because you couldn't stop, or because you had nothing else going on?",
                 "context": {"media_type": row.media_type},
             })
 
@@ -363,7 +367,6 @@ def _verification_questions(user_id: int, sonarr_index: Optional[dict] = None) -
                     "title": series,
                     "trigger": {"kind": "completed_series", "title": series,
                                 "media_type": item.media_type},
-                    "question": f"You just finished {series!r}. Was the ending satisfying, or did it leave you cold? Would you rewatch it?",
                     "context": {"media_type": item.media_type},
                 })
 
@@ -389,7 +392,6 @@ def _verification_questions(user_id: int, sonarr_index: Optional[dict] = None) -
                 "plays": row.plays,
                 "trigger": {"kind": "repeat_movie", "title": row.title,
                             "plays": row.plays},
-                "question": f"You've watched {row.title!r} {row.plays} times. What does that movie give you that you keep coming back for?",
                 "context": {"media_type": "movie"},
             })
 
@@ -412,10 +414,11 @@ def _verification_questions(user_id: int, sonarr_index: Optional[dict] = None) -
                         "genre": genre,
                         "trigger": {"kind": "conflicted_genre", "genre": genre,
                                     "media_type": cat},
-                        "question": f"You have a strange relationship with {genre} {cat} — sometimes you love it, sometimes you quit early. What's the deciding factor for you?",
                         "context": {"media_type": cat, "genre": genre},
                     })
 
+    for q in questions:
+        q["question"] = plain_question(q["trigger"], "en")
     questions.sort(key=lambda q: q["priority"])
     return questions[:10]
 
@@ -506,11 +509,12 @@ async def _start_verification_session(user_id: int, only: Optional[str]) -> Opti
         return None
 
     # Pass 45: compose the question from the structured trigger pattern in
-    # the user's language (services/user_language). The English ``question`` field stays
-    # as worst-case fallback if the LLM call fails. Pattern-Hint tells
+    # the user's language (services/user_language). ``plain_question`` is
+    # asked if the LLM call fails. Pattern-Hint tells
     # the LLM what the question is FOR, not how to phrase it — that's
     # the LLM's job, in the right language and tone.
-    lang_line = language_directive(await run_read(user_language, user_id))
+    user_lang = await run_read(user_language, user_id)
+    lang_line = language_directive(user_lang)
 
     trigger = question.get("trigger") or {}
     pattern_hint = _format_pattern_hint(trigger)
@@ -518,7 +522,7 @@ async def _start_verification_session(user_id: int, only: Optional[str]) -> Opti
 
     prompt = prompts.check_question(lang_line, pattern_hint, title_or_genre)
 
-    rephrased = question["question"]  # English worst-case fallback
+    rephrased = plain_question(trigger, user_lang) if trigger else question["question"]
     # Small-model call — wait for the user to go quiet and clear the idle
     # curator first: on a 24 GB card the 8B load would unload it under the
     # user's next message (llm_priority.make_room_for_summarizer).
@@ -543,7 +547,7 @@ async def _start_verification_session(user_id: int, only: Optional[str]) -> Opti
             if llm_text:
                 rephrased = llm_text
     except (httpx.HTTPError, ValueError) as e:
-        # the English original is asked instead
+        # the plain question is asked instead
         logger.debug("Question rephrase failed: %s", e)
     except Exception as e:
         logger.warning("Question rephrase failed: %r", e, exc_info=True)

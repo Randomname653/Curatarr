@@ -11,10 +11,10 @@ from __future__ import annotations
 # ── Openers on the chat page ──────────────────────────────────────────────────
 
 # Read by: the curator, in the background, answer as JSON (services/chat_starters).
-# Filled in: voice, facts, n, forms (str.format).
+# Filled in: voice, facts, n, forms, language (str.format).
 # Why: the forms are defined by what they point at. "A pattern of theirs" invited shifts out of one
 # title, "provoke a defence" invited "defend your binge", and a pick for tonight without a target
-# turned the wit on the user. The rules on pauses and binges stop scolding over a normal pace.
+# turned the wit on the user. "fact" stays English, code looks for the milestone in it. The rules on pauses and binges stop scolding over a normal pace.
 STARTERS = """You are Curatarr, a personal media curator. You write OPENERS: short first messages FROM YOU TO THE USER, shown as clickable chips on your chat page. Clicking one makes you SAY it — the conversation begins with your line, and the user replies to you. Write in YOUR voice, addressed to the user: {voice}
 
 FACTS about this user's recent watching (use them — an opener that names a real title, number or gap beats any clever generality):
@@ -32,6 +32,7 @@ Rules:
   you pick an earlier thread back up; tonight_pick: you offer to pick for
   tonight - more like a title from the facts, or a genre you name).
 - "text": max 140 characters, no emoji, no quotes around titles needed.
+- Write "text" in {language}; "fact" stays in English.
 - "fact": which fact anchored it, in a few words. An opener with no
   anchoring fact is invalid.
 - "anchor_title"/"anchor_media_type": copied VERBATIM from the fact's

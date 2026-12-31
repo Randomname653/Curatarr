@@ -3,16 +3,16 @@ from __future__ import annotations
 
 import re
 
-_STATS_LINE = re.compile(r"You've watched \d+ items \(\d+% avg completion\)\. Top genres: ")
+from src.services.i18n import t
+
+_STATS_LINE = re.compile(r"You've watched \d+ items \(\d+% avg completion\)\. Top genres: "
+                         r"|Du hast \d+ Titel gesehen oder gehört \(im Schnitt \d+% davon\)")
 
 
-def stats_line(watch_count: int, avg_completion: float, genres: str, themes: str, titles: str) -> str:
-    return (
-        f"You've watched {watch_count} items ({avg_completion:.0%} avg completion). "
-        f"Top genres: {genres}. "
-        + (f"Recurring themes: {themes}. " if themes else "")
-        + f"Frequently watched: {titles}."
-    )
+def stats_line(watch_count: int, avg_completion: float, genres: str, themes: str, titles: str,
+               lang: str = "en") -> str:
+    return t("taste.counts", lang, count=watch_count, pct=f"{avg_completion:.0%}", genres=genres, titles=titles,
+             themes=t("taste.counts_themes", lang, themes=themes) if themes else "")
 
 
 def is_stats_line(text: str) -> bool:

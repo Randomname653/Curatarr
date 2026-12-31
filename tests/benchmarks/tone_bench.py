@@ -97,7 +97,7 @@ def run(a) -> Path:
                 if a.only in (None, "starters"):
                     for c in cases.get("starters", []):
                         prompt = cs.STARTERS.format(facts=json.dumps(c["facts"], ensure_ascii=False, indent=1),
-                                                   n=5, forms=list(cs.FORMS), voice=cv.STARTER_VOICE[v])
+                                                   n=5, forms=list(cs.FORMS), voice=cv.STARTER_VOICE[v], language="English")
                         text, s = _call(a.ollama, a.model, [{"role": "system", "content": cv.persona(v)},
                                                             {"role": "user", "content": prompt}], 0.9, 900)
                         f.write(json.dumps({"kind": "starters", "case": c["id"], "voice": v, "rep": rep,
