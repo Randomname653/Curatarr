@@ -21,6 +21,7 @@ import time
 
 conn = app_db()
 from src.config import settings  # noqa: E402
+from src.prompts import deletion as prompts  # noqa: E402
 from src.services import app_state  # noqa: E402
 from src.services import deletion_queue as dq  # noqa: E402
 from src.services import ollama_hosts as oh  # noqa: E402
@@ -186,7 +187,7 @@ check.table("major honours: big prizes won, an Oscar nomination, a place on the 
     ("no facts", "", []),
 ], pillars.major_honours)
 check("the owner's-call note gives both sides, honours included - a case to weigh",
-      "major honours" in pillars._GUARD_STANCE["stature_floor"]
-      and "against keeping" in pillars._GUARD_STANCE["stature_floor"])
+      "major honours" in prompts.GUARD_STANCE["stature_floor"]
+      and "against keeping" in prompts.GUARD_STANCE["stature_floor"])
 
 check.done()

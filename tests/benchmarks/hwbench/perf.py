@@ -35,9 +35,10 @@ FILLER = ("The library holds titles across anime, film, series and music; each "
 
 
 def _judge_system(profile: str) -> tuple[str, dict]:
+    from src.prompts import deletion as prompts
     from src.services import pillars
     from src.services.llm_utils import UNTRUSTED_RULE
-    law = pillars.PILLAR_CONSTITUTION_COMPACT if profile == "small" else pillars.PILLAR_CONSTITUTION
+    law = prompts.PILLAR_CONSTITUTION_COMPACT if profile == "small" else prompts.PILLAR_CONSTITUTION
     return law + "\n\n" + UNTRUSTED_RULE, pillars.VERDICT_SCHEMA
 
 

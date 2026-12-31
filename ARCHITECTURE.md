@@ -1628,6 +1628,8 @@ note the claim, and no real delete lasts a day.
 - `src/services/semantic_search.py`: the library search core, shared by the
   chat's retrieval and `GET /api/library/semantic-search` (Curated search v3
   above).
+- `src/prompts/`: the prompt texts, one file per area, each with who reads it and why it is
+  worded so. `deletion.py` is moved; the other areas still keep theirs in the services.
 - `src/services/pillars.py`: the curation court: the 4-pillar constitution,
   `build_evidence` and the judge (4-pillar judge above).
 - `src/services/deletion_returns.py`: deleted titles that came back, and

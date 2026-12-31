@@ -729,7 +729,7 @@ def background():
     async def principles(user_id, **kw):
         asked.append((user_id, kw))
         return found_rules
-    from src.services.pillars import PILLAR_FRAMEWORK
+    from src.prompts.deletion import PILLAR_FRAMEWORK
     detect, cascade = {ASK_A: ("Film A", None)}, {"Film A": (FILM_A, "movie")}
     for name, on, fake, found_rules, expect in (
             ("on", True, principles, ["RULE-R"],

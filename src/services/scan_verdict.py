@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import re
 
+from src.prompts import deletion as prompts
 from src.services import owner_said
 from src.services.llm_utils import curator_payload, scrub_untrusted
 from src.services.ollama_hosts import host_for
@@ -47,15 +48,6 @@ SIGNALS_SCHEMA = {
     "required": ["acclaim_line", "owner_record_line", "weak_reception_line",
                  "taste_line", "clashing_trait_line"],
 }
-
-SIGNALS_SYSTEM = """You copy lines from the FACTS into fields. You do not judge.
-Each field holds ONE exact excerpt copied from the FACTS, or the word none.
-- acclaim_line: an award, nomination, critic score, documented significance, or clearly positive reception text.
-- owner_record_line: the owner played, finished or rewatched it, or another household user engaged with it.
-- weak_reception_line: clearly negative reception text.
-- taste_line: a phrase from the OWNER TASTE line that this title goes against.
-- clashing_trait_line: the line about THIS title (premise, genre, themes, mood) that goes against that taste.
-Copy, never paraphrase. When the FACTS hold no such line, write none."""
 
 _NONE = {"", "none", "n/a", "null", "-"}
 # A household line that says nobody engaged. Only that part of a quote is
@@ -271,76 +263,37 @@ def decide(signals: dict, facts: str, against=None, liked=None) -> tuple[str, li
     return verdict, keep, delete
 
 
-_SMALL = "Small prizes only (no sign of stature, never argue with them): "
-
-
-_EXPLAIN = ("Explain this result from these lines in your own voice. Do not change the verdict "
-            "and do not add reasons that are not listed. Close with its VERDICT line.")
-_WORDS_FIRST = ("If the owner's word above names something this title really has, open with it: a quote with "
-                "its date and the title it was about, a memory as \"you once told me\". If it does not fit, "
-                "leave it out without a word. ")
-_WORDS_ARE_IT = ("The verdict rests on the owner's word above: open with it, as a quote with its date and the "
-                 "title it was about. ")
-_VIEW_RULES = ("A liking for one thing is no dislike of another. Size, time on the shelf and few votes are "
-               "no reasons. Never mention data, a scan, a re-evaluation or your earlier proposal. Then the "
-               "VERDICT line, unchanged.")
-_WORK_ITSELF = ("The reason is about the work itself: its story, style, people or theme. Ratings, prizes, charts "
-                "and popularity are no reason for your view.\n")
-# On the bench a side named first only echoed the instruction, whatever the
-# title; named after both points it depended on the title. One paragraph per
-# step keeps it from arguing for both sides as its own view.
-_HOW = {
-    "DELETE": (_WORDS_FIRST + "Speak to the owner directly, in two short paragraphs.\n"
-               "Paragraph 1: \"I would delete it\" and the one best reason, in your own words.\n"
-               "Paragraph 2: one sentence that starts with \"Against that:\" and holds the best point for the "
-               "title.\n" + _VIEW_RULES),
-    "OWNER CALL": (_WORDS_FIRST + "Speak to the owner directly, in three short paragraphs. The owner decides, but "
-                   "you have a view.\n"
-                   "Paragraph 1: the best point against the title, as a plain statement about the work.\n"
-                   "Paragraph 2: the best point for it, as a plain statement about the work.\n"
-                   "Paragraph 3: your view, the only place for \"I would\": either \"I would delete it\" or \"I "
-                   "would keep it\", never both, and why that point weighs more. " + _WORK_ITSELF + _VIEW_RULES),
-}
-
-_SAID_AGAINST, _SAID_FOR = "The owner's word against it: ", "The owner's word for it: "
 
 
 def _told(s) -> str:
     """A statement as the curator may use it: a quote, or a memory."""
     about = f" about {s.about}" if s.about else ""
     if s.quote:
-        return f'The owner wrote on {s.date}{about}: "{s.text}"'
-    return f'your memory of an earlier talk{about} (no quote, say "you once told me"): {s.text}'
+        return prompts.owner_wrote(s.date, about, s.text)
+    return prompts.owner_once_said(about, s.text)
 
 
 def result_block(verdict: str, keep: list[str], delete: list[str], small: str = "",
                  against=None, liked=None) -> str:
     """The scan result the chat turn explains. Each side lists what is on
     record; an empty side is not mentioned as a finding."""
-    lines = ["", "[SCAN RESULT — decided by Curatarr from the data above]",
+    lines = ["", prompts.SCAN_RESULT_HEADER,
              f"VERDICT: {verdict}"]
     if keep:
-        lines.append("On record for keeping: " + " | ".join(keep))
+        lines.append(prompts.ON_RECORD_FOR + " | ".join(keep))
     if delete:
-        lines.append("On record against it: " + " | ".join(delete))
+        lines.append(prompts.ON_RECORD_AGAINST + " | ".join(delete))
     if small:
-        lines.append(_SMALL + small)
+        lines.append(prompts.SMALL_PRIZES + small)
     if liked:
-        lines.append(_SAID_FOR + _told(liked))
+        lines.append(prompts.SAID_FOR + _told(liked))
     if against:
-        lines.append(_SAID_AGAINST + _told(against))
+        lines.append(prompts.SAID_AGAINST + _told(against))
     if not (keep or delete or small or liked or against):
-        lines.append("Nothing on record decides it.")
-    how = _HOW.get(verdict, _EXPLAIN)
-    if verdict == "DELETE" and against and not delete:
-        how = how.replace(_WORDS_FIRST, _WORDS_ARE_IT)
-    lines.append(how)
+        lines.append(prompts.NOTHING_ON_RECORD)
+    lines.append(prompts.answer_shape(
+        verdict, rests_on_word=bool(verdict == "DELETE" and against and not delete)))
     return "\n".join(lines) + "\n"
-
-
-# What a KEEP does (services/kept_verdicts), so the curator promises no more.
-KEEP_MEANS = ("After this talk the title is not proposed again for 90 days. "
-              "It is not protected; do not say it is.")
 
 
 def carried_block(stored: str) -> str:
@@ -349,41 +302,26 @@ def carried_block(stored: str) -> str:
     Without it a later turn sees only its own earlier answer and makes up
     where the verdict came from."""
     lines = [ln for ln in (stored or "").splitlines()
-             if ln.startswith(("VERDICT:", "On record for keeping:", "On record against it:",
-                               _SMALL, _SAID_AGAINST, _SAID_FOR, "Nothing on record",
+             if ln.startswith(("VERDICT:", prompts.ON_RECORD_FOR.rstrip(), prompts.ON_RECORD_AGAINST.rstrip(),
+                               prompts.SMALL_PRIZES, prompts.SAID_AGAINST, prompts.SAID_FOR,
+                               prompts.NOTHING_ON_RECORD,
                                "The data does not decide"))]  # the last: older stored results
     if not lines:
         return ""
-    return ("\n[EARLIER SCAN RESULT — Curatarr decided this verdict from the data when the owner "
-            "pressed Reconsider; you explained it in this thread. KEEP or DELETE when the data "
-            "points one way, OWNER CALL when it points both ways or neither. Pushback in the chat "
-            "does not change it; the owner decides with the Delete or Keep button.]\n"
-            + "\n".join(lines) + "\n"
-            + (KEEP_MEANS + "\n" if verdict_of(stored) == "KEEP" else ""))
-
-
-# Why the check did not run: the English goes into the prompt, the code
-# names the user's line (i18n chat.scan_reason.<code>).
-REASONS = {
-    "timeout": "the model did not answer in time (the GPU was busy with other work)",
-    "offline": "the model server could not be reached",
-    "load": "the model could not be loaded (not enough memory)",
-    "unreadable": "the model's answer could not be read",
-    "failed": "the check hit an error",
-}
+    return prompts.carried_result(lines, keep=verdict_of(stored) == "KEEP")
 
 
 class ScanFailed(Exception):
-    """The check did not run; ``code`` is a REASONS key."""
+    """The check did not run; ``code`` is a SCAN_FAILED_REASONS key."""
 
     def __init__(self, code: str):
         super().__init__(code)
-        self.code = code if code in REASONS else "failed"
-        self.reason = REASONS[self.code]
+        self.code = code if code in prompts.SCAN_FAILED_REASONS else "failed"
+        self.reason = prompts.SCAN_FAILED_REASONS[self.code]
 
 
 def _reason(e: Exception) -> str:
-    """The REASONS code for a failed call."""
+    """The SCAN_FAILED_REASONS key for a failed call."""
     from src.services.llm_errors import LLMFailure
     kind = getattr(e, "kind", None)
     if kind == LLMFailure.INFRA_TIMEOUT or "Timeout" in type(e).__name__:
@@ -398,7 +336,7 @@ def _reason(e: Exception) -> str:
 async def scan_signals(facts: str, *, host=None) -> dict:
     """The quoted signals for one title. Raises ScanFailed when the call
     failed or did not answer with the fields."""
-    return await _copied_lines([{"role": "system", "content": SIGNALS_SYSTEM},
+    return await _copied_lines([{"role": "system", "content": prompts.SCAN_SIGNALS_SYSTEM},
                                 {"role": "user", "content": "FACTS:\n" + facts}],
                                SIGNALS_SCHEMA, host)
 
@@ -407,10 +345,8 @@ async def said_signals(facts: str, statements: list, *, host=None) -> dict:
     """The lines where one of the owner's statements and this title name the
     same thing. The taste text stays out of it. Raises ScanFailed."""
     said = "\n".join("- " + scrub_untrusted(s.line) for s in statements)
-    return await _copied_lines([{"role": "user", "content": (
-        "FACTS:\n" + _TASTE_LINE.sub("", facts).rstrip()
-        + "\nOWNER SAID (the owner's own words on other titles and in general):\n" + said
-        + "\n\n" + owner_said.TASK)}], owner_said.SCHEMA, host)
+    return await _copied_lines([{"role": "user", "content": prompts.said_request(
+        _TASTE_LINE.sub("", facts).rstrip(), said)}], owner_said.SCHEMA, host)
 
 
 async def _copied_lines(messages: list, schema: dict, host) -> dict:
@@ -488,13 +424,8 @@ async def judge_item(proposal) -> dict:
 
 def failed_block(reason: str) -> str:
     """What the turn says when the check did not run: no verdict. ``reason``
-    is a REASONS code or already the English line."""
-    reason = REASONS.get(reason, reason)
-    return ("\n[RECONSIDER CHECK DID NOT RUN — " + reason + "]\n"
-            "Curatarr could not re-check this title with the data just now. Tell the owner "
-            "so in one or two sentences, with this reason, and that pressing Reconsider "
-            "again later runs the check. Give no verdict and no VERDICT line; the deletion "
-            "proposal stays as it was.\n")
+    is a SCAN_FAILED_REASONS key or already the English line."""
+    return prompts.scan_failed(prompts.SCAN_FAILED_REASONS.get(reason, reason))
 
 
 def verdict_of(block: str) -> str:

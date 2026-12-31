@@ -30,12 +30,6 @@ FIELDS = ("said_against_line", "against_trait_line", "said_for_line", "for_trait
 SCHEMA = {"type": "object", "additionalProperties": False,
           "properties": {f: {"type": "string", "maxLength": 300} for f in FIELDS},
           "required": list(FIELDS)}
-TASK = """You copy lines into fields. You do not judge. Each field holds ONE exact excerpt, or the word none. Copy, never paraphrase.
-- said_against_line: an excerpt of OWNER SAID where the owner rejects a genre, subject, style, maker or franchise that this title has.
-- against_trait_line: the line of the FACTS that names that same thing.
-- said_for_line: an excerpt of OWNER SAID where the owner likes or keeps a genre, subject, style, maker or franchise that this title has.
-- for_trait_line: the line of the FACTS that names that same thing.
-Both lines must name the same thing. A similar mood is none. An opinion on another title counts only through the reason it names. Most titles have none."""
 
 _COMMENT = re.compile(r"The user (agreed to delete|decided to keep) (.*?)\. Reason:\s*(.*)$", re.S)
 _AUTO_PREFIX = re.compile(r"^(?:deleted|keeping):\s*", re.I)

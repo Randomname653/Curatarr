@@ -22,6 +22,7 @@ conn = app_db()
 import src.routers.chat as chat  # noqa: E402
 import src.services.chat_after_turn as after  # noqa: E402
 import src.services.chat_discuss as cd  # noqa: E402
+from src.prompts import deletion as prompts  # noqa: E402
 import src.services.media_enricher as me  # noqa: E402
 import src.services.reception as reception  # noqa: E402
 from src.database.models import (  # noqa: E402
@@ -144,7 +145,7 @@ try:
           "\nVERIFIED: Film CD\n" in block and "Teaser plot." not in block)
     check("watch status for an unseen title", "\nUSER WATCH STATUS for 'Film CD': " in block)
     check("owner-testimony rules close a plain turn, no Level-2 framing",
-          block.endswith(cd._OWNER_TESTIMONY_RULES) and "LEVEL 2 RE-EVALUATION" not in block)
+          block.endswith(prompts.OWNER_TESTIMONY) and "LEVEL 2 RE-EVALUATION" not in block)
     check("no top-ups on a plain turn", topups == [])
     # The owner's word about their own viewing is evidence, and disagreeing
     # with it has a register; these rules ride on every turn.
@@ -205,7 +206,7 @@ try:
     block2, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
     check("a check that did not run gives no verdict and no weighing",
-          block2.endswith(cd._OWNER_TESTIMONY_RULES + sv.failed_block("failed"))
+          block2.endswith(prompts.OWNER_TESTIMONY + sv.failed_block("failed"))
           and "EVIDENCE BOTH WAYS" not in block2 and "VERDICT: KEEP" not in block2)
     check("a reevaluate turn tops up significance and reception",
           topups == [("Film CD", "movie"), ("Film CD", "movie")], topups)
@@ -244,7 +245,7 @@ try:
     block4, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
     check("a repeat scan opens on what changed since the last",
-          block4.endswith(cd._OWNER_TESTIMONY_RULES + sv.failed_block("failed")
+          block4.endswith(prompts.OWNER_TESTIMONY + sv.failed_block("failed")
                           + f"\nAN EARLIER RE-EVALUATION of this title ran on "
                             f"{stamp:%Y-%m-%d %H:%M} UTC; your answer then is in this thread. "
                             f"Open with one line on what changed since then, or that nothing did.\n"),

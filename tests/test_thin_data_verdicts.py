@@ -18,6 +18,7 @@ import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from src.prompts import deletion as prompts
 from src.services import embed_service
 from src.services import imdb_ratings as ir
 from src.services import pillars
@@ -131,6 +132,6 @@ check("deferred titles are filled biggest first, capped, counting the ones with 
       _Stub.asked == ["Film C", "Film D"] and n == 1, (_Stub.asked, n))
 
 check("both judge profiles call missing stature neutral",
-      "none on record is NEUTRAL" in pillars.PILLAR_CONSTITUTION
-      and "none on record is neutral" in pillars.PILLAR_CONSTITUTION_COMPACT)
+      "none on record is NEUTRAL" in prompts.PILLAR_CONSTITUTION
+      and "none on record is neutral" in prompts.PILLAR_CONSTITUTION_COMPACT)
 check.done()

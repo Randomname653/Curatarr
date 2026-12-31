@@ -21,6 +21,7 @@ import time
 from typing import Awaitable, Callable, Optional
 
 from src.cache.metadata_cache import MetadataCache
+from src.prompts import deletion as prompts
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +30,6 @@ KEEP_DAYS = (60, 90)        # each answer draws its own, so they do not all expi
 RUN_BUDGET_S = 120.0        # per category; what is left is asked in the next run
 _PLOT_CHARS = 500
 
-SYSTEM = """An owner of a media library once said something. Does it say anything about whether the owner would want to keep THIS OTHER title?
-yes = the same work, franchise, person, genre taste or quality the owner named is really present in the title. partly = related, but weak. no = it is about something else; a shared word alone means nothing."""
 SCHEMA = {"type": "object", "additionalProperties": False,
           "properties": {"applies": {"type": "string", "enum": list(ANSWERS)}},
           "required": ["applies"]}
@@ -42,7 +41,7 @@ def _genres(item: dict) -> str:
 
 
 def _key(category: Optional[str], item: dict, said: str) -> str:
-    raw = "\n".join((SYSTEM, str(category or ""), str(item.get("title") or ""),
+    raw = "\n".join((prompts.SAYING_FIT_SYSTEM, str(category or ""), str(item.get("title") or ""),
                      str(item.get("year") or ""), said))
     return "saying_fit:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -65,9 +64,9 @@ async def _answer(ask: Callable[..., Awaitable[dict]], category: Optional[str], 
                   said: str) -> str:
     year = f" ({item['year']})" if item.get("year") else ""
     plot = str(item.get("overview") or item.get("synopsis") or "")[:_PLOT_CHARS]
-    question = (f"OWNER SAID: {said}\n\nTITLE: {item.get('title')}{year}"
-                f" ({category or 'any'}), {_genres(item)}\n{plot}")
-    got = await ask(SYSTEM, question, SCHEMA)
+    question = prompts.saying_fit_question(said, item.get("title"), year, category or "any",
+                                           _genres(item), plot)
+    got = await ask(prompts.SAYING_FIT_SYSTEM, question, SCHEMA)
     answer = got.get("applies") if isinstance(got, dict) else None
     if answer not in ANSWERS:
         raise ValueError("no usable answer")

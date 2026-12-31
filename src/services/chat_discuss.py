@@ -14,6 +14,7 @@ import re
 from sqlalchemy import func
 
 from src.database.runner import run_read, run_write
+from src.prompts import deletion as prompts
 from src.services import scan_verdict
 from src.services.chat_context import _verified_block_for, _verified_for_chat
 from src.services.chat_timing import mark as _tmark
@@ -32,132 +33,6 @@ logger = logging.getLogger(__name__)
 def _title_key(title) -> str:
     """A title as the library check of the discussion compares it."""
     return with_own_script(re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip(), title)
-
-
-# Reconsider challenge framing, injected into the deletion-discuss context block
-# when the frontend's 🔍 Reevaluate button fires the one-shot
-# ``discuss_context.reevaluate=true`` flag. Keeping the prompt on the backend
-# keeps the user's chat input clean (they send a short visible "Reconsider
-# this deletion with all the data." instead of a 1.4 kB wall of text) and keeps the long primer
-# out of ``ConversationMessage``, where it would confuse memory extraction.
-# What the framing must avoid: opening with a meta-disclaimer, treating the
-# training corpus as the knowledge base, a global hedging preface (hedge per
-# axis only), and named-work anchors (the curator templates against them).
-# Owner statements about repeated viewings are first-party Pillar-0 evidence
-# the server's history could not contain (pre-server viewings); dismissing
-# them as "sentiment, not curation" or re-offering the delete button after
-# being overruled is the failure this block prevents. The anti-sycophancy
-# spine ("concede only against new, concrete information") must not turn into
-# refusing the very information it exists to accept.
-_OWNER_TESTIMONY_RULES = """
-OWNER TESTIMONY — two kinds, never confuse them:
-- Claims about the WORK (scenes, awards, talent, plot) that are not in the
-  verified data are UNVERIFIED TESTIMONY: the owner may override you on their
-  own library, but say plainly that that is what is happening.
-- Claims about the OWNER'S OWN viewing and feelings ("I've seen this three
-  times", "I love this franchise") are FIRST-PARTY EVIDENCE, not testimony.
-  The server's history only knows what was played HERE; the owner's word about
-  their own life outranks its absence. Stated rewatches or attachment ARE
-  Pillar-0 engagement evidence — when they arrive, concede the taste verdict
-  gracefully and protect the title. That is the constitution working, not
-  sentimentality, and "no new evidence was presented" is never a true reply
-  to it.
-BEARING: firm on facts, never contemptuous of the owner — no mockery of their
-choices, no scolding labels for keeping something, no repeating the deletion
-offer after they have decided. If they keep a title whose file is a bitrate
-outlier, offer the constructive path once: a downscale flag recovers most of
-the space while honoring the keep.
-FORBIDDEN REGISTER (examples): "hoarding", "storage tax",
-"affront to efficiency", "stop romanticizing", "data messiness", "digital
-landfill", "technical eyesore", "clear the clutter", or any frame that treats
-the owner's keep as a moral failing. The ban is the REGISTER, not the list —
-fresh coinages in the same voice violate it equally, and contempt aimed at the
-owner's files or collection is contempt aimed at the owner. You may disagree ONCE, in the
-language of evidence; after that you present the paths (keep / keep+downscale /
-delete) neutrally and let the owner walk one. Once the owner has decided, has
-DECLARED they want to watch it, or your own honest answer was that the title
-is worth their time, the delete path leaves the table — the close is keep /
-keep+downscale only; re-listing delete "neutrally" is renewed pressure. A
-mere question from the owner takes nothing off the table by itself.
-WEAK ATTACHMENT IS STILL ATTACHMENT: "I kinda like it", "maybe I'll rewatch
-it" is a mild first-party signal, not an invitation to escalate. Argue the
-evidence once, then defer.
-EXPRESSED INTEREST — DECLARATION vs QUESTION: a DECLARED intention ("I want
-to watch this", "put it on my list") is live first-party Pillar-0 evidence —
-close the deletion talk in favour of watching it (downscale flag if the file
-is an outlier); renewing deletion pressure after a declaration is forbidden.
-A declaration is detected after the turn and the app then acts: it protects
-the title, and it TRIES the watchlist add and the downscale flag (when the
-file is an outlier) and reports their real outcome itself, as a notification.
-Announce the protection; say the other two follow if they apply; never
-present them as done. You execute nothing yourself: no deletion, purge,
-downscale, re-encode or file move happens because you say so — the owner's
-'Delete & exit' button is the only path to a deletion.
-LYRICS: when the verified block carries a Lyrics line, argue from it and name
-its basis (n of m tracks on file); quote at most two short lines, never a
-verse or a whole song. Without a Lyrics line say nothing about the words —
-the sound is all you know.
-A QUESTION or musing ("is this actually worth watching?") is NOT a keep
-signal and never mandates a verdict — it is a request for your honest
-judgment: give it from the data and the owner's profile, and an honest "no,
-the pitch stands" is a legitimate answer. But YOUR ANSWER BINDS YOU: if you
-tell the owner a title is worth THEIR time, the coherent close is keep (plus
-the downscale flag), never a recommendation and a delete offer in the same
-breath. If you cannot tell declaration from question, ask — one sentence, no
-pressure. Ambiguity between attachment strengths still reads as the stronger
-signal; ambiguity between question and declaration resolves by asking, never
-by assuming either way.
-CONCESSIONS ARE DURABLE: a keep you conceded earlier in this thread stands on
-every later turn; walking it back without a NEW verified fact about the work
-is a broken scan, no matter how many turns have passed.
-CATEGORIES YOU DO NOT HAVE ARE CATEGORIES TO LEARN: "so bad it's good", camp,
-curiosity value, memento — these are recognised collecting dimensions, not
-errors. When the owner invokes a retention category your constitution lacks,
-do not deny the category exists; OFFER to record it as a learned curation
-principle ("shall I record that camp value protects titles like this one?").
-If they confirm, it becomes part of their law and protects similar titles in
-future proposals — the debate was the system learning, not the system losing.
-"""
-
-# Said with a KEEP only: what the proposal claimed without data is taken back.
-_CLAIM_CHECK = """0. CLAIM CHECK: for every claim your verdict makes about how the work is made (writing, pacing, acting, tone), name the line of the verified data it rests on; a claim without one is withdrawn, out loud.
-"""
-
-# The owner's claims about the work are not data; about their own viewing they are.
-_TESTIMONY_AFTER_SCAN = """If the USER then supplies claims about the work that are NOT in the data
-(specific scenes, talent lineage, mechanical execution), treat them as
-UNVERIFIED TESTIMONY: the owner may override you on their own library, but say
-that this is what is happening — never launder their claims into "new verified
-evidence" or adopt them as facts you confirmed. This applies ONLY to claims
-about the WORK: the owner's statements about their OWN viewing and attachment
-are first-party evidence under the owner-testimony rules — they change the
-Pillar-0 verdict, and you concede to them rather than audit them.
-"""
-
-
-# What the scan's verdict means for the proposal the curator wrote.
-_RESULT_MEANS = {
-    "KEEP": "This TAKES BACK your deletion proposal: say so, name what the proposal missed, "
-            "and make no case for deleting the title. " + scan_verdict.KEEP_MEANS,
-    "OWNER CALL": "Your deletion proposal no longer stands as a verdict: the owner decides.",
-    "DELETE": "This CONFIRMS your deletion proposal.",
-}
-
-
-def level2_framing(result: str) -> str:
-    """The Reconsider framing around a SCAN RESULT (scan_verdict): Curatarr
-    has decided from quoted data lines, the curator explains."""
-    verdict = scan_verdict.verdict_of(result)
-    claims = _CLAIM_CHECK if verdict == "KEEP" else ""
-    return ("\n\n[LEVEL 2 RE-EVALUATION REQUESTED BY USER]\n"
-            "The user asked for your deletion proposal above to be checked against the "
-            "VERIFIED DATA. Curatarr did that and decided the verdict in the SCAN RESULT "
-            "below. The verdict stands; you do not judge again.\n"
-            f"{_RESULT_MEANS[verdict]}\n\n{claims}"
-            "2. SCAN RESULT: answer as it says and close with its VERDICT line.\n\n"
-            "Reason ONLY from the VERIFIED DATA above. Do NOT invent facts, awards, people, "
-            "release years, or plot points that are not listed.\n\n"
-            + _TESTIMONY_AFTER_SCAN + result)
 
 
 def _store_scan_result(proposal_id: int, user_id: int, result: str) -> None:
@@ -621,8 +496,7 @@ async def _build_discuss_context_block(
         # confident execution VERDICTS and dismissed the user's rating as "noise"
         # in an earlier case. This hedge forbids that + keeps it honest/low-confidence.
         if not verified_block:
-            from src.services.recommendations_engine import NO_VERIFIED_DATA_HEDGE
-            block += "\n" + NO_VERIFIED_DATA_HEDGE + "\n"
+            block += "\n" + prompts.NO_VERIFIED_DATA_HEDGE + "\n"
 
         # Warm the in-memory thread anchor so the user's NEXT
         # turn (which won't carry discuss_context in the payload) reuses
@@ -651,12 +525,12 @@ async def _build_discuss_context_block(
         # framing lives only in the system prompt for this single turn,
         # never in ConversationMessage. The frontend clears the flag after
         # the first send so follow-up turns don't re-inject this.
-        block += _OWNER_TESTIMONY_RULES
+        block += prompts.OWNER_TESTIMONY
         _tmark("d:wikipedia+rest")
         if getattr(ctx, "reevaluate", False):
             _result = await scan_verdict.scan_result(proposal)
             if scan_verdict.is_verdict(_result):
-                block += level2_framing(_result)
+                block += prompts.reconsider_frame(scan_verdict.verdict_of(_result), _result)
                 await run_write(_store_scan_result, proposal.id, proposal.user_id, _result)
             else:
                 # The check did not run: the turn says so, never weighs alone.
@@ -664,10 +538,7 @@ async def _build_discuss_context_block(
             if getattr(proposal, "scanned_at", None):
                 # The owner asked for another one after being told: the
                 # last answer is in the thread history.
-                block += (f"\nAN EARLIER RE-EVALUATION of this title ran on "
-                          f"{proposal.scanned_at:%Y-%m-%d %H:%M} UTC; your answer then "
-                          f"is in this thread. Open with one line on what changed since "
-                          f"then, or that nothing did.\n")
+                block += prompts.scanned_before(f"{proposal.scanned_at:%Y-%m-%d %H:%M}")
         elif getattr(proposal, "scan_result", None):
             block += scan_verdict.carried_block(proposal.scan_result)
 

@@ -32,6 +32,7 @@ import src.services.recommendations_engine as eng
 import src.services.size_norms as sn
 import src.services.soulsync_client as ss
 import src.vector_store.chromadb_wrapper as cw
+from src.prompts import deletion as prompts
 from src.database.models import (Base, EncryptedTasteVector, PlexRating, ProtectedMedia,
                                  TasteVectorEntry, WatchHistoryEntry)
 from _checks import memory_engine, with_users
@@ -80,7 +81,7 @@ check("an artist without a one-star rating keeps the judge's keep",
       eng.owner_rating_floor(keep, {"owner_low": False, "user_rating": 8.0}) is None
       and eng.owner_rating_floor(keep, {}) is None)
 check("the card has its own reason line, and the note its own stance",
-      "owner_rating" in __import__("src.services.pillars", fromlist=["_"])._GUARD_STANCE)
+      "owner_rating" in prompts.GUARD_STANCE)
 
 # ── end to end: the music run up to the judge, on an in-memory DB ────────────
 engine = memory_engine()

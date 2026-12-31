@@ -72,7 +72,7 @@ check("...and still scopes to this user's music",
 
 pl = (root / "src/services/pillars.py").read_text(encoding="utf-8")
 check("judge evidence carries the FORM guard for spoken-word music",
-      "FORM: spoken-word / cabaret" in pl and "+ form_line" in pl)
+      "form_line = prompts.FORM_SPOKEN_WORD" in pl and "+ form_line" in pl)
 check("form guard also reads ENRICHED genres (lidarr genres are often empty)",
       "_get_cached_rating(item, category, strict=True)" in pl)
 

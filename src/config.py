@@ -211,7 +211,7 @@ class Settings(BaseSettings):
     # "large" is the tuned default: a 27-31B curator on a 24 GB card, 16k
     # context. "small" is for 8B-14B quantised curators on 8-12 GB cards: an
     # 8k context by default, and the judge gets a compact checklist version
-    # of the pillar constitution (pillars.PILLAR_CONSTITUTION_COMPACT) that
+    # of the pillar constitution (prompts/deletion.py PILLAR_CONSTITUTION_COMPACT) that
     # small models follow more reliably than the full prose. Pillar III does
     # not depend on either — the deletion loop enforces it in Python.
     LLM_PROFILE: str = "large"

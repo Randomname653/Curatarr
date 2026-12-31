@@ -84,10 +84,9 @@ check("the token is never logged",
       all("token" not in ln.lower() for ln in _pw.splitlines()
           if "logger." in ln))
 
-# The discussion context builder lives in services/chat_discuss; the router
-# and it are read as one.
+# The router, the discussion context builder and its texts are read as one.
 _ch = "\n".join((Path(__file__).resolve().parents[1] / p).read_text(encoding="utf-8")
-                for p in ("src/routers/chat.py", "src/services/chat_discuss.py"))
+                for p in ("src/routers/chat.py", "src/services/chat_discuss.py", "src/prompts/deletion.py"))
 check("the curator announces the protection and claims nothing the app has not done",
       "the app then acts: it protects" in _ch
       and "never\npresent them as done" in _ch

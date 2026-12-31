@@ -12,12 +12,12 @@ from sqlalchemy.orm import Session
 from src.config import settings
 from src.database.models import ConversationMessage
 from src.database.runner import in_session, run_read
+from src.prompts.deletion import PILLAR_FRAMEWORK
 from src.services import curator_principles, curator_voice, episodic_memory, tonight
 from src.services.chat_context import _get_rag_context
 from src.services.chat_timing import mark
 from src.services.comment_memories import titles_of
 from src.services.llm_utils import detect_user_language
-from src.services.pillars import PILLAR_FRAMEWORK
 from src.services.taste_context import get_user_taste_context
 
 logger = logging.getLogger(__name__)

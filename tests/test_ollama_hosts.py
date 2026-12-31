@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 from src.config import settings  # noqa: E402
+from src.prompts import deletion as prompts  # noqa: E402
 from src.services import llm_utils as lu  # noqa: E402
 from src.services.ollama_hosts import ROLES, OllamaHost, host_for, ollama_for  # noqa: E402
 
@@ -60,8 +61,8 @@ check("without a host: this process's defaults, exactly as before",
 
 from src.services import pillars  # noqa: E402
 check("the judge's constitution follows the host's profile",
-      pillars.judge_system_prompt("", "small").startswith(pillars.PILLAR_CONSTITUTION_COMPACT[:60])
-      and pillars.judge_system_prompt("", "large").startswith(pillars.PILLAR_CONSTITUTION[:60]))
+      pillars.judge_system_prompt("", "small").startswith(prompts.PILLAR_CONSTITUTION_COMPACT[:60])
+      and pillars.judge_system_prompt("", "large").startswith(prompts.PILLAR_CONSTITUTION[:60]))
 
 # ── the call sites ──────────────────────────────────────────────────────────
 src_files = {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8")

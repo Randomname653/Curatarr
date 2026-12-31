@@ -215,6 +215,7 @@ sn.tech_profile_for = lambda **k: None
 
 # A host with a 4k window: the budget is the JUDGING host's, not a global.
 import dataclasses  # noqa: E402
+from src.prompts import deletion as prompts  # noqa: E402
 from src.services.ollama_hosts import host_for  # noqa: E402
 short = dataclasses.replace(host_for("judge"), num_ctx=4096)
 ev = asyncio.run(pillars.build_evidence({"title": "Film A", "year": 2000}, 1, "movie",
@@ -267,11 +268,11 @@ try:
     settings.LLM_PROFILE = "large"
     large = pillars.judge_system_prompt("")
     check("the small profile's judge gets the compact constitution",
-          small.startswith(pillars.PILLAR_CONSTITUTION_COMPACT[:60])
-          and large.startswith(pillars.PILLAR_CONSTITUTION[:60]))
+          small.startswith(prompts.PILLAR_CONSTITUTION_COMPACT[:60])
+          and large.startswith(prompts.PILLAR_CONSTITUTION[:60]))
     check("...at well under half the tokens",
-          est_tokens(pillars.PILLAR_CONSTITUTION_COMPACT) < est_tokens(pillars.PILLAR_CONSTITUTION) / 2)
-    cc = pillars.PILLAR_CONSTITUTION_COMPACT
+          est_tokens(prompts.PILLAR_CONSTITUTION_COMPACT) < est_tokens(prompts.PILLAR_CONSTITUTION) / 2)
+    cc = prompts.PILLAR_CONSTITUTION_COMPACT
     check("...keeping the law: pillar order, the household rule, the litmus, the NONE rule",
           cc.index("HOUSEHOLD (Pillar III") < cc.index("CUSTODIAN (Pillar II")
           < cc.index("RESONANCE (Pillar I)") < cc.index("EGO (Pillar 0")

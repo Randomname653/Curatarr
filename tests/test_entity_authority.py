@@ -147,17 +147,16 @@ def test_the_evidence_flags_a_misfiled_record():
 
 def test_the_law_forbids_deleting_a_work_over_our_own_filing_error():
     """A verdict must never say, of an item carrying another work's plot,
-    that removing it resolves the factual error. Both judge and discussion read _PILLARS_BODY, so one edit binds
+    that removing it resolves the factual error. Both judge and discussion read PILLARS_BODY, so one edit binds
     both."""
-    pil = _read("services/pillars.py")
-    body_start = pil.index("_PILLARS_BODY = ")
-    body = pil[body_start:pil.index("PILLAR_CONSTITUTION = ")]
+    from src.prompts import deletion as prompts
+    body = prompts.PILLARS_BODY
     assert "RECORDS vs WORK" in body
     assert "fault in OUR records" in body
     assert "reach NO verdict" in body
     # and it must reach both consumers unchanged
-    assert "{_PILLARS_BODY}" in pil[pil.index("PILLAR_CONSTITUTION = "):]
-    assert pil.count("{_PILLARS_BODY}") == 2
+    assert body in prompts.PILLAR_CONSTITUTION
+    assert body in prompts.PILLAR_FRAMEWORK
 
 
 def test_the_refresher_reads_the_keys_collect_arr_items_actually_writes():

@@ -22,6 +22,7 @@ import src.services.recommendations_engine as reng  # noqa: E402
 import src.services.size_norms as sn  # noqa: E402
 import src.services.subtitle_signals as ss  # noqa: E402
 from src.config import settings  # noqa: E402
+from src.prompts import deletion as prompts  # noqa: E402
 from src.services import pillars  # noqa: E402
 from src.services.ollama_hosts import main_host  # noqa: E402
 
@@ -149,7 +150,7 @@ check("...and the rest of the facts survive it",
 
 # ── the law that travels with the numbers ───────────────────────────────────
 for name, text in (("the judge (large)", pillars.judge_system_prompt(profile="large")),
-                   ("the discussion framework", pillars.PILLAR_FRAMEWORK)):
+                   ("the discussion framework", prompts.PILLAR_FRAMEWORK)):
     check(f"{name}: sparse dialogue is not thin writing",
           "Sparse dialogue is not thin writing" in text)
     check(f"{name}: the line is never a defect", "NEVER a defect" in text)

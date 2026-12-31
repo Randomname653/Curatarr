@@ -17,7 +17,8 @@ import src.routers.recommendations as recs  # noqa: E402
 from src.database.models import (  # noqa: E402
     ConversationMessage, CuratorResolutionLog, DeletionProposal, ProtectedMedia, User,
 )
-from src.services import chat_discuss, scan_verdict  # noqa: E402
+from src.prompts import deletion as prompts  # noqa: E402
+from src.services import scan_verdict  # noqa: E402
 from src.services.clock import utc_now  # noqa: E402
 
 OWNER = SimpleNamespace(id=1, is_admin=True)
@@ -102,12 +103,12 @@ page = asyncio.run(recs.get_deletion_proposals(category=None, refresh=False, rec
 check("opening the Deletions list closes the ones left without Exit",
       status(stays)[0] == "rejected" and stays not in [p["id"] for p in page["proposals"]])
 
-framing = chat_discuss.level2_framing(result("KEEP"))
+framing = prompts.reconsider_frame("KEEP", result("KEEP"))
 check("the curator is told what a KEEP does, and that it protects nothing",
       "90 days" in framing and "not protected" in framing)
 check("...in later turns too", "not protected" in scan_verdict.carried_block(result("KEEP")))
 check("...and not for the other verdicts",
-      "not protected" not in chat_discuss.level2_framing(result("DELETE"))
+      "not protected" not in prompts.reconsider_frame("DELETE", result("DELETE"))
       and "not protected" not in scan_verdict.carried_block(result("OWNER CALL")))
 
 check.done()

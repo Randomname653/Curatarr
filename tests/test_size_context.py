@@ -17,7 +17,7 @@ conn = app_db()
 
 import src.services.size_norms as sn  # noqa: E402
 from src.database.models import MediaSizeNorm, MediaTechProfile  # noqa: E402
-from src.services.pillars import PILLAR_FRAMEWORK  # noqa: E402
+from src.prompts.deletion import PILLAR_FRAMEWORK  # noqa: E402
 
 
 def _profile(key, tmdb_id, mb_per_min, duration_min, **kw):

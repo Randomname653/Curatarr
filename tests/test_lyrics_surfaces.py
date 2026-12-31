@@ -55,8 +55,7 @@ def test_album_line_counts_the_albums_tracks_and_quotes_one_line():
 
 
 def test_the_curator_is_told_how_to_use_lyrics():
-    # the owner-testimony rules live in services/chat_discuss
-    chat = (_ROOT / "src/services/chat_discuss.py").read_text(encoding="utf-8")
+    from src.prompts.deletion import OWNER_TESTIMONY as chat
     assert "LYRICS: when the verified block carries a Lyrics line" in chat
     assert "quote at most two short lines, never a\nverse or a whole song" in chat
     assert "Without a Lyrics line say nothing about the words" in chat
