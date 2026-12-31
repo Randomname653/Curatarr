@@ -207,11 +207,23 @@ class Said(str):
     i18n: dict
 
 
+def said_list(parts: list, sep: str) -> Said:
+    """Several ``Said`` texts in a row as one."""
+    out = Said(sep.join(parts))
+    out.i18n = joined([getattr(p, "i18n", p) for p in parts], sep)
+    return out
+
+
 def said_text(key: str, **values) -> Said:
     s = spec(key, **values)
     out = Said(word(s, "en"))
     out.i18n = s
     return out
+
+
+def read(text, lang: str):
+    """A ``Said`` text in ``lang``; any other text as it is."""
+    return word(getattr(text, "i18n", text), lang)
 
 
 class UserError(HTTPException):

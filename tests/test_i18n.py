@@ -167,6 +167,7 @@ if node:
 
     def render(lang):
         body = i18n_js(lang) + r"""
+const CAT_LABELS = {};
 const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const escAttr = esc; const safeUrl = esc;
 const act = (name, ...args) => `data-action="${name}"` + (args.length ? ` data-args='${JSON.stringify(args)}'` : '');

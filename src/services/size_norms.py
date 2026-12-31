@@ -19,6 +19,7 @@ import numpy as np
 from src.prompts import shared as prompts
 from src.database.connection import get_db_session
 from src.database.models import MediaTechProfile, MediaSizeNorm
+from src.services.i18n import said_text, spec
 
 logger = logging.getLogger("curatarr")
 
@@ -450,12 +451,10 @@ def short_size_tag(*, tmdb_id=None, tvdb_id=None, plex_rating_key=None,
     res = (prof.get("resolution") or "?").upper()
     if prof.get("is_remux"):
         res += " remux"
-    dup = f" ·dup×{prof.get('versions')}" if (prof.get("versions", 1) or 1) > 1 else ""
+    dup = spec("tag.size.dup", count=prof["versions"]) if (prof.get("versions", 1) or 1) > 1 else ""
     if not o:
-        return f"[size: {res}{dup}]"
-    if o["verdict"] == "normal":
-        return f"[size: {res}, normal{dup}]"
-    return f"[size: {res}, {o['verdict']} {o['ratio']}×{dup}]"
+        return said_text("tag.size.plain", res=res, dup=dup)
+    return said_text(f"tag.size.{o['verdict']}", res=res, ratio=o["ratio"], dup=dup)
 
 
 def size_context_for(*, tmdb_id=None, tvdb_id=None, plex_rating_key=None,

@@ -271,7 +271,7 @@ spill = {**cmp_fixture, "summary": {**cmp_fixture["summary"], "gpu_share_pct": {
 out = asyncio.run(ev.evaluate(spill, "e", "m"))
 check("review: a hard rule overrules the model's 'update' -> stay, with the reason",
       out["model_recommendation"] == "update" and out["recommendation"] == "stay"
-      and out["overruled"] and "GPU" in out["guards"][0])
+      and out["overruled"] and out["guards"][0]["i18n"] == "set.mu.guard_spill")
 FINAL["rec"] = "stay"
 out = asyncio.run(ev.evaluate(spill, "e", "m"))
 check("review: a hard rule never turns a 'stay' into anything else",
@@ -344,7 +344,7 @@ async def fake_measure(endpoint, model, probes=3):
 judged_by = []
 
 
-async def fake_evaluate(cmp_, endpoint, judge):
+async def fake_evaluate(cmp_, endpoint, judge, lang_line=""):
     judged_by.append(judge)
     return {"recommendation": "either", "guards": [], "tally": {}, "titles": [], "chat": []}
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 
+from src.services.i18n import Said, said_text, spec
 from src.services.viewing_sessions import episode_id
 
 logger = logging.getLogger("curatarr")
@@ -315,22 +316,20 @@ def viewing_stop_point(user_id: int, title: str) -> tuple[int, int] | None:
         return None
 
 
-def watch_tag(status: dict) -> str:
-    """One-line watch tag for a status dict (or None → never watched).
+def watch_tag(status: dict) -> Said:
+    """One-line watch tag for a status dict (or None → never watched),
+    English for the prompt; ``i18n.read`` gives the reader's language.
 
     Series honesty: 9 watch-history ROWS are 9 EPISODE plays, not 9 series
     rewatches — "watched 9x" made the curator theorize about a title the
     user had merely started ("you've watched Series A nine times")."""
     if not status:
-        return "NOT watched"
+        return said_text("tag.watch.none")
     n = status["count"]
     if status.get("media_type") == "music":
-        tracks = status.get("tracks") or 0
-        base = (f"{n} play{'s' if n != 1 else ''} across {tracks} distinct "
-                f"track{'s' if tracks != 1 else ''}")
-        if status.get("last"):
-            base += f", last {status['last'].strftime('%b %Y')}"
-        return base
+        base = spec("tag.watch.music", plays=spec("tag.watch.music_plays", n=n),
+                    tracks=spec("tag.watch.music_tracks", n=status.get("tracks") or 0))
+        return _last_seen(base, status)
     eps = status.get("episodes") or 0
     son = status.get("sonarr") or {}
     lib = son.get("total_episodes") or 0
@@ -340,19 +339,32 @@ def watch_tag(status: dict) -> str:
         main = status.get("main_episodes") or eps
         whole = son.get("series_episodes") or lib
         if main < lib:
-            base = f"{main} of {lib} episodes in the library played"
+            base = spec("tag.watch.part", main=main, lib=lib)
         elif whole > lib:
-            base = f"all {lib} episodes in the library played (the series has {whole})"
+            base = spec("tag.watch.library", lib=lib, whole=whole)
         elif son.get("status") == "ended":
-            base = f"all {lib} episodes played, series ended"
+            base = spec("tag.watch.ended", lib=lib)
         else:
-            base = f"all {lib} aired episodes played, series still running"
-        base += f" ({n} plays)" if n > eps else ""
+            base = spec("tag.watch.running", lib=lib)
     elif eps >= 2:
-        base = f"{eps} episodes played" + (f" ({n} plays)" if n > eps else "")
+        base = spec("tag.watch.episodes", eps=eps)
+    elif status["completed"]:
+        base = spec("tag.watch.times", count=n) if n > 1 else spec("tag.watch.once")
     else:
-        base = (f"watched{f' {n}×' if n > 1 else ''}"
-                if status["completed"] else "started, not finished")
-    if status.get("last"):
-        base += f", last {status['last'].strftime('%b %Y')}"
-    return base
+        base = spec("tag.watch.started")
+    if eps >= 2 and n > eps:
+        base = spec("tag.watch.plays", base=base, count=n)
+    return _last_seen(base, status)
+
+
+def _last_seen(base: dict, status: dict) -> Said:
+    last = status.get("last")
+    if last:
+        base = spec("tag.watch.last", base=base, month=spec(f"tag.month.{last.month}"), year=last.year)
+    return said_text(base["i18n"], **base.get("vars", {}))
+
+
+def was_seen(status: dict) -> bool:
+    """False for a title never played, or started and left."""
+    return bool(status) and (status.get("media_type") == "music" or (status.get("episodes") or 0) >= 2
+                             or bool(status["completed"]))

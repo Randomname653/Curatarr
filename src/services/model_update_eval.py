@@ -21,7 +21,7 @@ overrule it, never the other way round.
 from __future__ import annotations
 
 from src.prompts import model_checks as prompts
-from src.services.i18n import said
+from src.services.i18n import said, spec, word
 import hashlib
 import json
 import logging
@@ -46,18 +46,19 @@ MAX_SLOWDOWN = 0.75      # new generation below 75 % of the old tok/s
 MIN_GPU_SHARE = 100      # the new weights must sit fully on the GPU
 
 
-def guards(summary: dict) -> list[str]:
+def guards(summary: dict) -> list[dict]:
+    """The hard rules that speak against the new weights, named by key."""
     out = []
     f = summary.get("failures") or {}
     if (f.get("new") or 0) > (f.get("old") or 0):
-        out.append(f"the new weights failed {f['new']} judge calls, the old {f.get('old', 0)}")
+        out.append(spec("set.mu.guard_failures", new=f["new"], old=f.get("old", 0)))
     share = (summary.get("gpu_share_pct") or {}).get("new")
     if share is not None and share < MIN_GPU_SHARE:
-        out.append(f"the new weights run only {share} % on the GPU (CPU spill)")
+        out.append(spec("set.mu.guard_spill", share=share))
     tok = summary.get("gen_tok_s") or {}
     if (not summary.get("speed_unstable") and tok.get("old") and tok.get("new")
             and tok["new"] < MAX_SLOWDOWN * tok["old"]):
-        out.append(f"generation dropped from {tok['old']} to {tok['new']} tok/s")
+        out.append(spec("set.mu.guard_slow", old=tok["old"], new=tok["new"]))
     return out
 
 
@@ -111,7 +112,7 @@ async def judge_pair(endpoint: str, model: str, key: str, system: str, context: 
             "unreadable": unreadable}
 
 
-async def evaluate(comparison: dict, endpoint: str, judge_model: str) -> dict:
+async def evaluate(comparison: dict, endpoint: str, judge_model: str, lang_line: str = "") -> dict:
     facts = comparison.get("facts") or {}
     titles = []
     for a, b in zip(comparison["old"]["titles"], comparison["new"]["titles"]):
@@ -119,12 +120,12 @@ async def evaluate(comparison: dict, endpoint: str, judge_model: str) -> dict:
             continue
         ctx = f"FACTS:\n{facts.get(a['title'], '(facts not kept for this run)')}"
         titles.append(await judge_pair(
-            endpoint, judge_model, a["title"], prompts.PAIR_SYSTEM, ctx,
+            endpoint, judge_model, a["title"], prompts.PAIR_SYSTEM + lang_line, ctx,
             prompts.answer(a.get("monologue"), a.get("verdict")),
             prompts.answer(b.get("monologue"), b.get("verdict"))))
     chats = []
     for a, b in zip(comparison["old"]["chat"], comparison["new"]["chat"]):
-        chats.append(await judge_pair(endpoint, judge_model, a["prompt"], prompts.CHAT_SYSTEM,
+        chats.append(await judge_pair(endpoint, judge_model, a["prompt"], prompts.CHAT_SYSTEM + lang_line,
                                       f"QUESTION: {a['prompt']}", a["text"], b["text"]))
 
     def tally(rows):
@@ -135,7 +136,7 @@ async def evaluate(comparison: dict, endpoint: str, judge_model: str) -> dict:
     t, c = tally(titles), tally(chats)
     hard = guards(comparison["summary"])
     s = comparison["summary"]
-    numbers = "\n".join(prompts.measured(s, t, c, hard, titles))
+    numbers = "\n".join(prompts.measured(s, t, c, [word(h, "en") for h in hard], titles))
     judged = len(titles) + len(chats)
     dead = t["unreadable"] + c["unreadable"]
     if judged and dead * 2 > judged:
@@ -144,7 +145,7 @@ async def evaluate(comparison: dict, endpoint: str, judge_model: str) -> dict:
                  **said("reason", "msg.modeleval.unreadable", dead=dead, judged=judged)}
     else:
         try:
-            final = await _ask(endpoint, judge_model, prompts.FINAL_SYSTEM, numbers, FINAL_SCHEMA)
+            final = await _ask(endpoint, judge_model, prompts.FINAL_SYSTEM + lang_line, numbers, FINAL_SCHEMA)
         except Exception as e:
             logger.warning("[model eval] final recommendation failed: %s", e, exc_info=True)
             final = {"recommendation": "no verdict",

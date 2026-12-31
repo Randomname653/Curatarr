@@ -88,6 +88,6 @@ def _note(profile):
 
 
 check("search evidence takes its cut-offs from the live profile",
-      "unbelegt" in _note(nomic) and "unbelegt" not in _note(gemma))
+      "no evidence" in _note(nomic) and "no evidence" not in _note(gemma))
 
 check.done()

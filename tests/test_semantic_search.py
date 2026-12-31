@@ -148,7 +148,7 @@ check("unevidenced candidates capped at <=5",
       all(h["fit"] <= 5 for h in res["results"] if h["title"] in
           ("Anime BM", "Anime AO", "Anime BV")))
 check("unbelegt named in the note",
-      any("unbelegt" in h["fit_note"] for h in res["results"]
+      any("no evidence" in h["fit_note"] for h in res["results"]
           if h["title"] == "Anime BV"))
 check("met counts evidenced constraints per hit",
       res["results"][0]["met"] == 1
@@ -349,7 +349,7 @@ res = asyncio.run(ss.curated_search("heist darker", n_results=7,
 solo = next(h for h in res["results"] if h["title"] == "Film NW")
 check("one tag cannot evidence two constraints",
       solo["fit_note"].count("Heist") <= 2
-      and "unbelegt" in solo["fit_note"])
+      and "no evidence" in solo["fit_note"])
 TITLES.remove("Film NW")
 ss._candidate_tags = lambda hits, domain=None: [
     TAGS_BY_TITLE.get(h["title"], []) for h in hits]

@@ -25,7 +25,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from src.services.clock import utc_from_timestamp
-from src.services.i18n import UserError, error_of, spec, word
+from src.services.i18n import UserError, error_of, read, spec, word
 from pydantic import BaseModel, Field, field_validator
 
 from src.config import settings
@@ -1288,7 +1288,11 @@ async def semantic_library_search(
     from src.services.semantic_search import curated_search
     res = await curated_search(q, n_results=max(1, min(int(limit or 10), 25)),
                                domain=cat, user_id=user.id)
-    return {"query": q, "category": cat, "results": res["results"],
+    from src.services.user_language import ui_language
+    lang = await run_read(ui_language, user.id)
+    results = [{**h, **{k: read(h[k], lang)[:220] for k in ("watch_tag", "size_tag", "fit_note") if h.get(k)}}
+               for h in res["results"]]
+    return {"query": q, "category": cat, "results": results,
             "mode": res["mode"], "anchor": res.get("anchor"),
             "coverage": res.get("coverage")}
 

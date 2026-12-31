@@ -351,14 +351,6 @@ _LANE_CHECK_WARNED: list = []
 _OUTAGE_STOP_AFTER = 2
 
 
-CATEGORY_LABELS = {
-    "music": "🎵 Music",
-    "movie": "🎬 Movies",
-    "show":  "📺 TV Shows",
-    "anime": "⛩️ Anime",
-}
-
-
 # Loading the curator on the server and a full answer take 80 to 100 s with
 # the card free, more when it is shared. A chat turn interrupts the call.
 _LLM_TIMEOUT_S = 300
@@ -912,7 +904,6 @@ async def generate_recommendations(
         nb_n = {normalize_title(n) for n in nb}
         for rec in recs:
             rec["category"] = cat
-            rec["category_label"] = CATEGORY_LABELS.get(cat, cat)
             rec["lane"] = lane
             t_n = normalize_title(rec.get("title") or "")
             fit, vals = _why_by_title.get(t_n, (None, None))
