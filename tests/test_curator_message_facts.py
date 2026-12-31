@@ -140,6 +140,10 @@ for t, extra in (("genre_absence", {"genre": "jazz", "total_watched": 20, "days_
           not any(w in p for w in ("Insomnia", "Burned out", "mood thing", "Going through something",
                                    "comfort zone", "Wrong mood", "the day?")), p)
 
+quit4 = pm._compose_prompt({"type": "attention_deficit", "titles": ["A", "B"], "register": "curious"}, "")
+check("four quit titles: the prompt says what was measured, a share and no minutes",
+      "before 15 percent" in quit4 and "minute" not in quit4, quit4)
+
 # ── what the detectors read ──────────────────────────────────────────────────
 print("history window")
 real_now = datetime.now(timezone.utc).replace(tzinfo=None)

@@ -5,7 +5,7 @@ Two sources, the setting first (UX design record, stage 3.8):
 * ``users.ui_language`` - "Language: Automatic / English / Deutsch" under
   Settings → Account, for every user, the owner too;
 * "Automatic" (NULL): the language the user writes to the curator in most
-  (``wrapup_writer.main_language``, stopwords, no model), English without
+  (``main_language``, stopwords, no model), English without
   messages.
 
 It decides the UI (``frontend/i18n/<lang>.json``), every text the server
@@ -13,7 +13,9 @@ writes (cards, chips, Tonight, the Wrap-Up, playlist names) and how numbers
 and dates read (``ui.loc``). It never decides the language of a chat
 answer: that follows each message (``chat._detect_user_language``).
 """
+import re
 import time
+from collections import Counter
 from typing import Optional
 
 from src.database.connection import get_db_session
@@ -54,9 +56,42 @@ def set_setting(user_id: int, value: str) -> str:
     return value
 
 
+_STOPWORDS = {
+    "en": "the and is it that you to of this was not but have what with for".split(),
+    "de": "der die das und ist nicht ich ein eine es mit auf zu den sich auch".split(),
+    "fr": "le la les et est pas je une un que des du pour avec ce".split(),
+    "es": "el la los las y es no que un una de por con para lo".split(),
+    "it": "il la e è non che un una di per con lo gli sono".split(),
+    "nl": "de het een en is niet ik dat van met op voor maar ook".split(),
+}
+
+
+def detect_language(texts: list) -> str:
+    """The language most of these messages are written in, by stopwords —
+    no model. English when nothing tips it."""
+    score = Counter()
+    for t in texts:
+        words = re.findall(r"[a-zà-ÿäöüß]+", (t or "").lower())
+        if not words:
+            continue
+        per = {lang: sum(1 for w in words if w in set(sw)) for lang, sw in _STOPWORDS.items()}
+        best = max(per, key=per.get)
+        if per[best]:
+            score[best] += 1
+    return score.most_common(1)[0][0] if score else "en"
+
+
+def main_language(db, user_id: int) -> str:
+    """The language the user writes to the curator in most (their last 300
+    messages). Blocking."""
+    from src.database.models import ConversationMessage as M
+    rows = (db.query(M.content).filter(M.user_id == user_id, M.role == "user")
+            .order_by(M.id.desc()).limit(300).all())
+    return detect_language([c for (c,) in rows])
+
+
 def detected_language(user_id: int) -> str:
     """The language the user writes to the curator in ("Automatic"). Blocking."""
-    from src.services.wrapup_writer import main_language
     try:
         with get_db_session() as db:
             return main_language(db, user_id)

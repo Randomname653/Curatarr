@@ -31,7 +31,7 @@ The curator may quote the user's own debate messages back to them
 ("callbacks") — only in their own wrap-up, and only while they have not
 turned it off (``quotes_allowed``). It writes in the user's language: their
 setting under Settings → Account, else the one they write to it in most
-(``main_language``; services/user_language).
+(services/user_language).
 """
 import logging
 import re
@@ -72,40 +72,8 @@ def beat_headline(slide: str, lang: str = "en") -> str:
 
 # ── language ────────────────────────────────────────────────────────────────
 
-_STOPWORDS = {
-    "en": "the and is it that you to of this was not but have what with for".split(),
-    "de": "der die das und ist nicht ich ein eine es mit auf zu den sich auch".split(),
-    "fr": "le la les et est pas je une un que des du pour avec ce".split(),
-    "es": "el la los las y es no que un una de por con para lo".split(),
-    "it": "il la e è non che un una di per con lo gli sono".split(),
-    "nl": "de het een en is niet ik dat van met op voor maar ook".split(),
-}
 LANG_NAMES = {"en": "English", "de": "German", "fr": "French", "es": "Spanish",
               "it": "Italian", "nl": "Dutch"}
-
-
-def detect_language(texts: list) -> str:
-    """The language most of these messages are written in, by stopwords —
-    no model. English when nothing tips it."""
-    score = Counter()
-    for t in texts:
-        words = re.findall(r"[a-zà-ÿäöüß]+", (t or "").lower())
-        if not words:
-            continue
-        per = {lang: sum(1 for w in words if w in set(sw)) for lang, sw in _STOPWORDS.items()}
-        best = max(per, key=per.get)
-        if per[best]:
-            score[best] += 1
-    return score.most_common(1)[0][0] if score else "en"
-
-
-def main_language(db, user_id: int) -> str:
-    """The language the user writes to the curator in most (their last 300
-    messages). Blocking."""
-    from src.database.models import ConversationMessage as M
-    rows = (db.query(M.content).filter(M.user_id == user_id, M.role == "user")
-            .order_by(M.id.desc()).limit(300).all())
-    return detect_language([c for (c,) in rows])
 
 
 # ── the user's own words ────────────────────────────────────────────────────

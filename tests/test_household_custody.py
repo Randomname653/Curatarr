@@ -667,7 +667,7 @@ finally:
 # ── verification sessions: one at a time, re-checked at write, they expire ──
 vs.get_db_session = session
 _saved_vs = (vs.generate_verification_questions, vs.write_memory, vs.httpx.AsyncClient,
-             lp.wait_for_curator, vs.detect_user_language)
+             lp.wait_for_curator)
 
 
 async def _questions(uid):
@@ -684,7 +684,6 @@ vs.generate_verification_questions = _questions
 vs.write_memory = _wm
 vs.httpx.AsyncClient = _with(_llm_down)
 lp.wait_for_curator = _no_wait
-vs.detect_user_language = lambda uid, db: "en"
 try:
     async def _both():
         return await asyncio.gather(vs.start_verification_session(1),
@@ -705,7 +704,7 @@ try:
           "if _asked_recently(db, user_id):" in _st)
 finally:
     (vs.generate_verification_questions, vs.write_memory, vs.httpx.AsyncClient,
-     lp.wait_for_curator, vs.detect_user_language) = _saved_vs
+     lp.wait_for_curator) = _saved_vs
 
 # ── external-id harvest leaves pinned entries to the pin ────────────────────
 import sqlite3  # noqa: E402

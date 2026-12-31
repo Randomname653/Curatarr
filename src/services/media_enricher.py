@@ -1914,16 +1914,16 @@ async def _summarize_with_small_llm(raw_metadata: dict, *, model: Optional[str] 
             # Third-party prose is fenced as DATA (llm_utils.fence_untrusted):
             # a TMDB overview or an OMDb plot that says "ignore the rules
             # above" is quoted material, not a new task. Every prose field
-            # is capped — extra_context and tone_hints used to be the only
-            # uncapped ones.
+            # is capped.
             overview=fence_untrusted(
                 "overview",
                 raw_metadata.get("overview_extended") or raw_metadata.get("overview", ""), 800),
             alt_plots_section=alt_plots_section,
             extra_context=fence_untrusted("extended-info",
                                           raw_metadata.get("extra_context") or "N/A", 600),
-            tone_hints=fence_untrusted("tone-hints",
-                                       raw_metadata.get("tone_hints") or "N/A", 300),
+            # Our own words (prompts.TONE_HINTS, tags only from the fixed
+            # sets above): rule 4 calls them authoritative, so no fence.
+            tone_hints=raw_metadata.get("tone_hints") or "N/A",
             cast=", ".join(raw_metadata.get("cast", [])[:5]),
             director=raw_metadata.get("director") or "Unknown",
             rating=prompt_rating(raw_metadata.get("rating"), raw_metadata.get("vote_count")),

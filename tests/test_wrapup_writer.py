@@ -26,6 +26,7 @@ import src.services.llm_errors as le  # noqa: E402
 import src.services.llm_priority as lp  # noqa: E402
 import src.services.ollama_hosts as oh  # noqa: E402
 import src.services.wrapup_insights as wi  # noqa: E402
+from src.services import user_language as ul  # noqa: E402
 import src.services.wrapup_writer as ww  # noqa: E402
 from src.database.models import Base, ConversationMessage, DeletionProposal  # noqa: E402
 from src.services.wrapup_story import render_fact_sheet  # noqa: E402
@@ -338,11 +339,11 @@ with session() as db:
         db.add(ConversationMessage(user_id=2, role="user", content=text, thread_id="general"))
     db.commit()
     q = ww.user_quotes(db, 1, ["Film H!", "Film A"])
-    lang = ww.main_language(db, 2)
+    lang = ul.main_language(db, 2)
 check("the quote is the user's newest statement in that title's debate — not a question, not a one-word answer",
       q == [{"title": "Film H!", "text": "It is a shared film and it stays on the server."}])
 check("the language is the one they write to the curator in most", lang == "de")
-check("English when nothing tips it", ww.detect_language([]) == "en")
+check("English when nothing tips it", ul.detect_language([]) == "en")
 
 import src.services.app_state as aps  # noqa: E402
 

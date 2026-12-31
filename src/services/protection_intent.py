@@ -650,6 +650,13 @@ def protection_worth_checking(user_message: str, anchor_title: Optional[str] = N
     return bool(anchor_title) and bool(_AFFIRM_ONLY.match(msg))
 
 
+# A plan to watch it counts as a keep (prompts/protection), unless the message is a question.
+_WATCH_PLAN = re.compile(
+    r"\b(?:watch ?list|merkliste|(?:want to|going to|gonna|will|i'?ll) (?:\w+ )?(?:watch|finish)"
+    r"|give (?:it|this|that) a (?:shot|try|chance)"
+    r"|(?:will|werde|möchte) (?:\S+ ){0,4}?(?:sehen|schauen|gucken|anschauen|ansehen))\b", re.I)
+
+
 def _check_protection_pre_gate(user_message: str) -> bool:
     """
     Deterministic pre-gate: an information request is never a directive.
@@ -666,9 +673,11 @@ def _check_protection_pre_gate(user_message: str) -> bool:
         _info_starts = ("tell me", "what", "why", "how", "who", "when",
                         "give me", "show me", "explain", "erzähl", "was ",
                         "wie ", "warum", "wer ", "kennst", "zeig")
+        # "was " only opens a German question; inside a sentence it is English.
+        inside = any(f" {s}" in _msg[:48] for s in _info_starts if s != "was ")
         if (_msg.endswith("?")
                 or any(_msg.startswith(s) for s in _info_starts)
-                or any(f" {s}" in _msg[:48] for s in _info_starts)):
+                or (inside and not _WATCH_PLAN.search(_msg))):
             logger.debug("[protection] info-request pre-gate — NO_ACTION for %r",
                          user_message[:60])
             return True
