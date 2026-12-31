@@ -120,9 +120,8 @@ def test_fetch_completeness_is_recorded_so_a_broken_walk_never_prunes():
 
 
 def test_the_curator_is_told_it_executes_nothing():
-    # the owner-testimony rules live in services/chat_discuss
     chat = "\n".join((_ROOT / p).read_text(encoding="utf-8")
-                     for p in ("src/routers/chat.py", "src/services/chat_discuss.py"))
+                     for p in ("src/routers/chat.py", "src/services/chat_discuss.py", "src/prompts/deletion.py"))
     assert "You execute nothing yourself" in chat
     assert "announce exactly that" not in chat, "the old promise made the curator claim a watchlist add plex.tv had refused"
     from src.services.app_context import DISCUSSION_UI_BLOCK

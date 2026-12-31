@@ -22,6 +22,7 @@ from types import SimpleNamespace
 conn = app_db()
 
 import src.services.chat_discuss as cd  # noqa: E402
+from src.prompts import deletion as prompts  # noqa: E402
 import src.services.dialogue_findings as dfm  # noqa: E402
 import src.services.media_enricher as me  # noqa: E402
 import src.services.reception as reception  # noqa: E402
@@ -133,7 +134,7 @@ try:
     broken = turn()
     check("a failing metrics read leaves the rest of the block standing",
           "DIALOGUE:" not in broken and broken.startswith("[CURRENT DISCUSSION CONTEXT]\n")
-          and broken.endswith(cd._OWNER_TESTIMONY_RULES))
+          and broken.endswith(prompts.OWNER_TESTIMONY))
     state["facts"] = LINE
 
     # -- a reevaluate turn: the line still, plus the separate read's findings -----

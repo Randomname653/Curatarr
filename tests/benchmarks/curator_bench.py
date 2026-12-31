@@ -85,7 +85,7 @@ MODELS_DEFAULT: list[str] = [
 # reproduce the older runs; ``--voice`` picks the user's voice.
 from src.services.setup_wizard import CURATOR_SYSTEM_PROMPT  # noqa: E402
 from src.services.chat_prompt import build_system_prompt  # noqa: E402
-from src.services.pillars import PILLAR_FRAMEWORK  # noqa: E402
+from src.prompts.deletion import PILLAR_FRAMEWORK  # noqa: E402
 PROMPT = {"mode": "chat", "voice": "elite"}
 
 

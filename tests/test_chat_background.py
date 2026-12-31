@@ -21,7 +21,7 @@ import src.services.episodic_memory as episodic_memory
 import src.services.tonight as tonight
 from _checks import with_users
 from src.database.models import ConversationMessage
-from src.services.pillars import PILLAR_FRAMEWORK
+from src.prompts.deletion import PILLAR_FRAMEWORK
 
 conn = app_db()
 with_users(conn.engine, 1, 2)

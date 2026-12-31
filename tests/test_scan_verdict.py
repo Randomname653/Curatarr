@@ -6,8 +6,8 @@ never count against a title.
 """
 from _harness import check  # noqa: I001 - first: temp stores
 
+from src.prompts import deletion as prompts
 from src.services import prizes, scan_verdict as sv
-from src.services.chat_discuss import level2_framing
 
 FACTS = """TITLE: Film A (2019) - movie, Drama
 OWNER: watched 2x, last Mar 2025, completed.
@@ -150,18 +150,23 @@ check("the result lists the quoted lines and the VERDICT line",
       "VERDICT: DELETE" in sv.result_block(v, keep, delete)
       and "slow and forgettable" in sv.result_block(v, keep, delete))
 
-framed = level2_framing(block)
+
+def _framed(result: str) -> str:
+    return prompts.reconsider_frame(sv.verdict_of(result), result)
+
+
+framed = _framed(block)
 check("with a result the weighing steps give way to explaining it",
       "EVIDENCE BOTH WAYS" not in framed and "4. VERDICT" not in framed
       and framed.endswith(block) and "UNVERIFIED TESTIMONY" in framed)
 check("the claim check is said out loud only when the proposal is taken back",
       "CLAIM CHECK" not in framed
-      and "CLAIM CHECK" in level2_framing(sv.result_block("KEEP", ["Won 1 Oscar"], [])))
+      and "CLAIM CHECK" in _framed(sv.result_block("KEEP", ["Won 1 Oscar"], [])))
 
 for verdict, says in (("KEEP", "TAKES BACK your deletion proposal"),
                       ("OWNER CALL", "no longer stands as a verdict"),
                       ("DELETE", "CONFIRMS your deletion proposal")):
-    text = level2_framing(sv.result_block(verdict, ["Awards: 2 wins"], ["Metacritic 40"]))
+    text = _framed(sv.result_block(verdict, ["Awards: 2 wins"], ["Metacritic 40"]))
     check(f"{verdict}: the turn is told what the result means for its own proposal", says in text)
     check(f"{verdict}: nothing asks the turn to judge the proposal again",
           "still holds" not in text and "CONFIRM it" not in text and "REVISE it" not in text)

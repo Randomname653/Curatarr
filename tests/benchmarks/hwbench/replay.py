@@ -790,10 +790,11 @@ def score_entity(case: dict, res: dict) -> dict:
 
 
 async def run_debate(case: dict, call: Caller) -> dict:
+    from src.prompts import deletion as prompts
     from src.services import debate_outcome as do
     from src.services.llm_utils import strip_think_tags
     debate = "\n".join(f"{'USER' if r == 'user' else 'CURATOR'}: {c}" for r, c in case["turns"])
-    raw = await call([{"role": "system", "content": do._LABEL_SYSTEM},
+    raw = await call([{"role": "system", "content": prompts.ARGUED_TO_KEEP_SYSTEM},
                       {"role": "user", "content": f"TITLE: {case['title']}\n\n{debate}"}],
                      temperature=0.0, num_predict=120, fmt=do._LABEL_SCHEMA, role="summariser",
                      family="debate")

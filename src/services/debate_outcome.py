@@ -28,6 +28,7 @@ from typing import Optional
 
 from sqlalchemy import func
 
+from src.prompts import deletion as prompts
 from src.services.i18n import spec
 from src.database.connection import get_db_session
 
@@ -151,14 +152,6 @@ def link_old_rows(limit: int = _LINK_BATCH) -> int:
 
 # ── the summarizer reads the debates the facts cannot decide ────────────────
 
-_LABEL_SYSTEM = (
-    "You read a debate between a media library's owner (USER) and its curator "
-    "(CURATOR) about whether to delete one title. The curator proposed deleting it, "
-    "and in the end the title WAS deleted. Answer one question: before agreeing, did "
-    "the USER argue to KEEP it — defend it, push back, give a reason it should stay? "
-    "Questions, small talk or asking for details are not arguing to keep. "
-    "Answer in JSON: {\"user_argued_to_keep\": true|false, \"evidence\": \"<the user's "
-    "own words that show it, max 20 words, or empty>\"}.")
 _LABEL_SCHEMA = {"type": "object", "properties": {
     "user_argued_to_keep": {"type": "boolean"}, "evidence": {"type": "string"}},
     "required": ["user_argued_to_keep", "evidence"]}
@@ -207,7 +200,7 @@ async def _ask(title: str, turns: list) -> Optional[bool]:
                 # The summariser's residency: Ollama keeps the LAST request's
                 # keep_alive, and its 5 min default would cut the bake short.
                 "keep_alive": SUMMARIZER_KEEP_ALIVE,
-                "messages": [{"role": "system", "content": _LABEL_SYSTEM},
+                "messages": [{"role": "system", "content": prompts.ARGUED_TO_KEEP_SYSTEM},
                              {"role": "user", "content": f"TITLE: {title}\n\n{debate}"}],
                 **ollama_options(temperature=0.0, num_predict=120)})
         if r.status_code != 200:

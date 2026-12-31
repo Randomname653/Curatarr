@@ -24,6 +24,7 @@ import httpx
 import numpy as np
 
 from src.config import settings
+from src.prompts import deletion as prompts
 from src.services.ollama_hosts import OllamaHost, host_for
 from src.services import judge_record, llm_priority
 from src.services.pc_guard import ollama_client
@@ -138,36 +139,6 @@ def _is_spoken_word(genres_lower: str) -> bool:
     spoken-word artist is not judged, or pitched for deletion, with music
     metrics against a listener's music sound)."""
     return any(m in genres_lower for m in _SPOKEN_WORD_MARKERS)
-
-
-# Injected into a pitch / discussion ONLY when there is no verified-data block
-# (the item isn't enriched and the on-demand fast-enrich couldn't resolve it —
-# the curator has the synopsis but no verified enrichment). Without this the
-# curator confabulates confident execution verdicts on zero data and dismisses
-# the user's own signals as "noise" (a well-rated show trashed with an
-# invented critique of its format that it could not know).
-# It must hedge INTERNALLY (caution + lean-keep) — NOT narrate a data-gap excuse
-# at the user. The old version scripted "I only have a one-line synopsis here"
-# as the opener; it fired on every un-enriched title and was usually FALSE (the
-# full synopsis is right there in the prompt — only the OMDb/Wikipedia
-# enrichment is missing), so it read as a constant, inaccurate excuse.
-NO_VERIFIED_DATA_HEDGE = (
-    "⚠️ LIMITED DATA: you have the SYNOPSIS but no *verified* enrichment for this "
-    "title (no confirmed themes, significance, critical reception, cast or "
-    "production facts — it isn't enriched yet). Therefore:\n"
-    "- Judge ONLY what the synopsis actually shows: premise, genre, and taste "
-    "fit. Do NOT invent execution verdicts you cannot know from a synopsis — "
-    "pacing, 'case of the week', 'formulaic', 'dated', 'procedural fatigue', "
-    "collapse of vision, or how well it is made.\n"
-    "- Do NOT dismiss the user's external signals (an IMDb/TMDB rating, their own "
-    "knowledge) as 'noise' or 'irrelevant'. Without verified data of your own, "
-    "THEIR signal outweighs your inference — engage it honestly.\n"
-    "- Stay genuinely low-confidence and lean toward KEEPING / deferring rather "
-    "than pressing for deletion.\n"
-    "- Do NOT open with or pad the pitch with a disclaimer about your data gap "
-    "('I only have a one-line synopsis…'). The user does not need it — let the "
-    "uncertainty show in measured wording, not an excuse."
-)
 
 
 def _taste_section(summary_text: str, category: str) -> str:
@@ -2683,8 +2654,7 @@ async def generate_deletion_proposals(
     judge_host, _fallback, pitch_model, pitch_digest = _setup
     from src.services import verdict_cache
 
-    from src.services.pillars import (GUARD_STANCE_VERSION, adjudicate, build_evidence,
-                                      write_monologue)
+    from src.services.pillars import adjudicate, build_evidence, write_monologue
     from src.services.llm_errors import INFRA, LLMFailure, describe
     # A game already running: no warm-up (it can load the summariser) and
     # no gate. The scheduler's own check runs once per job; a manual
@@ -2830,7 +2800,7 @@ async def generate_deletion_proposals(
                     if await gate.yield_to_chat() and _lane_closed(category, run, _msg):
                         break
                     _guard = verdict.get('_guard') or ''
-                    _variant = (f"{plan.lang_directive}|{_guard}|v{GUARD_STANCE_VERSION}"
+                    _variant = (f"{plan.lang_directive}|{_guard}|v{prompts.GUARD_STANCE_VERSION}"
                                 if _guard else f"{plan.lang_directive}|")
                     pitch = await asyncio.to_thread(verdict_cache.get_pitch, _vkey, _variant)
                     if not pitch:

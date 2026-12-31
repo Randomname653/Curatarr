@@ -19,7 +19,7 @@ conn = app_db()
 from src.database.models import DeletionProposal, EpisodicMemory, User  # noqa: E402
 from src.services import owner_said as os_  # noqa: E402
 from src.services import pillars, scan_verdict as sv  # noqa: E402
-from src.services.chat_discuss import level2_framing  # noqa: E402
+from src.prompts.deletion import reconsider_frame  # noqa: E402
 
 # ── which statements are read ───────────────────────────────────────────────
 VEC = {"near": [1.0, 0.0, 0.0], "mid": [0.8, 0.6, 0.0], "far": [0.0, 0.0, 1.0]}
@@ -143,14 +143,14 @@ check("a memory is told as one", "you once told me" in sv.result_block("OWNER CA
       and '"The user enjoys' not in sv.result_block("OWNER CALL", [], [], liked=note))
 check("later turns still know the owner's words", "courtroom films here" in sv.carried_block(block))
 check("no words, no line about them", "owner wrote" not in sv.result_block("OWNER CALL", [], []))
-call = level2_framing(sv.result_block("OWNER CALL", ["Critics: Metacritic 70/100"], ["Metacritic 40"]))
+call = reconsider_frame("OWNER CALL", sv.result_block("OWNER CALL", ["Critics: Metacritic 70/100"], ["Metacritic 40"]))
 check("at the owner's call the points come before the view",
       call.index("best point against") < call.index("best point for it") < call.index('"I would delete it"'))
 check("only the last paragraph holds the view", call.count("I would keep it") == 1 and "never both" in call)
 check("popularity is no reason for the view", "ratings, prizes, charts" in call.lower())
 check("DELETE and KEEP leave no choice of side",
-      '"I would keep it"' not in level2_framing(block)
-      and '"I would delete it"' not in level2_framing(sv.result_block("KEEP", ["Won 1 Oscar"], [])))
+      '"I would keep it"' not in reconsider_frame(sv.verdict_of(block), block)
+      and '"I would delete it"' not in reconsider_frame("KEEP", sv.result_block("KEEP", ["Won 1 Oscar"], [])))
 
 # ── the whole check ─────────────────────────────────────────────────────────
 asked = []
