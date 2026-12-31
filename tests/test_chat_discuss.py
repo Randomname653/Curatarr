@@ -144,7 +144,7 @@ try:
           "\nVERIFIED: Film CD\n" in block and "Teaser plot." not in block)
     check("watch status for an unseen title", "\nUSER WATCH STATUS for 'Film CD': " in block)
     check("owner-testimony rules close a plain turn, no Level-2 framing",
-          block.endswith(cd._OWNER_TESTIMONY_RULES) and cd._LEVEL_2_REEVAL_FRAMING not in block)
+          block.endswith(cd._OWNER_TESTIMONY_RULES) and "LEVEL 2 RE-EVALUATION" not in block)
     check("no top-ups on a plain turn", topups == [])
     # The owner's word about their own viewing is evidence, and disagreeing
     # with it has a register; these rules ride on every turn.

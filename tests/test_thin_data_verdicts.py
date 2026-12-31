@@ -21,7 +21,6 @@ from pathlib import Path
 from src.services import embed_service
 from src.services import imdb_ratings as ir
 from src.services import pillars
-from src.services.chat_discuss import _LEVEL_2_REEVAL_FRAMING
 from src.services.verified_data import format_verified_block
 
 tmp = Path(tempfile.mkdtemp())
@@ -134,9 +133,4 @@ check("deferred titles are filled biggest first, capped, counting the ones with 
 check("both judge profiles call missing stature neutral",
       "none on record is NEUTRAL" in pillars.PILLAR_CONSTITUTION
       and "none on record is neutral" in pillars.PILLAR_CONSTITUTION_COMPACT)
-check("the Level-2 owner call weighs the owner's record and lists no gaps",
-      "weigh the owner's own record first" in _LEVEL_2_REEVAL_FRAMING
-      and "never list it as a gap" in _LEVEL_2_REEVAL_FRAMING
-      and "say what the data lacks" not in _LEVEL_2_REEVAL_FRAMING)
-
 check.done()

@@ -8,7 +8,8 @@ the scan no longer asks for, so nearly every scan logged no stance.
 from _harness import check  # noqa: I001 - first: temp stores
 
 from src.services.deletion_stance import stance_polarity
-from src.services.chat_discuss import _LEVEL_2_REEVAL_FRAMING
+from src.services.chat_discuss import level2_framing
+from src.services.scan_verdict import result_block
 
 check.table("the closing verdict line decides the polarity", [
     ("keep", "Evidence...\n\nVERDICT: KEEP", "REVERSED"),
@@ -47,7 +48,8 @@ check.table("a negated legacy token is no stance (outside review 2026-12-18)", [
 ], stance_polarity)
 
 check("the scan asks for the closing line the parser reads",
-      "Close with one line of its own: VERDICT: KEEP, VERDICT: DELETE or VERDICT: OWNER CALL."
-      in _LEVEL_2_REEVAL_FRAMING)
+      all("close with its VERDICT line" in level2_framing(result_block(v, [], []))
+          and stance_polarity(result_block(v, [], []).splitlines()[2]) == p
+          for v, p in (("KEEP", "REVERSED"), ("DELETE", "CONFIRMED"), ("OWNER CALL", None))))
 
 check.done()
