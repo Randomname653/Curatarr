@@ -30,7 +30,7 @@ So the curator goes through three stages:
 
 | # | Stage | Script | What it proves | Out if |
 |---|-------|--------|----------------|--------|
-| 1 | **Pipeline bench** | `tests/benchmarks/curator_pipeline_bench.py` | Pitch quality *with* metadata (the batch reality) | |
+| 1 | **Pipeline bench** | the quality phase of `tests/benchmarks/hwbench/` (the runs below used an older script that is gone) | Pitch quality *with* metadata (the batch reality) | |
 | 2 | **JSON stress test** | `tests/benchmarks/hwbench/stress_cases.py` (the gate step of the hardware matrix's quality phase) | Strict schema output, verdict fidelity, determinism (5 cases × 3 runs, temperature 0.0) | under 95 % valid |
 | 3 | **Chat bench** (pipeline winner only) | `tests/benchmarks/curator_bench.py` | The persona *without* an anchor: holding a position, confabulation traps, honesty | it caves in or makes things up |
 
@@ -277,8 +277,9 @@ to 7.6 s against 6.2 s. I report both and never mix them.
    share it).
 2. Keep the GPU to the bench: no game, no runs overlapping. The asterisks
    in the August table are what overlapping looks like.
-3. Pipeline: `python tests/benchmarks/curator_pipeline_bench.py --models <a,b,…>`
-   writes dated `.jsonl` (the source of truth), `.md` (to read) and `.csv`.
+3. Pipeline: the quality phase of the hardware matrix
+   (`tests/benchmarks/hwbench/`). It judges and pitches with the prompts
+   the app sends.
 4. Stress test: the gate step of the hardware matrix's quality phase
    runs the five cases of `tests/benchmarks/hwbench/stress_cases.py`.
 5. Chat: `python tests/benchmarks/curator_bench.py --models <incumbent,candidate>`.

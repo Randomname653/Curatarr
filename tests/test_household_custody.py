@@ -991,29 +991,6 @@ check("the zombie walk merges a twin instead of rebuilding it, and only into a d
       _gone_loop.index("if d in twins:") < _gone_loop.index("rebuild_doc_from_prefetch(")
       and "if _prk not in _doc_ids:" in _walk and "md.get(MERGED_INTO)" in _walk)
 
-# ── member keeps hold on the legacy path (no pillar judge) too ──────────────
-import src.services.recommendations_engine as reng  # noqa: E402
-
-keeps_map = reng._member_keeps_for(1, [{"title": "Series A"}, {"title": "Owner Only"}], "show")
-check("legacy path: a member's keep is found per item",
-      keeps_map == {reng._idx_key({"title": "Series A"}): ["ana"],
-                    reng._idx_key({"title": "Owner Only"}): []}, keeps_map)
-
-
-@contextmanager
-def _broken():
-    class _B:
-        def query(self, *a, **k):
-            raise RuntimeError("database is locked")
-    yield _B()
-conn.get_db_session = _broken
-try:
-    unk = reng._member_keeps_for(1, [{"title": "Series A"}], "show")
-finally:
-    conn.get_db_session = session
-check("legacy path: an unreadable keep is unknown (None), never 'nobody'",
-      unk == {reng._idx_key({"title": "Series A"}): None})
-
 conn.get_db_session = _real_session
 print(f"\n{PASS} passed, {FAIL} failed")
 sys.exit(1 if FAIL else 0)

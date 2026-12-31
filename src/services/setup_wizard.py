@@ -564,7 +564,7 @@ def _write_env(config: dict) -> None:
         # defaults) so a wizard re-run preserves an enabled pitcher instead of
         # wiping it back to disabled. First run: settings hold the defaults →
         # writes "" → split off. (The broader wipe hazard for keys outside
-        # this list — PILLARS_ENABLED etc. — predates this and stays a
+        # this list — SOULSYNC_URL etc. — predates this and stays a
         # separate follow-up.)
         f"PITCHER_MODEL={config.get('pitcher_model', _live_settings().PITCHER_MODEL)}",
         f"BASE_PITCHER_MODEL={config.get('base_pitcher_model', _live_settings().BASE_PITCHER_MODEL)}",
@@ -643,7 +643,7 @@ def _write_env(config: dict) -> None:
         f"BINGE_SERIES_PERCENT={_live_settings().BINGE_SERIES_PERCENT}",
     ]
 
-    # Keys the operator added by hand — SOULSYNC_URL, PILLARS_ENABLED,
+    # Keys the operator added by hand — SOULSYNC_URL, CHAT_PROMPT_LAYOUT,
     # ENRICH_PARALLEL_SLOTS and friends — are not the wizard's to delete. A
     # re-run used to rebuild the file from this template alone, silently
     # destroying every line outside it (a hand-edited .env lost its

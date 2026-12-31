@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 from src.services.recommendations_engine import (
-    _play_protection, _is_spoken_word, _get_vocab_guideline)
+    _play_protection, _is_spoken_word)
 
 # ── _play_protection curve ───────────────────────────────────────────────────
 
@@ -41,10 +41,6 @@ check("plain music genres do NOT trigger",
       not _is_spoken_word("ambient, electronic")
       and not _is_spoken_word("comedy")     # musical comedy stays music
       and not _is_spoken_word("shoegaze, indie rock"))
-check("spoken-word vocab guideline is selected for cabaret music",
-      "LANGUAGE performer" in _get_vocab_guideline("music", "comedy, cabaret, german"))
-check("plain music keeps the music guideline",
-      "NOT the audio" in _get_vocab_guideline("music", "ambient"))
 
 # ── wiring ───────────────────────────────────────────────────────────────────
 

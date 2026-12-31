@@ -9,8 +9,7 @@ any title is judged:
 * the node away long enough (judge_fallback): the server judges, the card
   names the node, and the finished run's summary carries it,
 * the bake is resolved on the host's URL, the digest read once for that
-  bake, and the card and the log name both,
-* the legacy pitch path gets the same host and bake.
+  bake, and the card and the log name both.
 
 The full-run suite always has its host; this one pins the rest through
 the public entry point, on a synthetic shortlist.
@@ -30,7 +29,6 @@ import src.services.pc_host as pc  # noqa: E402
 import src.services.recommendations_engine as eng  # noqa: E402
 import src.services.size_norms as sn  # noqa: E402
 import src.services.verdict_cache as vc  # noqa: E402
-from src.config import settings  # noqa: E402
 from src.services.i18n import category as cat_label, spec  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
 
@@ -106,14 +104,6 @@ llp.resolve_pitcher_model = _pitcher
 vc.bake_digest = _digest
 
 
-async def _legacy(user_id, category, scored_candidates, pitch_model, judge_host,
-                  lang_directive_str, taste_blurb, _msg):
-    seen.append(("legacy", pitch_model, judge_host))
-    return [{"title": "Film Legacy"}]
-
-
-eng._legacy_pitches = _legacy
-
 LANE = {"open": False}
 eng._judge_lane = lambda: (LANE["open"], spec("task.del.why.game"))
 
@@ -159,8 +149,7 @@ eng.logger.addHandler(logs)
 eng.logger.setLevel(logging.INFO)
 
 
-def run(pillars, category="movie"):
-    settings.PILLARS_ENABLED = pillars
+def run(category="movie"):
     seen.clear()
     MSGS.clear()
     logs.lines.clear()
@@ -174,31 +163,27 @@ def msg(key, **values):
 
 
 # ── the node away: the run waits, nothing is resolved ──────────────────────
-for pillars in (False, True):
-    AWAY["on"], FALLBACK["on"] = True, False
-    out = run(pillars)
-    tag = "pillar path" if pillars else "legacy path"
-    check(f"{tag}: a node away defers the run with nothing proposed", out == [])
-    check(f"{tag}: ...after asking for the judge's host, before any model",
-          seen == [("host", "judge")])
-    check(f"{tag}: ...the card says it waits for the node by name",
-          msg("task.del.waiting", node="Node A") in MSGS
-          and msg("task.del.model", model="fake-pitcher") not in MSGS)
-    summary = eng.deletion_run_summary("movie")
-    check(f"{tag}: ...the banner records a stopped run, waiting for the node",
-          summary["stopped"] == spec("task.del.waiting_node", node="Node A")
-          and summary["judged"] == 0 and summary["fallback"] == "")
-    check(f"{tag}: ...so its stored proposals stay", not eng.run_judged_everything("movie"))
-    check(f"{tag}: ...the log says why", "[deletions] movie: Node A is asleep - run deferred"
-          in logs.lines)
+AWAY["on"], FALLBACK["on"] = True, False
+out = run()
+check("a node away defers the run with nothing proposed", out == [])
+check("...after asking for the judge's host, before any model",
+      seen == [("host", "judge")])
+check("...the card says it waits for the node by name",
+      msg("task.del.waiting", node="Node A") in MSGS
+      and msg("task.del.model", model="fake-pitcher") not in MSGS)
+summary = eng.deletion_run_summary("movie")
+check("...the banner records a stopped run, waiting for the node",
+      summary["stopped"] == spec("task.del.waiting_node", node="Node A")
+      and summary["judged"] == 0 and summary["fallback"] == "")
+check("...so its stored proposals stay", not eng.run_judged_everything("movie"))
+check("...the log says why", "[deletions] movie: Node A is asleep - run deferred"
+      in logs.lines)
 
 # ── the node here: host, bake, digest, in that order, once ─────────────────
 AWAY["on"], FALLBACK["on"] = False, False
-out = run(False)
-check("legacy path: the run's host and bake reach the pitches",
-      out == [{"title": "Film Legacy"}] and seen[-1] == ("legacy", "fake-pitcher", HOST))
+out = run()
 check("the host first, then the bake on its URL, then that bake's digest, once each",
-      seen[:-1] == [("host", "judge"), ("fallback?",), ("pitcher", HOST.url),
+      seen == [("host", "judge"), ("fallback?",), ("pitcher", HOST.url),
                     ("digest", HOST.url, "fake-pitcher")])
 check("the card names the run's model, and no fallback",
       msg("task.del.model", model="fake-pitcher") in MSGS
@@ -209,22 +194,22 @@ check("the log names model, host and profile",
 
 # ── the node away long enough: the server judges, the run says so ──────────
 FALLBACK["on"] = True
-out = run(False)
+out = run()
 check("fallback: the card names the node before it names the model",
       MSGS.index(msg("task.del.fallback", node="Node A"))
       < MSGS.index(msg("task.del.model", model="fake-pitcher")))
 check("fallback: the run still resolves host, bake and digest once each",
-      [s[0] for s in seen] == ["host", "fallback?", "pitcher", "digest", "legacy"])
+      [s[0] for s in seen] == ["host", "fallback?", "pitcher", "digest"])
 
 LANE["open"] = False
-run(True)
+run()
 summary = eng.deletion_run_summary("movie")
 check("fallback, lane closed: the stop is the lane's, the setup already ran",
       summary["stopped"] == spec("task.del.why.game") and summary["fallback"] == ""
       and ("digest", HOST.url, "fake-pitcher") in seen)
 
 LANE["open"] = True
-out = run(True)
+out = run()
 summary = eng.deletion_run_summary("movie")
 check("fallback, a pillar run to its end: the banner names the node it judged without",
       out == [] and summary["stopped"] == "" and summary["fallback"] == "Node A")
@@ -232,7 +217,7 @@ check("...and the judge gate takes the run's bake",
       ("gate", "fake-pitcher") in seen)
 
 FALLBACK["on"] = False
-run(True)
+run()
 check("no fallback, a pillar run to its end: no node named",
       eng.deletion_run_summary("movie")["fallback"] == "")
 

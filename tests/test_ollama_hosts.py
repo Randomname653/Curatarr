@@ -101,8 +101,8 @@ check("the chat router is 'chat'",
       roles_in("src/routers/chat.py") | roles_in("src/services/chat_entity.py") == {"chat"})
 check("enrichment is 'enrich'", roles_in("src/services/media_enricher.py")
       | roles_in("src/services/wikipedia_client.py") == {"enrich"})
-check("the recommendation chain is 'judge' only for a pitch bake",
-      'host_for("judge" if model_override else "curator")' in src_files["src/services/recommendations_engine.py"])
+check("the recommendation chain is the curator's",
+      'host = host or host_for("curator")' in src_files["src/services/recommendations_engine.py"])
 
 
 def calls(text, name):
@@ -133,6 +133,6 @@ check(f"...and budgets with that host's window, not the process default ({window
       not window_readers)
 check("the deletion run resolves its host once, like its bake",
       'judge_host = host_for("judge")' in src_files["src/services/recommendations_engine.py"]
-      and src_files["src/services/recommendations_engine.py"].count("host=judge_host") >= 5)
+      and src_files["src/services/recommendations_engine.py"].count("host=judge_host") >= 4)
 
 check.done()

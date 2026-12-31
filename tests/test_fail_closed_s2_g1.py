@@ -265,7 +265,6 @@ llp.resolve_pitcher_model = _pitcher
 eng._judge_lane = lambda: (False, "test stops before the judge")
 epm.retrieve_considerations = _no_cons
 epm.retrieve_considerations_many = lambda uid, profiles, **k: _no_cons_many(profiles)
-settings.PILLARS_ENABLED = True
 
 
 def seed(blob_raw=None, genres_raw=None):

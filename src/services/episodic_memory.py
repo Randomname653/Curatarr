@@ -1148,21 +1148,6 @@ def _score_considerations(item_emb: list, item_profile: str, loaded: dict,
     return out[:top_k]
 
 
-def format_considerations_for_pitch(considerations: list) -> str:
-    """Render per-item considerations as a block the curator must WEIGH (not
-    obey). Empty string when there are none."""
-    if not considerations:
-        return ""
-    lines = [
-        "WHAT YOU'VE TOLD ME THAT MAY APPLY HERE (weigh these honestly — they are "
-        "NOT a veto; if this specific item still doesn't earn its space despite "
-        "them, say so, but acknowledge the tension instead of ignoring it):"
-    ]
-    for c in considerations:
-        lines.append(f"- {c['content']}")
-    return "\n".join(lines)
-
-
 # ── FORMAT FOR CONTEXT ────────────────────────────────────────────────────────
 
 def format_memories_for_context(memories: list) -> str:

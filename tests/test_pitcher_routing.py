@@ -170,8 +170,6 @@ check("engine resolves the pitch model once per run",
 check("judge + monologue run on the pitch model",
       "adjudicate(ev[\"facts\"], model=pitch_model" in eng
       and re.search(r"write_monologue\(\s*ev\[\"facts\"\], verdict, model=pitch_model,\s*lang_directive", eng))
-check("_call_llm override only for pitches",
-      eng.count("model_override=pitch_model") == 2)
 
 # Thin-evidence gate (the judge must not confabulate on bare titles):
 # un-enriched titles must be SKIPPED, never judged blind.

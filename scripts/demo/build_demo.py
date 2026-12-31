@@ -68,7 +68,7 @@ STAGES = ["code", "fetch", "env", "seed", "serve", "generate", "capture"]
 # up. Everything else (tokens, the media server, SoulSync, Shoko, the node,
 # Cloudflare Access, OpenSubtitles ...) stays out.
 ENV_KEEP = ("OLLAMA_ENDPOINT", "CURATOR_MODEL", "SUMMARIZER_MODEL", "PITCHER_MODEL", "LLM_THINK_TAGS",
-            "PILLARS_ENABLED", "PRINCIPLES_ENABLED", "TMDB_API_KEY", "OMDB_API_KEY", "LASTFM_API_KEY",
+            "PRINCIPLES_ENABLED", "TMDB_API_KEY", "OMDB_API_KEY", "LASTFM_API_KEY",
             "MAL_CLIENT_ID", "RADARR_URL", "RADARR_API_KEY", "SONARR_URL", "SONARR_API_KEY")
 ENV_FIXED = {"FIRST_RUN": "false", "SYNC_ON_STARTUP": "false", "UPDATE_CHECK": "false",
              "PLEX_URL": "", "PLEX_TOKEN": "", "JELLYFIN_URL": "", "JELLYFIN_API_KEY": "",

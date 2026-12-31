@@ -128,12 +128,6 @@ class Settings(BaseSettings):
     # profile (embed_service.effective_embedding_model). Default = the v2
     # stack so a fresh install never builds the retired v1 corpus.
     EMBEDDING_MODEL: str = "nomic-embed-text-v2-moe"
-    # Route deletion proposals through the 4-pillar LLM judge
-    # (src/services/pillars.py) instead of the legacy taste-mismatch pitch.
-    # ON by default — this is the intended mode; the legacy pitch is only a
-    # fallback for constrained setups (the wizard's write_env doesn't emit
-    # this key, so a fresh install gets THIS value, not .env.example's).
-    PILLARS_ENABLED: bool = True
     # Where a chat turn's context goes (services/chat_prompt.LAYOUTS):
     # "classic" in the system message, "cache" in front of the user's newest
     # message so the system message and the history stay the same turn to

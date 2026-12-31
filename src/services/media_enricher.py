@@ -398,7 +398,7 @@ async def ensure_verified_data(
 
     ``allow_summarizer=False`` skips the Wikipedia-significance top-up (the one
     step that needs the SUMMARIZER model). Callers that hold the curator GPU
-    gate (the judge funnel, the legacy pitch loop) MUST pass False: on a
+    gate (the judge funnel) MUST pass False: on a
      24 GB card the summarizer load evicts the resident 20 GB curator and the
     next verdict pays a 60-120 s reload — GPU-idle churn that also stalls every
     chat queued on the gate. The wait_for timebox does NOT prevent it (the

@@ -28,10 +28,9 @@ from src.services.ollama_hosts import OllamaHost, host_for
 from src.services import judge_record, llm_priority
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import (clean_llm_text, strip_think_tags, curator_options, CURATOR_KEEP_ALIVE,
-                                     seasonal_context, scrub_untrusted, fence_untrusted, UNTRUSTED_RULE)
+                                     seasonal_context, scrub_untrusted)
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
-from src.services.episodic_memory import retrieve_memories, format_memories_for_context
 from src.database.models import (
     TasteVectorEntry, EncryptedTasteVector, ProtectedMedia
 )
@@ -128,51 +127,6 @@ def _blacklist_rule(rule_number: int) -> str:
 
 # ── Anti-tunneling: domain-specific vocabulary guidelines ─────────────────────
 
-_VOCAB_GUIDELINES: dict[str, str] = {
-    "documentary": (
-        "DOMAIN VOCABULARY — Documentary: Focus on information density, research depth, "
-        "pedagogical value, talking-head fatigue, and the insight-to-runtime ratio. "
-        "Critique whether the film earns its runtime with genuine revelation or recycles "
-        "surface-level takes. Use terms like 'archival depth', 'editorial discipline', "
-        "'journalistic rigour', 'expository pacing'."
-    ),
-    "music": (
-        "DOMAIN VOCABULARY — Music: You have the artist's GENRE, scene, themes and "
-        "mood tags — NOT the audio. Do NOT judge timbre, mix, production, dynamics, "
-        "compression or 'sheen': you cannot hear them, so any such claim is invented. "
-        "Critique instead from what the tags tell you — genre/scene fit against the "
-        "user's core sound, emotional register, cultural/era placement, catalogue "
-        "depth vs novelty, replay value, and whether the library already covers this "
-        "lane — and whether they still earn shelf space."
-    ),
-    "spoken_word": (
-        "DOMAIN VOCABULARY — Spoken word / cabaret: this is a LANGUAGE performer "
-        "stored in the music library (Kabarett, Hörbuch, comedy readings, poetry). "
-        "Music metrics — rhythm patterns, sonic friction, drops, production, and "
-        "mismatch with the user's core music sound — do NOT apply and are not "
-        "evidence against it. Judge the linguistic craft: rhetorical density, "
-        "thematic bite, precision of delivery, and the replay value of the writing."
-    ),
-    "anime": (
-        "DOMAIN VOCABULARY — Anime: Focus on worldbuilding coherence, animation fluidity "
-        "versus static frames, trope fatigue, narrative propulsion, and pacing discipline. "
-        "Use terms like 'sakuga density', 'lore economy', 'arc coherence', "
-        "'tonal register', 'exposition-to-action ratio'."
-    ),
-    "show": (
-        "DOMAIN VOCABULARY — TV Show: Focus on season-over-season quality decay, "
-        "character-arc consistency, dialogue density, premise exhaustion, and whether "
-        "the show still has narrative runway. Use terms like 'serialisation discipline', "
-        "'character regression', 'procedural fatigue', 'showrunner vision'."
-    ),
-    "movie": (
-        "DOMAIN VOCABULARY — Film: Focus on cinematography, character arcs, narrative "
-        "economy, tonal consistency, and structural integrity. Use terms like "
-        "'mise-en-scène', 'third-act collapse', 'tonal whiplash', 'screenplay economy', "
-        "'directorial voice'."
-    ),
-}
-
 # Spoken-word detection for music items. Deliberately NOT bare "comedy":
 # musical comedy acts are still music; these markers name the language forms.
 _SPOKEN_WORD_MARKERS = ("kabarett", "cabaret", "spoken word", "audiobook",
@@ -185,14 +139,6 @@ def _is_spoken_word(genres_lower: str) -> bool:
     metrics against a listener's music sound)."""
     return any(m in genres_lower for m in _SPOKEN_WORD_MARKERS)
 
-
-_FORBIDDEN_CROSS_DOMAIN = (
-    "STRICTLY FORBIDDEN CROSS-DOMAIN TERMS: Never use music-related terms "
-    "(rhythmic, sonic, synthetic, frequency, beat, melody, tempo, harmonic) "
-    "when critiquing films, documentaries, or TV shows unless the content is "
-    "explicitly about music. Never use film-specific jargon (cinematography, "
-    "mise-en-scène, frame composition) when critiquing music or anime."
-)
 
 # Injected into a pitch / discussion ONLY when there is no verified-data block
 # (the item isn't enriched and the on-demand fast-enrich couldn't resolve it —
@@ -222,33 +168,6 @@ NO_VERIFIED_DATA_HEDGE = (
     "('I only have a one-line synopsis…'). The user does not need it — let the "
     "uncertainty show in measured wording, not an excuse."
 )
-
-
-def _get_vocab_guideline(category: str, genres_str: str) -> str:
-    """
-    Return exactly one domain-specific vocabulary guideline for this item.
-    Only this single string enters the prompt — not the full dict.
-
-    Priority order mirrors your select_guideline logic:
-      1. Music (category beats genre — music is never misclassified as doco)
-      2. Documentary (genre tag, case-insensitive)
-      3. Anime (category OR genre tag — Sonarr sometimes sets category=show)
-      4. Show
-      5. Movie (default)
-    """
-    genres_lower = (genres_str or "").lower()
-
-    if category == "music":
-        if _is_spoken_word(genres_lower):
-            return _VOCAB_GUIDELINES["spoken_word"]
-        return _VOCAB_GUIDELINES["music"]
-    if "documentary" in genres_lower or "docuseries" in genres_lower:
-        return _VOCAB_GUIDELINES["documentary"]
-    if category == "anime" or "anime" in genres_lower:
-        return _VOCAB_GUIDELINES["anime"]
-    if category == "show":
-        return _VOCAB_GUIDELINES["show"]
-    return _VOCAB_GUIDELINES["movie"]
 
 
 def _taste_section(summary_text: str, category: str) -> str:
@@ -326,28 +245,6 @@ _SCORE_SHARE = 300
 # genuinely could not decide — the owner saw fewer proposals and no reason.
 # In-memory on purpose: it describes this server's last run, nothing to keep.
 DELETION_RUN_SUMMARY: dict[str, dict] = {}
-
-
-def _idx_key(item: dict) -> str:
-    return f"{item.get('title') or ''}\x00{item.get('tmdb_id') or ''}"
-
-
-def _member_keeps_for(user_id: int, items: list, category: str) -> dict:
-    """Blocking (run_read): ``{_idx_key(item): [member names]}`` for the items
-    another active household member asked to keep (pillars._other_users_keeps,
-    the legacy path's Pillar III). An item whose lookup failed maps to None."""
-    from src.database.connection import get_db_session
-    from src.services.pillars import _other_users_keeps
-    out: dict = {}
-    with get_db_session() as db:
-        for it in items:
-            try:
-                out[_idx_key(it)] = _other_users_keeps(db, user_id, it, category)
-            except Exception as e:  # noqa: BLE001 — per item, logged; the item waits
-                logger.warning("[deletions] member-keep lookup failed for %r: %s",
-                               it.get("title"), e)
-                out[_idx_key(it)] = None
-    return out
 
 
 def _failure_sentence(kinds: dict):
@@ -523,22 +420,17 @@ _LLM_TIMEOUT_S = 300
 
 
 async def _call_llm(prompt: str, max_tokens: int = 800, skip_priority: bool = False,
-                    model_override: Optional[str] = None, host=None) -> Optional[str]:
+                    host=None) -> Optional[str]:
     """Call curator model, fall back to base model. Signals enrichment to pause.
 
     Pass skip_priority=True when the caller manages the curator lifecycle itself
     (e.g. a batch loop that wraps all calls in a single curator_start/done).
-    model_override prepends a specific bake to the fallback chain — used ONLY
-    by the legacy deletion-pitch call sites for the two-bake split; discovery,
-    collections and the yearly review pass nothing and stay on the curator.
-    ``host``: the deletion run passes the host it resolved for the whole run.
     """
-    host = host or host_for("judge" if model_override else "curator")
+    host = host or host_for("curator")
 
     async def _chain() -> Optional[str]:
         from src.services.ollama_hosts import base_curator_model
-        chain = ([model_override] if model_override else []) + [
-            settings.CURATOR_MODEL, base_curator_model(host.url)]
+        chain = [settings.CURATOR_MODEL, base_curator_model(host.url)]
         for model in dict.fromkeys(m for m in chain if m):
             try:
                 async with ollama_client(timeout=_LLM_TIMEOUT_S) as client:
@@ -577,8 +469,7 @@ async def _call_llm(prompt: str, max_tokens: int = 800, skip_priority: bool = Fa
     # this request (Ollama stops decoding when the connection closes), takes
     # the GPU, and the chain re-runs afterwards — instead of the user waiting
     # out up to 800 tokens behind "Curatarr is busy (recommendations)".
-    return await llm_priority.background_curator_call(
-        "recommendations", _chain, exclusive_model=model_override)
+    return await llm_priority.background_curator_call("recommendations", _chain)
 
 
 _TRENDING_TTL_H = 24
@@ -1264,34 +1155,6 @@ def _cosine_to_mismatch(cosine, lo: float, hi: float) -> float:
     return max(0.0, min(1.0, (hi - cosine) / (hi - lo)))
 
 
-def _watch_pitch_line(status: Optional[dict]) -> str:
-    """One framed line on the candidate's own Plex watch status for the pitch.
-
-    Deliberately NEUTRAL — watch status cuts BOTH ways and must not become an
-    automatic verdict (that's why it nudges no score, only the reasoning):
-      • unwatched   → untested clutter OR a deliberate to-watch pick
-      • watched 1×  → got the value and done (deletable) OR a one-off they loved
-      • watched n×  → re-watches = real attachment (leans keep)
-      • abandoned   → a bounce (supports deletion) OR merely on-hold
-    The curator weighs which; the line just hands it the fact it was missing."""
-    if not status:
-        return ("WATCH STATUS: the user has NOT watched this yet — weigh whether it's "
-                "untested clutter or a deliberate to-watch pick; 'unwatched' alone "
-                "proves neither, so don't treat it as automatic justification.")
-    n = status.get("count", 0)
-    if status.get("completed"):
-        when = f", last seen {status['last'].strftime('%b %Y')}" if status.get("last") else ""
-        if n > 1:
-            return (f"WATCH STATUS: the user has watched this {n}×{when} — repeat views "
-                    f"signal real attachment; a deletion pitch needs a genuine case, not "
-                    f"just taste-distance.")
-        return (f"WATCH STATUS: the user watched this once{when} — they may have got the "
-                f"value and be done (fine to delete), or it may be a one-off they loved. "
-                f"Weigh which before pitching.")
-    return ("WATCH STATUS: the user STARTED but never finished this — possibly a bounce "
-            "(supports deletion), possibly just on-hold. Weigh, don't assume.")
-
-
 def _format_pillar_reason(v: dict) -> str:
     """Human-readable Begründung from a pillar verdict — stored on the protection
     row so the admin debug view can show WHY the judge saved a title."""
@@ -1400,7 +1263,6 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
         # Taste vector
         tv = db.query(TasteVectorEntry).filter(TasteVectorEntry.user_id == user_id).first()
         user_vector = None
-        taste_blurb = ""
         disliked_lc: set = set()
         feedback_sentiment_lc: dict = {}
         cal_anchors = None
@@ -1410,8 +1272,6 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
         taste_clusters = None
         ts_genres: dict = {}
         if tv:
-            # The taste section of THIS category, never another one's.
-            taste_blurb = _taste_section(tv.summary_text, category)
             try:
                 # genre affinity of THIS category: the taste fallback for
                 # candidates without an embedding
@@ -1645,7 +1505,6 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
         "taste_unreadable": taste_unreadable,
         "lang_directive_str": lang_directive_str,
         "user_vector": user_vector,
-        "taste_blurb": taste_blurb,
         "disliked_lc": disliked_lc,
         "feedback_sentiment_lc": feedback_sentiment_lc,
         "cal_anchors": cal_anchors,
@@ -2232,316 +2091,6 @@ async def _score_candidates(ctx: dict, category: str, prelim: list[dict],
     return scored_candidates
 
 
-# The legacy pitch path's critique axes (one is drawn per pitch).
-_PITCH_AXES = [
-    ("PACING & RHYTHM",         "sluggishness, filler, runtime waste, episodic drag"),
-    ("CHARACTER AGENCY",        "passive protagonists, stagnant dynamics, motivations that don't move"),
-    ("CRAFT & EXECUTION",       "static frames, low-effort production, sloppy direction, flat mixing — whatever 'low effort' looks like for the medium"),
-    ("PREMISE & WORLDBUILDING", "trope reliance, broken internal logic, gimmickry, lazy lore"),
-    ("THEMATIC EMPTINESS",      "no satire, no critique, no point — entertainment as wallpaper"),
-    ("CULTURAL DATEDNESS",      "era-stuck assumptions, aged-poorly tropes, requires niche cultural memory"),
-]
-# Music has its own axes: film angles make no sense for an artist, and
-# every axis must be answerable from the metadata (genre, scene, themes,
-# mood), never from sound the model has not heard.
-_PITCH_AXES_MUSIC = [
-    ("GENRE & SCENE FIT",  "how their genre/scene sits against the user's core sound"),
-    ("EMOTIONAL REGISTER", "the mood/intensity their music trades in vs the user's preferred register"),
-    ("CULTURAL PLACEMENT", "era/scene baggage — dated, niche or novelty for this listener"),
-    ("THEMATIC SUBSTANCE", "the themes their catalogue centres vs what the user values"),
-    ("CATALOGUE DEPTH",    "a one-note / novelty act vs a substantive body of work"),
-    ("LIBRARY REDUNDANCY", "whether the user's library already owns this lane, done better"),
-]
-
-
-async def _legacy_pitches(user_id: int, category: str, scored_candidates: list[dict],
-                          pitch_model: str, judge_host: OllamaHost, lang_directive_str: str,
-                          taste_blurb: str, _msg: Callable[["str | dict"], None]) -> list[dict]:
-    """The deletion run without the pillar judge (PILLARS_ENABLED off): one
-    taste-mismatch pitch per title for the ten best-scored candidates, all
-    inside one curator gate on the run's model and host. No pool here."""
-    final_proposals: list[dict] = []
-
-    # One random critique axis per pitch, so a batch doesn't read alike; the
-    # prompt lets the model pick another when the axis doesn't fit.
-    import random as _rand
-
-    # Memories of this category only.
-    memories = await retrieve_memories(user_id, "deletion reasons nostalgia classics", top_k=5, media_category=category)
-    memory_context = format_memories_for_context(memories)
-
-    # One curator gate for the whole batch: the model stays loaded throughout.
-    top_pitch_set = scored_candidates[:10]
-    # Watch status of the pitched titles, in one query: neutral context the
-    # curator weighs (see _watch_pitch_line), never a score nudge.
-    from src.services.watch_status import watched_lookup as _watched_lookup
-    watch_status_map = await run_read(
-        _watched_lookup, user_id, [c["item"].get("title") for c in top_pitch_set],
-        category=category)
-    # A household member's keep makes it the owner's call; an unreadable
-    # keep leaves the title for the next scan.
-    member_keeps = await run_read(_member_keeps_for, user_id,
-                                  [c["item"] for c in top_pitch_set], category)
-    _msg(spec("task.del.scored_pitches", cat=cat_label(category), n=num(len(scored_candidates)),
-              top=len(top_pitch_set)))
-    _run_lane = await llm_priority.curator_start(
-        f"deletion pitches: {category}", exclusive_model=pitch_model, role="judge")
-    try:
-        for _pidx, cand in enumerate(top_pitch_set, start=1):
-            item = cand["item"]
-            if member_keeps.get(_idx_key(item), []) is None:
-                continue      # household keeps unreadable: decided next scan
-            _msg(spec("task.del.pitch", cat=cat_label(category), i=_pidx, of=len(top_pitch_set),
-                      title=(item.get("title") or "?")[:50]))
-
-            overview       = item.get("overview") or item.get("description")
-            overview_fenced = (fence_untrusted("arr_overview", overview, 800) if overview
-                               else "No description available.")
-            year           = item.get("year", "Unknown Year")
-
-            # Genres: the enrichment cache's richer tags over the arr field.
-            arr_rating_raw  = cand["arr_rating"]          # weighted-avg across all ARR sources
-            rating_breakdown = cand["rating_breakdown"]   # per-source dict for the prompt
-            rating_ctx, _, cached_genres = await asyncio.to_thread(
-                _get_cached_rating, item, category)
-
-            genres_raw = cached_genres or item.get("genres", [])
-            genres_str = ", ".join(genres_raw) if isinstance(genres_raw, list) else str(genres_raw)
-
-            # Every source on its own line, so the critique can be checked
-            # against more than one consensus.
-            if rating_breakdown:
-                source_labels = {
-                    "tmdb":       "TMDB",
-                    "imdb":       "IMDb",
-                    "rt":         "Rotten Tomatoes (audience score, 0-10)",
-                    "metacritic": "Metacritic (0-10)",
-                    "tmdb_cache": "TMDB (enrichment cache)",
-                    "legacy":     "ARR (legacy flat)",
-                    "flat":       "ARR (flat)",
-                }
-                breakdown_lines = "\n".join(
-                    f"    · {source_labels.get(src, src)}: {val:.1f}/10"
-                    for src, val in rating_breakdown.items()
-                )
-                rating_block = (
-                    f"RATING (weighted across sources, {arr_rating_raw:.1f}/10):\n"
-                    f"{breakdown_lines}"
-                )
-            elif rating_ctx:
-                rating_block = f"RATING: {rating_ctx}"
-            elif arr_rating_raw and arr_rating_raw > 0:
-                rating_block = f"RATING: {arr_rating_raw:.1f}/10 (source: ARR metadata)"
-            else:
-                rating_block = (
-                    "RATING: No external rating data available for this item. "
-                    "DO NOT assume it is low quality. Base your critique ONLY on the "
-                    "synopsis and taste mismatch. Defer judgment on quality entirely — "
-                    "focus only on relevance fit."
-                )
-
-            # Film ratings don't apply to an artist: the owner's own stars, else
-            # taste fit alone.
-            if category == "music":
-                _ur = cand.get("user_rating")
-                if _ur and _ur > 0:
-                    rating_block = (
-                        f"USER RATING: {_ur / 2.0:.1f}/5 stars — the user's OWN "
-                        f"rating of this artist (a strong personal signal; a low "
-                        f"score means they don't care for them)."
-                    )
-                else:
-                    rating_block = (
-                        "RATING: none — the user hasn't rated this artist and no "
-                        "objective music score applies. Judge ONLY on how their "
-                        "sound fits the user's taste; do NOT invent or cite any "
-                        "rating (no TMDB/IMDb — those are for films)."
-                    )
-
-            vocab_guideline = _get_vocab_guideline(category, genres_str)
-
-            # Sampling with replacement: no axis is "used up" within a batch.
-            axis_label, axis_hint = _rand.choice(
-                _PITCH_AXES_MUSIC if category == "music" else _PITCH_AXES
-            )
-
-            # The cached verified data (no LLM), so the curator reasons from
-            # facts; empty when nothing is cached (then the thin item fields).
-            from src.services.media_enricher import ensure_verified_data, format_verified_block
-            # Every id the item carries: the cache keys anime and shows by
-            # anilist_id / tvdb_id, not tmdb_id.
-            verified_block = await run_read(
-                format_verified_block,
-                # The curator gate is held: no summariser here.
-                await ensure_verified_data(
-                    item.get("title") or "", category,
-                    tmdb_id=item.get("tmdb_id"),
-                    tvdb_id=item.get("tvdb_id"),
-                    anilist_id=item.get("anilist_id"),
-                    anidb_id=item.get("anidb_id"),
-                    plex_rating_key=item.get("plex_rating_key"),
-                    year=item.get("year"),
-                    allow_summarizer=False,
-                )
-            )
-            if verified_block:
-                item_details = verified_block
-            else:
-                item_details = (
-                    "ITEM DETAILS:\n"
-                    f"- Title: {item.get('title')} ({year})\n"
-                    f"- Genres: {genres_str or 'Unknown'}\n"
-                    f"- Synopsis:\n{overview_fenced}"
-                )
-            # Only a thin synopsis: the hedge makes the curator say so.
-            data_poor_block = NO_VERIFIED_DATA_HEDGE if not verified_block else ""
-
-            # The owner's learned considerations for this item: weighed, not obeyed.
-            from src.services.episodic_memory import format_considerations_for_pitch
-            considerations_block = format_considerations_for_pitch(
-                cand.get("considerations") or [])
-
-            # Candidate's own watch status — neutral context the curator weighs.
-            watch_block = _watch_pitch_line(watch_status_map.get(item.get("title")))
-
-            # Size is an argument only for a bitrate outlier of its class.
-            from src.services.size_norms import size_context_for
-            size_ctx_block = "" if category == "music" else await run_read(
-                size_context_for,
-                tmdb_id=item.get("tmdb_id"), tvdb_id=item.get("tvdb_id"),
-                plex_rating_key=item.get("plex_rating_key"),
-                media_type=category)
-
-            if category == "music":
-                # An artist, not a film: no synopsis, no film ratings.
-                prompt = f"""[MODE: SURGICAL DELETION PITCH — MUSIC]
-You are Curatarr, an uncompromising, elite MUSIC curator. Pitch the deletion of this MUSIC ARTIST from the user's library.
-
-{lang_directive_str}
-
-ARTIST: {item.get('title')}
-GENRES / STYLE: {genres_str or 'Unknown'}
-{rating_block}
-{verified_block}
-
-REASON FOR DELETION CONSIDERATION: their sound is a mismatch with the user's music taste.
-{f'USER MUSIC TASTE: {taste_blurb}' if taste_blurb else ''}
-{f'KNOWN EXCEPTIONS & MEMORIES: {memory_context}' if memory_context else ''}
-{considerations_block}
-{data_poor_block}
-
-{vocab_guideline}
-{_FORBIDDEN_CROSS_DOMAIN}
-
-PRIMARY CRITIQUE ANGLE for this pitch: {axis_label} ({axis_hint}).
-If this angle genuinely doesn't fit, pick a different one — but do NOT default to the blacklisted crutch phrases.
-
-CRITICAL RULES AND GUARDRAILS:
-1. MAX 2 SENTENCES. Concise, highly opinionated, ruthless.
-2. THIS IS A MUSIC ARTIST — never a film, show, book, episode, or a single "track". Call them an artist / act / band. There is NO plot and NO synopsis. NEVER invent a biography, a film or novel of the same name, an album, a song, a release year, or a rating you were not given. A same-named movie is NOT this artist — do not describe it.
-3. CRITIQUE FROM METADATA — YOU HAVE NOT HEARD THEM: you have their genre, scene, themes and mood tags, NOT the audio. Critique how their genre/scene and emotional register clash with the user's sound, using the music vocabulary above. Do NOT invent production, mix, compression, dynamics, timbre or "polish/sheen" qualities you cannot hear, and never cite a rating as proof of how they sound.
-4. SYNTHESIZE, DON'T QUOTE: use the USER MUSIC TASTE to understand what they value, then critique in YOUR OWN words — don't lift phrasings.
-{_blacklist_rule(5)}
-6. NO ANCHORING: do not name specific artists from the user's taste summary.
-7. NO ECHOING: never start with "Given your…" or "Since you like…". State why this artist fails to earn its space.
-8. NO TECH TALK: no file sizes, gigabytes, or vector distances; and NO film ratings (TMDB / IMDb / Rotten Tomatoes do not apply to music).
-
-{UNTRUSTED_RULE}"""
-            else:
-                prompt = f"""[MODE: SURGICAL DELETION PITCH]
-You are Curatarr, an uncompromising, elite media curator. Pitch the deletion of this item.
-
-{lang_directive_str}
-
-{item_details}
-{rating_block}
-
-REASON FOR DELETION CONSIDERATION: Mismatch with user taste profile.
-{f'USER TASTE SUMMARY: {taste_blurb}' if taste_blurb else ''}
-{f'KNOWN EXCEPTIONS & MEMORIES: {memory_context}' if memory_context else ''}
-{considerations_block}
-{watch_block}
-{data_poor_block}
-{size_ctx_block}
-
-{vocab_guideline}
-{_FORBIDDEN_CROSS_DOMAIN}
-
-PRIMARY CRITIQUE ANGLE for this pitch: {axis_label} ({axis_hint}).
-If this angle genuinely doesn't fit the item, pick a different one — but do NOT default to the blacklisted crutch phrases.
-
-CRITICAL RULES AND GUARDRAILS:
-1. MAX 2 SENTENCES. Be concise, highly opinionated, and ruthless.
-2. STRICT FACTUAL ACCURACY: Respect the objective qualities, genres, and synopsis. Do NOT invent false negatives to justify deletion.
-3. INTRINSIC CRITIQUE: Critique the item's inherent structural or thematic flaws and explain how they clash with the user's demands. Use the domain vocabulary above.
-4. SYNTHESIZE, DON'T QUOTE: Use the USER TASTE SUMMARY to UNDERSTAND what they value, then critique the item in YOUR OWN vocabulary. Do not lift adjectives, tropes, or phrasings from the summary — those are reference signals, not template fragments.
-{_blacklist_rule(5)}
-6. NO ANCHORING: Do not explicitly name titles from the User Taste Summary.
-7. NO ECHOING: Never start with "Given your…" or "Since you like…". State why the item fails to earn its space.
-8. SIZE — DOWNSCALE NOTE, NEVER A DELETE REASON: Mention file size / bitrate ONLY if a SIZE CONTEXT line is present above (it now appears solely for genuine bloat outliers + duplicates). If there is NO SIZE CONTEXT line, do NOT mention size, gigabytes, bitrate or vector distance AT ALL. When it IS present: the pitch stands or falls on taste/premise alone — size argues a DOWNSCALE of the file, never deletion of the work, so at most close with ONE factual aside that even a keep should carry a downscale flag (cite the concrete ratio from the line, "≈3.7× the typical 1080p bitrate", not a vague genre framing). NEVER call a small / low-bitrate file "wasted storage" — a small file wastes nothing.
-9. PREMISE & FIT — NOT A REVIEW: You have this item's premise, themes and metadata, NOT a screening of it. Argue why its premise / genre / themes CLASH with the user's taste. Do NOT pass verdicts on execution you cannot know — no "static", "hollow", "melodramatic stalemate", "flat", "lands/doesn't land", no claims about pacing, acting or direction — unless that judgement is explicitly in the data above. For fact-based works (history, true events, documentary) a known outcome is NOT a flaw: never call it "predictable".
-10. RESPECT ACCLAIM — TASTE-FIT, NOT QUALITY: If the data shows strong acclaim (high RT / Metacritic, major awards, a documented milestone), you MUST acknowledge it, and the deletion is a pure TASTE-FIT call — never a quality verdict. Frame it honestly: "acclaimed / well-made, but not your lane — it's X, you want Y." NEVER label a highly-rated or award-winning title "narrative wallpaper", "flaccid", "worthless", or low-effort: calling a 97%-rated, multi-award film garbage is a factual error that wrecks your credibility. A work can be excellent AND a poor fit for THIS user — say exactly that.
-
-{UNTRUSTED_RULE}"""
-
-            pitch = await _call_llm(prompt, skip_priority=True,
-                                    model_override=pitch_model, host=judge_host)
-            # None (a failed call) or "" (only <think> tags) would be a card
-            # without reasoning: ask once more, then the honest fallback.
-            if not pitch or not pitch.strip():
-                logger.warning(
-                    "[deletions] empty pitch for %r — retrying once", item.get("title"),
-                )
-                pitch = await _call_llm(prompt, skip_priority=True,
-                                        model_override=pitch_model, host=judge_host)
-            if not pitch or not pitch.strip():
-                logger.warning(
-                    "[deletions] pitch still empty for %r — using honest fallback",
-                    item.get("title"),
-                )
-                pitch = (
-                    "Curatarr flagged this as a poor fit for your taste but couldn't "
-                    "write its reasoning. Use Discuss to ask why."
-                )
-            size_mb = item.get("size_mb") or 0
-            # The score runs to about 125: /100, clamped, is the confidence.
-            _keepers = member_keeps.get(_idx_key(item))
-            _floor = ({"_guard": "household_floor", "_guard_detail": _keepers[0]}
-                      if _keepers else None)
-            final_proposals.append({
-                "title": item.get("title"),
-                "pitch": pitch,
-                "confidence": min(0.99, max(0.10, cand["score"] / 100)),
-                "score_factors": _with_guard(_score_factors(cand), cand, _floor),
-                # A member asked to keep it: "Your call", never a plain cut.
-                "stagnant": bool(_keepers),
-                "judged_on": judge_host.profile,
-                "size_mb": size_mb,
-                "size_gb": round(size_mb / 1024, 1),
-                "arr_id": item.get("arr_id"),
-                "service": item.get("service", ""),
-                "arr_url": item.get("arr_url", ""),
-                "path": item.get("path"), "added": item.get("added"),
-                # Resolving ids, so a discussion can enrich the title later.
-                "tvdb_id": item.get("tvdb_id"),
-                "tmdb_id": item.get("tmdb_id"),
-                # Latest file import, stored on the proposal; None without one.
-                "latest_activity_at": item.get("latest_activity_at"),
-                # The scheduler groups proposals by this key.
-                "category": category,
-            })
-    finally:
-        # Gate free means VRAM free: a separate pitch model leaves with it.
-        if pitch_model != (settings.CURATOR_MODEL or settings.BASE_CURATOR_MODEL):
-            try:
-                await llm_priority.evict_if_resident(pitch_model, url=_run_lane.url)
-            except Exception as _ee:  # noqa: BLE001 - teardown; keep_alive frees VRAM anyway
-                logger.debug("[deletions] pitcher evict failed: %s", _ee)
-        llm_priority.curator_done(lane=_run_lane)
-
-    return final_proposals
-
-
 async def _judge_setup(category: str, _msg: Callable[["str | dict"], None]
                        ) -> Optional[tuple[OllamaHost, str, str, str]]:
     """(host, fallback node, bake, bake digest) the whole run judges and
@@ -2967,7 +2516,6 @@ class _RunPlan:
     judge_cap: int
     degraded: "str | dict"  # the taste signals it had to score without
     lang_directive: str
-    taste_blurb: str
 
     @property
     def reach(self) -> int:
@@ -3071,29 +2619,26 @@ async def _plan_deletion_run(user_id: int, arr_items: list, category: str,
     # The pool: a stored proposal that is still a candidate stands, unjudged;
     # one that is not (watched, kept, protected, below the bar, gone) is
     # retired when the run is saved (pool_kept). Only the open slots are
-    # judged. The legacy pitch path below has no pool.
-    kept: set = set()
-    pooling = bool(getattr(settings, "PILLARS_ENABLED", False))
-    if pooling:
-        from src.services.ollama_hosts import routed_host
-        _host_now = routed_host("judge")
-        _all_scored = scored_candidates
-        kept, scored_candidates, target_cuts, judge_cap = _pool_plan(
-            scored_candidates, pooled, getattr(_host_now, "profile", None))
-        _POOL_FACTORS[category] = {
-            str(c["item"].get("arr_id")): _score_factors(c)
-            for c in _all_scored if str(c["item"].get("arr_id")) in kept}
-        if not target_cuts:
-            card.message(spec("task.del.pool_full", cat=cat_label(category), n=len(kept)))
-            logger.info("[deletions] %s: pool full (%d kept, %d retired), no judging",
-                        category, len(kept), len(pooled.keys() - kept))
-            _record_deletion_run(category, degraded=taste_degraded, kept=kept)
-            return None
-        logger.info("[deletions] %s: pool keeps %d, retires %d, judges for %d open slot(s)",
-                    category, len(kept), len(pooled.keys() - kept), target_cuts)
+    # judged.
+    from src.services.ollama_hosts import routed_host
+    _host_now = routed_host("judge")
+    _all_scored = scored_candidates
+    kept, scored_candidates, target_cuts, judge_cap = _pool_plan(
+        scored_candidates, pooled, getattr(_host_now, "profile", None))
+    _POOL_FACTORS[category] = {
+        str(c["item"].get("arr_id")): _score_factors(c)
+        for c in _all_scored if str(c["item"].get("arr_id")) in kept}
+    if not target_cuts:
+        card.message(spec("task.del.pool_full", cat=cat_label(category), n=len(kept)))
+        logger.info("[deletions] %s: pool full (%d kept, %d retired), no judging",
+                    category, len(kept), len(pooled.keys() - kept))
+        _record_deletion_run(category, degraded=taste_degraded, kept=kept)
+        return None
+    logger.info("[deletions] %s: pool keeps %d, retires %d, judges for %d open slot(s)",
+                category, len(kept), len(pooled.keys() - kept), target_cuts)
     return _RunPlan(ranked=scored_candidates, kept=kept, target_cuts=target_cuts,
                     judge_cap=judge_cap, degraded=taste_degraded,
-                    lang_directive=_ctx["lang_directive_str"], taste_blurb=_ctx["taste_blurb"])
+                    lang_directive=_ctx["lang_directive_str"])
 
 
 async def generate_deletion_proposals(
@@ -3117,7 +2662,7 @@ async def generate_deletion_proposals(
 
     final_proposals: list[dict] = []
 
-    # ── 4-PILLAR JUDGE PATH (PILLARS_ENABLED) ─────────────────────────────────
+    # ── 4-PILLAR JUDGE PATH ───────────────────────────────────────────────────
     # The LLM is the judge; the del_score above only PRE-RANKS who gets looked
     # at. Walk the ranking and rule on each candidate:
     #   CUT / STAGNANT → a deletion proposal (lazy monologue as the pitch);
@@ -3138,189 +2683,185 @@ async def generate_deletion_proposals(
     judge_host, _fallback, pitch_model, pitch_digest = _setup
     from src.services import verdict_cache
 
-    if getattr(settings, "PILLARS_ENABLED", False):
-        from src.services.pillars import (GUARD_STANCE_VERSION, adjudicate, build_evidence,
-                                          write_monologue)
-        from src.services.llm_errors import INFRA, LLMFailure, describe
-        # A game already running: no warm-up (it can load the summariser) and
-        # no gate. The scheduler's own check runs once per job; a manual
-        # Analyze and every category after the first land here.
-        _lane_ok, _lane_why = _judge_lane()
-        if not _lane_ok:
-            _msg(spec("task.del.not_assessing", cat=cat_label(category), why=_lane_why))
-            logger.info("[deletions] %s: lane closed before the run (%s)",
-                        category, word(_lane_why, "en"))
-            _record_deletion_run(category, stopped=_lane_why, degraded=plan.degraded)
-            return []
-        run = _JudgeRun()
-        _msg(spec("task.del.scored_pillars", cat=cat_label(category), n=num(len(scored_candidates))))
-        await _prejudge_warmup(category, scored_candidates, judge_cap, _msg)
-        # Evidence for the NEXT candidate is assembled while the GPU decodes
-        # this one's verdict (DB reads, two CPU-embedder calls, cache reads —
-        # none of it needs the model). {index: Task}; drained in the finally.
-        _ev_ahead: dict = {}
-        async with _JudgeGate(category, pitch_model, _msg) as gate:
-            try:
-                for _ci, cand in enumerate(scored_candidates):
-                    if (len(final_proposals) >= target_cuts or run.judged >= judge_cap
-                            or _ci >= plan.reach):
-                        break
-                    await gate.yield_to_chat()
-                    # Checked AFTER a yield too: the chat we waited for can take
-                    # minutes, and a game started meanwhile is still a game.
-                    if _lane_closed(category, run, _msg):
-                        break
-                    if run.consecutive_outages >= _OUTAGE_STOP_AFTER:
-                        _top = run.fail_kinds.most_common(1)[0][0]
-                        run.stopped = describe(_top)
-                        _msg(spec("task.del.stopping", cat=cat_label(category), why=run.stopped))
-                        logger.warning("[deletions] %s: %d outages in a row (%s) — "
-                                       "stopping the run", category,
-                                       run.consecutive_outages, _top)
-                        break
-                    item = cand["item"]
-                    run.judged += 1
-                    _step(run.judged, min(judge_cap, plan.reach, len(scored_candidates)))
-                    _msg(spec("task.del.judging", cat=cat_label(category), n=num(run.judged),
-                              flagged=num(len(final_proposals)), target=num(target_cuts),
-                              title=(item.get("title") or "?")[:50]))
-                    try:
-                        # No session passed: build_evidence reads the DB in a short
-                        # session of its own and closes it before its network calls.
-                        _pre = _ev_ahead.pop(_ci, None)
-                        ev = await (_pre if _pre is not None
-                                    else build_evidence(item, user_id, category,
-                                                        host=judge_host))
-                    except Exception as e:
-                        # Our code, not the model: no LLM call was made, so it
-                        # neither counts as judged nor resets the outage streak.
-                        logger.warning("[deletions] evidence failed for %r: %s",
-                                       item.get("title"), e)
-                        run.fail_kinds[LLMFailure.EVIDENCE.value] += 1
+    from src.services.pillars import (GUARD_STANCE_VERSION, adjudicate, build_evidence,
+                                      write_monologue)
+    from src.services.llm_errors import INFRA, LLMFailure, describe
+    # A game already running: no warm-up (it can load the summariser) and
+    # no gate. The scheduler's own check runs once per job; a manual
+    # Analyze and every category after the first land here.
+    _lane_ok, _lane_why = _judge_lane()
+    if not _lane_ok:
+        _msg(spec("task.del.not_assessing", cat=cat_label(category), why=_lane_why))
+        logger.info("[deletions] %s: lane closed before the run (%s)",
+                    category, word(_lane_why, "en"))
+        _record_deletion_run(category, stopped=_lane_why, degraded=plan.degraded)
+        return []
+    run = _JudgeRun()
+    _msg(spec("task.del.scored_pillars", cat=cat_label(category), n=num(len(scored_candidates))))
+    await _prejudge_warmup(category, scored_candidates, judge_cap, _msg)
+    # Evidence for the NEXT candidate is assembled while the GPU decodes
+    # this one's verdict (DB reads, two CPU-embedder calls, cache reads —
+    # none of it needs the model). {index: Task}; drained in the finally.
+    _ev_ahead: dict = {}
+    async with _JudgeGate(category, pitch_model, _msg) as gate:
+        try:
+            for _ci, cand in enumerate(scored_candidates):
+                if (len(final_proposals) >= target_cuts or run.judged >= judge_cap
+                        or _ci >= plan.reach):
+                    break
+                await gate.yield_to_chat()
+                # Checked AFTER a yield too: the chat we waited for can take
+                # minutes, and a game started meanwhile is still a game.
+                if _lane_closed(category, run, _msg):
+                    break
+                if run.consecutive_outages >= _OUTAGE_STOP_AFTER:
+                    _top = run.fail_kinds.most_common(1)[0][0]
+                    run.stopped = describe(_top)
+                    _msg(spec("task.del.stopping", cat=cat_label(category), why=run.stopped))
+                    logger.warning("[deletions] %s: %d outages in a row (%s) — "
+                                   "stopping the run", category,
+                                   run.consecutive_outages, _top)
+                    break
+                item = cand["item"]
+                run.judged += 1
+                _step(run.judged, min(judge_cap, plan.reach, len(scored_candidates)))
+                _msg(spec("task.del.judging", cat=cat_label(category), n=num(run.judged),
+                          flagged=num(len(final_proposals)), target=num(target_cuts),
+                          title=(item.get("title") or "?")[:50]))
+                try:
+                    # No session passed: build_evidence reads the DB in a short
+                    # session of its own and closes it before its network calls.
+                    _pre = _ev_ahead.pop(_ci, None)
+                    ev = await (_pre if _pre is not None
+                                else build_evidence(item, user_id, category,
+                                                    host=judge_host))
+                except Exception as e:
+                    # Our code, not the model: no LLM call was made, so it
+                    # neither counts as judged nor resets the outage streak.
+                    logger.warning("[deletions] evidence failed for %r: %s",
+                                   item.get("title"), e)
+                    run.fail_kinds[LLMFailure.EVIDENCE.value] += 1
+                    run.judged -= 1
+                    continue
+                try:
+                    # Start the NEXT candidate's evidence now, before the skip
+                    # gates below: a skipped candidate `continue`s past the
+                    # judge call, and with the prefetch placed after the gates
+                    # the following candidate's evidence (DB reads, embedder,
+                    # network top-ups) was then built synchronously INSIDE the
+                    # GPU slot. Not while Ollama is failing: the breaker above
+                    # must be able to stop the run before any new work starts.
+                    _nx = _ci + 1
+                    if (run.consecutive_outages == 0 and _nx < len(scored_candidates)
+                            and _nx not in _ev_ahead):
+                        _ev_ahead[_nx] = asyncio.ensure_future(build_evidence(
+                            scored_candidates[_nx]["item"], user_id, category,
+                            host=judge_host))
+                    deferral = _deferral_gate(ev.get("flags") or {})
+                    if deferral is not None:
+                        # Deferred, not judged: no LLM call, no verdict spent.
+                        if deferral.fill:
+                            run.fill_later.append(item)
+                        setattr(run, deferral.counter, getattr(run, deferral.counter) + 1)
                         run.judged -= 1
+                        logger.log(deferral.level, deferral.log, category, item.get("title"))
                         continue
+                    # A verdict the model already gave on these exact inputs
+                    # is reused: same answer, no GPU. It does not spend the
+                    # cap (up to REUSE_FACTOR x the cap), so a run reaches
+                    # further down the ranking - the reserve.
+                    _vkey = verdict_cache.key(ev["facts"], ev.get("law_extra", ""),
+                                              pitch_model, pitch_digest, judge_host)
+                    verdict = await asyncio.to_thread(verdict_cache.get_verdict, _vkey)
+                    if verdict is not None:
+                        run.reused += 1
+                        if run.reused <= judge_cap * REUSE_FACTOR:
+                            run.judged -= 1
+                    else:
+                        verdict = await adjudicate(ev["facts"], model=pitch_model,
+                                                   skip_priority=True,
+                                                   law_extra=ev.get("law_extra", ""),
+                                                   host=judge_host)
+                        await asyncio.to_thread(verdict_cache.put_verdict, _vkey, verdict)
+                except Exception as e:
+                    # adjudicate never raises by contract; this is a bug guard.
+                    logger.warning("[deletions] pillar judge failed for %r: %s",
+                                   item.get("title"), e)
+                    run.fail_kinds["unknown"] += 1
+                    continue
+                # adjudicate() turns its own failures into an EVALUATE that
+                # carries _error and _error_kind: count those apart from a
+                # real EVALUATE, by cause.
+                if (verdict or {}).get("_error"):
+                    kind = verdict.get("_error_kind") or "unknown"
+                    run.fail_kinds[kind] += 1
                     try:
-                        # Start the NEXT candidate's evidence now, before the skip
-                        # gates below: a skipped candidate `continue`s past the
-                        # judge call, and with the prefetch placed after the gates
-                        # the following candidate's evidence (DB reads, embedder,
-                        # network top-ups) was then built synchronously INSIDE the
-                        # GPU slot. Not while Ollama is failing: the breaker above
-                        # must be able to stop the run before any new work starts.
-                        _nx = _ci + 1
-                        if (run.consecutive_outages == 0 and _nx < len(scored_candidates)
-                                and _nx not in _ev_ahead):
-                            _ev_ahead[_nx] = asyncio.ensure_future(build_evidence(
-                                scored_candidates[_nx]["item"], user_id, category,
-                                host=judge_host))
-                        deferral = _deferral_gate(ev.get("flags") or {})
-                        if deferral is not None:
-                            # Deferred, not judged: no LLM call, no verdict spent.
-                            if deferral.fill:
-                                run.fill_later.append(item)
-                            setattr(run, deferral.counter, getattr(run, deferral.counter) + 1)
-                            run.judged -= 1
-                            logger.log(deferral.level, deferral.log, category, item.get("title"))
-                            continue
-                        # A verdict the model already gave on these exact inputs
-                        # is reused: same answer, no GPU. It does not spend the
-                        # cap (up to REUSE_FACTOR x the cap), so a run reaches
-                        # further down the ranking - the reserve.
-                        _vkey = verdict_cache.key(ev["facts"], ev.get("law_extra", ""),
-                                                  pitch_model, pitch_digest, judge_host)
-                        verdict = await asyncio.to_thread(verdict_cache.get_verdict, _vkey)
-                        if verdict is not None:
-                            run.reused += 1
-                            if run.reused <= judge_cap * REUSE_FACTOR:
-                                run.judged -= 1
-                        else:
-                            verdict = await adjudicate(ev["facts"], model=pitch_model,
-                                                       skip_priority=True,
-                                                       law_extra=ev.get("law_extra", ""),
-                                                       host=judge_host)
-                            await asyncio.to_thread(verdict_cache.put_verdict, _vkey, verdict)
-                    except Exception as e:
-                        # adjudicate never raises by contract; this is a bug guard.
-                        logger.warning("[deletions] pillar judge failed for %r: %s",
-                                       item.get("title"), e)
-                        run.fail_kinds["unknown"] += 1
-                        continue
-                    # adjudicate() turns its own failures into an EVALUATE that
-                    # carries _error and _error_kind: count those apart from a
-                    # real EVALUATE, by cause.
-                    if (verdict or {}).get("_error"):
-                        kind = verdict.get("_error_kind") or "unknown"
-                        run.fail_kinds[kind] += 1
-                        try:
-                            outage = LLMFailure(kind) in INFRA
-                        except ValueError:
-                            outage = False
-                        if outage:
-                            # An outage judged nothing: it does not spend the cap.
-                            run.consecutive_outages += 1
-                            run.judged -= 1
-                        else:
-                            run.consecutive_outages = 0
-                        continue
-                    run.consecutive_outages = 0
-                    v = (verdict or {}).get("verdict")
-                    _model_v = v
-                    floored = _apply_floors(verdict, cand, ev.get("flags") or {})
-                    if floored is not None:
-                        floor = _FLOORS[floored["_guard"]]
-                        setattr(run, floor.counter, getattr(run, floor.counter) + 1)
-                        logger.log(floor.level, floor.log, category, v, item.get("title"),
-                                   floored["_guard_detail"])
-                        verdict, v = floored, "STAGNANT"
-                    # Kept past the verdict cache's 30 days (services/judge_record):
-                    # the Wrap-Up's court record reads the whole year.
-                    await judge_record.keep_verdict(
-                        user_id, item, category, verdict, model_verdict=_model_v,
-                        score=cand.get("score"), model=pitch_model, verdict_key=_vkey)
-                    if v in ("CUT", "STAGNANT"):
-                        # Yield between the verdict and its monologue too: they
-                        # are two full generations, and a chat queued during the
-                        # verdict waited out both before the loop-top yield.
-                        # A game started meanwhile: no pitch. The verdict is on
-                        # file, the next run picks the title up from there.
-                        if await gate.yield_to_chat() and _lane_closed(category, run, _msg):
-                            break
-                        _guard = verdict.get('_guard') or ''
-                        _variant = (f"{plan.lang_directive}|{_guard}|v{GUARD_STANCE_VERSION}"
-                                    if _guard else f"{plan.lang_directive}|")
-                        pitch = await asyncio.to_thread(verdict_cache.get_pitch, _vkey, _variant)
-                        if not pitch:
-                            pitch = await write_monologue(
-                                ev["facts"], verdict, model=pitch_model,
-                                lang_directive=plan.lang_directive, skip_priority=True,
-                                host=judge_host)
-                            await asyncio.to_thread(verdict_cache.put_pitch, _vkey, _variant,
-                                                    pitch or "")
-                        final_proposals.append(_judged_proposal(
-                            cand, verdict, pitch, category, judge_host.profile))
-                    elif v in ("HARD_KEEP", "KEEP_WITH_FLAG"):
-                        # Over-protection fix: persist ONLY when a higher pillar
-                        # (Household / Custodian / Resonance) is what keeps it. A bare
-                        # Ego(0) taste-match is the owner's own edge — re-judged each
-                        # scan, never persisted (persisting it would bury their picks).
-                        if (verdict.get("protecting_pillar") or "").upper() in (
-                                "HOUSEHOLD", "CUSTODIAN", "RESONANCE"):
-                            await run_write(_persist_judge_protection,
-                                            user_id, item, category, v, verdict)
-                    # EVALUATE / bare-Ego keep / None → neither propose nor protect.
-            finally:
-                for _t in _ev_ahead.values():
-                    _t.cancel()
-                if _ev_ahead:
-                    # Reap them: an unawaited failed task logs "exception never
-                    # retrieved", and a cancel must land before the gate is freed.
-                    await asyncio.gather(*_ev_ahead.values(), return_exceptions=True)
-        _report_judge_run(category, run, len(final_proposals), kept=plan.kept,
-                          degraded=plan.degraded, fallback=_fallback, msg=_msg)
-        return final_proposals
-
-    return await _legacy_pitches(user_id, category, scored_candidates, pitch_model,
-                                 judge_host, plan.lang_directive, plan.taste_blurb, _msg)
+                        outage = LLMFailure(kind) in INFRA
+                    except ValueError:
+                        outage = False
+                    if outage:
+                        # An outage judged nothing: it does not spend the cap.
+                        run.consecutive_outages += 1
+                        run.judged -= 1
+                    else:
+                        run.consecutive_outages = 0
+                    continue
+                run.consecutive_outages = 0
+                v = (verdict or {}).get("verdict")
+                _model_v = v
+                floored = _apply_floors(verdict, cand, ev.get("flags") or {})
+                if floored is not None:
+                    floor = _FLOORS[floored["_guard"]]
+                    setattr(run, floor.counter, getattr(run, floor.counter) + 1)
+                    logger.log(floor.level, floor.log, category, v, item.get("title"),
+                               floored["_guard_detail"])
+                    verdict, v = floored, "STAGNANT"
+                # Kept past the verdict cache's 30 days (services/judge_record):
+                # the Wrap-Up's court record reads the whole year.
+                await judge_record.keep_verdict(
+                    user_id, item, category, verdict, model_verdict=_model_v,
+                    score=cand.get("score"), model=pitch_model, verdict_key=_vkey)
+                if v in ("CUT", "STAGNANT"):
+                    # Yield between the verdict and its monologue too: they
+                    # are two full generations, and a chat queued during the
+                    # verdict waited out both before the loop-top yield.
+                    # A game started meanwhile: no pitch. The verdict is on
+                    # file, the next run picks the title up from there.
+                    if await gate.yield_to_chat() and _lane_closed(category, run, _msg):
+                        break
+                    _guard = verdict.get('_guard') or ''
+                    _variant = (f"{plan.lang_directive}|{_guard}|v{GUARD_STANCE_VERSION}"
+                                if _guard else f"{plan.lang_directive}|")
+                    pitch = await asyncio.to_thread(verdict_cache.get_pitch, _vkey, _variant)
+                    if not pitch:
+                        pitch = await write_monologue(
+                            ev["facts"], verdict, model=pitch_model,
+                            lang_directive=plan.lang_directive, skip_priority=True,
+                            host=judge_host)
+                        await asyncio.to_thread(verdict_cache.put_pitch, _vkey, _variant,
+                                                pitch or "")
+                    final_proposals.append(_judged_proposal(
+                        cand, verdict, pitch, category, judge_host.profile))
+                elif v in ("HARD_KEEP", "KEEP_WITH_FLAG"):
+                    # Over-protection fix: persist ONLY when a higher pillar
+                    # (Household / Custodian / Resonance) is what keeps it. A bare
+                    # Ego(0) taste-match is the owner's own edge — re-judged each
+                    # scan, never persisted (persisting it would bury their picks).
+                    if (verdict.get("protecting_pillar") or "").upper() in (
+                            "HOUSEHOLD", "CUSTODIAN", "RESONANCE"):
+                        await run_write(_persist_judge_protection,
+                                        user_id, item, category, v, verdict)
+                # EVALUATE / bare-Ego keep / None → neither propose nor protect.
+        finally:
+            for _t in _ev_ahead.values():
+                _t.cancel()
+            if _ev_ahead:
+                # Reap them: an unawaited failed task logs "exception never
+                # retrieved", and a cancel must land before the gate is freed.
+                await asyncio.gather(*_ev_ahead.values(), return_exceptions=True)
+    _report_judge_run(category, run, len(final_proposals), kept=plan.kept,
+                      degraded=plan.degraded, fallback=_fallback, msg=_msg)
+    return final_proposals
 
 
 # ── PASS 81: LEVEL 2 RE-EVALUATION ────────────────────────────────────────────

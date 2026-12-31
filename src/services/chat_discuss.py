@@ -119,45 +119,12 @@ If they confirm, it becomes part of their law and protects similar titles in
 future proposals — the debate was the system learning, not the system losing.
 """
 
-_LEVEL_2_REEVAL_FRAMING = """
+# Said with a KEEP only: what the proposal claimed without data is taken back.
+_CLAIM_CHECK = """0. CLAIM CHECK: for every claim your verdict makes about how the work is made (writing, pacing, acting, tone), name the line of the verified data it rests on; a claim without one is withdrawn, out loud.
+"""
 
-[LEVEL 2 RE-EVALUATION REQUESTED BY USER]
-The user is asking you to double-check your OWN deletion verdict above against
-the VERIFIED DATA for this title shown in the context. This is a self-check, not
-a fresh pitch: re-read your initial reasoning and the verified facts side by
-side, then judge honestly whether the verdict still holds.
-
-Work through it from the data provided:
-0. CLAIM CHECK: for every claim your verdict makes about how the work is made (writing, pacing, acting, tone), name the line of the verified data it rests on; a claim without one is withdrawn, out loud.
-1. Creator / writer / director, and the "Look and sound", "Roles", "Members"
-   and "On record" lines: only what the data says; a career you know from
-   outside the data is no evidence.
-2. EVIDENCE BOTH WAYS: quote the data lines that speak for keeping, then the
-   lines that speak for deleting; a side without a line says "none". Then
-   state the strongest case for each side in one sentence and weigh them.
-3. Taste fit — given the full picture, does it fit the user's profile better or
-   worse than your first take implied?
-4. VERDICT, one of three:
-   KEEP when a data line shows a documented landmark, award, strong reception
-   or a fit to titles the owner finished.
-   DELETE only when a data line shows weak reception or a clear taste mismatch and the
-   keep side has none of the above. Missing data is no reason to delete.
-   OWNER CALL otherwise: weigh the owner's own record first (played,
-   finished, rewatched); hand over without a lean only when that does not
-   decide it. No article, award or critic score is normal for niche works:
-   never list it as a gap.
-   A landmark or award you named yourself never loses to taste alone. File
-   size and unwatched status are never grounds either way. A STAGNANT verdict
-   is a hand-off to the owner's judgment, not a delete verdict to defend.
-   Close with one line of its own: VERDICT: KEEP, VERDICT: DELETE or VERDICT: OWNER CALL.
-
-Reason ONLY from the VERIFIED DATA above. Do NOT invent facts, awards, people,
-release years, or plot points that are not listed — if a field is absent, you
-simply don't know it. No bias toward confirming or reversing: follow the facts.
-If they support your original verdict, CONFIRM it and say briefly why. If they
-show you got it wrong, REVISE it and name exactly what you missed.
-
-If the USER then supplies claims about the work that are NOT in the data
+# The owner's claims about the work are not data; about their own viewing they are.
+_TESTIMONY_AFTER_SCAN = """If the USER then supplies claims about the work that are NOT in the data
 (specific scenes, talent lineage, mechanical execution), treat them as
 UNVERIFIED TESTIMONY: the owner may override you on their own library, but say
 that this is what is happening — never launder their claims into "new verified
@@ -178,16 +145,10 @@ _RESULT_MEANS = {
 
 
 def level2_framing(result: str) -> str:
-    """The Reconsider framing. With a SCAN RESULT (scan_verdict), Curatarr
-    has decided from quoted data lines and the curator explains instead of
-    weighing. The chat turn only calls it with one; the weighing text without
-    a result stays for the claim check and the framing's tail."""
-    if not result:
-        return _LEVEL_2_REEVAL_FRAMING
+    """The Reconsider framing around a SCAN RESULT (scan_verdict): Curatarr
+    has decided from quoted data lines, the curator explains."""
     verdict = scan_verdict.verdict_of(result)
-    claims = "" if verdict != "KEEP" else _LEVEL_2_REEVAL_FRAMING[
-        _LEVEL_2_REEVAL_FRAMING.index("0. CLAIM CHECK"):_LEVEL_2_REEVAL_FRAMING.index("1. Creator")]
-    testimony = _LEVEL_2_REEVAL_FRAMING[_LEVEL_2_REEVAL_FRAMING.index("If the USER then"):]
+    claims = _CLAIM_CHECK if verdict == "KEEP" else ""
     return ("\n\n[LEVEL 2 RE-EVALUATION REQUESTED BY USER]\n"
             "The user asked for your deletion proposal above to be checked against the "
             "VERIFIED DATA. Curatarr did that and decided the verdict in the SCAN RESULT "
@@ -196,7 +157,7 @@ def level2_framing(result: str) -> str:
             "2. SCAN RESULT: answer as it says and close with its VERDICT line.\n\n"
             "Reason ONLY from the VERIFIED DATA above. Do NOT invent facts, awards, people, "
             "release years, or plot points that are not listed.\n\n"
-            + testimony + result)
+            + _TESTIMONY_AFTER_SCAN + result)
 
 
 def _store_scan_result(proposal_id: int, user_id: int, result: str) -> None:

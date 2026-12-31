@@ -9,8 +9,8 @@ same bytes, and the ledger records the snapshot id.
 
 Why production code, not copies: an older pipeline bench carried a copy
 of the legacy pitch template and of the persona; both drifted from the
-production prompts — and with PILLARS_ENABLED the deletion
-run does not use that pitch at all any more but pillars.build_evidence ->
+production prompts, and the deletion run no longer
+uses that pitch but pillars.build_evidence ->
 adjudicate -> write_monologue. This script calls build_evidence itself.
 
 Item pool = the titles of the earlier pipeline run (continuity with
@@ -152,7 +152,6 @@ async def _snapshot(profile: str, pool: list[tuple[str, str]], user_id: int) -> 
         "profile": profile,
         "num_ctx": CURATOR_NUM_CTX,
         "lang_directive": lang,
-        "pillars_enabled": bool(getattr(settings, "PILLARS_ENABLED", False)),
         "items": items,
         "rejected": rejected,
     }

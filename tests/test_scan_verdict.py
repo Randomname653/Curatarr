@@ -7,7 +7,7 @@ never count against a title.
 from _harness import check  # noqa: I001 - first: temp stores
 
 from src.services import prizes, scan_verdict as sv
-from src.services.chat_discuss import _LEVEL_2_REEVAL_FRAMING, level2_framing
+from src.services.chat_discuss import level2_framing
 
 FACTS = """TITLE: Film A (2019) - movie, Drama
 OWNER: watched 2x, last Mar 2025, completed.
@@ -150,7 +150,6 @@ check("the result lists the quoted lines and the VERDICT line",
       "VERDICT: DELETE" in sv.result_block(v, keep, delete)
       and "slow and forgettable" in sv.result_block(v, keep, delete))
 
-check("without a result the scan weighs as before", level2_framing("") == _LEVEL_2_REEVAL_FRAMING)
 framed = level2_framing(block)
 check("with a result the weighing steps give way to explaining it",
       "EVIDENCE BOTH WAYS" not in framed and "4. VERDICT" not in framed
