@@ -14,6 +14,7 @@ from src.database.models import User
 from src.database.runner import run_read, run_write
 from src.routers.auth import get_current_user
 from src.services import swipe as sw
+from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -39,8 +40,8 @@ def _skip_ids(skip: str) -> set:
     return {d for d in (skip or "").split(",") if d.strip()}
 
 
-async def _posters(cards: list, cat: str) -> None:
-    from src.services.rec_art import fetch_tmdb
+async def _posters(cards: list, cat: str, user_id: int) -> None:
+    from src.services.rec_art import fetch_tmdb, localise_synopses
     # One round for a full stack (n <= 8): two rounds of TMDB
     # round-trips behind a limit of 4 made /next slow.
     sem = asyncio.Semaphore(8)
@@ -56,8 +57,12 @@ async def _posters(cards: list, cat: str) -> None:
             c["poster_url"] = poster
             if not c.get("synopsis") and synopsis:
                 c["synopsis"] = synopsis[:600]
-            c["pitch"] = sw.pitch(c.get("synopsis"))
+            c["category"] = cat
     await asyncio.gather(*(_poster(c) for c in cards))
+    await localise_synopses(cards, await run_read(user_language, user_id))
+    for c in cards:
+        c["synopsis"] = (c.get("synopsis") or "")[:600]
+        c["pitch"] = sw.pitch(c["synopsis"])
 
 
 @router.get("/next")
@@ -77,7 +82,7 @@ async def next_cards(category: str = Query("show"), n: int = Query(8, ge=1, le=2
     uid = user.id
     if seed:
         cards = await sw.chain_cards(uid, cat, seed, min(n, 5), _skip_ids(skip))
-        await _posters(cards, cat)
+        await _posters(cards, cat, uid)
         return {"cards": cards}
     cards = await sw.next_cards(uid, cat, n, _skip_ids(skip))
     if not cards:
@@ -86,10 +91,10 @@ async def next_cards(category: str = Query("show"), n: int = Query(8, ge=1, le=2
         cards = await sw.calibration_cards(uid, cat, n, _skip_ids(skip))
         if not cards:
             return {"cards": [], "reason": "no_taste"}
-        await _posters(cards, cat)
+        await _posters(cards, cat, uid)
         return {"cards": cards, "reason": "calibration",
                 "first_build_after": sw.CALIBRATION_FIRST_BUILD}
-    await _posters(cards, cat)
+    await _posters(cards, cat, uid)
     return {"cards": cards}
 
 

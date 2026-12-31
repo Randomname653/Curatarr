@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from src.services.i18n import t
+from src.services.i18n import genre, t, word
 
 _STATS_LINE = re.compile(r"You've watched (?P<count>\d+) items \((?P<pct>\d+%) avg completion\)\. "
                          r"Top genres: (?P<genres>.*?)\. (?:Recurring themes: (?P<themes>.*?)\. )?"
@@ -28,7 +28,10 @@ def is_stats_line(text: str) -> bool:
 def read_stats_line(text: str, lang: str) -> str:
     """A line of counts in ``lang``; any other text as it is."""
     m = _STATS_LINE.fullmatch(text or "")
-    return _line(lang, **m.groupdict()) if m else text
+    if not m:
+        return text
+    genres = ", ".join(word(genre(g), lang) for g in m["genres"].split(", "))
+    return _line(lang, **{**m.groupdict(), "genres": genres})
 
 
 def split_parts(stored) -> list:

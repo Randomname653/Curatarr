@@ -41,7 +41,7 @@ from src.database.models import (
 from src.services import saying_fit, score_log
 from src.services.clock import utc_now
 from src.services.http_client import tls_context
-from src.services.i18n import num, spec, joined, word, category as cat_label
+from src.services.i18n import genre, num, spec, joined, word, category as cat_label
 # Pure deletion scoring lives in deletion_scoring; re-exported for the deletion
 # run below, routers and tests.
 from src.services.deletion_scoring import (  # noqa: F401
@@ -589,7 +589,7 @@ def recommendation_score_factors(*, lane: str, confidence=None, fit: dict | None
             f["cosine"] = fit["cosine"]
         out.append(f)
     if fit.get("genres"):
-        out.append({"key": "genres", "label": spec("recs.why.genres", genres=", ".join(fit["genres"]))})
+        out.append({"key": "genres", "label": spec("recs.why.genres", genres=joined([genre(g) for g in fit["genres"]]))})
     if fit.get("disliked"):
         out.append({"key": "disliked", "label": spec("recs.why.disliked")})
     for text in values or []:

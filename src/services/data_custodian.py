@@ -1214,7 +1214,7 @@ def _registry() -> list[Task]:
         Task("keep_reasons", "Keep and delete reasons", 24.0, _run_keep_reasons,
              needs_llm=True, takes_task=True, takes_deep=True),
         # The stored English texts a member with another language reads.
-        Task("text_translations", "Translations", 24.0, _run_translations,
+        Task("text_translations", "Translations", 6.0, _run_translations,
              needs_llm=True, takes_task=True),
         # The deletion scan compares every title with the owner's memories: the
         # titles' vectors, made ahead. Embedder only, 15 minutes a run.

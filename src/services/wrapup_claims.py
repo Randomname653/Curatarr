@@ -21,7 +21,7 @@ import re
 import string
 from typing import Optional
 
-from src.services.i18n import LANGUAGES, dictionary, t, table
+from src.services.i18n import LANGUAGES, dictionary, genre, t, table, word
 
 # headline, claim, warm line (None: none fits) - per key, per language,
 # from the dictionaries (wrapup.claim.<key>.head / .text / .warm).
@@ -116,9 +116,16 @@ def _text(key: str, lang: str) -> Optional[tuple]:
     return (t.get(lang) or t["en"]) if t else None
 
 
+def _named(slots: dict, lang: str) -> dict:
+    """The slots with a genre by its name in ``lang``; English as the miner wrote it."""
+    if lang == "en" or not slots.get("genre"):
+        return slots
+    return {**slots, "genre": word(genre(slots["genre"]), lang)}
+
+
 def render(key: str, slots: dict, lang: str = "en") -> str:
     """The claim of a ``key`` card in ``lang``."""
-    return _Formatter(lang).format(_text(key, lang)[1], **slots)
+    return _Formatter(lang).format(_text(key, lang)[1], **_named(slots, lang))
 
 
 def claim(card: dict, lang: str = "en") -> str:
@@ -132,7 +139,7 @@ def headline(card: dict, lang: str = "en") -> Optional[str]:
     """The headline that belongs to this fact; None for a card without a key."""
     if card.get("key") not in TEXTS:
         return None
-    return _Formatter(lang).format(_text(card["key"], lang)[0], **(card.get("slots") or {}))
+    return _Formatter(lang).format(_text(card["key"], lang)[0], **_named(card.get("slots") or {}, lang))
 
 
 def warm(card: dict, lang: str = "en") -> str:

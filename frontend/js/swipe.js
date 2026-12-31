@@ -30,7 +30,7 @@ import { api } from './api.js';
 import { _errHtml, _errMsg, act, activeDialog, emptyHtml, esc, proxyImg, resultError, toast, loadingHtml } from './ui.js';
 import { haptic } from './mobile.js';
 import { serverLabel } from './state.js';
-import { t, th } from './i18n.js';
+import { genreName, t, th } from './i18n.js';
 
 // Where a 'Want to watch' lands: the plex.tv watchlist, or on Jellyfin the
 // member's watchlist playlist, named in their language (playlist_names).
@@ -452,8 +452,8 @@ function _cardNode(c) {
   const id = `swipe-t-${++_uid}`;
   const d = c.details || {};
   const yours = new Set(c.yours || []);
-  const tag = (x, cls) => `<span class="badge ${cls} badge-sm${yours.has(x) ? ' is-yours' : ''}"${yours.has(x) ? ` title="${th('swipe.part_of_taste')}"` : ''}>${esc(x)}</span>`;
-  const tags = [...(c.genres || []).map(g => tag(g, 'muted')), ...(c.themes || []).map(x => tag(x, 'theme'))].join('');
+  const tag = (x, cls, name = x) => `<span class="badge ${cls} badge-sm${yours.has(x) ? ' is-yours' : ''}"${yours.has(x) ? ` title="${th('swipe.part_of_taste')}"` : ''}>${esc(name)}</span>`;
+  const tags = [...(c.genres || []).map(g => tag(g, 'muted', genreName(g))), ...(c.themes || []).map(x => tag(x, 'theme'))].join('');
   const meta = [
     c.year ? esc(String(c.year)) : '',
     d.runtime_min && _cat === 'movie' ? _fmtRuntime(d.runtime_min) : '',

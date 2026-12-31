@@ -36,7 +36,7 @@ from src.services.llm_utils import (
     clean_llm_text, strip_think_tags, ollama_options, object_schema,
     SUMMARIZER_KEEP_ALIVE, language_directive,
 )
-from src.services.i18n import category, t, word
+from src.services.i18n import category, genre, t, word
 from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
@@ -135,7 +135,8 @@ def _ended(db, play, now: datetime) -> bool:
 def plain_question(trigger: dict, lang: str) -> str:
     """The question as a fixed sentence, for when no model words it."""
     said = {**trigger, "artist": trigger.get("artist") or "?",
-            "category": word(category(trigger.get("media_type") or ""), lang)}
+            "category": word(category(trigger.get("media_type") or ""), lang),
+            "genre": word(genre(trigger.get("genre")), lang)}
     kind, n = trigger["kind"], trigger.get("episodes")
     return t(f"ask.{kind}_after" if n else f"ask.{kind}", lang, **said, n=n)
 
@@ -407,14 +408,14 @@ def _verification_questions(user_id: int, sonarr_index: Optional[dict] = None) -
                 affinity = set((ts.get("genre_affinity") or {}).keys())
                 aversion = set((ts.get("genre_aversion") or {}).keys())
                 conflicted = affinity & aversion
-                for genre in list(conflicted)[:2]:
+                for name in list(conflicted)[:2]:
                     questions.append({
                         "type": "conflicted_genre",
                         "priority": 3,
-                        "genre": genre,
-                        "trigger": {"kind": "conflicted_genre", "genre": genre,
+                        "genre": name,
+                        "trigger": {"kind": "conflicted_genre", "genre": name,
                                     "media_type": cat},
-                        "context": {"media_type": cat, "genre": genre},
+                        "context": {"media_type": cat, "genre": name},
                     })
 
     for q in questions:

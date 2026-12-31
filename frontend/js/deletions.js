@@ -11,7 +11,7 @@ import { openMatchPicker } from './picker.js';
 import { api } from './api.js';
 import { _busyStreaming, enterThread, onDiscussDeletion, proposalOpener, sendMessage } from './chat.js';
 import { tabToHash } from './nav.js';
-import { t, th, word } from './i18n.js';
+import { genreName, t, th, word } from './i18n.js';
 
 // The service a proposal deletes through, as its product spells it: the card
 // printed the raw key ("radarr · frees 3 GB", UI audit).
@@ -211,7 +211,7 @@ function _delCardHtml(p) {
         : (p.genres||'').split(',').map(g=>g.trim()).filter(Boolean).slice(0,4).map(label => ({label, kind: 'genre'}));
       const genreTags = tags.map(tag => tag.kind === 'theme'
         ? `<span class="badge theme badge-sm" title="${th('del.theme')}">${esc(tag.label)}</span>`
-        : `<span class="badge muted badge-sm">${esc(tag.label)}</span>`).join('');
+        : `<span class="badge muted badge-sm">${esc(genreName(tag.label))}</span>`).join('');
       const placeholder = t(p.service==='lidarr' ? 'del.note_ph.lidarr' : p.service==='radarr' ? 'del.note_ph.radarr' : 'del.note_ph.other');
       const limbo = p.status === 'limbo';
       const ctx = `data-pid="${p.id}" data-title="${escAttr(p.title)}" data-pitch="${escAttr(word(p.pitch||p.reason||''))}" data-category="${escAttr(p.category||'')}" data-poster="${escAttr(p.poster_url||'')}" data-stagnant="${p.stagnant ? 1 : 0}" data-scanned="${escAttr(p.scanned_at || '')}"`;

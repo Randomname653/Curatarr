@@ -20,6 +20,7 @@ from typing import Optional
 import httpx
 
 from src.config import settings
+from src.services.bg_tasks import track_task
 from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import UA, tls_context
 
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 # ── TMDB / DEEZER POSTER CACHE ────────────────────────────────────────────────
 # Poster paths and synopses are stable for months; cache them for 14 days so
-# repeated card refreshes don't re-hit TMDB or Deezer. One entry per title
+# repeated card refreshes don't re-hit TMDB or Deezer. One entry per title and language
 # seen, a few hundred bytes each. Each new answer (a link and a plot, never
 # a picture) is also written to the enrichment cache under ``art:`` (TMDB
 # allows six months), and load_persisted() brings the live ones back at
@@ -114,6 +115,28 @@ async def fetch_rec_art(title: str, category: str, year=None) -> tuple:
     return await fetch_tmdb(t, category, year=year or y)
 
 
+async def localise_synopses(cards: list, lang: str, *, wait: float = 2.5) -> None:
+    """Put the plots of ``cards`` (title, category, synopsis, poster_url; the
+    ids and year where known) in ``lang``. A card keeps its English plot where
+    TMDB has none in that language or needs longer than ``wait`` seconds: the
+    lookup goes on and the next view has it. No poster means the English
+    lookup found or trusted no entry, so none is asked for."""
+    if lang == "en":
+        return
+
+    async def one(c: dict) -> None:
+        title, year = poster_query(c.get("title") or "", c["category"])
+        _, plot = await fetch_tmdb(title, c["category"], tmdb_id=c.get("tmdb_id"),
+                                   year=c.get("year") or year, tvdb_id=c.get("tvdb_id"), lang=lang)
+        if plot:
+            c["synopsis"] = plot
+
+    tasks = [track_task(one(c), name="synopsis") for c in cards
+             if c.get("category") in ("movie", "show", "anime") and c.get("synopsis") and c.get("poster_url")]
+    if tasks:
+        await asyncio.wait(tasks, timeout=wait)
+
+
 async def textless_poster(title: str, category: str) -> Optional[str]:
     """A poster without words for a film or series (the shelf posters):
     TMDB's language-less posters first, then fanart.tv's ("00"); None when
@@ -170,6 +193,7 @@ async def fetch_tmdb(
     year: int | None = None,
     tvdb_id: int | None = None,
     mbid: str | None = None,
+    lang: str = "en",
 ) -> tuple:
     """
     Return (poster_url, synopsis).
@@ -190,6 +214,9 @@ async def fetch_tmdb(
       - ``tvdb_id`` (Sonarr always provides one even when tmdbId is null)
         → resolved through TMDB's ``/find`` endpoint before the fuzzy
         title search is tried.
+
+    ``lang``: the plot's language, each kept under its own key; None where
+    TMDB has no plot in it.
     """
     if not title:
         return None, None
@@ -204,6 +231,9 @@ async def fetch_tmdb(
         cache_key = f"tvdb:{tvdb_id}:{category}"
     else:
         cache_key = f"{title}:{category}"
+    if lang != "en" and category != "music":
+        cache_key += f":{lang}"
+    said = {} if lang == "en" else {"language": lang}
     hit = _TMDB_CACHE.get(cache_key)
     if hit and (time.monotonic() - hit[2]) < _TMDB_CACHE_TTL:
         return hit[0], hit[1]
@@ -276,7 +306,7 @@ async def fetch_tmdb(
         async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
             if tmdb_id:
                 # Deterministic path — query the exact entry by ID.
-                _entry = await _tmdb_get(client, f"/{media_type}/{tmdb_id}")
+                _entry = await _tmdb_get(client, f"/{media_type}/{tmdb_id}", said)
                 if not _entry:
                     return None, None
                 if _wrong_work(_entry):
@@ -289,7 +319,7 @@ async def fetch_tmdb(
             # TMDB's /find before falling back to the fuzzy title search.
             # /find returns the TMDB entry directly — still deterministic.
             if tvdb_id and media_type == "tv":
-                found = await _tmdb_get(client, f"/find/{tvdb_id}", {"external_source": "tvdb_id"})
+                found = await _tmdb_get(client, f"/find/{tvdb_id}", {"external_source": "tvdb_id", **said})
                 if found:
                     tv_results = found.get("tv_results", [])
                     if tv_results:
@@ -300,7 +330,7 @@ async def fetch_tmdb(
 
             # Fallback path — title search. Year-aware when available so
             # franchise entries don't collapse onto results[0].
-            params = {"query": title, "page": 1}
+            params = {"query": title, "page": 1, **said}
             if year:
                 params["year" if media_type == "movie" else "first_air_date_year"] = year
             hits = await _tmdb_get(client, f"/search/{media_type}", params)

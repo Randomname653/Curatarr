@@ -29,6 +29,8 @@ from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
 from src.services.i18n import UserError, error_of, failed, spec, said
 from src.services.stored_text import english, on_read
+from src.services.translations import reasons_shown, shown
+from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -158,6 +160,7 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
         await attach_links(recs, key_field="_key")
         for r in recs:
             r.pop("_key", None)
+        await rec_art.localise_synopses(recs, await run_read(user_language, user.id))
         if recs:
             # This user's own newest row: the shared app_state stamp is the
             # last household-wide refresh, which is another member's time
@@ -182,6 +185,8 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
         for rec, (poster, synopsis) in zip(recs, posters):
             rec["poster_url"] = poster
             rec["synopsis"] = synopsis
+        await rec_art.localise_synopses([r for r in recs if r.get("category")],
+                                        await run_read(user_language, user.id))
         all_recs.extend(recs)
     return {"recommendations": all_recs, "category": category, "from_cache": False, "source": "external"}
 
@@ -252,6 +257,7 @@ def _proposal_dict(p: DeletionProposal) -> dict:
         "status": p.status, "user_comment": p.user_comment,
         "category": p.category, "stagnant": bool(p.stagnant),
         "poster_url": p.poster_url, "synopsis": p.synopsis, "genres": p.genres,
+        "tmdb_id": p.tmdb_id, "tvdb_id": p.tvdb_id,
         # Pass 17: file-level activity timestamp powers the "🆕 Just-arrived"
         # filter in the UI. ISO string (or None) so the frontend can show
         # an "added Xd ago" badge per row.
@@ -318,6 +324,7 @@ def list_judge_protections(
         .order_by(ProtectedMedia.created_at.desc())
         .all()
     )
+    reasons = reasons_shown(db, user.id, [p.reason for p in rows], user_language(user.id))
     return {
         "protections": [
             {
@@ -326,7 +333,7 @@ def list_judge_protections(
                 "category": p.category,
                 "verdict": p.verdict,
                 "source": p.source or "chat",
-                "reason": on_read(p.reason),
+                "reason": on_read(reasons.get(p.reason, p.reason)),
                 "arr_url": p.arr_url,
                 "created_at": p.created_at.isoformat() if p.created_at else None,
             }
@@ -381,16 +388,17 @@ def list_principles(
         .order_by(P.created_at.desc())
         .all()
     )
+    said_as = shown(db, user.id, [t for p in rows for t in (p.text, p.related) if t], user_language(user.id))
     return {
         "principles": [
             {
                 "id": p.id,
-                "text": p.text,
+                "text": said_as.get(p.text, p.text),
                 "basis": p.basis,
                 "category": p.category,
                 "status": p.status,
                 "novelty": p.novelty,
-                "related": p.related,
+                "related": said_as.get(p.related, p.related),
                 "times_reinforced": p.times_reinforced or 0,
                 "created_at": p.created_at.isoformat() if p.created_at else None,
             }
@@ -500,6 +508,7 @@ def list_downscale_candidates(
         if p.title or p.identifier:
             titles.add(p.title or p.identifier)
 
+    reasons = reasons_shown(db, user.id, [p.reason for p in rows], user_language(user.id))
     prof_by_id, prof_by_title = {}, {}
     if tmdb_ids or titles:
         from sqlalchemy import or_
@@ -542,13 +551,14 @@ def list_downscale_candidates(
         except (TypeError, ValueError, AttributeError):
             # one odd profile row only loses its tech line, not the list
             tech = None
+        reason = reasons.get(p.reason, p.reason)
         # the Bitrate line of the pillar reasoning is the one this list is about
         bitrate_note = next(
-            (ln.strip() for ln in (p.reason or "").splitlines()
+            (ln.strip() for ln in (reason or "").splitlines()
              if ln.strip().lower().startswith("bitrate")), "")
         out.append({
             "id": p.id, "title": p.title or p.identifier, "category": p.category,
-            "bitrate_note": bitrate_note, "reason": on_read(p.reason),
+            "bitrate_note": bitrate_note, "reason": on_read(reason),
             "tech": tech, "arr_url": p.arr_url,
             "created_at": p.created_at.isoformat() if p.created_at else None,
         })
@@ -775,6 +785,7 @@ async def _serve_proposals(user_id: int, category: Optional[str], recent_only: b
     page = await run_read(_proposal_page, user_id, category, recent_only, recent_days,
                           offset, limit, sort)
     cached = page["proposals"]
+    await rec_art.localise_synopses(cached, await run_read(user_language, user_id))
 
     # Mark cache as stale (but still serve) when the underlying data has
     # changed since the oldest pending proposal was written. UI can offer

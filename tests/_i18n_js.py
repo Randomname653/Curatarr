@@ -25,8 +25,15 @@ def _word_js() -> str:
         "loc()", "(typeof loc === 'function' ? loc() : undefined)")
 
 
+def _genre_js() -> str:
+    """genreName() / genreNames() as frontend/js/i18n.js writes them."""
+    src = (_I18N.parent / "js" / "i18n.js").read_text(encoding="utf-8").replace("\r\n", "\n")
+    part = src[src.index("let _genreKeys;"):src.index("/** t() for HTML")]
+    return part.replace("export ", "").replace("_lang", "__LANG").replace("DICTS", "__DICTS")
+
+
 def i18n_js(lang: str = "en") -> str:
-    """JS that defines t, th, word and uiLang as frontend/js/i18n.js does."""
+    """JS that defines t, th, word, genreName and uiLang as frontend/js/i18n.js does."""
     return """
 const __DICTS = {en: %s, %s: %s};
 const __LANG = %s;
@@ -45,7 +52,7 @@ function th(key, vars) {
 }
 %s
 """ % (json.dumps(dictionary("en"), ensure_ascii=False), json.dumps(lang),
-       json.dumps(dictionary(lang), ensure_ascii=False), json.dumps(lang), _word_js())
+       json.dumps(dictionary(lang), ensure_ascii=False), json.dumps(lang), _word_js() + _genre_js())
 
 
 def with_words(src: str, lang: str = "en") -> str:

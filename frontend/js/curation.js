@@ -54,7 +54,7 @@ export function _pillarReason(reason) {
   const parsed = lines.map(l => l.match(PILLAR_LINE));
   if (!parsed.every(Boolean)) return `<div class="pre-line panel-item-sub">${esc(text)}</div>`;
   return `<details class="pillar-why"><summary>${th('cur.why_protected')}</summary><dl class="pillar-list">${
-    parsed.map(m => `<dt>${esc(m[1])}</dt><dd>${esc(m[2])}</dd>`).join('')}</dl></details>`;
+    parsed.map(m => `<dt>${th(`cur.pillar.${m[1].toLowerCase()}`)}</dt><dd>${esc(m[2])}</dd>`).join('')}</dl></details>`;
 }
 
 export async function liftProtection(id, btn) {

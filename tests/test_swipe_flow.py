@@ -159,7 +159,7 @@ import src.services.bg_tasks as bg  # noqa: E402
 import src.services.taste_engine as te  # noqa: E402
 
 
-async def _no_posters(cards, cat):
+async def _no_posters(cards, cat, user_id):
     for c in cards:
         c["pitch"] = sw.pitch(c.get("synopsis"))
 

@@ -51,7 +51,7 @@ Everything lives in `data/` and `.env`, in plain files:
 | What | Where | How long |
 |---|---|---|
 | Watch and listening history, ratings, taste profile, chat | SQLite and ChromaDB in `data/` | until you delete it |
-| Translations of your taste text (your own model makes them) | SQLite in `data/` | until the text changes |
+| Translations of your taste text, the learned rules and the reasons of protected titles (your own model makes them) | SQLite in `data/` | until the text changes |
 | Your API keys and logins | `.env` | until you change them |
 | Each member's plex.tv token, sign-in sessions | SQLite in `data/` | the next sign-in replaces the token |
 | Raw answers from outside services | metadata cache | 90 days, then deleted daily |
@@ -61,7 +61,7 @@ Everything lives in `data/` and `.env`, in plain files:
 | Library titles as number vectors, made from name, genres and the start of the plot | metadata cache | 60 to 90 days, then made again |
 | Last.fm's answers (only if you switched it on) | metadata cache | temporary, 50 MB at most (Last.fm's terms) |
 | OpenSubtitles | SQLite | only the figures (words per minute, quiet stretches), never the subtitle file |
-| Poster links and plots for the cards (TMDB, Deezer) | metadata cache | 14 days, so a restart does not ask again for every card. Links only: the pictures are fetched when shown |
+| Poster links and plots for the cards, one plot per language in use (TMDB, Deezer) | metadata cache | 14 days, so a restart does not ask again for every card. Links only: the pictures are fetched when shown |
 | Pictures for the cards | `data/cache/images/` | up to `IMAGE_CACHE_MAX_MB` (1 GB), oldest first. Deezer pictures are never stored, its terms bar local copies |
 | Uploaded Spotify and Netflix histories | `data/imports/` | kept after the import, so a later version can read them again, in one folder per member: a Netflix export with several profiles keeps only the rows of the profiles you assigned, each member's in their own copy. A Spotify file keeps only what the import reads, not the account name, IP address or client of each play, and a Netflix export not the country of each play |
 | Logs | `data/logs/` | rotating, 5 MB × 3. Keys and tokens in URLs and query strings are blanked before a line is written. At the default log level, titles and account names can be in them, but not chat messages, memories or the reasons a member gives (lines an older version wrote rotate out) |

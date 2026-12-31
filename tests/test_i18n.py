@@ -184,7 +184,7 @@ const _laneMeta = lane => (_LANES.includes(lane)
   ? { title: t(`recs.lane.${lane}.title`), sub: t(`recs.lane.${lane}.sub`) } : { title: lane, sub: '' });
 """ + fn(recs, "_recWhy") + "\n" + fn(recs, "_recCard") + "\n" + fn(recs, "_recSection") + "\n" + fn(chat, "_staticChipsHtml") + """
 const lib = {title: 'Film AQ', lane: 'library', category: 'movie', confidence: 0.82, link: 'https://app.plex.tv/x',
-             reason: 'Close to what you watched.', genres: 'Mystery'};
+             reason: 'Close to what you watched.', genres: 'Romance, Hardstyle'};
 const disc = {title: 'Film BO', lane: 'discovery', category: 'show', year: 2021, reason: 'A coastal mystery.'};
 console.log(JSON.stringify({recs: _recSection('library', [lib]) + _recSection('discovery', [disc]), chips: _staticChipsHtml()}));
 """
@@ -197,6 +197,8 @@ console.log(JSON.stringify({recs: _recSection('library', [lib]) + _recSection('d
     check("the recommendations in German: lane, buttons and badges in German",
           all(w in de.get("recs", "") for w in ("Aus deiner Bibliothek", "In Plex öffnen", "Besprechen",
                                                 "82 % passend", "Neu entdecken", "+ Hinzufügen")), de.get("recs", "")[:600])
+    check("a genre has its name in the UI's language, a style stays",
+          ">Liebe<" in de.get("recs", "") and ">Hardstyle<" in de.get("recs", "") and ">Romance<" in en.get("recs", ""))
     ids = lambda h: (re.findall(r'data-action="(\w+)"', h), re.findall(r"data-args='([^']*)'", h),  # noqa: E731
                      re.findall(r'href="([^"]*)"', h), re.findall(r'data-(?:category|title|year)="([^"]*)"', h))
     check("...the actions, their arguments, the links and the data the same as in English",
