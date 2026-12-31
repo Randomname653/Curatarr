@@ -95,13 +95,13 @@ check("a domain narrows it: films only for a film question",
 text = tonight.block(got)
 lines = text.splitlines()
 check("the block: the header says when to use it, one line per candidate",
-      lines[0] == tonight.HEADER and len(lines) == len(got) + 1
+      lines[0] == tonight.TONIGHT_HEADER and len(lines) == len(got) + 1
       and lines[2] == "- Film AQ (2019, film) - recommended because they watched Film BO, "
                       "Placeholder EU and Placeholder ER: Stored reason for Film AQ.", lines[:3])
 check("the header leaves a targeted ask to the curator's own knowledge (a wording checked against real answers)",
       "when they name a mood, genre or title to match, use one only if its stored reason matches it"
-      in tonight.HEADER and "otherwise answer as you would without this list" in tonight.HEADER
-      and tonight.HEADER.endswith("on any other turn leave them out."))
+      in tonight.TONIGHT_HEADER and "otherwise answer as you would without this list" in tonight.TONIGHT_HEADER
+      and tonight.TONIGHT_HEADER.endswith("on any other turn leave them out."))
 check("no candidates, no block", tonight.block([]) == ""
       and tonight.tonight_block(424242, now=NOW) == "")
 sp = cp.build_system_prompt(voice="neutral", user_lang="en", tonight_context=text)

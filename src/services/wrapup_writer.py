@@ -657,7 +657,7 @@ def _card_line(c: dict) -> str:
             + (f" Say one of each: {say}." if say else ""))
 
 
-from src.services.curator_voice import WORK  # noqa: E402 - the shared voice law
+from src.prompts.voice import WORK  # noqa: E402 - the shared voice law
 
 EDITOR_SYSTEM = """You are Curatarr's editor, planning ONE person's wrap-up from ranked insight
 cards. You choose; you do not write the story yet.

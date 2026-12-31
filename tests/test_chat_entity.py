@@ -155,7 +155,7 @@ try:
     url, body = sent[-1]
     check("it asks the chat host's /api/chat", url == "http://curator:11434/api/chat")
     check("with the neutral system prompt and the message",
-          body["messages"] == [{"role": "system", "content": ce._ENTITY_SYSTEM},
+          body["messages"] == [{"role": "system", "content": ce.ENTITY_SYSTEM},
                                {"role": "user", "content": "tell me about duskwood"}])
     check("JSON-schema output, deterministic and short",
           body["format"] == ce._ENTITY_SCHEMA and body["options"]["temperature"] == 0.0
@@ -182,9 +182,9 @@ try:
     asyncio.run(ce._extract_entity_llm("did artist a win"))
     system = sent[-1][1]["messages"][0]["content"]
     check("a small host's model gets the worked examples",
-          system.startswith(ce._ENTITY_SYSTEM) and "Examples:" in system)
+          system.startswith(ce.ENTITY_SYSTEM) and "Examples:" in system)
     check("a large host's model gets none", "Examples:" not in ce.entity_system("large")
-          and ce.entity_system(None) == ce._ENTITY_SYSTEM)
+          and ce.entity_system(None) == ce.ENTITY_SYSTEM)
 
     busy[0] = True
     n = len(sent)

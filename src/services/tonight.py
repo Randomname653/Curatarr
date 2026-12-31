@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from src.database.connection import get_db_session
+from src.prompts.chat import TONIGHT_HEADER
 from src.services.i18n import table
 
 MAX_SERIES = 2
@@ -41,17 +42,6 @@ _REASON_CHARS = 160
 _LANES = ("because", "library", "rediscover")
 _NOUN = {"movie": "film", "show": "series", "anime": "anime", "music": "music"}
 _VIDEO = ("movie", "show", "anime")
-
-# The wording was measured (curator_bench): the first one made
-# a targeted ask ("a film like X") answer only from this list - refusing,
-# sending the user to Swipe, or claiming a fit no stored reason gave.
-HEADER = ("[TONIGHT CANDIDATES] Titles the user can start tonight from their own library: the "
-          "series they are in the middle of or left off, their stored recommendations (with the reason "
-          "stored for each) and what they marked 'want to watch' in Swipe. When they ask what to "
-          "watch or listen to without saying what they want, pick from these first and give the "
-          "reason shown; when they name a mood, genre or title to match, use one only if its "
-          "stored reason matches it, never claim more fit than that reason, and otherwise answer "
-          "as you would without this list; on any other turn leave them out.")
 
 
 def _short(text: Optional[str]) -> str:
@@ -258,7 +248,7 @@ def block(cands: list[dict]) -> str:
     """The system-prompt block for ``candidates`` output; "" for none."""
     if not cands:
         return ""
-    lines = [HEADER]
+    lines = [TONIGHT_HEADER]
     for c in cands:
         what = ", ".join(x for x in (str(c["year"]) if c.get("year") else "",
                                      _NOUN.get(c["category"], c["category"])) if x)

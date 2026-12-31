@@ -14,7 +14,7 @@ import re
 from sqlalchemy import func
 
 from src.database.runner import run_read, run_write
-from src.prompts import deletion as prompts
+from src.prompts import chat as chat_prompts, deletion as prompts
 from src.services import scan_verdict
 from src.services.chat_context import _verified_block_for, _verified_for_chat
 from src.services.chat_timing import mark as _tmark
@@ -105,8 +105,7 @@ def _same_title_line(proposal, years: dict) -> str:
 
     others = sorted({named(r) for r in rows
                      if name and norm(r.title) == name and not own(r)})
-    return (f"SAME TITLE ELSEWHERE IN THE LIBRARY: {', '.join(others) or 'none'}. "
-            "(Looked up by the app; you cannot search the library yourself.)\n")
+    return prompts.same_title(', '.join(others) or 'none')
 
 
 def _added_line(proposal) -> str:
@@ -123,8 +122,7 @@ def _added_line(proposal) -> str:
         added = db.query(func.min(I.added_at)).filter(kind, ids[0] | ids[-1], I.gone_at.is_(None)).scalar()
     if not added:
         return ""
-    return (f"ADDED TO THE LIBRARY: {added.day} {added:%b %Y}. (Only for a question about it. How long a "
-            "title waited says nothing for or against it, also where your proposal said so.)\n")
+    return prompts.added_on(f"{added.day} {added:%b %Y}")
 
 
 async def _stored_title_lines(proposal) -> str:
@@ -158,12 +156,11 @@ async def _question_subject(tdata: dict, user_id: int, domain: str | None) -> tu
     title, artist = (trig.get("title") or "").strip(), (trig.get("artist") or "").strip()
     kind = trig.get("media_type") or (tdata.get("context") or {}).get("media_type")
     if title and artist and kind == "music":
-        return artist, "music", f"\nYour question was about the TRACK \"{title}\" by {artist}.\n"
+        return artist, "music", chat_prompts.asked_about_track(title, artist)
     if not title or kind not in ("movie", "show", "anime"):
         return "", domain, ""
     state = await run_read(_in_session, play_state, user_id, title, kind)
-    return title, kind, (f"\nTheir play history for \"{title}\" now: {state}. Where this and your "
-                         "message differ, your message is out of date: say so, don't defend it.\n")
+    return title, kind, chat_prompts.play_history_now(title, state)
 
 
 async def _build_discuss_context_block(
@@ -233,17 +230,9 @@ async def _build_discuss_context_block(
 
         size_gb = proposal.storage_mb / 1024 if proposal.storage_mb else 0
         confidence_pct = int(round((proposal.confidence or 0) * 100))
-        block = (
-            "[CURRENT DISCUSSION CONTEXT]\n"
-            f"You previously suggested deleting '{proposal.title}'.\n"
-            f"  Reason: {proposal.reason or '(no reason recorded)'}\n"
-            f"  Confidence: {confidence_pct}%\n"
-            # "the files on disk now": read as the whole series' size, it
-            # came back as a claim about episodes that are not there
-            f"  Storage to free: {size_gb:.1f} GB (the files on disk now)\n"
-            f"  Status: {proposal.status}\n"
-            "The user is now responding to that suggestion.\n"
-        )
+        block = prompts.proposal_opened(
+            proposal.title, proposal.reason or "(no reason recorded)", confidence_pct,
+            size_gb, proposal.status)
         # App knowledge (in-view buttons, verdict classes) lives in
         # app_context.py — the single source of truth, drift-tested against
         # the frontend files. Never inline UI prose here.
@@ -316,11 +305,8 @@ async def _build_discuss_context_block(
                     _df = await dialogue_findings(str(_rk), proposal.title)
                     if _df:
                         # written from the subtitle text, so fenced like it
-                        block += (
-                            f"\nDIALOGUE FINDINGS for '{proposal.title}' (a separate "
-                            f"read of its subtitle track, possibly a translation; "
-                            f"how it talks, not what happens):\n"
-                            f"{fence_untrusted('dialogue findings', _df)}\n")
+                        block += prompts.dialogue_read(
+                            proposal.title, fence_untrusted('dialogue findings', _df))
             except Exception as _e:
                 log_topup_failure(logger, "[chat] reconsider dialogue", proposal.title, _e)
         _tmark("d:proposal+facts")
@@ -431,18 +417,14 @@ async def _build_discuss_context_block(
             if _wiki:
                 _plot, _rest, _whole = split_wiki_plot(_wiki)
                 if _plot:
-                    block += ("\nPLOT (Wikipedia, " + (
-                        "complete, ending included" if _whole else "cut off before the end")
-                        + "; the story as it happens — reason from this, not "
-                        "from a synopsis):\n" + fence_untrusted("wikipedia plot", _plot) + "\n")
+                    block += prompts.wikipedia_plot(
+                        _whole, fence_untrusted("wikipedia plot", _plot))
                     # One plot only: the metadata's teaser goes.
                     if verified_payload and verified_payload.get("plot"):
                         verified_block = await run_read(
                             format_verified_block, dict(verified_payload, plot=None))
                 if _rest:
-                    block += ("\nWIKIPEDIA (article excerpt — verified grounding; reason "
-                              "from this and don't contradict it):\n"
-                              + fence_untrusted("wikipedia", _rest) + "\n")
+                    block += prompts.wikipedia_rest(fence_untrusted("wikipedia", _rest))
         except Exception as _e:
             log_topup_failure(logger, "[chat] wikipedia lead", proposal.title, _e)
         if verified_block:
@@ -463,17 +445,7 @@ async def _build_discuss_context_block(
             # describes the wrong entry in a franchise (an older series
             # narrated as its later remake). Label it honestly and forbid
             # the top-up explicitly.
-            block += "\n[PARTIAL METADATA — proposal-time snapshot]\n"
-            block += (
-                "This is ALL the verified data available for this title — "
-                "synopsis and genres only. It does NOT include year, studio, "
-                "or which entry in a franchise this is. Reason ONLY from the "
-                "lines below. Do NOT add plot points, release year, studio, "
-                "production details, or franchise context from training "
-                "memory — if it isn't listed here, you don't know it for "
-                "this discussion. If the user asks for something not covered, "
-                "say so plainly.\n"
-            )
+            block += prompts.PARTIAL_METADATA
             if proposal.synopsis:
                 from src.services.llm_utils import fence_untrusted
                 block += f"Synopsis:\n{fence_untrusted('synopsis', proposal.synopsis)}\n"
@@ -560,15 +532,7 @@ async def _build_discuss_context_block(
                         "by user %d", ctx.starter_id, user_id)
             return "", "", domain
 
-        block = (
-            "[CURRENT DISCUSSION CONTEXT]\n"
-            f"YOU (the curator) OPENED this conversation with: \"{srow.text}\"\n"
-            + (f"Your opener was anchored on this fact from the user's watch "
-               f"log: {srow.fact_used}.\n" if srow.fact_used else "")
-            + "The user is now replying to YOUR line. Continue that thought — "
-              "never greet, re-introduce yourself, or repeat the opener; and "
-              "the \"you\" in your opener refers to the USER, not to you.\n"
-        )
+        block = chat_prompts.starter_opened(srow.text, srow.fact_used)
         active_title = ""
         if srow.anchor_title:
             active_title = srow.anchor_title
@@ -662,18 +626,7 @@ async def _build_discuss_context_block(
             watched_line = (f"played {when}"
                             + (", completed" if row.completed else ", not finished"))
 
-        block = (
-            "[CURRENT DISCUSSION CONTEXT]\n"
-            f"The user clicked '{series}' in their recently-played strip — "
-            "they want to TALK about it. This is a conversation, not a "
-            "deletion review: no verdict, no deletion or downscale talk "
-            "unless the user raises it themselves.\n"
-            f"LAST PLAYED: {watched_line}.\n"
-            "EPISODE HONESTY: the line above is a per-episode FACT from the "
-            "watch log; your knowledge of the WORK is series-level. Never "
-            "claim episode-specific plot — ask the user about specifics "
-            "instead.\n\n"
-        )
+        block = chat_prompts.watched_opened(series, watched_line)
 
         # Watch depth + verified facts, same helpers the proposal path uses.
         try:
@@ -745,13 +698,7 @@ async def _build_discuss_context_block(
         if not isinstance(tdata, dict):
             tdata = {}
 
-        block = (
-            "[CURRENT DISCUSSION CONTEXT]\n"
-            "You sent the user this proactive message:\n"
-            f"  \"{msg.message}\"\n"
-            f"  Trigger: {msg.trigger_type}\n"
-            "The user is now responding to that message.\n"
-        )
+        block = chat_prompts.message_opened(msg.message, msg.trigger_type)
 
         anchor_title = ""
         anchor_category: str | None = domain
@@ -766,11 +713,7 @@ async def _build_discuss_context_block(
             if track:
                 anchor_title = track
                 anchor_category = "music"
-                block += (
-                    f"\nThe user is discussing a SPECIFIC TRACK (a single song — "
-                    f"NOT the artist in general, NOT a person): \"{track}\""
-                    + (f" by {artist}" if artist else "") + ".\n"
-                )
+                block += chat_prompts.about_track(track, artist)
                 tp, at = tdata.get("track_plays"), tdata.get("artist_total")
                 if tp:
                     block += f"Play count: {tp} plays"
@@ -822,10 +765,7 @@ async def _build_discuss_context_block(
             if tdata.get("media_type") == "music" and artist:
                 anchor_title = artist
                 anchor_category = "music"
-                block += (
-                    f"\nThe late-night play was the TRACK \"{t}\" by the artist "
-                    f"{artist} (music, from the listening history).\n"
-                )
+                block += chat_prompts.about_night_track(t, artist)
             elif t:
                 anchor_title = t
                 if tdata.get("media_type"):
@@ -839,14 +779,7 @@ async def _build_discuss_context_block(
             if t:
                 anchor_title = t
                 anchor_category = tdata.get("category") or domain
-                how = ("You suggested this title and they watched into it; what "
-                       "they say here is stored with elevated weight."
-                       if ttype == "recommendation_followup"
-                       else "They just finished the first of this series.")
-                block += (
-                    f"\n{how} You are collecting their VERDICT — pin down what "
-                    "worked or didn't rather than making small talk.\n"
-                )
+                block += chat_prompts.collect_verdict(ttype == "recommendation_followup")
 
         elif ttype == "verification":
             anchor_title, anchor_category, said = await _question_subject(tdata, user_id, domain)
@@ -865,12 +798,7 @@ async def _build_discuss_context_block(
         # one?", the curator doubled down on vague mood-talk because nothing
         # told it that IT didn't know the subject either.
         if not anchor_title:
-            block += (
-                "\nNOTE: no specific title could be resolved for this message. "
-                "If the user asks what it refers to, say plainly that you can't "
-                "pin down the exact title and ask what they watched recently — "
-                "do NOT improvise a vague mood analysis.\n"
-            )
+            block += chat_prompts.NO_TITLE_RESOLVED
 
         # Series-progress framing for the follow-up conversation. If the
         # proactive message was about a series, tell the curator where the user
@@ -879,10 +807,7 @@ async def _build_discuss_context_block(
         # to season 1 vs the whole run correctly).
         prog_phrase = tdata.get("progress_phrase")
         if prog_phrase:
-            block += (
-                f"\nThe user's progress in this series: {prog_phrase}. "
-                f"Do NOT assume they finished the series unless that explicitly says so.\n"
-            )
+            block += chat_prompts.series_progress(prog_phrase)
 
         # Warm the in-memory thread anchor — THE fix for the lost-anchor
         # spiral. Follow-up turns don't re-send discuss_context; without this
@@ -913,16 +838,9 @@ async def _build_discuss_context_block(
                         ctx.principle_id, user_id)
             return "", "", domain
 
-        block = (
-            "[CURRENT DISCUSSION CONTEXT]\n"
-            "A learned curation principle is under review.\n"
-            f"NEW PRINCIPLE (status: {prin.status}, novelty: {prin.novelty or 'new'}"
-            + (f", basis: {prin.basis}" if prin.basis else "") + "):\n"
-            f"  \"{prin.text}\"\n"
-        )
-        if prin.related and prin.related.strip() not in ("-", "—", ""):
-            block += (f"It was flagged against this existing knowledge: "
-                      f"\"{prin.related}\"\n")
+        against = prin.related if (prin.related or "").strip() not in ("", "-", "—") else None
+        block = chat_prompts.rule_under_review(
+            prin.text, prin.status, prin.novelty or "new", prin.basis, against)
         try:
             actives = await run_read(_in_session, lambda db: [
                 a.text for a in (db.query(CuratorPrinciple)
@@ -930,12 +848,7 @@ async def _build_discuss_context_block(
                                          CuratorPrinciple.status == "active")
                                  .order_by(CuratorPrinciple.created_at.asc())
                                  .all())])
-            if actives:
-                block += "CURRENT ACTIVE PRINCIPLES (the rule-set it would join):\n" + "".join(
-                    f"  - {a}\n" for a in actives[:8])
-            else:
-                block += ("CURRENT ACTIVE PRINCIPLES: none yet — any collision is "
-                          "with the owner's taste profile shown above.\n")
+            block += chat_prompts.active_rules(actives[:8])
         except Exception as e:
             logger.warning("[chat] active-principles fetch failed: %s", e)
         block += render(PRINCIPLE_REVIEW_TEMPLATE, await run_read(ui_language, user_id))

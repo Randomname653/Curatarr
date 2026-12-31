@@ -22,6 +22,7 @@ At most MAX_SECTIONS sections, best first.
 import logging
 import re
 
+from src.prompts.app import APP_PAGE_SYSTEM, PAGE_PURPOSE
 from src.services.app_context import APP_HELP_TEMPLATES, keys_in, render
 
 logger = logging.getLogger(__name__)
@@ -205,27 +206,6 @@ def pick(named: list[str], scored: list[tuple[str, float]], cutoff: float | None
     return out
 
 
-# What each page is for, as the curator's page question lists them.
-PAGE_PURPOSE: dict[str, str] = {
-    "recs": "recommendations, searching the own library by mood or a similar title, adding a recommended title",
-    "swipe": "rating titles one by one, including ones seen elsewhere, so the taste profile learns them",
-    "deletions": "deletion proposals: why a title is proposed, deleting, keeping or pausing a title, "
-                 "a wrong match on a card, deleted titles that came back",
-    "curation": "protected titles, downscale (kept but too big), upgrades, duplicates, the rules the curator learned",
-    "report": "the curation report: space freed, monthly and yearly review, stubbornness index",
-    "plex_shelves": "the Curatarr playlists and collection shelves inside Plex",
-    "kb": "metadata coverage, missing data, a wrong year or wrong match of a title, retries",
-    "library": "browsing all shows, movies or music, reclassifying anime",
-    "activity": "background jobs, syncs and their progress",
-    "settings": "the curator's tone, connections (arr apps, media server, integrations), members, "
-                "history imports, maintenance, nodes",
-}
-_PAGE_SYSTEM = (
-    "Say which page of the Curatarr app the message asks about, if it asks how to do "
-    "something in the app or where something is in it: "
-    + "; ".join(f"{k} = {v}" for k, v in PAGE_PURPOSE.items())
-    + ". Use an empty string when the message is not about using the app (opinions, "
-    "recommendations, plot, music talk). Answer with JSON only.")
 _PAGE_SCHEMA = {"type": "object",
                 "properties": {"app_page": {"type": "string", "enum": [""] + list(PAGE_PURPOSE)}},
                 "required": ["app_page"]}
@@ -251,7 +231,7 @@ async def by_model(message: str):
             async with ollama_client(timeout=_PAGE_TIMEOUT_S) as client:
                 # the client's timeout is per step, not for the whole call
                 r = await asyncio.wait_for(client.post(f"{host.url}/api/chat", json=curator_payload(
-                    [{"role": "system", "content": _PAGE_SYSTEM},
+                    [{"role": "system", "content": APP_PAGE_SYSTEM},
                      {"role": "user", "content": message[:1000]}],
                     temperature=0.0, num_predict=24, fmt=_PAGE_SCHEMA, host=host)), _PAGE_TIMEOUT_S)
         if r.status_code != 200:

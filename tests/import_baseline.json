@@ -884,7 +884,6 @@
   "wrapup_story -> wrapup_sound",
   "wrapup_story -> wrapup_store",
   "wrapup_story -> wrapup_writer",
-  "wrapup_writer -> curator_voice",
   "wrapup_writer -> llm_errors",
   "wrapup_writer -> llm_priority",
   "wrapup_writer -> llm_utils",

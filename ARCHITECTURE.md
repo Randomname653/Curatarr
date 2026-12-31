@@ -1629,7 +1629,8 @@ note the claim, and no real delete lasts a day.
   chat's retrieval and `GET /api/library/semantic-search` (Curated search v3
   above).
 - `src/prompts/`: the prompt texts, one file per area, each with who reads it and why it is
-  worded so. `deletion.py` is moved; the other areas still keep theirs in the services.
+  worded so. `deletion.py`, `chat.py`, `app.py` (what the curator knows about the
+  app) and `voice.py` are moved; the other areas still keep theirs in the services.
 - `src/services/pillars.py`: the curation court: the 4-pillar constitution,
   `build_evidence` and the judge (4-pillar judge above).
 - `src/services/deletion_returns.py`: deleted titles that came back, and
@@ -1918,8 +1919,8 @@ link and watchlist add.
   actions above).
 - `src/services/curator_principles.py`: autonomous principle-learning from
   owner debates: extract → novelty-check → re-inject into the judge.
-- `src/services/app_context.py`: SSOT for what the curator is told about the
-  app's own UI (buttons/badges/verdicts), drift-tested against
+- `src/services/app_context.py` (texts in `src/prompts/app.py`): SSOT for what
+  the curator is told about the app's own UI (buttons/badges/verdicts), drift-tested against
   the frontend files (`index.html` + `js/app.js`, read through
   `tests/frontend_files.py`). Never inline app knowledge in routers.
 - `src/services/episode_context.py`: the Sonarr episode a user stopped at
@@ -3383,7 +3384,7 @@ mechanisms and the inline-style budget as ceilings that only go down
 `data-style` ≤ 7 for computed values), checks that every
 shared helper exists and that no second overlay or toast system appears.
 `test_app_context_drift` keeps prompt-visible labels in sync with
-`app_context.py`; `test_frontend_syntax` runs every `frontend/js/*.js` module
+`src/prompts/app.py`; `test_frontend_syntax` runs every `frontend/js/*.js` module
 through `node --check`.
 
 **Navigation (2026-10, the UI audit).** The URL hash names the view -

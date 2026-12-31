@@ -181,7 +181,7 @@ is the line. The workflow reads it once, so fix it before merging.
 - Comments explain **why** (limits, traps, history), not what the next line
   does. Match how much is commented around your change.
 - Knowledge about the UI and the app lives in blocks in
-  `src/services/app_context.py`, never inline in routers.
+  `src/prompts/app.py`, never inline in routers.
   `tests/test_app_context_drift.py` checks that.
 - Every text the UI shows goes into `frontend/i18n/en.json` and `de.json`
   with the same key. `tests/test_i18n.py` checks that both have the same
@@ -196,7 +196,7 @@ is the line. The workflow reads it once, so fix it before merging.
   chapter.
 
 > *TL;DR: comments say why, not what. App knowledge goes into
-> `app_context.py`. Every UI text goes through the en/de dictionaries.
+> `src/prompts/app.py`. Every UI text goes through the en/de dictionaries.
 > Amber is the accent. A new module gets its line in `ARCHITECTURE.md`.*
 
 ## AI help

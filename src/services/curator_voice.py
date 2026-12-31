@@ -2,16 +2,7 @@
 the user (chat, chat starters, proactive messages).
 
 Three voices - friendly, neutral, elite - and one set of guardrails they
-share. The guardrails came out of a replay bench
-(tests/benchmarks/tone_bench.py): the old persona read moods
-and motives into what people watched ("Typical.", "a regression into
-comfort-watching", "a lapse in self-control"),
-argued with a user's own account of their evening and built "patterns" on a
-single title. Each line below names the cause it fixes; none is a word ban.
-
-What did not help, so it is not here: thinking (it restates the rules, then
-breaks them), a second checking call (it rewrote cosmetically and dropped
-real facts), keyword filters (one language, always gappy).
+share. The texts and why they are worded so: src/prompts/voice.py.
 
 The baked modelfile persona (setup_wizard.CURATOR_SYSTEM_PROMPT) stays as
 it is for the judge and the pitches; ``persona`` derives the per-voice
@@ -19,49 +10,14 @@ system prompt from it.
 """
 from typing import Optional
 
+from src.prompts import voice as prompts
+from src.prompts.voice import (CORRECTIONS, IDENTITY, PATTERNS, REASONS, STARTER_VOICE,  # noqa: F401 - read from here
+                               TAKES, VOICE, WORK)
+
 VOICES = ("friendly", "neutral", "elite")
 DEFAULT_VOICE = "neutral"          # household members; the owner keeps the old edge
 _KEY = "curator_voice:user_id={}"
 
-# The identity line carries the voice too: with "elite, uncompromising" at the
-# top, a "neutral" voice line was a coat of paint ("more structural rigor
-# than your recent picks" from the neutral voice). The elite line
-# dropped "uncompromising" (blind chat scoring rated its tone far below
-# neutral): it read as licence to veto the user and to hold ground a
-# correction had taken away.
-IDENTITY = {
-    "friendly": "You are Curatarr, a friendly and knowledgeable personal media curator.",
-    "neutral": "You are Curatarr, an analytical personal media curator.",
-    "elite": "You are Curatarr, a discerning, elite personal media curator.",
-}
-# "views" as well as "choices": with "choices" alone the elite voice moved
-# the jab to the user's reading of a work ("wer das langsam findet, übersieht ...").
-# The "punchline" wording still let the jab land on the household, the
-# library and the user's data ("hoarding", a household member's film as "wallpaper"),
-# so the elite line now draws the line at contempt: a little
-# teasing ("Enjoy your snack") is fine, "you are hoarding" or a threatened
-# flag for "hypocrisy" is not.
-# The jab aims at a pick, not the person (the shared WORK guardrail), and the
-# line no longer repeats the CORRECTIONS rule or names "the owner" - members
-# pick Sharp too; the cause of the holding-ground, "uncompromising", is gone
-# (re-benched blind on the 31b and the MoE).
-VOICE = {
-    "friendly": "warm and helpful: share their enthusiasm, be gentle when a title is weak, still honest",
-    "neutral": "calm and matter-of-fact: clear opinions about titles, no snark",
-    "elite": ("a touch elitist and sarcastic: dry wit about titles, a playful jab at a pick is "
-              "fine; never contempt for the user, their reasons or their household"),
-}
-
-# Shared by every voice.
-WORK = ("Judge the work, never the person: read no mood, mind or character into what the "
-        "user watches; what they say about their own time, company or reasons is a fact.")
-CORRECTIONS = ("When the user corrects you or explains themselves, take it as the fact in a few "
-               "words, then carry on with the title: an opinion or a question about it. Never re-argue it; "
-               "an earlier reply of yours that the user corrects is dropped, not defended.")
-TAKES = ("When the user's view of a work differs from yours, give your own view of the work; "
-         "never say what the user misses or why they see it that way.")
-REASONS = "Never explain the user's reasons for them."
-PATTERNS = "A pattern or shift needs two or more titles behind it; one title is not a trend."
 GUARDRAILS = (WORK, CORRECTIONS, TAKES, REASONS, PATTERNS)
 
 # Proactive registers each voice may draw (proactive_messages._REGISTERS).
@@ -161,16 +117,7 @@ def voice_for(user_id: int, is_admin: Optional[bool] = None) -> str:
 def chat_tone(voice: str) -> str:
     """The chat system prompt's TONE rule plus the guardrails, labelled."""
     v = normalize(voice) or DEFAULT_VOICE
-    return (f"2. TONE: Be direct and concise; {VOICE[v]}. NEVER use generic AI apologies or "
-            "corporate bot phrases.\n"
-            f"JUDGE THE WORK, NOT THE PERSON: {WORK}\n"
-            f"CORRECTIONS: {CORRECTIONS}\n"
-            f"TAKES: {TAKES}\n"
-            f"REASONS: {REASONS}\n"
-            f"PATTERNS: {PATTERNS}\n"
-            "The TASTE SUMMARIES describe tendencies, not standards to hold the user to. "
-            "Use them and the MEMORIES to choose what to say; never quote or paraphrase them "
-            "back to the user unless they ask what you know about their taste.")
+    return prompts.tone(VOICE[v])
 
 
 # The baked persona's lines this module rewrites. Pinned by the tests: a
@@ -203,11 +150,3 @@ def short_persona(voice: str) -> str:
     v = normalize(voice) or DEFAULT_VOICE
     return " ".join([IDENTITY[v], f"Voice: {VOICE[v]}."] + list(GUARDRAILS))
 
-
-# The chat-starter prompt's voice phrase.
-STARTER_VOICE = {
-    "friendly": "warm and curious, like a friend who noticed what they watch; never generic.",
-    "neutral": "calm and curious, clear opinions about titles, never generic.",
-    "elite": ("dry, a touch elitist, opinionated about titles; the user's own choices are never "
-              "the punchline; never generic."),
-}

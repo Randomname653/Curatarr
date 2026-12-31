@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from src.database.models import CuratorResolutionLog, DeletionProposal, ProtectedMedia
 from src.database.runner import in_session, run_read
+from src.prompts import chat as prompts
 from src.services import episode_context, pillars, shoko_meta, watch_status
 from src.services.enrichment_state import log_topup_failure
 
@@ -77,16 +78,8 @@ def stance_block(user_id: int, title: str, db: Session) -> str:
         if proposal:
             confidence_pct = int(round((proposal.confidence or 0) * 100))
             size_gb = (proposal.storage_mb or 0) / 1024
-            out.append(
-                f"\n[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]\n"
-                f"You previously suggested DELETING this title. Your reasoning was:\n"
-                f"\"{proposal.reason or '(no reason recorded)'}\"\n"
-                f"Confidence: {confidence_pct}% · Storage to free: {size_gb:.1f} GB (the files on disk now) · Status: {proposal.status}\n"
-                f"This proposal is still pending — the user has not yet approved or rejected it.\n"
-                f"Maintain consistency with your prior stance. Do NOT silently flip your opinion just because the user asks "
-                f"the question again in a different context. If the user presents new arguments that genuinely change the calculus, "
-                f"acknowledge what changed before adjusting your verdict.\n"
-            )
+            out.append(prompts.proposal_pending(
+                proposal.reason or "(no reason recorded)", confidence_pct, size_gb, proposal.status))
     except Exception as e:
         # WARNING: without its stance the curator contradicts itself.
         logger.warning("[chat] stance check (deletion) failed: %s", e)
@@ -108,22 +101,10 @@ def stance_block(user_id: int, title: str, db: Session) -> str:
             had_resolution = True
             stance_line = resolution.curator_stance or "(not recorded)"
             if resolution.resolution_type == "override":
-                out.append(
-                    f"\n[YOUR PRIOR STANCE — KEPT OVER YOUR OBJECTION]\n"
-                    f"This title was kept, but you NEVER agreed it has merit — "
-                    f"the user overruled you.\n"
-                    f"Your standing take: \"{stance_line}\"\n"
-                    f"They kept it for: {resolution.override_reason or 'an unstated personal reason'}.\n"
-                    f"Hold that line. You may acknowledge it stays — you do NOT have to "
-                    f"pretend you now like it. Don't suddenly praise what you called weak.\n"
-                )
+                out.append(prompts.kept_over_objection(
+                    stance_line, resolution.override_reason or "an unstated personal reason"))
             else:  # consensus
-                out.append(
-                    f"\n[YOUR PRIOR STANCE — RESOLVED BY AGREEMENT]\n"
-                    f"You and the user talked this through and landed TOGETHER on keeping it.\n"
-                    f"Where you ended up: \"{stance_line}\"\n"
-                    f"Stay consistent with that — this was a genuine meeting of minds.\n"
-                )
+                out.append(prompts.kept_by_agreement(stance_line))
     except Exception as e:
         logger.warning("[chat] stance check (resolution log) failed: %s", e)
 
@@ -134,12 +115,7 @@ def stance_block(user_id: int, title: str, db: Session) -> str:
                 ProtectedMedia.identifier == title,
             ).first()
             if protected:
-                out.append(
-                    f"\n[YOUR PRIOR STANCE — PROTECTED FROM DELETION]\n"
-                    f"The user has explicitly PROTECTED this title from deletion.\n"
-                    f"Their reason: \"{protected.reason or '(none recorded)'}\"\n"
-                    f"Do NOT suggest removing it again unless they ASK you to reconsider.\n"
-                )
+                out.append(prompts.protected_title(protected.reason or "(none recorded)"))
         except Exception as e:
             logger.warning("[chat] stance check (protected) failed: %s", e)
 
@@ -171,5 +147,4 @@ def household_use_block(user_id: int, title: str, db: Session) -> str:
         lines.append(f"{o['name']}: {what} ({o['views']} plays, last {last})")
     if not lines:
         return ""
-    return (f"\nHOUSEHOLD USE of '{title}' (other members; what the household watches "
-            f"outranks the owner's taste in any keep-or-cut talk): " + "; ".join(lines) + "\n")
+    return prompts.household_use(title, "; ".join(lines))

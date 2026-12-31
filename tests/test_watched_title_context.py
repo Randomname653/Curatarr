@@ -62,8 +62,10 @@ def test_the_branch_anchors_on_the_users_own_row():
     # facts come from the resolved row, not the client's copies
     assert "row.season" in branch and "row.viewed_at" in branch
     # the honesty rule and the no-tribunal framing ride along
-    assert "EPISODE HONESTY" in branch
-    assert "not a " in branch and "deletion review" in branch
+    assert "chat_prompts.watched_opened(series, watched_line)" in branch
+    from src.prompts.chat import watched_opened
+    said = watched_opened("Film A", "played")
+    assert "EPISODE HONESTY" in said and "not a deletion review" in said
     # and the deletion-discussion UI knowledge stays OUT of this branch
     assert "DISCUSSION_UI_BLOCK" not in branch
 

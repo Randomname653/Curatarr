@@ -18,6 +18,7 @@ app_db()
 
 from src.services import dialogue_findings as df  # noqa: E402
 from src.services import subtitle_signals  # noqa: E402
+from src.prompts.deletion import wikipedia_plot
 from src.services.wikipedia_client import split_wiki_plot  # noqa: E402
 
 # -- the plot section --------------------------------------------------------
@@ -45,7 +46,9 @@ check("Synopsis counts as the plot section", p4 == "The story.")
 # -- chat wiring --------------------------------------------------------------
 chat = open("src/services/chat_discuss.py", encoding="utf-8").read()
 check("the discussion adds a PLOT block from the article",
-      "split_wiki_plot(_wiki)" in chat and '"\\nPLOT (Wikipedia, "' in chat)
+      "split_wiki_plot(_wiki)" in chat and "prompts.wikipedia_plot(" in chat
+      and wikipedia_plot(True, "P").startswith("\nPLOT (Wikipedia, complete, ending included;")
+      and "cut off before the end" in wikipedia_plot(False, "P"))
 check("the teaser goes when the full plot is there",
       "dict(verified_payload, plot=None)" in chat)
 

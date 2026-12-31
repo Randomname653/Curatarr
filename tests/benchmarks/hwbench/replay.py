@@ -772,7 +772,7 @@ def score_protection(case: dict, res: dict) -> dict:
 async def run_entity(case: dict, call: Caller) -> dict:
     from src.routers import chat
     from src.services import chat_entity
-    raw = await call([{"role": "system", "content": chat_entity._ENTITY_SYSTEM},
+    raw = await call([{"role": "system", "content": chat_entity.ENTITY_SYSTEM},
                       {"role": "user", "content": chat._normalize_typos(case["msg"])}],
                      temperature=0.0, num_predict=80, fmt=chat_entity._ENTITY_SCHEMA, family="entity")
     j = parse_json(raw)

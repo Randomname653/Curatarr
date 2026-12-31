@@ -327,7 +327,7 @@ function _renderCustodianUnknown(msg) {
 // The list behind every number: /api/enrichment/items shares the tile's
 // classification, /api/enrichment/unmatched is the Needs-attention page.
 // Owner actions: Search & pin (positive pin), Not this one (negative pin),
-// Retry now, Ignore / Un-ignore. Button copy is mirrored in app_context.py.
+// Retry now, Ignore / Un-ignore. Button copy is mirrored in src/prompts/app.py.
 const KB_SOURCE_LABELS = {tmdb: 'TMDB', omdb: 'OMDb', anilist: 'AniList', jikan: 'MAL', mb: 'MusicBrainz', lastfm: 'Last.fm'};
 const KB_SOURCE_GLYPH = {ok: '✓', miss: '✗', transient: '…', skipped: '–'};
 export const PIN_ID_KINDS = ['tmdb_id', 'tvdb_id', 'imdb_id', 'anilist_id', 'mal_id', 'mbid'];
@@ -361,7 +361,7 @@ export function _kbData(it) {
 }
 
 // Row actions (admin): three visible, the rest behind More. Button copy is
-// mirrored in app_context.py — rename here, rename there.
+// mirrored in src/prompts/app.py — rename here, rename there.
 export function _kbItemActions(it) {
   if (!state.currentUser?.is_admin) return '';
   const d = _kbData(it);
