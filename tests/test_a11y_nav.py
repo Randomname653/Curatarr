@@ -898,6 +898,44 @@ console.log(JSON.stringify(r));
         check("user 1 is not mistaken for user 12", out.get("id12") == "toggleUser[1,false]")
 
 
+# ── 12. Recommendations: the chosen tab is marked, whoever loads the picks ──
+
+def test_recs_category_tab():
+    """Opening the view, a lane chip and Back from a search load the picks
+    without a pressed tab: the category stayed filtered and no tab was active,
+    so none was aria-selected either (WCAG 4.1.2). Runs the real loadRecs
+    against the page's own tab buttons."""
+    src = _read("recs.js")
+    view = re.search(r'id="recs-view".*?<div class="toolbar">', markup(), re.S).group(0)
+    args = [json.loads(a) for a in re.findall(r"class=\"cat-tab[^>]*data-args='([^']*)'", view)]
+    check("the page has a tab per category", [a[0] for a in args] == [None, "movie", "show", "anime", "music"])
+    out = _node("""
+const tabs = %s.map(a => { const on = new Set(); return {dataset: {args: JSON.stringify(a)}, on,
+  classList: {add: c => on.add(c), remove: c => on.delete(c)}}; });
+const content = {innerHTML: ''};
+globalThis.document = {getElementById: () => content, querySelectorAll: () => tabs};
+const state = {currentRecsCategory: null, currentRecsLane: 'all'};
+const _stopRecsPoll = () => {}, skeletonHtml = () => '', t = k => k, _errHtml = e => String(e), _laneParam = () => '';
+const _refreshWishMode = async () => {}, api = () => new Promise(() => {});
+%s
+%s
+const active = () => tabs.filter(b => b.on.has('active')).map(b => JSON.parse(b.dataset.args)[0]);
+const r = {};
+loadRecs(); r.open = active();
+loadRecs('movie', tabs[1]); r.pressed = active();
+loadRecs('movie'); r.reload = active();
+loadRecs('music'); r.other = active();
+loadRecs(null); r.all = active();
+console.log(JSON.stringify(r));
+""" % (json.dumps(args), _fn(src, "_categoryTab"), _fn(src, "loadRecs")))
+    if out is not None:
+        check("opening the view marks All", out.get("open") == [None])
+        check("a pressed tab is marked", out.get("pressed") == ["movie"])
+        check("a reload without a button keeps the category's tab marked", out.get("reload") == ["movie"])
+        check("another category moves the mark, one tab at a time", out.get("other") == ["music"])
+        check("back to every category marks All", out.get("all") == [None])
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
