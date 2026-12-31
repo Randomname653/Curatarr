@@ -234,6 +234,8 @@ Condensed release history, newest first.
 - **Fixed:** Rediscover no longer empties when Radarr or Sonarr does not answer (#312).
 - The NAS guide says when deletion runs wait for the node, and covers its working hours (#313).
 - Bump minimatch from 11.0.18 to 11.0.31 (#314).
+- **New:** The bell asks about an artist after about an album's worth of songs in a row, not only
+  after three hours (#315).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
