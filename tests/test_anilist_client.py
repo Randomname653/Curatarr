@@ -52,9 +52,11 @@ class _R:
 
 ac._anilist_status(_R(200))
 check("an answer does not rest AniList", not ac._anilist_resting())
+before = time.monotonic()
 ac._anilist_status(_R(403))
+after = time.monotonic()
 check("403 rests AniList", ac._anilist_resting())
-check("... for ten minutes", 590 < ac._anilist_off_until - time.monotonic() <= 600)
+check("... for ten minutes", before + 600 <= ac._anilist_off_until <= after + 600)
 reset()
 
 real_wait = ac._anilist_wait
