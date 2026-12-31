@@ -240,6 +240,8 @@ Condensed release history, newest first.
   or change the lane (#316).
 - **Security:** a damaged or crafted Netflix file can't freeze the server or hide the list of
   waiting files (#317).
+- **Fixed:** keeping a film no longer overwrites or misses its protection when a series shares its
+  name or TMDB number, and the other way round (#318).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
