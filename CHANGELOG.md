@@ -258,6 +258,8 @@ Condensed release history, newest first.
   (#326).
 - Internal: the wrap-up, model check and shared prompts moved to `src/prompts/`, wording unchanged
   (#327).
+- **Fixed:** Messages and check questions in the bell follow your language setting, and a plan to
+  watch a title is no longer missed as a wish to keep it (#328).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
