@@ -238,6 +238,8 @@ Condensed release history, newest first.
   after three hours (#315).
 - **Fixed:** Recommendations shows which category you are looking at, also when you come back to it
   or change the lane (#316).
+- **Security:** a damaged or crafted Netflix file can't freeze the server or hide the list of
+  waiting files (#317).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
