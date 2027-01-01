@@ -283,6 +283,8 @@ Condensed release history, newest first.
 - **Fixed:** Discovery no longer suggests titles you already own while Radarr, Sonarr or Lidarr is
   down; the earlier suggestions stay until the library can be read again (#345).
 - **Fixed:** a finished chat reply no longer pulls you out of what you moved on to (#346).
+- SECURITY.md covers deletions on Jellyfin, the Netflix import limits, everything the PC agent
+  reports, and which outside text is cleaned but not fenced (#347).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
