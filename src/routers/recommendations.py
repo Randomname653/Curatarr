@@ -29,7 +29,7 @@ from src.services.enrichment_state import log_topup_failure
 from src.services.http_client import tls_context
 from src.services.i18n import UserError, error_of, failed, spec, said
 from src.services.stored_text import english, on_read
-from src.services.translations import reasons_shown, shown
+from src.services.translations import reasons_shown, related_shown, rules_shown
 from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
@@ -147,6 +147,7 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
                          "lane": r.lane or "discovery",
                          "year": r.year,   # library lane only; helps [+ Add] disambiguate
                          "poster_url": r.poster_url, "synopsis": r.synopsis,
+                         "tmdb_id": r.tmdb_id, "tvdb_id": r.tvdb_id,
                          # None on rows cached before the breakdown existed
                          "score_factors": _load_score_factors(r.score_factors),
                          "lifted_by": r.lifted_by,
@@ -388,7 +389,7 @@ def list_principles(
         .order_by(P.created_at.desc())
         .all()
     )
-    said_as = shown(db, user.id, [t for p in rows for t in (p.text, p.related) if t], user_language(user.id))
+    said_as = rules_shown(db, user.id, rows, user_language(user.id))
     return {
         "principles": [
             {
@@ -398,7 +399,7 @@ def list_principles(
                 "category": p.category,
                 "status": p.status,
                 "novelty": p.novelty,
-                "related": said_as.get(p.related, p.related),
+                "related": related_shown(p.related, said_as),
                 "times_reinforced": p.times_reinforced or 0,
                 "created_at": p.created_at.isoformat() if p.created_at else None,
             }
