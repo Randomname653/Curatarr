@@ -242,6 +242,28 @@ try:
           r.turns() == [("music", 10), ("anime", 10)], r.turns())
     check("the card stays cancelled", r.card.status.value == "skipped", r.card.status)
 
+    print("cancelled while fetches wait for room")
+
+    async def cancel_full(run, key):
+        if len(run.polished) == 10:
+            # The last of the round: 500 wait, and each of the four workers
+            # holds one more that finds no room.
+            await until(lambda: len(run.fetched) == 514, "the queue filled")
+            task_monitor.cancel(run.find_card().id)
+
+    def ended(**kw):
+        """(summarised, fetched, card) of a run, or why it did not end."""
+        try:
+            r = Run({"movie": 530}, polish=cancel_full, **kw)
+        except AssertionError as e:
+            return str(e)
+        return len(r.polished), len(r.fetched), r.card.status.value
+
+    got = ended()
+    check("the run ends after the round under way and fetches nothing new", got == (10, 514, "skipped"), got)
+    got = ended(takes=lambda: False)
+    check("... also beside a node that is away", got == (10, 514, "skipped"), got)
+
     print("a node that helps")
     both = {"here": 0, "node": 0, "most": 0}
 

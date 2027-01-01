@@ -45,6 +45,14 @@ class FetchedItems:
     def _finished(self) -> bool:
         return self._all_fetched() and all(q.empty() for q in self._queues.values())
 
+    def discard(self) -> None:
+        """Drop what still waits. Call it once no drain is left: after a
+        cancel a fetch can be waiting in ``put`` for room that nobody would
+        make again, and the run would wait for it forever."""
+        for q in self._queues.values():
+            while not q.empty():
+                q.get_nowait()
+
     async def drain(self, consume: Callable[[dict, dict, str], Awaitable[None]], *,
                     stopped: Callable[[], bool],
                     may_take: Callable[[], bool] = _always) -> None:

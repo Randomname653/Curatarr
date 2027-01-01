@@ -698,7 +698,9 @@ across **per-category** `asyncio.Queue`s (no longer a single shared FIFO):
   items per category (skipping empty queues), processes them serially, then
   rotates. It exits when all lanes are done AND every queue is
   empty; a short `asyncio.sleep(0.25)` covers the idle case while lanes are
-  still feeding. WHY round-robin: the pre-fu12 single FIFO queue meant the
+  still feeding. After a cancel the run drops what still waits (`discard`), or
+  a lane blocked on a full queue would keep it from ending.
+  WHY round-robin: the pre-fu12 single FIFO queue meant the
   music lane (instant raw-cache hits → puts a music item every few ms) filled
   the queue before movie/show/anime could land an item. The consumer drained
   in arrival order, so it saw a 10-30 minute pure-music run while the fast
