@@ -24,7 +24,6 @@ import httpx
 import numpy as np
 
 from src.config import settings
-from src.prompts import deletion as prompts
 from src.prompts import recommendations as rec_prompts
 from src.services.ollama_hosts import OllamaHost, host_for
 from src.services import judge_record, llm_priority
@@ -664,6 +663,8 @@ async def generate_recommendations(
         own and has NOT seen. The model's output is HARD-filtered through
         library_memory.partition(), so an owned/watched title
         can never survive — soft prompt lines alone never sufficed.
+        Raises ``library_memory.OwnedUnread`` when the owned titles cannot
+        be read: there is nothing to filter with then.
     """
 
     # The language the member writes to the curator in (services/user_language,
@@ -2697,8 +2698,7 @@ async def generate_deletion_proposals(
                     if await gate.yield_to_chat() and _lane_closed(category, run, _msg):
                         break
                     _guard = verdict.get('_guard') or ''
-                    _variant = (f"{plan.lang_directive}|{_guard}|v{prompts.GUARD_STANCE_VERSION}"
-                                if _guard else f"{plan.lang_directive}|")
+                    _variant = verdict_cache.note_variant(plan.lang_directive, _guard)
                     pitch = await asyncio.to_thread(verdict_cache.get_pitch, _vkey, _variant)
                     if not pitch:
                         pitch = await write_monologue(

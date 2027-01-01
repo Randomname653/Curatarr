@@ -275,6 +275,18 @@ Condensed release history, newest first.
 - The page on keep and delete reasons names every place a reason is read from, and what a chat
   remark can't do (#340).
 - **Fixed:** Recommendations keeps your place when you hide a title or leave a search (#342).
+- The weekly profile audit reads the anime name list once instead of once per series (#341).
+- **Fixed:** Reconsider now goes beyond the card, no longer apologises by script, and says what is
+  new when you ask a second time. New card wording shows up with the next deletion scan (#343).
+- **Fixed:** cancelling a large enrichment run no longer blocks every later one until a restart
+  (#344).
+- **Fixed:** Discovery no longer suggests titles you already own while Radarr, Sonarr or Lidarr is
+  down; the earlier suggestions stay until the library can be read again (#345).
+- **Fixed:** a finished chat reply no longer pulls you out of what you moved on to (#346).
+- SECURITY.md covers deletions on Jellyfin, the Netflix import limits, everything the PC agent
+  reports, and which outside text is cleaned but not fenced (#347).
+- The library page reads its stored profiles in batches instead of several queries per title (#348).
+- **Security:** a crafted subtitle file or Wikipedia article can't freeze the server (#349).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.

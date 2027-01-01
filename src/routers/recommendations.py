@@ -176,11 +176,16 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
 
     # Generate on the fly
     import asyncio
+    from src.services.library_memory import OwnedUnread
     from src.services.recommendations_engine import generate_recommendations
     cats = [category] if category and category in CATEGORIES else CATEGORIES
     all_recs = []
     for cat in cats:
-        recs = await generate_recommendations(user_id=user.id, category=cat, limit=limit)
+        try:
+            recs = await generate_recommendations(user_id=user.id, category=cat, limit=limit)
+        except OwnedUnread:
+            logger.warning("[recs] %s: owned titles unread — no discovery picks", cat)
+            continue
         posters = await asyncio.gather(*[rec_art.fetch_rec_art(r.get("title", ""), cat, r.get("year"))
                                          for r in recs])
         for rec, (poster, synopsis) in zip(recs, posters):

@@ -1893,6 +1893,7 @@ async def _cache_recommendations(user_id: int, only: list = None):
         )
         from src.services.deletion_candidates import fetch_arr_unwatched
         from src.services.film_order import library_order
+        from src.services.library_memory import OwnedUnread
         from src.services.rec_art import fetch_rec_art
         from src.database.connection import get_db_session
         from src.database.models import User
@@ -1985,6 +1986,11 @@ async def _cache_recommendations(user_id: int, only: list = None):
                     task_monitor.update(task, message=spec("task.recs.cached", cat=cat_name(cat), lane=lane,
                                                            n=len(recs)))
 
+                except OwnedUnread:
+                    # The stored lane stays; sync_health counts the arr's failure.
+                    logger.warning("[scheduler] %s/%s: owned titles unread — the stored picks stay", cat, lane)
+                    task_monitor.update(task, message=spec("task.recs.owned_unread", cat=cat_name(cat)),
+                                        level="warn")
                 except Exception as e:
                     logger.warning("[scheduler] Rec cache failed for %s/%s: %s", cat, lane, e)
                     task_monitor.update(task, message=spec("task.recs.lane_failed", cat=cat_name(cat),

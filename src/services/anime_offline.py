@@ -222,6 +222,7 @@ def _rebuild(entries: list[dict]) -> None:
         cur.execute("CREATE INDEX idx_off_anidb   ON offline_anime(anidb)")
         cur.execute("CREATE INDEX idx_off_mal     ON offline_anime(mal)")
         cur.execute("CREATE INDEX idx_off_name    ON offline_names(name)")
+        cur.execute("CREATE INDEX idx_off_name_of ON offline_names(anime_id)")
         cur.execute("COMMIT")
     except BaseException:
         if con.in_transaction:
@@ -276,25 +277,45 @@ def names_for(anilist_id) -> Optional[tuple]:
     entry in the snapshot, or None when it is not there. For the audit's
     wrong-entity check: "Anime D" is one of "Anime E"'s
     names, and AniList's own title is often the romanised one."""
-    if not anilist_id or not OFFLINE_DB_PATH.exists():
-        return None
-    try:
-        con = sqlite_connect(OFFLINE_DB_PATH)
+    return names_for_many([anilist_id]).get(anilist_id)
+
+
+def names_for_many(anilist_ids) -> dict:
+    """{id as handed in: ``names_for``'s answer} for the ids the snapshot
+    holds, over one connection: a run over a library asks once."""
+    asked: dict = {}             # the number -> the ids as handed in
+    for v in anilist_ids:
         try:
-            row = con.execute("SELECT id, title, year FROM offline_anime WHERE anilist=?",
-                              (int(anilist_id),)).fetchone()
-            if row is None:
-                return None
-            names = {n for (n,) in con.execute(
-                "SELECT name FROM offline_names WHERE anime_id=?", (row[0],))}
-        finally:
-            con.close()
-        names.add(_norm(row[1] or ""))
-        names.discard("")
-        return frozenset(names), row[2]
+            if v:
+                asked.setdefault(int(v), set()).add(v)
+        except (TypeError, ValueError):
+            continue
+    ids = sorted(asked)
+    if not ids or not OFFLINE_DB_PATH.exists():
+        return {}
+    out: dict = {}
+    try:
+        with contextlib.closing(sqlite_connect(OFFLINE_DB_PATH)) as con:
+            for i in range(0, len(ids), 500):
+                some = ids[i:i + 500]
+                found: dict = {}       # entry id -> (AniList id, its names, year)
+                seen: set = set()
+                for entry, anilist, title, year in con.execute(
+                        "SELECT id, anilist, title, year FROM offline_anime WHERE anilist IN "  # nosec B608 - only '?' placeholders are interpolated
+                        f"({','.join('?' * len(some))}) ORDER BY id", some):
+                    if anilist not in seen:      # two entries on one id: the first
+                        seen.add(anilist)
+                        found[entry] = (anilist, {_norm(title or "")}, year)
+                for entry, name in con.execute(
+                        "SELECT anime_id, name FROM offline_names WHERE anime_id IN "  # nosec B608 - only '?' placeholders are interpolated
+                        f"({','.join('?' * len(found))})", list(found)):
+                    found[entry][1].add(name)
+                for anilist, names, year in found.values():
+                    out.update(dict.fromkeys(asked[anilist], (frozenset(names - {""}), year)))
     except Exception as e:  # noqa: BLE001 - a missing snapshot only means "no second opinion"
-        logger.debug("[anime-offline] names_for(%s) failed: %s", anilist_id, e)
-        return None
+        logger.debug("[anime-offline] names of %d ids failed: %s", len(ids), e)
+        return {}
+    return out
 
 
 def lookup(*, anilist_id=None, mal_id=None, anidb_id=None,

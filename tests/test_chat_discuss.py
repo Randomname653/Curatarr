@@ -215,7 +215,7 @@ try:
                             reevaluate=True))
     check("with a scan result the turn explains it instead of weighing",
           block2b.endswith(_scan["result"]) and "EVIDENCE BOTH WAYS" not in block2b
-          and "2. SCAN RESULT" in block2b)
+          and "answer as the SCAN RESULT says" in block2b)
     check("the Reconsider testimony paragraph keeps the owner's own viewing as evidence",
           "This applies ONLY to claims" in block2b
           and "This applies ONLY to claims" not in block)
@@ -223,7 +223,7 @@ try:
     block2c, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                             reevaluate=True))
     check("a failed check says why and adds no framing",
-          block2c.endswith(_scan["result"]) and "2. SCAN RESULT" not in block2c
+          block2c.endswith(_scan["result"]) and "answer as the SCAN RESULT says" not in block2c
           and "LEVEL 2 RE-EVALUATION" not in block2c)
     _scan["result"] = ""   # an empty answer counts as a failed check too
     check("...a first one says nothing about an earlier one", "AN EARLIER RE-EVALUATION" not in block2)
@@ -244,12 +244,23 @@ try:
           served["scanned_at"] == stamp.isoformat(), served.get("scanned_at"))
     block4, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
-    check("a repeat scan opens on what changed since the last",
-          block4.endswith(prompts.OWNER_TESTIMONY + sv.failed_block("failed")
-                          + f"\nAN EARLIER RE-EVALUATION of this title ran on "
-                            f"{stamp:%Y-%m-%d %H:%M} UTC; your answer then is in this thread. "
-                            f"Open with one line on what changed since then, or that nothing did.\n"),
-          block4[-300:])
+    check("a repeat check that did not run says nothing about changes",
+          block4.endswith(prompts.OWNER_TESTIMONY + sv.failed_block("failed")), block4[-300:])
+    _scan["result"] = sv.result_block("OWNER CALL", [], [])
+    block4b, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
+                            reevaluate=True))
+    check("a repeat without news says so and goes on to points not used yet",
+          f"{stamp:%Y-%m-%d %H:%M} UTC" in block4b and "Nothing on record has changed" in block4b
+          and "not used yet" in block4b, block4b[-600:])
+    _scan["result"] = sv.result_block("DELETE", [], ["panned as dull"])
+    block4c, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
+                            reevaluate=True))
+    check("...with news it opens on them, as code found them",
+          "on record now: panned as dull" in block4c and "Nothing on record has changed" not in block4c,
+          block4c[-600:])
+    _scan["result"] = sv.result_block("OWNER CALL", [], [])
+    run(ctx(kind="deletion_proposal", proposal_id=41, category="movie", reevaluate=True))
+    _scan["result"] = ""
     block5, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie"))
     check("...a plain discussion turn does not", "AN EARLIER RE-EVALUATION" not in block5)
     check("...but carries the stored scan result, so a later turn knows where the verdict came from",

@@ -145,9 +145,10 @@ check("later turns still know the owner's words", "courtroom films here" in sv.c
 check("no words, no line about them", "owner wrote" not in sv.result_block("OWNER CALL", [], []))
 call = reconsider_frame("OWNER CALL", sv.result_block("OWNER CALL", ["Critics: Metacritic 70/100"], ["Metacritic 40"]))
 check("at the owner's call the points come before the view",
-      call.index("best point against") < call.index("best point for it") < call.index('"I would delete it"'))
+      call.index("speaks against the title") < call.index("speaks for it") < call.index('"I would delete it"'))
 check("only the last paragraph holds the view", call.count("I would keep it") == 1 and "never both" in call)
-check("popularity is no reason for the view", "ratings, prizes, charts" in call.lower())
+check("scores and popularity never carry the view alone",
+      "ratings, prizes, charts" in call.lower() and "never carry it alone" in call)
 check("DELETE and KEEP leave no choice of side",
       '"I would keep it"' not in reconsider_frame(sv.verdict_of(block), block)
       and '"I would delete it"' not in reconsider_frame("KEEP", sv.result_block("KEEP", ["Won 1 Oscar"], [])))

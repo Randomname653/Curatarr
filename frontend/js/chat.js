@@ -1,6 +1,6 @@
 // ── CHAT ──────────────────────────────────────────────────────────────────────
 import { loadVoiceIntro } from './tone.js';
-import { EL, EVENT, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, esc, escAttr, safeUrl, haptic, proxyImg, renderMarkdown, resultError, toast } from './ui.js';
+import { EL, EVENT, _errMsg, _posterImg, act, activeDialog, actOn, btnBusy, btnDone, confirmDialog, esc, escAttr, safeUrl, haptic, proxyImg, renderMarkdown, resultError, toast } from './ui.js';
 import { api, endsSession } from './api.js';
 import { serverLabel, state } from './state.js';
 import { _updateKbBadge } from './kb.js';
@@ -341,7 +341,12 @@ export async function sendMessage() {
     bubble.setAttribute('aria-busy', 'false');
     if (_stream === me) _stream = null;
     inp.disabled = btn.disabled = false;
-    if (bubble.isConnected) inp.focus();
+    // Ready for the next message, but only for someone still at the composer
+    // (disabling it put their focus on the page): whoever went on to the bell,
+    // a dialog or a button under the reply stays there.
+    const at = document.activeElement;
+    const waiting = !at || at === document.body || at === inp || at === btn;
+    if (bubble.isConnected && waiting && !activeDialog()) inp.focus();
     // A "keep it" in a deletion discussion protects the title in a
     // background job after the turn: the Deletions tab cache must not serve
     // the stale proposal, and the outcome note lands in the bell.

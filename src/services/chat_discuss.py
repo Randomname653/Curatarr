@@ -241,7 +241,8 @@ async def _build_discuss_context_block(
         from src.services.user_language import ui_language
         _ui = await run_read(ui_language, user_id)
         block += render(DISCUSSION_UI_TEMPLATE, _ui)
-        if getattr(proposal, "stagnant", False):
+        # A Reconsider has its own verdict to explain.
+        if getattr(proposal, "stagnant", False) and not getattr(ctx, "reevaluate", False):
             block += render(STAGNANT_VERDICT_TEMPLATE, _ui)
 
         # Size-outlier context: is this item's GB normal for its resolution/codec
@@ -504,13 +505,10 @@ async def _build_discuss_context_block(
             if scan_verdict.is_verdict(_result):
                 block += prompts.reconsider_frame(scan_verdict.verdict_of(_result), _result)
                 await run_write(_store_scan_result, proposal.id, proposal.user_id, _result)
+                block += scan_verdict.repeat_note(proposal, _result)
             else:
                 # The check did not run: the turn says so, never weighs alone.
                 block += _result or scan_verdict.failed_block("failed")
-            if getattr(proposal, "scanned_at", None):
-                # The owner asked for another one after being told: the
-                # last answer is in the thread history.
-                block += prompts.scanned_before(f"{proposal.scanned_at:%Y-%m-%d %H:%M}")
         elif getattr(proposal, "scan_result", None):
             block += scan_verdict.carried_block(proposal.scan_result)
 

@@ -155,8 +155,8 @@ NOTE_STANCE = {
 }
 
 # Read by: nobody; part of the key of a stored card note.
-# Why: raise it with the wording of GUARD_STANCE or the facts a note reads, or stored notes keep the old one.
-GUARD_STANCE_VERSION = 4
+# Why: raise it when pillars._lean_facts changes what a note reads; the wording itself is in the key already.
+NOTE_FACTS_VERSION = 5
 
 # Read by: the note writer, instead of NOTE_STANCE when code changed the judge's verdict.
 # Why: the judge's own stance would argue a verdict that no longer stands. stature_floor names
@@ -293,10 +293,11 @@ def owner_once_said(about: str, text: str) -> str:
     return f'your memory of an earlier talk{about} (no quote, say "you once told me"): {text}'
 
 
-# Read by: the curator, end of the SCAN RESULT of a KEEP.
-# Why: some replies closed with another verdict than the scan's.
-EXPLAIN_RESULT = ("Explain this result from these lines in your own voice. Do not change the verdict "
-                  "and do not add reasons that are not listed. Close with its VERDICT line.")
+# Whoever presses Reconsider has read the card and wants more than it says; the length follows the
+# data, so a thin title is not padded with invention.
+_DEEPER = ("The owner pressed Reconsider because the card was not enough: say more than the card does and do "
+           "not repeat it. About 120 to 180 words when the verified data holds that much; shorter when it holds "
+           "little, and then name what is missing. ")
 
 # The owner's word opens the answer when it fits the title.
 _WORDS_FIRST = ("If the owner's word above names something this title really has, open with it: a quote with "
@@ -307,46 +308,53 @@ _WORDS_FIRST = ("If the owner's word above names something this title really has
 _WORDS_ARE_IT = ("The verdict rests on the owner's word above: open with it, as a quote with its date and the "
                  "title it was about. ")
 
-# Waiting time and size are no argument, the owner decided. No reason on record for the ban on
-# mentioning the scan.
-_VIEW_RULES = ("A liking for one thing is no dislike of another. Size, time on the shelf and few votes are "
-               "no reasons. Never mention data, a scan, a re-evaluation or your earlier proposal. Then the "
-               "VERDICT line, unchanged.")
+# Waiting time and size are no argument, the owner decided. Ratings may be named since a title may go
+# because it is bad, but the work comes first.
+_VIEW_RULES = ("A liking for one thing is no dislike of another. Size, time on the shelf, storage "
+               "space and few votes are no reasons, neither for keeping nor for deleting. Every reason rests on a "
+               "line above or in the verified data. You may say that you looked at "
+               "the title again, but not how the app works. Close with its VERDICT line, unchanged.")
 
-# No reason on record.
-_WORK_ITSELF = ("The reason is about the work itself: its story, style, people or theme. Ratings, prizes, charts "
-                "and popularity are no reason for your view.\n")
+# What the title is comes before what others think of it.
+_WORK_ITSELF = ("The reasons are about the work itself first: its story, style, people or theme. Ratings, prizes, "
+                "charts and popularity may support your view, never carry it alone.\n")
 
-# Read by: the curator, end of the SCAN RESULT of a DELETE or an OWNER CALL.
+# Read by: the curator, end of the SCAN RESULT.
 # Why: a side named first was only echoed on the bench, whatever the title; named after both
-# points it depended on the title. One paragraph per step keeps it from arguing both sides as
-# its own view.
+# points it depended on the title. A DELETE always had to name a point for the title, also when
+# none was on record.
 ANSWER_SHAPE = {
-    "DELETE": (_WORDS_FIRST + "Speak to the owner directly, in two short paragraphs.\n"
-               "Paragraph 1: \"I would delete it\" and the one best reason, in your own words.\n"
-               "Paragraph 2: one sentence that starts with \"Against that:\" and holds the best point for the "
-               "title.\n" + _VIEW_RULES),
-    "OWNER CALL": (_WORDS_FIRST + "Speak to the owner directly, in three short paragraphs. The owner decides, but "
-                   "you have a view.\n"
-                   "Paragraph 1: the best point against the title, as a plain statement about the work.\n"
-                   "Paragraph 2: the best point for it, as a plain statement about the work.\n"
+    "KEEP": (_DEEPER + "Speak to the owner directly.\n"
+             "Paragraph 1: that the title stays, and the listed line that decides it.\n"
+             "Paragraph 2: one or two concrete things about the work that make it worth keeping.\n"
+             "Do not change the verdict. " + _VIEW_RULES),
+    "DELETE": (_WORDS_FIRST + _DEEPER + "Speak to the owner directly.\n"
+               "Paragraph 1: \"I would delete it\" and the best reason, in your own words. When only scores speak "
+               "against it, say that plainly.\n"
+               "Paragraph 2: one or two more concrete reasons from the work, and how it was received.\n"
+               "Then a point for the title, only if the data holds one; otherwise skip it.\n"
+               + _VIEW_RULES),
+    "OWNER CALL": (_WORDS_FIRST + _DEEPER + "Speak to the owner directly, in three paragraphs. The owner decides, "
+                   "but you have a view.\n"
+                   "Paragraph 1: what speaks against the title, as plain statements about the work.\n"
+                   "Paragraph 2: what speaks for it, the same way.\n"
                    "Paragraph 3: your view, the only place for \"I would\": either \"I would delete it\" or \"I "
-                   "would keep it\", never both, and why that point weighs more. " + _WORK_ITSELF + _VIEW_RULES),
+                   "would keep it\", never both, and why that side weighs more. " + _WORK_ITSELF + _VIEW_RULES),
 }
 
 
 # Read by: the curator, end of the SCAN RESULT.
 # Filled in: the verdict; whether a DELETE rests on the owner's word alone.
-# Why: see EXPLAIN_RESULT and ANSWER_SHAPE.
+# Why: see ANSWER_SHAPE.
 def answer_shape(verdict: str, *, rests_on_word: bool = False) -> str:
-    how = ANSWER_SHAPE.get(verdict, EXPLAIN_RESULT)
+    how = ANSWER_SHAPE[verdict]
     return how.replace(_WORDS_FIRST, _WORDS_ARE_IT) if rests_on_word else how
 
 
 # Read by: the curator, with every KEEP.
 # Why: the curator promises no more than a KEEP does (services/kept_verdicts).
 KEEP_MEANS = ("After this talk the title is not proposed again for 90 days. "
-              "It is not protected; do not say it is.")
+              "Say so once at most. It is not protected; do not say it is.")
 
 
 # Read by: the curator, every later turn of a talk that had a Reconsider.
@@ -386,20 +394,15 @@ def scan_failed(reason: str) -> str:
 # ── Reconsider: the frame of the turn ─────────────────────────────────────────
 
 # Read by: the curator, inside reconsider_frame, by the scan's verdict.
-# Why: the reply says what happens to its own proposal. No reason on record for "name what the
-# proposal missed".
+# Why: the reply says what happens to its own proposal. Asked to name what the proposal missed, it
+# apologised by script, also when nothing was wrong.
 RESULT_MEANS = {
-    "KEEP": "This TAKES BACK your deletion proposal: say so, name what the proposal missed, "
-            "and make no case for deleting the title. " + KEEP_MEANS,
+    "KEEP": "This TAKES BACK your deletion proposal: say so, and make no case for "
+            "deleting the title. Admit a mistake only if the proposal stated something the verified data "
+            "contradicts; otherwise no apology and no word on what it overlooked. " + KEEP_MEANS,
     "OWNER CALL": "Your deletion proposal no longer stands as a verdict: the owner decides.",
     "DELETE": "This CONFIRMS your deletion proposal.",
 }
-
-# Read by: the curator, with a KEEP only.
-# Why: a proposal that is taken back also takes back what it claimed without data. No reason on
-# record for the wording.
-CLAIM_CHECK = """0. CLAIM CHECK: for every claim your verdict makes about how the work is made (writing, pacing, acting, tone), name the line of the verified data it rests on; a claim without one is withdrawn, out loud.
-"""
 
 # Read by: the curator, end of reconsider_frame.
 # Why: claims about the work are not data, the owner's word about their own viewing is. Repeats
@@ -410,8 +413,8 @@ UNVERIFIED TESTIMONY: the owner may override you on their own library, but say
 that this is what is happening — never launder their claims into "new verified
 evidence" or adopt them as facts you confirmed. This applies ONLY to claims
 about the WORK: the owner's statements about their OWN viewing and attachment
-are first-party evidence under the owner-testimony rules — they change the
-Pillar-0 verdict, and you concede to them rather than audit them.
+are first-party evidence under the owner-testimony rules — you accept them
+rather than audit them. They count for the owner's decision; the SCAN RESULT stays as it is.
 """
 
 
@@ -420,26 +423,32 @@ Pillar-0 verdict, and you concede to them rather than audit them.
 # Why: asked to judge again and to explain a decided result at once, some replies closed with
 # another verdict. It stays out of the stored messages, where it would confuse memory extraction.
 def reconsider_frame(verdict: str, result: str) -> str:
-    claims = CLAIM_CHECK if verdict == "KEEP" else ""
     return ("\n\n[LEVEL 2 RE-EVALUATION REQUESTED BY USER]\n"
             "The user asked for your deletion proposal above to be checked against the "
             "VERIFIED DATA. Curatarr did that and decided the verdict in the SCAN RESULT "
             "below. The verdict stands; you do not judge again.\n"
-            f"{RESULT_MEANS[verdict]}\n\n{claims}"
-            "2. SCAN RESULT: answer as it says and close with its VERDICT line.\n\n"
+            f"{RESULT_MEANS[verdict]}\n\n"
+            "Now answer as the SCAN RESULT says and close with its VERDICT line.\n\n"
             "Reason ONLY from the VERIFIED DATA above. Do NOT invent facts, awards, people, "
             "release years, or plot points that are not listed.\n\n"
             + TESTIMONY_AFTER_SCAN + result)
 
 
 # Read by: the curator, when the title was checked before.
-# Filled in: when that was (UTC).
-# Why: the owner asked again after being told, and the last answer is in the thread.
-def scanned_before(when: str) -> str:
-    return (f"\nAN EARLIER RE-EVALUATION of this title ran on "
-            f"{when} UTC; your answer then "
-            f"is in this thread. Open with one line on what changed since "
-            f"then, or that nothing did.\n")
+# Filled in: when that was (UTC); what code found to be new, "" for nothing, None when the earlier
+# result is not stored.
+# Why: the owner asked again after being told. Code compares, so no change can be made up; and "nothing
+# new" alone is no answer to somebody who wants to know more.
+def scanned_before(when: str, news: str | None) -> str:
+    head = f"\nAN EARLIER RE-EVALUATION of this title ran on {when} UTC; your answer then is in this thread. "
+    if news:
+        return head + (f"What is new since then: {news}. Open with that, before anything else, then answer as the "
+                       "SCAN RESULT says.\n")
+    open_with = ("" if news is None else
+                 "Nothing on record has changed since. Open with one short sentence that says so. ")
+    return head + open_with + ("Then answer as the SCAN RESULT says, with points about the work that the card and "
+                               "your earlier answers have not used yet. If the data holds none, say that and ask "
+                               "what the owner doubts.\n")
 
 
 # ── The talk about a deletion ─────────────────────────────────────────────────

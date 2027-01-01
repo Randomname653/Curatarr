@@ -97,10 +97,14 @@ _TS = re.compile(
     r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*"
     r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})"
 )
-_TAGS = re.compile(r"<[^>]+>|\{\\[^}]*\}")           # HTML + ASS override tags
-_BRACKETED = re.compile(r"\[[^\]]*\]|\([^)]*\)")      # [door slams] / (sighs)
+# Anyone can upload the file these read, and ``re`` holds the GIL: a pattern
+# that is not linear in the file's length stops the whole server, worker
+# thread or not. So a bracket never spans another opening one, and the
+# patterns anchored to a line stay on it.
+_TAGS = re.compile(r"<[^<>]+>|\{\\[^{}]*\}")         # HTML + ASS override tags
+_BRACKETED = re.compile(r"\[[^\[\]]*\]|\([^()]*\)")  # [door slams] / (sighs)
 _LYRIC = re.compile(r"[♪♫#]+[^\n]*")
-_SPEAKER = re.compile(r"^\s*[-–—]?\s*[A-ZÄÖÜ][A-ZÄÖÜ .'-]{1,24}:\s*", re.M)
+_SPEAKER = re.compile(r"^[^\S\n]*(?:[-–—][^\S\n]*)?[A-ZÄÖÜ][A-ZÄÖÜ .'-]{1,24}:[^\S\n]*", re.M)
 _ALLCAPS_LINE = re.compile(r"^[^a-zäöüß\n]{8,}$", re.M)
 # Apostrophes stay INSIDE the word: splitting "don't" into two tokens
 # inflates English tracks against German ones, and the whole point of a
@@ -133,7 +137,7 @@ _ASS_NON_DIALOGUE = re.compile(
     r"credits?|titles?|typeset[a-z]*|notes?|captions?|staff|romaji|kanji|"
     r"insert)(?![a-z])", re.I)
 # Vector drawing commands ({\p1}m 0 0 l 100 0 …) are graphics, not words.
-_ASS_DRAWING = re.compile(r"\{[^}]*\\p[1-9][^}]*\}[^{]*")
+_ASS_DRAWING = re.compile(r"\{(?=[^{}]*\})[^{}]*\\p[1-9][^{}]*\}[^{]*")
 _ASS_BREAKS = re.compile(r"\\[Nnh]")
 
 

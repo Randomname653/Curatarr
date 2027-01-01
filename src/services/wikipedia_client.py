@@ -427,22 +427,34 @@ def _lead_names_year(extract: str, year: int) -> bool:
     return any(str(y) in extract[:600] for y in (year, year + 1, year - 1))
 
 
+def _headings(extract: str) -> list[tuple[int, int, str]]:
+    """[(start, level, name)] of the "== Name ==" lines. Counted by hand:
+    anyone can edit an article, and one pattern for the whole line takes
+    cubic time on a long run of spaces."""
+    out = []
+    for m in re.finditer(r"(?m)^==.*$", extract):
+        line = m.group().rstrip()
+        level = min(len(line) - len(line.lstrip("=")), len(line) - len(line.rstrip("=")), 6)
+        name = line[level:-level].strip() if level >= 2 else ""
+        if name:
+            out.append((m.start(), level, name))
+    return out
+
+
 def _fragment_section(extract: str, fragment: str) -> str:
     """The lead plus the one section a redirect points at ("An Anthology:
     Part Two" -> "An Anthology#Part Two"). The whole collection article put
     the plots and casts of other series into one series' deletion talk. The section runs to the next heading of its own level; an
     article without that heading comes back whole."""
-    import re as _re
     want = " ".join(fragment.replace("_", " ").split()).casefold()
-    heads = list(_re.finditer(r"(?m)^(={2,6})\s*(.+?)\s*\1\s*$", extract))
-    hit = next((h for h in heads if " ".join(h.group(2).split()).casefold() == want), None)
+    heads = _headings(extract)
+    hit = next((h for h in heads if " ".join(h[2].split()).casefold() == want), None)
     if hit is None:
         return extract
-    level = len(hit.group(1))
-    end = next((h.start() for h in heads if h.start() > hit.start() and len(h.group(1)) <= level),
-               len(extract))
-    lead = extract[:heads[0].start()].rstrip() if heads else ""
-    return (lead + "\n\n" + extract[hit.start():end].strip()).strip()
+    start, level, _ = hit
+    end = next((at for at, lvl, _ in heads if at > start and lvl <= level), len(extract))
+    lead = extract[:heads[0][0]].rstrip()
+    return (lead + "\n\n" + extract[start:end].strip()).strip()
 
 
 def _page_extract(resp, fragment: str = "") -> str:
