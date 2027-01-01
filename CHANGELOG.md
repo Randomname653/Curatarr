@@ -272,6 +272,8 @@ Condensed release history, newest first.
 - An enrichment run fetches one title in a step of its own (#337).
 - An enrichment run fetches its categories side by side in a step of its own (#338).
 - A Plex sync reads what the libraries list in a step of its own (#339).
+- The page on keep and delete reasons names every place a reason is read from, and what a chat
+  remark can't do (#340).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
