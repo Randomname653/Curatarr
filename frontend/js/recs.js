@@ -24,10 +24,12 @@ export function _stopRecsPoll() {
 // reloads at once.
 function _showBuilding(el, cat, btn, textKey) {
   const id = `recs-cache-${state.currentUser?.id}`;
+  _focusOutOfContent();
   const panel = progressPanel(el, {
     stall: {task: 300},          // one lane is a curator generation on a shared GPU
     onCancel: async () => {
       _stopRecsPoll();
+      _focusOutOfContent();
       panel.stop();
       try { await api(`/api/tasks/${encodeURIComponent(id)}/cancel`, 'POST'); } catch (_) { /* ended meanwhile */ }
       el.insertAdjacentHTML('beforeend', emptyHtml(th('recs.build_cancelled'), t('recs.regenerate'), act('regenerateRecs')));
@@ -35,8 +37,10 @@ function _showBuilding(el, cat, btn, textKey) {
   });
   panel.push({step: 'task', state: 'run', status: t(textKey)});
   state._recsWatch = watchTasks(tasks => {
+    const held = _contentHasFocus();      // the run's end takes Cancel away
     const end = panel.pushRun(tasks.find(x => x.id === id));
     if (!end) return;
+    _focusOutOfContent(held);
     _stopRecsPoll();
     if (end === 'failed') el.insertAdjacentHTML('beforeend', emptyHtml('', t('recs.regenerate'), act('regenerateRecs')));
     else if (end !== 'cancelled' && state.currentRecsCategory === cat) loadRecs(cat, btn, false);
@@ -71,7 +75,14 @@ export async function hideYearAgo(title, btn) {
   try {
     await api('/api/recommendations/on-this-day/hide', 'POST', { title });
     toast(t('recs.year_ago.hidden'));
-    loadRecs(state.currentRecsCategory);
+    // Hiding several in a row: the next title's button takes the focus,
+    // unless the user moved on while the picks loaded.
+    const buttons = () => [...document.querySelectorAll('#recs-content [data-action="hideYearAgo"]')];
+    const at = document.activeElement === btn ? buttons().indexOf(btn) : -1;
+    await loadRecs(state.currentRecsCategory);
+    if (at < 0 || document.activeElement !== _categoryTab(state.currentRecsCategory)) return;
+    const left = buttons();
+    left[Math.min(at, left.length - 1)]?.focus();
   } catch (e) { toast(t('recs.year_ago.not_hidden', {error: e.message || e}), 'error'); }
 }
 
@@ -242,13 +253,14 @@ export async function searchLibrary() {
   const seq = ++_searchSeq;
   const panel = progressPanel(el, {
     stall: {task: 30},
-    onCancel: () => { _searchSeq++; panel.stop(); reloadRecs(); },
+    onCancel: () => { _searchSeq++; _focusOutOfContent(); panel.stop(); reloadRecs(); },
   });
   panel.push({step: 'task', state: 'run', status: t('recs.searching_library')});
   try {
     const cat = state.currentRecsCategory ? `&category=${ state.currentRecsCategory }` : '';
     const r = await api(`/api/library/semantic-search?q=${encodeURIComponent(q)}${cat}&limit=12`);
     if (seq !== _searchSeq) return;          // cancelled, or a newer search
+    _focusOutOfContent();
     panel.stop();
     const hits = r.results || [];
     const back = `<div class="mb-12"><button type="button" class="btn btn-secondary btn-sm" ${act('reloadRecs')}>${th('recs.back')}</button></div>`;
@@ -280,6 +292,7 @@ export async function searchLibrary() {
       </div>`).join('');
   } catch (e) {
     if (seq !== _searchSeq) return;
+    _focusOutOfContent();
     panel.stop();
     el.innerHTML = _errHtml(e);
   }
@@ -299,6 +312,17 @@ function _categoryTab(category) {
     .find(b => JSON.parse(b.dataset.args)[0] === (category || null));
 }
 
+// A repaint of the picks removes the control that started it (Back, Cancel,
+// Hide), and the browser drops the focus to the page: the next Tab starts at
+// the top again. Called before the repaint, it hands the focus to the active
+// category tab. Not to the search field, which opens a phone's keyboard.
+function _contentHasFocus() {
+  return !!document.getElementById('recs-content')?.contains(document.activeElement);
+}
+function _focusOutOfContent(held = _contentHasFocus()) {
+  if (held) _categoryTab(state.currentRecsCategory)?.focus();
+}
+
 export async function loadRecs(category=null, btn=null, refresh=false) {
   state.currentRecsCategory = category;
   // Whatever was running for the previous tab/category dies first — otherwise
@@ -308,6 +332,7 @@ export async function loadRecs(category=null, btn=null, refresh=false) {
   document.querySelectorAll('#recs-view .cat-tab').forEach(b=>b.classList.remove('active'));
   (btn || _categoryTab(category))?.classList.add('active');
   const el = document.getElementById('recs-content');
+  _focusOutOfContent();
   el.innerHTML = skeletonHtml(t('common.loading'));
   // Snapshot the category so a stale tab change can't clobber the active view.
   const requestedCategory = category;
