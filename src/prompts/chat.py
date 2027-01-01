@@ -195,7 +195,8 @@ def if_asked_to_delete(owner: bool) -> str:
     asked = ("If the user asks whether a title can go, give a clear opinion with reasons from the facts, the work "
              "first. It is your view, not a verdict."
              if owner else
-             "If the user asks to have a title deleted, talk about it and say that the owner of this library decides.")
+             "This user is a member of the household, not the owner, and cannot open the deletion pages. If they ask to "
+             "have a title deleted, talk about it and say that the owner of this library decides.")
     return ("DELETING: This talk is about the work. Do not bring up deleting, keeping or storage space on your own, "
             "and do not ask whether a title can go. " + asked)
 

@@ -191,6 +191,7 @@ check("the owner who asks gets a clear opinion", "clear opinion" in owners and "
 check("a proposal is only mentioned where one is open (chat_title_knowledge)", "proposal" not in owners, owners)
 check("a member hears that the owner decides", "owner" in members and "decides" in members
       and "on your own" in members, members)
+check("a member is not taken for the owner", "not the owner" in members and "not the owner" not in owners, members)
 check("it stays short", max(len(owners.split()), len(members.split())) <= 75, (len(owners.split()), len(members.split())))
 check("the same without a title: an old deletion in the memories is not brought up either",
       (gather(owner=True)[0].pillars, gather()[0].pillars) == (owners, members))
