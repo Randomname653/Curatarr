@@ -76,10 +76,7 @@ def stance_block(user_id: int, title: str, db: Session) -> str:
             DeletionProposal.status.in_(["pending", "limbo"]),
         ).first()
         if proposal:
-            confidence_pct = int(round((proposal.confidence or 0) * 100))
-            size_gb = (proposal.storage_mb or 0) / 1024
-            out.append(prompts.proposal_pending(
-                proposal.reason or "(no reason recorded)", confidence_pct, size_gb, proposal.status))
+            out.append(prompts.proposal_pending(proposal.reason or "(no reason recorded)"))
     except Exception as e:
         # WARNING: without its stance the curator contradicts itself.
         logger.warning("[chat] stance check (deletion) failed: %s", e)

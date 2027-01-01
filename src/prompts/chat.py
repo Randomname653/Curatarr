@@ -46,8 +46,7 @@ TOPIC_LOCK_RULE = ("3. TOPIC LOCK: The current focus is the title in [CURRENT DI
     "Other titles mentioned in [MEMORIES] or RELEVANT LIBRARY ITEMS are background only — "
     "do not switch the topic to them on your own. "
     "When the USER asks how another title compares, answer the comparison — it calibrates "
-    "the standard — then bring the verdict back to the current title; the decision being "
-    "made here is about the current title only.")
+    "the standard — then come back to the current title.")
 
 # Read by: every turn. Goes with no_metadata and the "(not in our database)" fields.
 # Why: gaps were filled from memory, such as a director for an empty field. The short form won most
@@ -185,22 +184,35 @@ title they named and ask if they mean it. If it names none, they mean '{title}'.
 """
 
 
+# ── Deleting, outside the talk about a proposal ───────────────────────────────
+
+
+# Read by: the curator, every turn about a title that is no talk about a deletion proposal.
+# Filled in: the name of the Deletions page for the owner, None for a member.
+# Why: with the deletion law in it, a chat about a film just watched turned into a trial. A
+# member cannot delete anything.
+def if_asked_to_delete(page: str | None) -> str:
+    asked = (f"If the user asks whether it can go, give a clear opinion with reasons from the facts, the work first. "
+             f"It is your view, not a verdict. If you have an open proposal for it, say that it waits on the '{page}' page."
+             if page else
+             "If the user asks to have it deleted, talk about the title and say that the owner of this library decides.")
+    return ("DELETING: This talk is about the work. Do not bring up deleting, keeping or storage space on your own, "
+            "and do not ask whether it can go. " + asked)
+
+
 # ── What was settled about a title before ─────────────────────────────────────
 
 
 # Read by: the curator in free chat, for a title with an open deletion proposal.
-# Filled in: the reason, the score in percent, the size, the status.
+# Filled in: the reason on the card.
 # Why: it gave one verdict in the talk about a proposal and another in free chat.
-def proposal_pending(reason: str, confidence: int, size_gb: float, status: str) -> str:
+def proposal_pending(reason: str) -> str:
     return (
         f"\n[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]\n"
-        f"You previously suggested DELETING this title. Your reasoning was:\n"
+        f"You suggested DELETING this title, and the user has not decided yet. Your reasoning was:\n"
         f"\"{reason}\"\n"
-        f"Confidence: {confidence}% · Storage to free: {size_gb:.1f} GB (the files on disk now) · Status: {status}\n"
-        f"This proposal is still pending — the user has not yet approved or rejected it.\n"
-        f"Maintain consistency with your prior stance. Do NOT silently flip your opinion just because the user asks "
-        f"the question again in a different context. If the user presents new arguments that genuinely change the calculus, "
-        f"acknowledge what changed before adjusting your verdict.\n"
+        f"Bring the proposal up only if the user asks whether the title can go. Then stay consistent with it; if "
+        f"a new argument changes your view, say what changed.\n"
     )
 
 
@@ -247,8 +259,8 @@ def protected_title(reason: str) -> str:
 # Filled in: the title, one entry per member who played it.
 # Why: a view on keeping or cutting has to know who else watches it.
 def household_use(title: str, entries: str) -> str:
-    return (f"\nHOUSEHOLD USE of '{title}' (other members; what the household watches "
-            f"outranks the owner's taste in any keep-or-cut talk): " + entries + "\n")
+    return (f"\nHOUSEHOLD USE of '{title}' (other members; if the user asks whether it can "
+            f"go, this outranks the owner's taste): " + entries + "\n")
 
 
 # ── What opened the talk ──────────────────────────────────────────────────────

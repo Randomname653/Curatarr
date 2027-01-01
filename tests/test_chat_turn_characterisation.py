@@ -741,6 +741,9 @@ def background():
         with talk([(chat.settings, "PRINCIPLES_ENABLED", on), (curator_principles, "retrieve_principles", fake)],
                   detect=detect, cascade=cascade) as t:
             turn = t.say(ASK_A)
+            check(f"principles, {name}: a normal talk has neither the law nor the rules",
+                  "CURATION FRAMEWORK" not in turn.blocks["pillar_framework"] and not asked, asked)
+            turn = t.say(ASK_A, thread="deletion_proposal:4")
             check(f"principles, {name}", turn.blocks["pillar_framework"] == expect, turn.blocks["pillar_framework"][-80:])
             check(f"principles, {name}: asked", asked == (
                 [(_UID, {"category": None, "item_profile": "Film A", "top_k": 6})]
