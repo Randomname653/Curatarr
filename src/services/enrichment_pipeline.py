@@ -21,7 +21,8 @@ from src.services.enrichment_items import (
     _BATCH_SIZE, _enrichment_order, _interleave_by_cat, collect_items, targeted_items)
 from src.services.enrichment_outage import OutageGuard
 from src.services.enrichment_write import (
-    _build_not_found_sentinel, _raw_source_hash, _write_enrichment_db, clear_for_force)
+    _build_not_found_sentinel, _raw_source_hash, _write_enrichment_db, clear_for_force,
+    save_raw_for_later)
 from src.services.i18n import spec
 from src.services.task_monitor import task_monitor
 
@@ -528,53 +529,6 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
             stays current). A real game still parks everything."""
             return is_game_running() and _llm_lane("summarizer") != _LANE_CPU
 
-        async def _write_game_mode_db(item: dict, cat: str, raw: dict):
-            """Persist raw API data to SQLite and mark item api_cached in EnrichmentStatus.
-            Next normal run hits the raw_prefetch cache — no repeated API calls needed."""
-            canonical = item.get("series_title") or item["title"]
-
-            # Persist raw dict so fetch_and_prepare_raw can return it on the next run
-            try:
-                from src.cache.metadata_cache import acache_set
-                await acache_set(
-                    f"raw_prefetch:{item['plex_rating_key']}",
-                    raw,
-                    days=7,
-                )
-            except Exception as _ce:
-                _ES.log_topup_failure(logger, "[game-mode] raw cache write", canonical, _ce)
-
-            def _write_status():
-                with get_db_session() as db:
-                    # Looked up by the unique key, plex_rating_key, not title.
-                    status = db.query(EnrichmentStatus).filter(
-                        EnrichmentStatus.plex_rating_key == item["plex_rating_key"],
-                    ).first()
-                    if not status:
-                        status = EnrichmentStatus(
-                            plex_rating_key=item["plex_rating_key"],
-                            title=canonical,
-                            media_category=cat,
-                        )
-                        db.add(status)
-                    else:
-                        status.title          = canonical
-                        status.media_category = cat
-                    status.enriched    = True
-                    status.enriched_at = datetime.utcnow()
-                    status.error       = "api_cached — LLM pending"
-                    db.commit()
-
-            for _attempt in range(5):
-                try:
-                    await run_write(_write_status)
-                    break
-                except Exception as _e:
-                    if "database is locked" in str(_e) and _attempt < 4:
-                        await asyncio.sleep(1.0 * (_attempt + 1))
-                    else:
-                        raise
-
         from src.services import ollama_hosts as _oh
 
         def _node_takes_work() -> bool:
@@ -609,7 +563,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                 try:
                     if _llm_yields():
                         # Persist raw API data to SQLite, skip LLM, mark for later
-                        await _write_game_mode_db(citem, ccat, raw)
+                        await save_raw_for_later(citem, ccat, raw)
                         # The slow-source fetches spawned for this
                         # item are never awaited on this path — cancel them
                         # or they run into the void (and the finalizer that

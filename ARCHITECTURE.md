@@ -1069,8 +1069,9 @@ transaction holds the single writer long.
   row no source answered) and the attempts it then takes back.
 - `src/services/enrichment_write.py`: what a finished item leaves behind:
   the status row and its not-found backoff, the *arr mirror, the series
-  fan-out and the cached profile, plus the outage rollback of attempts and
-  what a forced run clears before it starts.
+  fan-out and the cached profile, plus the outage rollback of attempts, the
+  fetched data kept for a later run while a game holds the GPU and what a
+  forced run clears before it starts.
 - `src/services/match_override.py`: the owner's entity pins behind the
   match picker: the candidate search (arr lookup, TMDB, AniList), pin,
   exclusion and unpin, and the purge that rebuilds the item on the pin.
@@ -2326,7 +2327,7 @@ the enrichment consumer pauses for both.
 
 **Game mode** (`process_monitor.py`): a 30 s scheduler watcher detects known
 game processes. When a game is running, both models are evicted and the
-enrichment pipeline only does API pre-fetch (`_write_game_mode_db` writes the
+enrichment pipeline only does API pre-fetch (`save_raw_for_later` writes the
 `api_cached` marker, no LLM). Resumes automatically on game exit.
 `is_game_running()` is the union of two causes that `llm_lane` tells apart:
 `game_process_running()` (a game owns the whole box) and `gpu_pressure()`
