@@ -257,10 +257,7 @@ def test_vector_retried_and_crashes_logged():
     pas = inspect.getsource(me._store_profile)
     check("the profile store marks vector_pending before caching",
           pas.index('profile["vector_pending"] = True') < pas.index("cache.set_cache("))
-    enr = "".join((ROOT / f).read_text(encoding="utf-8") for f in (
-        "src/routers/enrichment.py", "src/services/enrichment_pipeline.py"))
-    check("an already-enriched hit re-embeds a vector_pending profile",
-          'cached_profile.get("vector_pending")' in enr and "store_profile_vector(" in enr)
+    # That an already-enriched hit embeds such a profile again: tests/test_enrichment_fetch.py.
 
     from src.services.enrichment_state import log_topup_failure
 

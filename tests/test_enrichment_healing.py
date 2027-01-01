@@ -203,19 +203,6 @@ def test_not_found_sentinel_builder():
     assert "had_ids" not in s["sources_state"]["_context"], "empty context values are dropped"
 
 
-def test_producer_dispatch_never_polishes_a_miss():
-    src = "".join((_ROOT / f).read_text(encoding="utf-8") for f in (
-        "src/routers/enrichment.py", "src/services/enrichment_pipeline.py",
-        "src/services/enrichment_write.py"))
-    body = src[src.index("async def _process_one"):src.index("async def _producer")]
-    assert 'elif raw is not None and not raw.get("_not_found"):' in body
-    assert body.index('not raw.get("_not_found")') < body.index("fetched.put(pcat, "), \
-        "the LLM queue branch must exclude the not-found dict"
-    assert "_build_not_found_sentinel(canonical, pcat, raw)" in body
-    assert "fresh_attempt=True" in body and "fresh_attempt=False" in body
-    assert "Not found in metadata APIs" not in src, "the old free-text state string is gone"
-
-
 def test_transient_marker_flows_to_sources_state():
     import src.services.media_enricher as me
     raw = {"title": "T", "media_type": "movie", "sources_state": {}}

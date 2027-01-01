@@ -248,14 +248,6 @@ async def enrichment_status(
 from src.services.music_credits import looks_like_credit as _looks_like_credit  # noqa: E402,F401 - tests import it from here
 
 
-def _source_answered(raw: Optional[dict]) -> bool:
-    """Whether a miss came with a source that answered "ok": it found the
-    entity, just nothing usable. That is no evidence of an outage."""
-    state = (raw or {}).get("_sources_state") or {}
-    return any(isinstance(st, dict) and st.get("status") == "ok"
-               for k, st in state.items() if not str(k).startswith("_"))
-
-
 def _plex_music_counts(count_vectors=None) -> dict:
     """The Knowledge Base's music row when Lidarr is not configured (Lidarr
     optional): the same keys the Lidarr branch fills, from the
