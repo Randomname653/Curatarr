@@ -159,9 +159,32 @@ framed = _framed(block)
 check("with a result the weighing steps give way to explaining it",
       "EVIDENCE BOTH WAYS" not in framed and "4. VERDICT" not in framed
       and framed.endswith(block) and "UNVERIFIED TESTIMONY" in framed)
-check("the claim check is said out loud only when the proposal is taken back",
-      "CLAIM CHECK" not in framed
-      and "CLAIM CHECK" in _framed(sv.result_block("KEEP", ["Won 1 Oscar"], [])))
+kept = _framed(sv.result_block("KEEP", ["Won 1 Oscar"], []))
+check("a KEEP asks for no confession: a mistake only where the proposal said something false",
+      "CLAIM CHECK" not in kept and "name what the proposal missed" not in kept
+      and "only if the proposal stated something the verified data contradicts" in kept, kept)
+gone = _framed(sv.result_block("DELETE", [], ["Metacritic 31/100"]))
+check("a DELETE asks for a point for the title only where the data holds one",
+      "Against that:" not in gone and "only if the data holds one" in gone, gone)
+check("every answer goes beyond the card, and is shorter where little is known",
+      all("more than the card" in f and "name what is missing" in f for f in (framed, kept, gone)))
+check("the owner may be told that the title was looked at again",
+      all("Never mention data, a scan, a re-evaluation" not in f for f in (framed, kept, gone)))
+check("the verdict stands: the owner's own viewing counts for the decision, not for the result",
+      "they change the" not in framed and "the SCAN RESULT stays as it is" in framed)
+
+# A second Reconsider: code says what is new, the model never compares.
+_old = sv.result_block("OWNER CALL", ["Critics: Metacritic 70/100"], [])
+check.table("what is new since the last check", [
+    ("the same lines", _old, _old, ""),
+    ("a longer quote of the same line is not new", _old,
+     sv.result_block("OWNER CALL", ["Critics: Metacritic 70/100, Rotten Tomatoes 74%"], []), ""),
+    ("another verdict", _old, sv.result_block("DELETE", [], ["Metacritic 31/100"]),
+     "the result was OWNER CALL and is DELETE now; on record now: Metacritic 31/100"),
+    ("a new line", _old, sv.result_block("OWNER CALL", ["Critics: Metacritic 70/100"], ["panned as dull"]),
+     "on record now: panned as dull"),
+    ("nothing stored from the last one", "", _old, None),
+], sv.what_is_new)
 
 for verdict, says in (("KEEP", "TAKES BACK your deletion proposal"),
                       ("OWNER CALL", "no longer stands as a verdict"),

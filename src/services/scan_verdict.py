@@ -296,6 +296,38 @@ def result_block(verdict: str, keep: list[str], delete: list[str], small: str = 
     return "\n".join(lines) + "\n"
 
 
+def what_is_new(before: str | None, now: str) -> str | None:
+    """What the new scan result has that the stored one had not, "" for nothing,
+    None without a stored one. Code compares, so no change can be made up. A longer
+    or shorter quote of the same line is no change."""
+    if not is_verdict(before or ""):
+        return None
+
+    def on_record(block: str) -> list[str]:
+        marks = (prompts.ON_RECORD_FOR, prompts.ON_RECORD_AGAINST, prompts.SMALL_PRIZES,
+                 prompts.SAID_FOR, prompts.SAID_AGAINST)
+        return [part.strip() for line in block.splitlines() for m in marks if line.startswith(m)
+                for part in line[len(m):].split(" | ") if part.strip()]
+
+    old = [_norm(x) for x in on_record(before)]
+    fresh = [x for x in on_record(now) if not any(_norm(x) in o or o in _norm(x) for o in old)]
+    news = []
+    if verdict_of(before) != verdict_of(now):
+        news.append(f"the result was {verdict_of(before)} and is {verdict_of(now)} now")
+    if fresh:
+        news.append("on record now: " + " | ".join(fresh))
+    return "; ".join(news)
+
+
+def repeat_note(proposal, result: str) -> str:
+    """For an owner who asks again after being told: when the last check ran
+    and what is new since. "" the first time."""
+    if not getattr(proposal, "scanned_at", None):
+        return ""
+    return prompts.scanned_before(f"{proposal.scanned_at:%Y-%m-%d %H:%M}",
+                                  what_is_new(getattr(proposal, "scan_result", None), result))
+
+
 def carried_block(stored: str) -> str:
     """The stored scan result for the turns after the re-evaluation: the
     verdict and its lines, without the one-turn instruction to explain it.
