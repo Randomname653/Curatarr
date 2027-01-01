@@ -838,14 +838,32 @@ def _audit_title(s: str) -> str:
 _AUDIT_ID_KEYS = ("tmdb_id", "tvdb_id", "imdb_id")
 
 
-def _anime_names_verdict(profile: dict, arr: dict) -> Optional[str]:
+def _stored_profile(row):
+    """A cache row's profile, None when it does not parse."""
+    try:
+        return json.loads(row["response"])
+    except (ValueError, TypeError):
+        return None
+
+
+def _anime_names(rows) -> dict:
+    """The offline snapshot's names for every anime profile among these cache
+    rows, read at once: {the profile's AniList id: (names, year)}."""
+    from src.services.anime_offline import names_for_many
+    profiles = (_stored_profile(r) for r in rows if r["cache_key"].split(":", 3)[2:3] == ["anime"])
+    return names_for_many([p.get("anilist_id") for p in profiles if isinstance(p, dict)])
+
+
+def _anime_names_verdict(profile: dict, arr: dict, names_by_id: Optional[dict] = None) -> Optional[str]:
     """The offline snapshot's word on an anime profile's AniList entry: ""
     when the arr's title is one of the entry's names (title or synonym) in
     the right year, "wrong_entity:year" when it is a name but decades off
     (the same title, another work), None when the snapshot cannot say (no
-    entry, or the title is not among its names - the plain check decides)."""
+    entry, or the title is not among its names - the plain check decides).
+    ``names_by_id`` is ``_anime_names`` of a whole run: no lookup per title."""
     from src.services.anime_offline import _norm, names_for
-    got = names_for(profile.get("anilist_id"))
+    aid = profile.get("anilist_id")
+    got = names_for(aid) if names_by_id is None else names_by_id.get(aid)
     if not got:
         return None
     names, year = got
@@ -874,7 +892,8 @@ def _ids_agree(profile: dict, arr: dict) -> Optional[bool]:
     return False if seen else None
 
 
-def _entity_divergence_reason(profile: dict, category: str, arr: dict) -> Optional[str]:
+def _entity_divergence_reason(profile: dict, category: str, arr: dict,
+                              names_by_id: Optional[dict] = None) -> Optional[str]:
     """Flag a cached profile that resolved to the WRONG same-named work — its
     title / year / MusicBrainz id diverge from the arr's ground truth (a series
     → its later spin-off, a film → the same-named film from another year, a
@@ -901,7 +920,7 @@ def _entity_divergence_reason(profile: dict, category: str, arr: dict) -> Option
     # entry for the wrong work (a series filed under an older
     # film of the same name) still agrees on TMDB. Anime ask AniList's own names.
     if category == "anime":
-        verdict = _anime_names_verdict(profile, arr)
+        verdict = _anime_names_verdict(profile, arr, names_by_id)
         if verdict is not None:
             return verdict or None
     else:
@@ -966,7 +985,6 @@ async def _audit_enrichments(dry_run: bool, task=None) -> dict:
     """
     from src.cache.metadata_cache import MetadataCache, _CACHE_VERSION
     from src.database.models import ArrEnrichmentStatus
-    import json as _json
 
     prefix = f"{_CACHE_VERSION}:enriched:"
     scanned = 0
@@ -1029,13 +1047,11 @@ async def _audit_enrichments(dry_run: bool, task=None) -> dict:
                 (prefix + "%",),
             ).fetchall()
             _prog(spec("task.audit.auditing", n=num(len(rows))))
+            anime_names = _anime_names(rows) if truth else {}
             for row in rows:
                 scanned += 1
                 cache_key = row["cache_key"]
-                try:
-                    profile = _json.loads(row["response"])
-                except (ValueError, TypeError):
-                    profile = None
+                profile = _stored_profile(row)
                 # Cache key shape: "{_CACHE_VERSION}:enriched:{category}:{id_key}"
                 # — category is the 3rd colon-segment. id_key may itself
                 # contain colons, hence the maxsplit=3. Resolved BEFORE the
@@ -1072,7 +1088,7 @@ async def _audit_enrichments(dry_run: bool, task=None) -> dict:
                                 detail = {"id": _k, "pinned": _pin[_k], "profile": _prof[_k]}
                                 break
                     elif _arr:
-                        reason = _entity_divergence_reason(_prof, category, _arr)
+                        reason = _entity_divergence_reason(_prof, category, _arr, anime_names)
                         if reason:
                             detail = {
                                 "arr_title": _arr.get("title"), "arr_year": _arr.get("year"),
