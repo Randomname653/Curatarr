@@ -915,7 +915,7 @@ const tabs = %s.map(a => { const on = new Set(); return {dataset: {args: JSON.st
 const content = {innerHTML: ''};
 globalThis.document = {getElementById: () => content, querySelectorAll: () => tabs};
 const state = {currentRecsCategory: null, currentRecsLane: 'all'};
-const _stopRecsPoll = () => {}, skeletonHtml = () => '', t = k => k, _errHtml = e => String(e), _laneParam = () => '';
+const _focusOutOfContent = () => {}, _stopRecsPoll = () => {}, skeletonHtml = () => '', t = k => k, _errHtml = e => String(e), _laneParam = () => '';
 const _refreshWishMode = async () => {}, api = () => new Promise(() => {});
 %s
 %s
@@ -934,6 +934,92 @@ console.log(JSON.stringify(r));
         check("a reload without a button keeps the category's tab marked", out.get("reload") == ["movie"])
         check("another category moves the mark, one tab at a time", out.get("other") == ["music"])
         check("back to every category marks All", out.get("all") == [None])
+
+
+# ── 13. Recommendations: a repaint hands the focus on ───────────────────────
+
+def test_recs_keep_focus():
+    """Hide, Back from a search and Cancel sit inside the picks they repaint:
+    the focus fell to the page (WCAG 2.4.3). Runs the real functions; the
+    content stub drops its controls, and the focus with them, like a browser."""
+    src = _read("recs.js")
+    out = _node("""
+const body = {name: 'body'};
+const mk = (name, action, args) => ({name, dataset: {action, args: JSON.stringify(args || [])},
+  classList: {add() {}, remove() {}}, focus() { document.activeElement = this; }});
+const tabs = [null, 'movie'].map(c => mk('tab:' + c, 'loadRecs', [c, '$el'])), field = mk('field');
+let kids = [], titles = [], onCancel = null, answer = null;
+const drop = () => { if (kids.includes(document.activeElement)) document.activeElement = body; kids = []; };
+const content = {
+  contains: n => kids.includes(n),
+  set innerHTML(h) {
+    drop();
+    kids = h.includes('YEAR') ? titles.map(x => mk('hide:' + x, 'hideYearAgo'))
+      : h.includes('reloadRecs') ? [mk('back', 'reloadRecs')] : [];
+  },
+};
+globalThis.document = {activeElement: body,
+  getElementById: id => id === 'recs-content' ? content : {value: 'calm mood'},
+  querySelectorAll: s => s.includes('cat-tab') ? tabs : kids.filter(k => k.dataset.action === 'hideYearAgo')};
+const state = {currentRecsCategory: null, currentRecsLane: 'all'};
+const _stopRecsPoll = () => {}, skeletonHtml = () => '', t = k => k, th = t, toast = () => {}, esc = t;
+const _errHtml = e => 'ERR ' + e, _laneParam = () => '', _refreshWishMode = async () => {};
+const _fmtAbs = t, _fmtRel = t, escAttr = t, act = a => a, emptyHtml = () => '', genreNames = t;
+const _becauseSections = () => '', _recSection = () => '', _yearAgoRow = async () => 'YEAR';
+let duringLoad = null;
+const api = async (url, method, data) => {
+  if (data) { titles = titles.filter(x => x !== data.title); return {}; }
+  if (url.includes('semantic-search')) return new Promise(r => { answer = r; });
+  duringLoad?.();
+  return {recommendations: [{lane: 'library'}]};
+};
+const progressPanel = (el, o) => {
+  drop(); onCancel = o.onCancel; kids = [mk('cancel')];
+  return {push() {}, stop: drop};
+};
+let _searchSeq = 0;
+%s
+const at = () => document.activeElement.name;
+const tick = () => new Promise(r => setTimeout(r, 0));
+const hide = async (names, i) => {
+  titles = names; await loadRecs(state.currentRecsCategory);
+  kids[i].focus(); await hideYearAgo(names[i], kids[i]); await tick();
+  return at();
+};
+(async () => {
+  const r = {};
+  r.first = await hide(['A', 'B', 'C'], 0);
+  r.last = await hide(['A', 'B', 'C'], 2);
+  r.only = await hide(['A'], 0);
+  duringLoad = () => field.focus();
+  r.movedOn = await hide(['A', 'B'], 0);
+  duringLoad = null;
+  state.currentRecsCategory = 'movie';
+  field.focus(); searchLibrary(); await tick();
+  r.searching = at();
+  kids[0].focus(); onCancel(); await tick();
+  r.cancel = at();
+  searchLibrary(); await tick();
+  kids[0].focus(); answer({results: []}); await tick();
+  r.answered = at();
+  kids[0].focus(); reloadRecs(); await tick();
+  r.back = at();
+  field.focus(); await loadRecs('movie');
+  r.outside = at();
+  console.log(JSON.stringify(r));
+})();
+""" % "\n".join(_fn(src, f) for f in ("_categoryTab", "_contentHasFocus", "_focusOutOfContent", "loadRecs",
+                                      "reloadRecs", "searchLibrary", "hideYearAgo")))
+    if out is not None:
+        check("Hide moves to the next title's Hide", out.get("first") == "hide:B")
+        check("Hide on the last title moves to the one before", out.get("last") == "hide:B")
+        check("Hide on the only title moves to the category tab", out.get("only") == "tab:null")
+        check("a user who moved on while the picks loaded is left alone", out.get("movedOn") == "field")
+        check("a search leaves the focus in its field", out.get("searching") == "field")
+        check("Cancel of a search moves to the category tab", out.get("cancel") == "tab:movie")
+        check("results arriving while Cancel has the focus hand it on", out.get("answered") == "tab:movie")
+        check("Back from a search moves to the category tab", out.get("back") == "tab:movie")
+        check("a repaint leaves focus outside the picks alone", out.get("outside") == "field")
 
 
 if __name__ == "__main__":
