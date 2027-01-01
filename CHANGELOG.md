@@ -276,6 +276,8 @@ Condensed release history, newest first.
   remark can't do (#340).
 - **Fixed:** Recommendations keeps your place when you hide a title or leave a search (#342).
 - The weekly profile audit reads the anime name list once instead of once per series (#341).
+- **Fixed:** Reconsider now goes beyond the card, no longer apologises by script, and says what is
+  new when you ask a second time. New card wording shows up with the next deletion scan (#343).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
