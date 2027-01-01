@@ -121,26 +121,33 @@ def seen_index(user_id: int, category: str | None = None) -> dict:
     return {"titles": titles, "tmdb_ids": tmdb_ids}
 
 
-async def owned_index(category: str | None = None) -> dict:
+class OwnedUnread(Exception):
+    """What the user owns could not be read, which is not "owns nothing"."""
+
+
+async def owned_index(category: str) -> dict:
     """Everything the user already owns, from the live ARR libraries.
 
     Returns ``{"titles": set[str], "tmdb_ids": set[int], "tvdb_ids": set[int]}``.
     Reuses the cached ``fetch_arr_candidates`` (5-min TTL, stale-on-
     error) so this adds no extra ARR load on a warm cache. Imported lazily to
     avoid the ``engine → library_memory → router → engine`` import cycle.
+
+    Raises ``OwnedUnread`` when the ARR gave no listing: with an empty index
+    discovery would pitch what is already in the library.
     """
     titles: set[str] = set()
     tmdb_ids: set[int] = set()
     tvdb_ids: set[int] = set()
     try:
-        from src.services.deletion_candidates import fetch_arr_candidates
+        from src.services.deletion_candidates import fetch_arr_candidates, listing_unread
         items = await fetch_arr_candidates(category)
+        unread = not items and listing_unread(category)
     except Exception as e:
-        # Same guarantee for owned titles: an empty index lets discovery
-        # pitch what is already in the library.
-        logger.warning("[memory] owned_index fetch failed — owned titles unguarded: %r",
-                       e, exc_info=True)
-        return {"titles": titles, "tmdb_ids": tmdb_ids, "tvdb_ids": tvdb_ids}
+        logger.warning("[memory] owned_index fetch failed: %r", e, exc_info=True)
+        raise OwnedUnread(category) from e
+    if unread:
+        raise OwnedUnread(category)
 
     for it in items or []:
         n = normalize_title(it.get("title"))

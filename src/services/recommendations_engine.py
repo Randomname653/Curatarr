@@ -663,6 +663,8 @@ async def generate_recommendations(
         own and has NOT seen. The model's output is HARD-filtered through
         library_memory.partition(), so an owned/watched title
         can never survive — soft prompt lines alone never sufficed.
+        Raises ``library_memory.OwnedUnread`` when the owned titles cannot
+        be read: there is nothing to filter with then.
     """
 
     # The language the member writes to the curator in (services/user_language,
