@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from src.config import settings
 from src.database.models import ConversationMessage
 from src.database.runner import in_session, run_read
+from src.prompts import chat as prompts
 from src.prompts.deletion import PILLAR_FRAMEWORK
 from src.services import curator_principles, curator_voice, episodic_memory, tonight
 from src.services.chat_context import _get_rag_context
@@ -35,7 +36,7 @@ class Background(NamedTuple):
     conversation: list    # role/content messages, oldest first
     memories: str
     language: str         # what the answer is written in
-    pillars: str          # "" without a title
+    pillars: str          # how deleting comes up in this talk, "" without a title
     tonight: str          # "" unless the turn asked for it
     voice: str
 
@@ -72,7 +73,12 @@ async def background_for(user_id: int, text: str, *, owner: bool, thread_id: str
     language = await run_read(in_session, detect_user_language, user_id,
                               thread_id=thread_id, current_message=text,
                               default=await run_read(user_language, user_id))
-    pillars = await _pillars_with_rules(user_id, title, category) if title else ""
+    if thread_id.startswith("deletion_proposal:"):
+        pillars = await _pillars_with_rules(user_id, title, category) if title else ""
+    else:
+        # Any other talk is about the work: with the law in it, the curator
+        # judged every title that was only mentioned.
+        pillars = prompts.if_asked_to_delete(owner)
     candidates = await _tonight_candidates(user_id, domain) if tonight_ask else ""
     voice = await run_read(curator_voice.voice_for, user_id, owner)
     mark("lang+principles+tonight+voice")

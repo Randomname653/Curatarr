@@ -68,10 +68,10 @@ def logged():
 
 # ── the stance ──────────────────────────────────────────────────────────────
 
-def stance(*rows, title="Show A"):
+def stance(*rows, title="Show A", page=None):
     seed(*rows)
     with conn.get_db_session() as db:
-        return knowledge.stance_block(1, title, db)
+        return knowledge.stance_block(1, title, db, page)
 
 
 AGREED = ("\n[YOUR PRIOR STANCE — RESOLVED BY AGREEMENT]\n"
@@ -113,13 +113,14 @@ check("stance, no title: nothing", stance(protected(title=""), title="") == "")
 
 for status in ("pending", "limbo"):
     got = stance(proposal(status=status))
-    check(f"stance, a {status} proposal: reason, confidence, size and status",
+    check(f"stance, a {status} proposal: the reason, only for when the user asks",
           got.startswith("\n[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]\n") and '"REASON-D"\n' in got
-          and f"Confidence: 80% · Storage to free: 2.5 GB (the files on disk now) · Status: {status}\n" in got
-          and got.endswith("acknowledge what changed before adjusting your verdict.\n"), got)
-got = stance(proposal(reason=None, confidence=None, storage_mb=None))
-check("stance, a proposal without numbers or a reason: the column defaults",
-      '"(no reason recorded)"' in got and "Confidence: 50% · Storage to free: 0.0 GB" in got, got)
+          and "only if the user asks" in got and "GB" not in got and "%" not in got, got)
+check("stance, a proposal: the owner hears where it waits", "'PAGE-P' page" in stance(proposal(), page="PAGE-P"))
+check("stance, a proposal without a page to point at names none", " page" not in stance(proposal()))
+check("stance, no proposal, no page", "PAGE-P" not in stance(resolution(), protected(), page="PAGE-P"))
+got = stance(proposal(reason=None))
+check("stance, a proposal without a reason", '"(no reason recorded)"' in got, got)
 got = stance(proposal(), resolution(), protected())
 check("stance, a proposal comes before how an earlier talk ended",
       got.startswith("\n[YOUR PRIOR STANCE — PENDING") and got.endswith(AGREED), got)
@@ -206,8 +207,8 @@ P = "\nUSER VIEWING PATTERN for 'Show A': PATTERN-P\n"
 S = "STOP-POINT CONTEXT: STOP-S\n"
 A = "SERIES AVAILABILITY: AVAILABLE-A\n"
 N = "SEASON SHAPE (AniDB episode ratings via Shoko): SHAPE-N\n"
-H = ("\nHOUSEHOLD USE of 'Show A' (other members; what the household watches outranks the owner's taste "
-     "in any keep-or-cut talk): user2: 1 distinct episodes (1 plays, last 2026-01-02)\n")
+H = ("\nHOUSEHOLD USE of 'Show A' (other members; if the user asks whether it can go, this outranks the "
+     "owner's taste): user2: 1 distinct episodes (1 plays, last 2026-01-02)\n")
 FULL = dict(pattern="PATTERN-P", stop=(2, 3), around="STOP-S", available="AVAILABLE-A", shape="SHAPE-N")
 
 check("nothing known: no text, nothing logged", known(owner=True) == ("", []))

@@ -510,7 +510,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
 
         if active_title:
             hidden_metadata_context += await title_knowledge(
-                user.id, active_title, owner=user.is_admin)
+                user.id, active_title, owner=user.is_admin, deletions_page=_say("nav.deletions"))
 
     _clock.mark("anchor")
     # 2. Build context — infer domain for hard data-level quarantine

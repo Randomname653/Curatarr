@@ -21,6 +21,7 @@ import src.services.episodic_memory as episodic_memory
 import src.services.tonight as tonight
 from _checks import with_users
 from src.database.models import ConversationMessage
+from src.prompts import chat as prompts
 from src.prompts.deletion import PILLAR_FRAMEWORK
 
 conn = app_db()
@@ -123,7 +124,7 @@ got, calls, status, log = gather("is it good?")
 check("free talk: every block comes back under its own name", got._asdict() == {
     "taste": "TASTE-T", "library": "RAG-R", "memories": "", "language": "LANG-L",
     "conversation": [{"role": "user", "content": "QUESTION-Q"}, {"role": "assistant", "content": "ANSWER-A"}],
-    "pillars": "", "tonight": "", "voice": "VOICE-V"}, got)
+    "pillars": prompts.if_asked_to_delete(False), "tonight": "", "voice": "VOICE-V"}, got)
 check("free talk: asked with the bare words, no rules and no evening list", calls == [
     ("taste", (1,), {"query": "is it good?", "category": None}),
     ("library", ("is it good?",), {"domain": None, "user_id": 1}),
@@ -175,8 +176,25 @@ for name, options, expect, asks, wrote in (
         ("none learned: the pillars alone", {}, PILLAR_FRAMEWORK, True, []),
         ("switched off: not even asked", {"rules": ["RULE-R"], "principles_on": False}, PILLAR_FRAMEWORK, False, []),
         ("unreadable: the pillars alone, and a warning", {"broken": "rules"}, PILLAR_FRAMEWORK, True, FAILED)):
-    got, calls, _, log = gather(title="Show A", **options)
+    got, calls, _, log = gather(title="Show A", thread_id="deletion_proposal:4", **options)
     check(name, (got.pillars, "rules" in [c[0] for c in calls], log) == (expect, asks, wrote), (got.pillars[-80:], log))
+
+# A normal talk is about the work: no law, no learned deletion rules.
+for thread in ("general", "starter:4", "proactive_message:7", "watched:Show A"):
+    got, calls, _, _ = gather(title="Show A", owner=True, thread_id=thread, rules=["RULE-R"])
+    check(f"{thread}: the owner's talk carries no deletion law and asks for no rules",
+          "CURATION FRAMEWORK" not in got.pillars and "RULE-R" not in got.pillars
+          and "rules" not in [c[0] for c in calls], got.pillars[:200])
+owners = gather(title="Show A", owner=True)[0].pillars
+members = gather(title="Show A")[0].pillars
+check("the owner who asks gets a clear opinion", "clear opinion" in owners and "on your own" in owners, owners)
+check("a proposal is only mentioned where one is open (chat_title_knowledge)", "proposal" not in owners, owners)
+check("a member hears that the owner decides", "owner" in members and "decides" in members
+      and "on your own" in members, members)
+check("a member is not taken for the owner", "not the owner" in members and "not the owner" not in owners, members)
+check("it stays short", max(len(owners.split()), len(members.split())) <= 75, (len(owners.split()), len(members.split())))
+check("the same without a title: an old deletion in the memories is not brought up either",
+      (gather(owner=True)[0].pillars, gather()[0].pillars) == (owners, members))
 
 got, _, _, log = gather(tonight_ask=True, broken="tonight")
 check("tonight unreadable: the turn goes on without it, and a warning", (got.tonight, got.voice, log) == (
