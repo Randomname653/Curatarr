@@ -285,6 +285,7 @@ Condensed release history, newest first.
 - **Fixed:** a finished chat reply no longer pulls you out of what you moved on to (#346).
 - SECURITY.md covers deletions on Jellyfin, the Netflix import limits, everything the PC agent
   reports, and which outside text is cleaned but not fenced (#347).
+- The library page reads its stored profiles in batches instead of several queries per title (#348).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
