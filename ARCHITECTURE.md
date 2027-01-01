@@ -670,7 +670,8 @@ across **per-category** `asyncio.Queue`s (no longer a single shared FIFO):
 - **Producer** = **per-category fetch lanes** (Pass 99-fu10/fu11). One
   worker group per category, sized to each upstream's concurrency cap:
   `movie`=4, `show`=2, `anime`=1, `music`=1. Each worker calls
-  `_process_one(pitem)`; per-service caps live in `media_enricher.py`
+  `_process_one(pitem)` (the title itself: `fetch_title` in
+  `enrichment_fetch.py`); per-service caps live in `media_enricher.py`
   ([5.6](#56-per-service-concurrency-caps-pass-99-fu3)). WHY lanes: a single mixed 8-worker pool let a **music-heavy**
   library pile most of the workers onto the MusicBrainz `Semaphore(1)` (MB enforces
   ~1 req/sec) while TMDB (movie/show, 16 concurrent) sat idle → throughput
@@ -928,7 +929,7 @@ and the taste engine and the Wrap-Up sound read the plex_rating_key form.
   while none answered; the producer sleeps `retry_after_s` and SKIPS the
   item; nothing is written. All sources genuinely missed → the
   `{"_not_found": True, "_reason", "_sources_state", "_context"}` dict, which
-  `_process_one` checks BEFORE the LLM queue (a not-found dict must never be
+  `fetch_title` checks BEFORE the LLM queue (a not-found dict must never be
   polished into a confident fake profile).
 - **50%-not_found abort** (`OutageGuard` in `enrichment_outage.py`, like the
   next one): a per-category rolling window (last 50 items); if
@@ -1064,6 +1065,9 @@ transaction holds the single writer long.
 - `src/services/enrichment_pipeline.py`: one run: the pre-filter
   of live profiles, the per-category fetch lanes feeding the summarizer, its
   task cards and the taste recompute after.
+- `src/services/enrichment_fetch.py`: one title asked of the sources
+  (`fetch_title`): its data for the summarizer, or it is finished there, as
+  already enriched or as a miss.
 - `src/services/enrichment_outage.py`: when a run stops asking for a
   category (`OutageGuard`: the misses among its last titles, the titles in a
   row no source answered) and the attempts it then takes back.

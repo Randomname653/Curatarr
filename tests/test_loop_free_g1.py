@@ -61,7 +61,7 @@ from src.cache.metadata_cache import MetadataCache  # noqa: E402
 MINE = ("src/routers/enrichment.py", "src/services/enrichment_items.py", "src/services/enrichment_write.py",
         "src/services/enrichment_pipeline.py", "src/services/enrichment_outage.py",
         "src/services/enrichment_queues.py", "src/services/enrichment_polish.py",
-        "src/services/enrichment_jobs.py", "src/routers/auth.py",
+        "src/services/enrichment_fetch.py", "src/services/enrichment_jobs.py", "src/routers/auth.py",
         "src/routers/history.py", "src/routers/libraries.py", "src/routers/stats.py")
 
 

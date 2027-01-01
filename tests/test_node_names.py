@@ -198,7 +198,7 @@ check("credit lines and stray tags are recognised; single names are not",
 # That such a miss does not weigh against its category: test_enrichment_outage.
 
 # ── a source that answered is no outage (a loop on a slow host) ──
-from src.routers.enrichment import _source_answered  # noqa: E402
+from src.services.enrichment_fetch import _source_answered  # noqa: E402
 lastfm_knows = {"_not_found": True, "_sources_state": {
     "lastfm": {"status": "ok"}, "mb": {"status": "miss"}, "_context": {"status": "ok"}}}
 all_missed = {"_not_found": True, "_sources_state": {"lastfm": {"status": "miss"}, "mb": {"status": "miss"}}}

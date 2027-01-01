@@ -18,13 +18,13 @@ from src.database.runner import run_read, run_write
 from src.services import enrichment_state as _ES
 from src.services.activity import fmt_list
 from src.services.app_state import set_state
+from src.services.enrichment_fetch import fetch_title
 from src.services.enrichment_items import (
     _BATCH_SIZE, _enrichment_order, _interleave_by_cat, collect_items, targeted_items)
 from src.services.enrichment_outage import OutageGuard
 from src.services.enrichment_polish import polish_title
 from src.services.enrichment_queues import _CONSUME_BATCH, _PREFETCH_DEPTH, FetchedItems
-from src.services.enrichment_write import (
-    _build_not_found_sentinel, _raw_source_hash, _write_enrichment_db, clear_for_force)
+from src.services.enrichment_write import _raw_source_hash, clear_for_force
 from src.services.i18n import spec
 from src.services.task_monitor import task_monitor
 
@@ -194,8 +194,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
     setup_task = main_task = None
     try:
         # Looked up per run, so a router import never waits on this module.
-        from src.routers.enrichment import CATEGORIES, _source_answered
-        from src.services.music_credits import looks_like_credit as _looks_like_credit
+        from src.routers.enrichment import CATEGORIES
         # Normalize legacy source value
         if source == "all":
             source = "both"
@@ -306,8 +305,6 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
 
         fetched = FetchedItems(active_cats)
 
-        from src.services.media_enricher import fetch_and_prepare_raw
-
         # Shared progress counter — producer counts not_found sentinels
         # (which bypass the consumer), consumer counts everything that
         # reaches the LLM-polish path. asyncio is single-threaded so the
@@ -320,12 +317,9 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         guard = OutageGuard(main_task, CATEGORIES)
 
         async def _process_one(pitem: dict) -> None:
-            """Per-item logic, run by N lane workers in parallel. Per-service concurrency caps inside
-            ``fetch_and_prepare_raw`` (TMDB 16, OMDb 4, AniList 1-lock,
-            Jikan 2, MB 1-semaphore) keep us within each API's rate
-            limits even with 8 workers in flight. The outage guard
-            counts per category, whatever the processing order.
-            """
+            """One title, called by all lane workers at once: fetched and handed to the
+            summariser or counted as done, and the guard told how it went. The caps per
+            service inside ``fetch_and_prepare_raw`` keep each API's rate limit."""
             nonlocal processed_total, producer_not_found
             if main_task.status.value == "skipped":
                 return
@@ -334,80 +328,19 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
             if guard.stopped(pcat):
                 return
             try:
-                raw = await fetch_and_prepare_raw(
-                    title=canonical,
-                    media_type=pcat,
-                    tmdb_id=pitem.get("tmdb_id"),
-                    anilist_id=pitem.get("anilist_id"),
-                    anidb_id=pitem.get("anidb_id"),
-                    tvdb_id=pitem.get("tvdb_id"),
-                    imdb_id=pitem.get("imdb_id"),
-                    plex_rating_key=pitem["plex_rating_key"],
-                    sonarr_series_type=pitem.get("sonarr_series_type"),
-                    year=pitem.get("year"),     # disambiguate same-name title search
-                    mbid=pitem.get("mbid"),     # MusicBrainz id for name-colliding artists
-                    fast_only=fast_only,
-                )
-                if raw is not None and raw.get("_already_enriched"):
-                    # Cache hit shows the item is already
-                    # fully enriched (LLM-polished, or fresh cache).
-                    # Reconcile the EnrichmentStatus row to reflect
-                    # that — no re-fetch, no LLM polish needed.
-                    cached_profile = raw["_cached_profile"]
-                    if cached_profile.get("vector_pending"):
-                        # Polished, but its vector never landed (embed or
-                        # Chroma down at the time). Re-embed from the cache:
-                        # one embedding call, no summariser call.
-                        from src.services.media_enricher import store_profile_vector
-                        if await store_profile_vector(
-                                cached_profile,
-                                media_type=cached_profile.get("media_type") or pcat,
-                                fallback_title=pitem.get("title") or ""):
-                            cached_profile.pop("vector_pending", None)
-                            from src.cache.metadata_cache import acache_set
-                            await acache_set(raw["_cache_key"], cached_profile, days=30)
-                    await _write_enrichment_db(pitem, cached_profile, pcat, fresh_attempt=False)
-                    processed_total += 1
-                    task_monitor.update(main_task, processed=processed_total, total=total)
+                got = await fetch_title(pitem, pcat, fast_only=fast_only)
+                if isinstance(got, dict):
+                    await fetched.put(pcat, pitem, got)     # counted once it is summarised
                     guard.answered(pcat)
-                elif raw is not None and not raw.get("_not_found"):
-                    # Streaming merge — leave the finalizer
-                    # transport fields ATTACHED to raw so they ride
-                    # through the queue. ``polish_title`` pops them and
-                    # spawns _finalize_streaming_merge AFTER the
-                    # polish-write commits. This makes
-                    # the consumer's provisional=True write LAND FIRST
-                    # in the DB row, then the finalizer's
-                    # provisional=False update comes later — so the
-                    # provisional state is VISIBLE in the UI bucket as
-                    # items pass through, instead of finalizer racing
-                    # ahead and the bucket never lighting up.
-                    await fetched.put(pcat, pitem, raw)
+                    return
+                if got is not None:
+                    producer_not_found += 1
+                processed_total += 1
+                task_monitor.update(main_task, processed=processed_total, total=total)
+                if got is None:
                     guard.answered(pcat)
                 else:
-                    # No usable API data: a legacy ``None`` or the evidence-
-                    # carrying ``_not_found`` dict. NEVER the LLM queue — the
-                    # branch above excludes ``_not_found`` explicitly, so a
-                    # miss can't be polished into a confident fake profile.
-                    sentinel = _build_not_found_sentinel(canonical, pcat, raw)
-                    counted = await _write_enrichment_db(
-                        pitem, sentinel, pcat, fresh_attempt=True)
-                    # A collaboration credit or a stray tag nobody knows is
-                    # expected, not an outage: it neither counts toward the
-                    # abort ratio nor gets its attempt refunded, so the normal
-                    # backoff applies. Otherwise a batch of mostly such
-                    # credits aborts music as "upstream degraded" every tick,
-                    # refunds them and tries the same batch again. The same
-                    # holds for a miss where a source answered with the
-                    # entity but nothing usable (an artist Last.fm knows
-                    # without tags or bio): an API that answers is not down,
-                    # and nearly all due music misses can be such answers.
-                    credit = pcat == "music" and _looks_like_credit(canonical)
-                    expected = credit or _source_answered(raw)
-                    producer_not_found += 1
-                    processed_total += 1
-                    task_monitor.update(main_task, processed=processed_total, total=total)
-                    guard.missed(pcat, pitem["plex_rating_key"], counted=counted, expected=expected)
+                    guard.missed(pcat, pitem["plex_rating_key"], counted=got.counted, expected=got.expected)
             except TMDBTransientError as te:
                 await guard.no_answer(pcat, canonical, te)
             except Exception as e:
