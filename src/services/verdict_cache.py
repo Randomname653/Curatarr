@@ -111,6 +111,16 @@ def _pitch_key(vkey: str, variant: str) -> str:
     return f"pitch:{vkey}:{hashlib.sha256((variant or '').encode('utf-8')).hexdigest()[:16]}"
 
 
+def note_variant(lang_directive: str, guard: str) -> str:
+    """The variant of a card note: language, guard and the wording it is written
+    from, so changed wording writes new notes on the next run."""
+    from src.prompts import deletion as prompts
+    wording = json.dumps([prompts.NOTE_STANCE, prompts.GUARD_STANCE, prompts.NOTE_FACTS_VERSION,
+                          prompts.card_note(language="", stance="", facts="", finding="", bitrate=None)],
+                         sort_keys=True)
+    return f"{lang_directive}|{guard}|{hashlib.sha256(wording.encode('utf-8')).hexdigest()[:12]}"
+
+
 def get_pitch(vkey: str, variant: str) -> Optional[str]:
     """The stored pitch for this verdict identity and ``variant`` (language
     directive and guard: a floored CUT is pitched differently). Blocking."""

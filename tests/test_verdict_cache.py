@@ -119,9 +119,20 @@ check("the stored verdict is consulted before the model",
       loop.index("verdict_cache.get_verdict, _vkey") < loop.index("verdict = await adjudicate("))
 check("...a new one is stored", loop.index("verdict = await adjudicate(")
       < loop.index("verdict_cache.put_verdict, _vkey, verdict"))
-check("the pitch is reused per language and guard, a guard's note per stance version",
-      "verdict_cache.get_pitch, _vkey, _variant" in loop
-      and "|{_guard}|v{prompts.GUARD_STANCE_VERSION}" in loop)
+check("the pitch is reused per variant",
+      "verdict_cache.get_pitch, _vkey, _variant" in loop and "verdict_cache.note_variant(" in loop)
+from src.prompts import deletion as _dp  # noqa: E402
+_note = vc.note_variant("en", "")
+check("a note's variant is stable, and its own per language and guard",
+      _note == vc.note_variant("en", "") and len({_note, vc.note_variant("de", ""),
+                                                  vc.note_variant("en", "stature_floor")}) == 3)
+for _name, _text in (("NOTE_STANCE", {**_dp.NOTE_STANCE, "CUT": "Say why it can go"}),
+                     ("GUARD_STANCE", {**_dp.GUARD_STANCE, "stature_floor": "Name both sides"}),
+                     ("card_note", lambda **kw: "Write a note.")):
+    _was = getattr(_dp, _name)
+    setattr(_dp, _name, _text)
+    check(f"a changed {_name} retires the stored notes", vc.note_variant("en", "") != _note)
+    setattr(_dp, _name, _was)
 check("every title over the bar has its keep-value scored, the walk stays within its reach",
       "_apply_keep_values(user_id, category, scored_candidates)" in loop and "or _ci >= plan.reach):" in loop)
 
