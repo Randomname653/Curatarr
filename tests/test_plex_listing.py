@@ -137,8 +137,8 @@ class Run:
             return Answer(200, {"Metadata": copy.deepcopy(said)})
         if url == f"{URL}/library/sections":
             self.asked.append(("directory", None, params, headers.get("X-Plex-Token")))
-            if isinstance(self.directory, int):
-                return Answer(self.directory)
+            if isinstance(self.directory, int):   # with a usable list all the same
+                return Answer(self.directory, {"Directory": [{"key": "2"}]})
             return Answer(200, {"Directory": [{"key": k} for k in self.directory]})
         return Answer(404)
 
@@ -243,6 +243,12 @@ check("read whole once: only the library that was not there to read stays pendin
 r = Run(ALL[:2], {"1": 500, "2": [item("b")]}, whole=["1", "2"])
 check("... and one that answered with an error", json.loads(get_state(ps.NEW_SECTIONS_KEY)) == ["1"],
       get_state(ps.NEW_SECTIONS_KEY))
+
+r = Run(ALL[:1], {"1": [item("a")]})
+check("... and with nothing pending, nothing is noted", get_state(ps.NEW_SECTIONS_KEY) is None)
+r = Run([("6", "Photos", "photo"), ALL[3], ("7", "Short films", "movie")], {"7": [item("a")]},
+        {"7": [item("b", viewOffset=1)]})
+check("a library of a kind that is not read keeps none behind it from being read", r.keys() == ["a", "b"], r.keys())
 
 print("\n-- what an item carries --")
 IDS = ["tmdb://11", "tvdb://22", "imdb://tt33", "hama://anidb-44", "anilist://55", "mal://66", "plex://x/77"]
