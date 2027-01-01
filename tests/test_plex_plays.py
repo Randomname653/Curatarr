@@ -248,6 +248,8 @@ r = Run([begun("a"), play("b", _account_id=314), play("c", _account_id=9), play(
 check("a begun play is the owner's whatever the history says; a member's own event goes by its account, or nowhere",
       r.got("plex_item_id", "user_id", "plex_user_id") == [("a", 1, "1001"), ("b", 2, "314"), ("d", 2, "5")]
       and r.counts == (3, 1, 0, 0), r.rows)
+r = Run([play("a")], users=({**MEMBER, "id": 1}, {**OWNER, "id": 2}))
+check("the admin is the owner, also when somebody else came first", r.got("user_id") == [(2,)], r.rows)
 r = Run([play("a")], users=(MEMBER, {**OWNER, "is_admin": False}), accounts={"1": "x"}, exact={("a", T): 1})
 check("without an admin the first user stands in", r.got("user_id") == [(1,)] and r.counts == (1, 0, 0, 0), r.rows)
 r = Run([play("a"), play("b")], users=(), exact={("a", T): 7})
@@ -261,6 +263,10 @@ r = Run([play("a", _device_id=7), play("b"), play("c"), play("d", _device_id="od
         players={7: ("Phone", "iOS"), 9: ("Desk", "Linux")})
 check("its own event's device, or the nearest event's within 90 seconds", r.got("player", "platform") == [
     ("Phone", "iOS"), ("Phone", "iOS"), (None, None), (None, None)], r.rows)
+
+r = Run([play(k) for k in "abcd"], players={7: ("Phone", "iOS"), 9: ("Desk", "Linux")},
+        devices={"a": [(T + 90, 7)], "b": [(T - 90, 7)], "c": [(T - 91, 7)], "d": [(T - 50, 7), (T + 10, 9)]})
+check("... before it or after it", r.got("player") == [("Phone",), ("Phone",), (None,), ("Desk",)], r.got("player"))
 
 print("\n-- what is stored already --")
 r = Run([play("a"), play("b"), play("b"), play("a", T + 1)], stored=[old("a")])
@@ -342,6 +348,8 @@ check("... a begun one is finished by it and keeps its evening and its minutes",
       and r.counts == (1, 2, 1, 0), (r.rows, r.counts))
 r = Run([play("a", _marked=True)], stored=[old("a", days(30), completed=False)])
 check("... up to 30 days back", r.got("completed") == [(True,)] and r.counts == (0, 0, 1, 0), r.rows)
+r = Run([play("a", _marked=True)], stored=[old("a", completed=False)])
+check("... and begun in that very second", r.got("completed") == [(True,)] and r.counts == (0, 0, 1, 0), r.rows)
 r = Run([play("a", _marked=True)], stored=[old("a", AT + timedelta(seconds=1), completed=False)])
 check("... none begun after it", r.got("completed") == [(False,)] and r.counts == (0, 1, 0, 0), r.rows)
 r = Run([play("a"), play("a", T + DAY, _marked=True), play("a", T + 2 * DAY, _seek_check=True)])
@@ -355,7 +363,7 @@ check("marks are no news, a check is", [h["identity_key"] for h in r.hits] == ["
 print("\n-- plays only the history has --")
 X = {"_history_extra": True}
 r = Run([play("a", **X), play("b", **X), play("c", **X), play("s", _category="music", duration=300_000, **X),
-         play("t", _category="music", duration=300_000, **X)],
+         play("t", _category="music", duration=300_999, **X)],
         stored=[old("a", AT - timedelta(seconds=90)), old("b", AT + timedelta(seconds=91)),
                 old("s", AT - timedelta(seconds=300)), old("t", AT - timedelta(seconds=301))])
 check("within 90 seconds of a stored one, or a song's length, it is that play",
@@ -378,6 +386,14 @@ episode = {"_category": "show", "parentIndex": 1, "index": 4, "title": "The Tale
 moved = old("new", title="The Tale", media_type="show", season=1, episode=4)
 r = Run([play("e", **episode, **X)], stored=[moved])
 check("an episode refiled under another key since is not written again", r.counts == (0, 1, 0, 0) and r.ids == {}, r.rows)
+for name, entry, row in (("with another title", {"title": "The Other"}, {}), ("of another season", {}, {"season": 2}),
+                         ("without a real title", {"title": "Episode 4"}, {"title": "Episode 4"}),
+                         ("that is a film", {"_category": "movie"}, {})):
+    r = Run([play("e", **{**episode, **X, **entry})], stored=[{**moved, **row}])
+    check(f"... one {name} is", r.counts == (1, 0, 0, 0), r.counts)
+for name, entry, row in (("the play", {"parentIndex": None}, {}), ("the stored row", {}, {"season": None})):
+    r = Run([play("e", **{**episode, **X, **entry})], stored=[{**moved, **row}])
+    check(f"... a season missing from {name} is the first", r.counts == (0, 1, 0, 0), r.counts)
 r = Run([play("e", **episode)], stored=[moved])
 check("... one from the listing is", r.counts == (1, 0, 0, 0), r.rows)
 r = Run([play("a", _backfill=True, **X), play("b", **X)])
