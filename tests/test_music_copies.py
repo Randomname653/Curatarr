@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
 import src.database.connection as conn_mod
+import src.services.plex_listing as pl
 import src.services.plex_sync as ps
 from src.database.models import Base, User, WatchHistoryEntry as W
 
@@ -35,13 +36,13 @@ items = [
     {"ratingKey": "3001", "lastViewedAt": T + 400, "title": "Track A", "grandparentTitle": "Artist A",
      "_category": "music"},
 ]
-n = ps.drop_music_copies(items)
+n = pl.drop_music_copies(items)
 keys = [i["ratingKey"] for i in items]
 check("three copies of one song at one second are one play, the one with a genre kept",
       n == 2 and "1001" in keys and "1002" not in keys and "1003" not in keys, keys)
 check("another song at that second, and the same song later, stay", "2001" in keys and "3001" in keys)
 check("...so the three-in-a-second mark rule no longer counts copies",
-      ps.mark_bulk_marked(items) == 0)
+      pl.mark_bulk_marked(items) == 0)
 
 # ── one play from the listing and the history is one ────────────────────────
 song = {"type": "track", "_category": "music", "duration": 210_000}

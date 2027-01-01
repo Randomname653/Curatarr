@@ -18,6 +18,7 @@ import httpx
 from src.config import settings
 from src.services.i18n import num, spec, error_of, said, joined
 from src.services.media_server.plex_http import page_listing, plex_headers
+from src.services.plex_listing import begun_items, played_items, song_key
 from src.database import orphaned
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
@@ -205,59 +206,6 @@ async def _sync_music_ratings(
 # PLEX SYNC
 # ─────────────────────────────────────────────────────────────────────────────
 
-# A section's 404 removes its LibraryConfig only after Plex's own section
-# list, answering normally, has left the key out this many syncs in a row.
-SECTION_MISS_LIMIT = 3
-
-
-def _section_miss_key(sec_key) -> str:
-    return f"plex_section_missing:{sec_key}"
-
-
-def section_listing_lacks(payload, sec_key) -> bool:
-    """True only when ``payload`` is a usable /library/sections answer that
-    does not list ``sec_key``. An empty or malformed listing says nothing —
-    a Plex that is still starting lists no libraries at all."""
-    try:
-        dirs = (payload or {}).get("MediaContainer", {}).get("Directory") or []
-    except AttributeError:
-        return False
-    if not dirs:
-        return False
-    return all(str(d.get("key")) != str(sec_key) for d in dirs)
-
-
-def _bump_section_miss(sec_key) -> int:
-    """One more miss on the section's streak; returns the new count. Read
-    and write in one call, so it runs as one step on the writer thread."""
-    try:
-        misses = int(get_state(_section_miss_key(sec_key)) or 0) + 1
-    except ValueError:
-        misses = 1
-    set_state(_section_miss_key(sec_key), str(misses))
-    return misses
-
-
-def _reset_section_miss(sec_key) -> None:
-    if get_state(_section_miss_key(sec_key)) not in (None, "", "0"):
-        set_state(_section_miss_key(sec_key), "0")
-
-
-async def _section_confirmed_gone(client, plex_url: str, headers: dict, sec_key) -> bool:
-    """After a 404 on one section: ask Plex which sections exist. Counts a
-    miss only when that list answered and lacks the key; True once the
-    streak reaches SECTION_MISS_LIMIT. Any doubt (error, empty list, the key
-    listed after all) is False and leaves the config alone."""
-    try:
-        r = await client.get(f"{plex_url}/library/sections", headers=headers)
-        if r.status_code != 200 or not section_listing_lacks(r.json(), sec_key):
-            return False
-    except Exception as e:  # noqa: BLE001 - doubt keeps the library
-        logger.debug("Section list check failed: %s", e)
-        return False
-    return await run_write(_bump_section_miss, sec_key) >= SECTION_MISS_LIMIT
-
-
 # Where the running sync is goes onto its Activity card, the one place
 # every reader takes it from (the Activity page, the onboarding through GET
 # /api/history/sync-state): which library it reads, then the plays read of
@@ -377,11 +325,6 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     is_initial = last_sync is None
     headers = plex_headers(plex_token)
 
-    # /library/sections/{key}/all?viewCount>>=0 returns ALL ever-watched items.
-    # For incremental syncs we add lastViewedAt>>=<last_sync_ts> so Plex
-    # only returns items that were watched since our last sync.
-    PLEX_TYPE_NUM = {"movie": "1", "show": "4", "anime": "4", "music": "10"}
-
     # Build the timestamp filter for incremental syncs.
     # last_sync is a naive UTC datetime; .timestamp() would reinterpret it as
     # local — use calendar.timegm to convert deterministically.
@@ -391,8 +334,6 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
         logger.info("Incremental sync — filtering items with lastViewedAt >= %d (%s UTC)",
                     last_sync_ts, last_sync.isoformat())
 
-    all_entries: list = []
-
     # The watermark for the NEXT sync is taken now, before Plex is asked —
     # not when this sync finishes. Stamping the end time skipped every play
     # that landed between these fetches and the stamp (minutes on a large
@@ -400,154 +341,23 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     # never entered watch history and the recently-watched deletion veto
     # never saw them.
     sync_started = datetime.utcnow()
-    # Libraries whose fetch answered with an error: their plays were not
-    # seen, so the watermark must not move past them (below) — the next sync
-    # asks for them again from the old point.
-    failed_sections: list = []
 
-    _sections = [k for k, v in lib_configs.items() if v[0] != "ignore"]
+    async def _token_refused() -> None:
+        from src.services import key_health
+        await key_health.server_token("plex", plex_token, 401)
+
     read_whole = await run_read(_new_sections)
-    read_whole_done: list = []
     async with httpx.AsyncClient(verify=tls_context(), timeout=60) as client:
-        for sec_key, (category, plex_sec_type, sec_title) in lib_configs.items():
-            if category == "ignore":
-                continue
-            _progress("library", _sections.index(sec_key), len(_sections), sec_title)
-            type_num = PLEX_TYPE_NUM.get(category)
-            if not type_num:
-                continue
+        played = await played_items(
+            client, plex_url, headers, lib_configs, since_ts=last_sync_ts, read_whole=read_whole,
+            progress=_progress, token_refused=_token_refused,
+            listed=lambda title, n: task_monitor.log(
+                _sync_task, spec("task.plex.section", section=title, n=n)))
+    all_entries, failed_sections = played.entries, played.failed
 
-            params = {"type": type_num, "viewCount>>": "0", "includeGuids": "1"}
-            whole = str(sec_key) in read_whole
-            if whole:
-                logger.info("Library %r was mapped since the last sync: reading its whole history",
-                            sec_title)
-            elif last_sync_ts:
-                # Only items whose lastViewedAt is >= our last sync timestamp
-                params["lastViewedAt>>"] = str(last_sync_ts - 60)  # 60s overlap for safety
-
-            resp = await page_listing(
-                client, f"{plex_url}/library/sections/{sec_key}/all",
-                headers=headers,
-                params=params,
-            )
-            if resp.status_code == 404:
-                # A 404 is not proof the library is gone: a misrouting proxy,
-                # a Plex still starting or a wrong PLEX_URL answer the same.
-                # Deleting the config on one 404 dropped the library for good
-                # (and the orphan cleanup then read its history as orphaned).
-                if await _section_confirmed_gone(client, plex_url, headers, sec_key):
-                    logger.warning("Library %r (key=%s) absent from Plex's section list for %d "
-                                   "syncs in a row — removing from config",
-                                   sec_title, sec_key, SECTION_MISS_LIMIT)
-                    try:
-                        from src.database.models import LibraryConfig as LC
-
-                        def _drop_dead() -> None:
-                            with get_db_session() as _db:
-                                dead = _db.query(LC).filter(LC.plex_section_key == sec_key).first()
-                                if dead:
-                                    _db.delete(dead)
-                                    _db.commit()
-                            set_state(_section_miss_key(sec_key), "0")
-
-                        await run_write(_drop_dead)
-                    except Exception as _e:
-                        # kept: the next sync retries the removal
-                        logger.warning("Could not remove dead library config: %s", _e)
-                    continue
-                logger.warning("Library %r (key=%s) returned 404 — kept; treated as not fetched",
-                               sec_title, sec_key)
-                failed_sections.append(sec_title)
-                continue
-            if resp.status_code != 200:
-                logger.warning("Library fetch failed for %r: HTTP %s", sec_title, resp.status_code)
-                if resp.status_code == 401:   # the token, not the library: the bell says so
-                    from src.services import key_health
-                    await key_health.server_token("plex", plex_token, 401)
-                failed_sections.append(sec_title)
-                continue
-            try:   # it answered: any 404 streak ends (best-effort, never fails the sync)
-                await run_write(_reset_section_miss, sec_key)
-            except Exception as _e:  # noqa: BLE001 - only a 404-streak counter; the next sync resets it
-                logger.debug("Section miss streak reset failed: %s", _e)
-
-            items = resp.items
-            logger.info("Library %r (cat=%s): %d %s items",
-                        sec_title, category, len(items),
-                        "new/updated" if last_sync_ts else "watched")
-            task_monitor.log(_sync_task, spec("task.plex.section", section=sec_title, n=len(items)))
-
-            for item in items:
-                item["_category"] = category
-                item["_library_title"] = sec_title
-                for guid in (item.get("Guid") or []):
-                    gid = guid.get("id", "")
-                    if gid.startswith("tmdb://"):
-                        item["_tmdb_id"] = gid[7:]
-                    elif gid.startswith("tvdb://"):
-                        item["_tvdb_id"] = gid[7:]
-                    elif gid.startswith("imdb://"):
-                        item["_imdb_id"] = gid[7:]
-                    elif gid.startswith("hama://anidb-"):
-                        item["_anidb_id"] = gid[13:]
-                    elif gid.startswith("anilist://"):
-                        item["_anilist_id"] = gid[10:]
-                    elif gid.startswith("mal://"):
-                        item["_mal_id"] = gid[6:]
-            if category == "music":
-                copies = drop_music_copies(items)
-                if copies:
-                    logger.info("Library %r: %d copies of songs played once (same song, same "
-                                "second) left out", sec_title, copies)
-            marked = mark_bulk_marked(items)
-            if marked:
-                logger.info("Library %r: %d item(s) marked as played in Plex (one second "
-                            "shared by several), not viewings", sec_title, marked)
-
-            all_entries.extend(items)
-            if whole:
-                read_whole_done.append(str(sec_key))
-
-    logger.info("Total %s items: %d",
-                "new/updated" if last_sync_ts else "watched",
-                len(all_entries))
-
-    # Also fetch in-progress items (viewOffset>0, viewCount=0)
-    # These give us real completion data and act as negative/ambiguous signals
-    PLEX_TYPE_INPROGRESS = {"movie": "1", "show": "4", "anime": "4"}
-    in_progress_entries = []
-
+    # Their real completion makes them negative or ambiguous signals.
     async with httpx.AsyncClient(verify=tls_context(), timeout=60) as client:
-        for sec_key, (category, plex_sec_type, sec_title) in lib_configs.items():
-            if category not in PLEX_TYPE_INPROGRESS or category == "ignore":
-                continue
-            type_num = PLEX_TYPE_INPROGRESS[category]
-
-            resp = await page_listing(
-                client, f"{plex_url}/library/sections/{sec_key}/all",
-                headers=headers,
-                params={"type": type_num, "viewOffset>>": "1",
-                        "viewCount": "0", "includeGuids": "1"},
-            )
-            if resp.status_code != 200:
-                continue
-            items = resp.items
-            logger.info("Library %r in-progress: %d items", sec_title, len(items))
-
-            for item in items:
-                item["_category"] = category
-                item["_library_title"] = sec_title
-                item["_in_progress"] = True
-                for guid in (item.get("Guid") or []):
-                    gid = guid.get("id", "")
-                    if gid.startswith("tmdb://"):
-                        item["_tmdb_id"] = gid[7:]
-
-            in_progress_entries.extend(items)
-
-    logger.info("In-progress items: %d", len(in_progress_entries))
-    all_entries.extend(in_progress_entries)
+        all_entries.extend(await begun_items(client, plex_url, headers, lib_configs))
 
     # Household members' plays never show in the admin-token listings above.
     member_backfill = False
@@ -1124,9 +934,9 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
         synced, skipped, resumed, unattributed,
     )
 
-    if read_whole_done:
+    if played.read_whole:
         import json as _json
-        left = sorted(set(read_whole) - set(read_whole_done))
+        left = sorted(set(read_whole) - set(played.read_whole))
         await run_write(set_state, NEW_SECTIONS_KEY, _json.dumps(left))
 
     # Pass 82b: music-rating sweep. Runs after the play-history commit so the
@@ -1384,39 +1194,6 @@ def follow_libraries(section_keys: list) -> None:
     set_state(MEMBER_BACKFILL_KEY, "0")
     logger.info("[sync] newly followed libraries %s: the next sync reads their whole history",
                 sorted(section_keys))
-# "Mark as played" in Plex sets lastViewedAt (and viewCount) for every item it
-# touches to the same second and writes no history event. Nobody finishes
-# three episodes in one second: whole seasons can sit on one
-# second, and each would be read as a fresh viewing, a rewatch where the real
-# plays were stored months before.
-_MARKED_MIN = 3
-
-
-def _song_key(artist, title) -> tuple:
-    return ((artist or "").strip().lower(), (title or "").strip().lower())
-
-
-def drop_music_copies(items: list) -> int:
-    """One song played, every copy of it marked: Plex gives each copy of a
-    track in the library (the album, the remaster, a compilation) the same
-    lastViewedAt second, while its history holds one play. A first
-    music read can store thousands of such copies (one song three times at
-    the same second). Keep one per song and second - the one Plex knows
-    a genre for - and drop the others from ``items``; returns how many."""
-    groups: dict = {}
-    for it in items:
-        ts = it.get("lastViewedAt")
-        if ts and not it.get("_in_progress"):
-            key = (*_song_key(it.get("grandparentTitle"), it.get("title")), int(ts))
-            groups.setdefault(key, []).append(it)
-    drop = set()
-    for group in groups.values():
-        if len(group) > 1:
-            keep = next((it for it in group if it.get("Genre")), group[0])
-            drop.update(id(it) for it in group if it is not keep)
-    if drop:
-        items[:] = [it for it in items if id(it) not in drop]
-    return len(drop)
 
 
 def _same_play_s(entry: dict) -> int:
@@ -1429,21 +1206,6 @@ def _same_play_s(entry: dict) -> int:
     return _SAME_PLAY_S
 
 
-def mark_bulk_marked(items: list) -> int:
-    """Flag the listed items whose lastViewedAt they share with at least
-    ``_MARKED_MIN - 1`` others of the same library (``_marked``)."""
-    seconds: dict = {}
-    for it in items:
-        ts = it.get("lastViewedAt")
-        if ts and not it.get("_in_progress"):
-            seconds.setdefault(int(ts), []).append(it)
-    n = 0
-    for group in seconds.values():
-        if len(group) >= _MARKED_MIN:
-            for it in group:
-                it["_marked"] = True
-            n += len(group)
-    return n
 _HISTORY_EVENT_KEYS = ("ratingKey", "viewedAt", "type", "title", "grandparentTitle",
                        "grandparentKey", "parentIndex", "index", "librarySectionID",
                        "parentTitle", "deviceID")
@@ -1526,7 +1288,7 @@ def _owner_history_entries(events: list, lib_configs: dict, listing: list,
         if e.get("ratingKey") and ts:
             listed.setdefault(str(e["ratingKey"]), []).append((int(ts), e))
             if e.get("_category") == "music":
-                songs.setdefault(_song_key(e.get("grandparentTitle"), e.get("title")), []).append((int(ts), e))
+                songs.setdefault(song_key(e.get("grandparentTitle"), e.get("title")), []).append((int(ts), e))
     out: list = []
     for ev in events:
         base = _member_entry(dict(zip(_HISTORY_EVENT_KEYS, ev)), lib_configs, 1)
@@ -1538,7 +1300,7 @@ def _owner_history_entries(events: list, lib_configs: dict, listing: list,
             continue
         if base["_category"] == "music" and any(
                 abs(t - vts) <= _same_play_s(e)
-                for t, e in songs.get(_song_key(base.get("grandparentTitle"), base.get("title")), ())):
+                for t, e in songs.get(song_key(base.get("grandparentTitle"), base.get("title")), ())):
             continue        # the play of another copy of this song, already listed
         # The listing describes what the key holds TODAY. Plex hands a deleted
         # item's key to the next one added (services/reused_keys): an event
