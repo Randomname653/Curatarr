@@ -425,7 +425,7 @@ print("library_configure")
 import src.services.setup_wizard as sw  # noqa: E402
 
 _env_calls: list = []
-_saved_cfg = (lib.library_test, sw.write_env, sw.current_env_config, lib.settings)
+_saved_cfg = (lib.library_test, sw.write_env, sw.current_env_config)
 
 
 async def _ok(req, _user=None):
@@ -440,7 +440,6 @@ def _write_env(cfg):
 
 lib.library_test = _ok
 sw.write_env, sw.current_env_config = _write_env, (lambda: {"plex_url": "http://p"})
-lib.settings = types.SimpleNamespace()     # settings.__init__() must not reload the real one
 _U = User(id=1, plex_username="owner", is_admin=True)
 try:
     done = asyncio.run(lib.library_configure(
@@ -454,7 +453,7 @@ try:
     except lib.HTTPException as e:
         refused = e.status_code
 finally:
-    lib.library_test, sw.write_env, sw.current_env_config, lib.settings = _saved_cfg
+    lib.library_test, sw.write_env, sw.current_env_config = _saved_cfg
 check(f"write_env runs off the loop ({[c[0] for c in _env_calls]})",
       len(_env_calls) == 2 and not any(c[0] for c in _env_calls))
 check("with the overlaid config, and the same answer",

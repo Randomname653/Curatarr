@@ -28,11 +28,13 @@ from src.services.clock import utc_from_timestamp
 from src.services.i18n import UserError, error_of, read, spec, word
 from pydantic import BaseModel, Field, field_validator
 
-from src.config import settings
 from src.database.models import User
 from src.database.runner import run_read, run_write
 from src.routers.auth import get_current_user, require_admin
 from src.services.app_state import get_state, set_state
+from src.services.arr_client import (
+    _DEFAULT_KEYS, _exc_text, _format_arr_error, _get_arr_url_key, _make_client,
+    _normalise_lookup_result, _read_defaults)
 from src.services.endpoint_policy import (
     resolved_refusal, secret_for_target, validate_service_url)
 from src.services import wishes
@@ -134,60 +136,6 @@ class ArrDefaultsRequest(BaseModel):
     # Sonarr only: where anime goes. "" / 0 = same as TV; never saved = guessed
     anime_root_folder_path: Optional[str] = None
     anime_quality_profile_id: Optional[int] = None
-
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-
-_DEFAULT_KEYS = (
-    "root_folder_path",
-    "quality_profile_id",
-    "language_profile_id",
-    "metadata_profile_id",
-    "monitor_option",
-    "series_type",
-    "anime_root_folder_path",
-    "anime_quality_profile_id",
-)
-
-
-def _read_defaults(service: str) -> dict:
-    """Read all saved defaults for one service from AppState."""
-    out = {}
-    for key in _DEFAULT_KEYS:
-        val = get_state(f"lib_default:{service}:{key}")
-        if val is not None:
-            # Numeric fields stored as strings in app_state — coerce back
-            if "_id" in key:
-                try:
-                    out[key] = int(val)
-                except (TypeError, ValueError):
-                    out[key] = None
-            else:
-                out[key] = val
-    return out
-
-
-def _get_arr_url_key(service: str) -> tuple[Optional[str], Optional[str]]:
-    """Read URL + API-key for a service from runtime settings."""
-    if service == "sonarr":
-        return settings.SONARR_URL, settings.SONARR_API_KEY
-    if service == "radarr":
-        return settings.RADARR_URL, settings.RADARR_API_KEY
-    if service == "lidarr":
-        return settings.LIDARR_URL, settings.LIDARR_API_KEY
-    return None, None
-
-
-def _make_client(service: str, url: str, api_key: str):
-    """Instantiate the right client class for a service."""
-    from src.services.arr_client import SonarrClient, RadarrClient, LidarrClient
-    if service == "sonarr":
-        return SonarrClient(url, api_key)
-    if service == "radarr":
-        return RadarrClient(url, api_key)
-    if service == "lidarr":
-        return LidarrClient(url, api_key)
-    raise ValueError(f"unknown service: {service}")
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -665,20 +613,6 @@ _LIB_DB_TTL_DAYS = 30      # how long to keep the persisted blob — long enough
 # Cache key in MetadataCache (gets auto-prefixed with _CACHE_VERSION)
 def _lib_cache_key(svc: str) -> str:
     return f"arr_library:{svc}"
-
-
-def _exc_text(exc: Exception) -> str:
-    """An exception's text even when it stringifies empty: aiohttp's
-    ClientConnectorError sometimes has a non-empty repr() but an empty str(),
-    which used to surface as ``"lidarr unreachable: "`` with nothing after
-    the colon. Falling back through repr → class name keeps the user
-    informed."""
-    return str(exc) or repr(exc) or exc.__class__.__name__
-
-
-def _format_arr_error(svc: str, exc: Exception) -> str:
-    """"<arr> unreachable: <why>" for the log and the sync-health note."""
-    return f"{svc} unreachable: {_exc_text(exc)}"
 
 
 def _arr_unreachable(svc: str, exc: Exception) -> UserError:
@@ -1191,58 +1125,6 @@ async def library_reenrich(
 
 
 # ── Pass 16e: Add New (live search + add with curatarr tag) ───────────────
-
-def _normalise_lookup_result(svc: str, item: dict) -> dict:
-    """Strip the arr's lookup payload to what the Add-New cards need."""
-    if svc == "sonarr":
-        images = item.get("images") or []
-        poster = next((img.get("remoteUrl") or img.get("url")
-                       for img in images if img.get("coverType") == "poster"), "")
-        return {
-            "title":      item.get("title") or "",
-            "year":       item.get("year"),
-            "overview":   (item.get("overview") or "")[:400],
-            "tvdb_id":    item.get("tvdbId"),
-            "tmdb_id":    item.get("tmdbId"),
-            "imdb_id":    item.get("imdbId"),
-            "poster":     poster,
-            "status":     item.get("status"),    # Continuing / Ended / Upcoming
-            "network":    item.get("network"),
-            "runtime":    item.get("runtime"),
-            "already_added": bool(item.get("id")),  # arr returns existing id when already in library
-        }
-    if svc == "radarr":
-        images = item.get("images") or []
-        poster = next((img.get("remoteUrl") or img.get("url")
-                       for img in images if img.get("coverType") == "poster"), "")
-        return {
-            "title":      item.get("title") or "",
-            "year":       item.get("year"),
-            "overview":   (item.get("overview") or "")[:400],
-            "tmdb_id":    item.get("tmdbId"),
-            "imdb_id":    item.get("imdbId"),
-            "poster":     poster,
-            "status":     item.get("status"),
-            "studio":     item.get("studio"),
-            "runtime":    item.get("runtime"),
-            "already_added": bool(item.get("id")),
-        }
-    # lidarr
-    images = item.get("images") or []
-    poster = next((img.get("remoteUrl") or img.get("url")
-                   for img in images if img.get("coverType") == "poster"), "")
-    return {
-        "title":         item.get("artistName") or "",
-        "year":          None,
-        "overview":      (item.get("overview") or "")[:400],
-        "mbid":          item.get("foreignArtistId"),
-        "poster":        poster,
-        "status":        item.get("status"),
-        "disambiguation": item.get("disambiguation"),
-        "type":          item.get("artistType"),
-        "already_added": bool(item.get("id")),
-    }
-
 
 @router.get("/search/{service}")
 async def library_search(

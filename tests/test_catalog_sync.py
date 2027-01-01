@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 
-import src.routers.library as lib
+import src.services.arr_client as arr_client
 import src.routers.recommendations as recs
 import src.services.deletion_actions as da
 import src.services.deletion_stance as ds
@@ -70,11 +70,11 @@ class FakeLidarr:
         return {"id": 1}
 
 
-lib._get_arr_url_key = lambda svc: ("http://lidarr", "key")
-lib._make_client = lambda svc, url, key: FakeLidarr()
-lib._read_defaults = lambda svc: {"root_folder_path": "/music",
-                                  "quality_profile_id": 1,
-                                  "metadata_profile_id": 1}
+arr_client._get_arr_url_key = lambda svc: ("http://lidarr", "key")
+arr_client._make_client = lambda svc, url, key: FakeLidarr()
+arr_client._read_defaults = lambda svc: {"root_folder_path": "/music",
+                                         "quality_profile_id": 1,
+                                         "metadata_profile_id": 1}
 
 # No deletions on record for the main scenario (the real DB stays untouched).
 _real_tombstones = mcs.music_tombstones
@@ -118,13 +118,13 @@ check("...nor one whose ban has no MBID, matched by normalised name",
 mcs.music_tombstones = _real_tombstones
 
 walked = []
-real_pages, real_key = sc.list_artists_page, lib._get_arr_url_key
+real_pages, real_key = sc.list_artists_page, arr_client._get_arr_url_key
 sc.list_artists_page = lambda page=1, limit=100: walked.append(page) or fake_pages(page, limit)
-lib._get_arr_url_key = lambda svc: (None, None)
+arr_client._get_arr_url_key = lambda svc: (None, None)
 res_nl = asyncio.run(mcs.sync_soulsync_to_lidarr())
 check("no Lidarr -> clean skip before the SoulSync walk",
       res_nl == {"ok": True, "skipped": "no_lidarr"} and walked == [])
-sc.list_artists_page, lib._get_arr_url_key = real_pages, real_key
+sc.list_artists_page, arr_client._get_arr_url_key = real_pages, real_key
 
 sc._configured = lambda: False
 res2 = asyncio.run(mcs.sync_soulsync_to_lidarr())

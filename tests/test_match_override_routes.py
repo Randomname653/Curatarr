@@ -15,8 +15,7 @@ from src.config import settings  # noqa: E402
 from src.database.models import (ArrEnrichmentStatus, EnrichmentFinding,  # noqa: E402
                                  EnrichmentStatus, MediaMatchOverride, User)
 from src.routers import enrichment as en  # noqa: E402
-from src.routers import library as lib  # noqa: E402
-from src.services import kb_overview, media_enricher  # noqa: E402
+from src.services import arr_client, kb_overview, media_enricher  # noqa: E402
 from src.services.i18n import error_of, spec  # noqa: E402
 
 with conn.get_db_session() as db:
@@ -202,9 +201,9 @@ class FakeArr:
 
 media_enricher._tmdb_get = fake_tmdb_get
 media_enricher.anilist_candidates = fake_anilist
-lib._make_client = FakeArr
+arr_client._make_client = FakeArr
 arr_conf = {"sonarr": ("http://s", "k"), "radarr": ("http://r", "k"), "lidarr": ("", "")}
-lib._get_arr_url_key = lambda svc: arr_conf[svc]
+arr_client._get_arr_url_key = lambda svc: arr_conf[svc]
 
 settings.TMDB_API_KEY = ""
 check("an unknown service is refused",

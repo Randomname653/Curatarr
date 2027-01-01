@@ -17,6 +17,9 @@ from typing import Any, Dict, List, Optional
 
 import aiohttp
 
+from src.config import settings
+from src.services.app_state import get_state
+
 logger = logging.getLogger(__name__)
 
 
@@ -54,7 +57,6 @@ _RETRY_AFTER_CAP_S = 120.0
 def listing_timeout() -> float:
     """Read budget for a FULL library listing (settings.ARR_LISTING_TIMEOUT_S)."""
     try:
-        from src.config import settings
         return float(getattr(settings, "ARR_LISTING_TIMEOUT_S", 240) or 240)
     except (ValueError, TypeError):   # a non-numeric override in .env
         return 240.0
@@ -793,3 +795,119 @@ async def ensure_curatarr_tag(client) -> Optional[int]:
         logger.warning("ensure_curatarr_tag failed for %s: %s",
                        client.service_type, e)
         return None
+
+
+# ── The arr that is set up ───────────────────────────────────────────────────
+
+def _get_arr_url_key(service: str) -> tuple[Optional[str], Optional[str]]:
+    """Read URL + API-key for a service from runtime settings."""
+    if service == "sonarr":
+        return settings.SONARR_URL, settings.SONARR_API_KEY
+    if service == "radarr":
+        return settings.RADARR_URL, settings.RADARR_API_KEY
+    if service == "lidarr":
+        return settings.LIDARR_URL, settings.LIDARR_API_KEY
+    return None, None
+
+
+def _make_client(service: str, url: str, api_key: str):
+    """Instantiate the right client class for a service."""
+    if service == "sonarr":
+        return SonarrClient(url, api_key)
+    if service == "radarr":
+        return RadarrClient(url, api_key)
+    if service == "lidarr":
+        return LidarrClient(url, api_key)
+    raise ValueError(f"unknown service: {service}")
+
+
+_DEFAULT_KEYS = (
+    "root_folder_path",
+    "quality_profile_id",
+    "language_profile_id",
+    "metadata_profile_id",
+    "monitor_option",
+    "series_type",
+    "anime_root_folder_path",
+    "anime_quality_profile_id",
+)
+
+
+def _read_defaults(service: str) -> dict:
+    """Read all saved defaults for one service from AppState."""
+    out = {}
+    for key in _DEFAULT_KEYS:
+        val = get_state(f"lib_default:{service}:{key}")
+        if val is not None:
+            # app_state holds text, the arrs want the ids as numbers
+            if "_id" in key:
+                try:
+                    out[key] = int(val)
+                except (TypeError, ValueError):
+                    out[key] = None
+            else:
+                out[key] = val
+    return out
+
+
+def _exc_text(exc: Exception) -> str:
+    """An exception's text, never empty: aiohttp's ClientConnectorError can
+    have an empty str() beside a telling repr()."""
+    return str(exc) or repr(exc) or exc.__class__.__name__
+
+
+def _format_arr_error(svc: str, exc: Exception) -> str:
+    """"<arr> unreachable: <why>" for the log and the sync-health note."""
+    return f"{svc} unreachable: {_exc_text(exc)}"
+
+
+def _normalise_lookup_result(svc: str, item: dict) -> dict:
+    """Strip the arr's lookup payload to what the Add-New cards need."""
+    if svc == "sonarr":
+        images = item.get("images") or []
+        poster = next((img.get("remoteUrl") or img.get("url")
+                       for img in images if img.get("coverType") == "poster"), "")
+        return {
+            "title":      item.get("title") or "",
+            "year":       item.get("year"),
+            "overview":   (item.get("overview") or "")[:400],
+            "tvdb_id":    item.get("tvdbId"),
+            "tmdb_id":    item.get("tmdbId"),
+            "imdb_id":    item.get("imdbId"),
+            "poster":     poster,
+            "status":     item.get("status"),    # Continuing / Ended / Upcoming
+            "network":    item.get("network"),
+            "runtime":    item.get("runtime"),
+            "already_added": bool(item.get("id")),  # arr returns existing id when already in library
+        }
+    if svc == "radarr":
+        images = item.get("images") or []
+        poster = next((img.get("remoteUrl") or img.get("url")
+                       for img in images if img.get("coverType") == "poster"), "")
+        return {
+            "title":      item.get("title") or "",
+            "year":       item.get("year"),
+            "overview":   (item.get("overview") or "")[:400],
+            "tmdb_id":    item.get("tmdbId"),
+            "imdb_id":    item.get("imdbId"),
+            "poster":     poster,
+            "status":     item.get("status"),
+            "studio":     item.get("studio"),
+            "runtime":    item.get("runtime"),
+            "already_added": bool(item.get("id")),
+        }
+    # lidarr
+    images = item.get("images") or []
+    poster = next((img.get("remoteUrl") or img.get("url")
+                   for img in images if img.get("coverType") == "poster"), "")
+    return {
+        "title":         item.get("artistName") or "",
+        "year":          None,
+        "overview":      (item.get("overview") or "")[:400],
+        "mbid":          item.get("foreignArtistId"),
+        "poster":        poster,
+        "status":        item.get("status"),
+        "disambiguation": item.get("disambiguation"),
+        "type":          item.get("artistType"),
+        "already_added": bool(item.get("id")),
+    }

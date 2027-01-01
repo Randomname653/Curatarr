@@ -37,6 +37,7 @@ covers the remaining window between runs.
 """
 from __future__ import annotations
 
+from src.services import arr_client
 from src.services.i18n import spec, num
 import json
 import logging
@@ -107,8 +108,7 @@ async def sync_soulsync_to_lidarr(task=None) -> dict:
         return {"ok": True, "skipped": "no_soulsync"}
     # Lidarr first: without it there is nothing to complete, and the
     # SoulSync catalogue walk alone takes minutes.
-    from src.routers.library import _get_arr_url_key, _make_client, _read_defaults
-    url, key = _get_arr_url_key("lidarr")
+    url, key = arr_client._get_arr_url_key("lidarr")
     if not url or not key:
         return {"ok": True, "skipped": "no_lidarr"}
 
@@ -128,7 +128,7 @@ async def sync_soulsync_to_lidarr(task=None) -> dict:
         return {"ok": False, "reason": "soulsync_empty_or_unreachable"}
 
     # ── 2. Lidarr side, mapped by MBID ───────────────────────────────────
-    client = _make_client("lidarr", url, key)
+    client = arr_client._make_client("lidarr", url, key)
     async with client:
         _prog(message=spec("task.mcs.loading_lidarr", n=num(len(ss_artists))))
         lidarr_artists = await client.get_artists() or []
@@ -136,7 +136,7 @@ async def sync_soulsync_to_lidarr(task=None) -> dict:
                    if a.get("foreignArtistId")}
 
         # ── 3. create missing, DISARMED ──────────────────────────────────
-        defaults = await run_read(_read_defaults, "lidarr")
+        defaults = await run_read(arr_client._read_defaults, "lidarr")
         dead_mbids, dead_names = await run_read(music_tombstones)
         added, added_ids, add_failed, no_mbid, tombstoned = [], [], 0, 0, 0
         can_add = bool(defaults.get("root_folder_path")
