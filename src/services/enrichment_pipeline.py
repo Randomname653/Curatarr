@@ -408,10 +408,9 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                         stopped=_cancelled, may_take=_node_takes_work)
 
             from src.services import pc_host
-            if _oh.split():
-                await asyncio.gather(fetched.drain(_consume_entry, stopped=_cancelled), _node_drain())
-            else:
-                await fetched.drain(_consume_entry, stopped=_cancelled)
+            node = [_node_drain()] if _oh.split() else []
+            await asyncio.gather(fetched.drain(_consume_entry, stopped=_cancelled), *node)
+            fetched.discard()   # only a cancelled run leaves any; they stay due
 
             # Surface the producer-side not_found count in the
             # done message so the user can tell at a glance how much of
