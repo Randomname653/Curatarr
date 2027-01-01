@@ -21,19 +21,15 @@ from src.services.app_state import set_state
 from src.services.enrichment_fetch import fetch_title
 from src.services.enrichment_items import (
     _BATCH_SIZE, _enrichment_order, _interleave_by_cat, collect_items, targeted_items)
+from src.services.enrichment_lanes import fetch_in_lanes
 from src.services.enrichment_outage import OutageGuard
 from src.services.enrichment_polish import polish_title
-from src.services.enrichment_queues import _CONSUME_BATCH, _PREFETCH_DEPTH, FetchedItems
+from src.services.enrichment_queues import FetchedItems
 from src.services.enrichment_write import _raw_source_hash, clear_for_force
 from src.services.i18n import spec
 from src.services.task_monitor import task_monitor
 
 logger = logging.getLogger(__name__)
-
-
-# Not read by the run: the lanes size their own workers (``lane_workers``
-# in ``_producer``).
-_PRODUCER_WORKERS = 8
 
 
 def _load_prefilter() -> tuple[set, dict]:
@@ -316,12 +312,15 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         from src.services.media_enricher import TMDBTransientError
         guard = OutageGuard(main_task, CATEGORIES)
 
+        def _cancelled() -> bool:
+            return main_task.status.value == "skipped"
+
         async def _process_one(pitem: dict) -> None:
             """One title, called by all lane workers at once: fetched and handed to the
             summariser or counted as done, and the guard told how it went. The caps per
             service inside ``fetch_and_prepare_raw`` keep each API's rate limit."""
             nonlocal processed_total, producer_not_found
-            if main_task.status.value == "skipped":
+            if _cancelled():
                 return
             pcat = pitem["media_type"]
             canonical = pitem.get("series_title") or pitem["title"]
@@ -346,87 +345,13 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
             except Exception as e:
                 logger.warning("Producer error [%s] '%s': %s", pcat, canonical, e)
 
-        async def _producer():
-            """Per-category fetch lanes feeding per-category output queues,
-            drained by a round-robin consumer.
-
-            One shared inbox for generic workers is fatal on a mostly-music
-            library: most workers grab music items and block on the
-            MusicBrainz ``Semaphore(1)`` (MB enforces ~1 req/sec) while the
-            TMDB lanes sit idle, so throughput collapses to the music rate.
-
-            So each category gets its OWN worker count, matched to its
-            upstream's concurrency cap. A slow lane (music) cannot starve a
-            fast lane (movie/show): the lanes fetch independently and each
-            writes into its OWN queue of ``FetchedItems``, so
-            music's back-pressure stays in its own queue; movie/show/anime keep
-            fetching at full rate. The consumer takes from them in turn.
-            The outage guard counts per category, so it works across lanes.
-
-            NOTE: the consumer is a single LLM coroutine (~16/min) — THAT,
-            not the producer, is the throughput ceiling. (We deliberately do NOT parallelise the consumer:
-            that needs OLLAMA_NUM_PARALLEL + concurrent client requests,
-            which is a separate, opt-in change.)
-            """
-            # Worker count per lane, sized to each API's concurrency cap.
-            # Kept gentle: more movie/show workers overrun TMDB (real limit
-            # ~5/s) → 429 → the 5-transient guard aborts those categories.
-            # The movie/show fetch goes through OMDb (supporter key), so TMDB
-            # only supplements (429-safe). anime stays AniList-primary → keep it to
-            # ONE worker so AniList's Lock(1) + rate limit can't trip the abort.
-            # The single LLM consumer (~12/min) is the ceiling anyway, so a few
-            # fetch workers per lane is plenty.
-            lane_workers = {
-                "movie": 4,   # OMDb-primary (supporter key); TMDB supplement only
-                "show":  2,   # OMDb-primary
-                "anime": 1,   # AniList Lock(1) — gentle, avoids the 429-abort
-                "music": 1,   # MusicBrainz Semaphore(1) — hard 1/sec cap
-            }
-            by_cat: dict[str, list] = {}
-            for p in interleaved:
-                by_cat.setdefault(p["media_type"], []).append(p)
-
-            async def _lane(cat: str, lane_items: list, n_workers: int) -> None:
-                inbox: asyncio.Queue = asyncio.Queue()
-                for p in lane_items:
-                    inbox.put_nowait(p)
-
-                async def _worker() -> None:
-                    while True:
-                        if main_task.status.value == "skipped":
-                            return
-                        try:
-                            pitem = inbox.get_nowait()
-                        except asyncio.QueueEmpty:
-                            return
-                        await _process_one(pitem)
-
-                lane_tasks = [asyncio.create_task(_worker()) for _ in range(n_workers)]
-                await asyncio.gather(*lane_tasks, return_exceptions=True)
-                fetched.lane_done(cat)
-
-            lanes = []
-            for cat, lane_items in by_cat.items():
-                if not lane_items:
-                    continue
-                n = lane_workers.get(cat, 4)
-                logger.info(
-                    "[enrichment] lane '%s': %d items, %d workers", cat, len(lane_items), n,
-                )
-                lanes.append(asyncio.create_task(_lane(cat, lane_items, n)))
-
-            logger.info(
-                "[enrichment] Producer lanes started (%d categories, %d items total, "
-                "per-cat output queue depth %d, round-robin consumer batch=%d). "
-                "Consumer is the ceiling at ~16/min.",
-                len(lanes), len(interleaved), _PREFETCH_DEPTH, _CONSUME_BATCH,
-            )
-            await asyncio.gather(*lanes, return_exceptions=True)
+        async def _producer() -> None:
+            await fetch_in_lanes(interleaved, _process_one, stopped=_cancelled, lane_done=fetched.lane_done)
 
             # Every lane worker is done here, so what the guard counted is final.
             await guard.take_back()
 
-            if main_task.status.value == "skipped":
+            if _cancelled():
                 logger.warning(
                     "[enrichment] Producer lanes aborted (status=skipped). "
                     "Consumer will drain the remaining queues and exit.",
@@ -469,9 +394,6 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     consumed += 1
                     processed_total += 1
                     task_monitor.update(main_task, processed=processed_total, total=total)
-
-            def _cancelled() -> bool:
-                return main_task.status.value == "skipped"
 
             # With ENRICH_ON_PC the node runs a second drain on the same
             # queues, pinned to its card (pin_enrich), so both summarise at

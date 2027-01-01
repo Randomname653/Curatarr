@@ -667,7 +667,8 @@ across **per-category** `asyncio.Queue`s (no longer a single shared FIFO):
   out at the old 10 s under load). Failures use `_format_arr_error` so the
   log isn't an empty string. Radarr items carry `imdb_id`, so OMDb is asked beside TMDB
   ([5.3](#53-fetch_and_prepare_raw-the-two-tier-cache--tri-state-return)); Sonarr items currently do not (known gap).
-- **Producer** = **per-category fetch lanes** (Pass 99-fu10/fu11). One
+- **Producer** = **per-category fetch lanes** (`fetch_in_lanes` in
+  `enrichment_lanes.py`; Pass 99-fu10/fu11). One
   worker group per category, sized to each upstream's concurrency cap:
   `movie`=4, `show`=2, `anime`=1, `music`=1. Each worker calls
   `_process_one(pitem)` (the title itself: `fetch_title` in
@@ -1065,6 +1066,9 @@ transaction holds the single writer long.
 - `src/services/enrichment_pipeline.py`: one run: the pre-filter
   of live profiles, the per-category fetch lanes feeding the summarizer, its
   task cards and the taste recompute after.
+- `src/services/enrichment_lanes.py`: a run's titles fetched side by side
+  (`fetch_in_lanes`): a lane per category, with as many workers as its
+  source takes.
 - `src/services/enrichment_fetch.py`: one title asked of the sources
   (`fetch_title`): its data for the summarizer, or it is finished there, as
   already enriched or as a miss.
