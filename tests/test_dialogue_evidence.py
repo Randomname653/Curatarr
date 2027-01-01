@@ -149,14 +149,16 @@ check("...and the rest of the facts survive it",
       and "TITLE: Film D" in edge["facts"], edge["facts"])
 
 # ── the law that travels with the numbers ───────────────────────────────────
-for name, text in (("the judge (large)", pillars.judge_system_prompt(profile="large")),
-                   ("the discussion framework", prompts.PILLAR_FRAMEWORK)):
+for name, text in (("the judge (large)", pillars.judge_system_prompt(profile="large")),):
     check(f"{name}: sparse dialogue is not thin writing",
           "Sparse dialogue is not thin writing" in text)
     check(f"{name}: the line is never a defect", "NEVER a defect" in text)
     check(f"{name}: the track is condensed by design", "condensed by design" in text)
 check("the judge (small): sparse dialogue is never a defect",
       "Sparse dialogue is never a defect" in pillars.judge_system_prompt(profile="small"))
+
+check("the talk: sparse dialogue never speaks for deleting",
+      "Sparse dialogue" in prompts.DELETION_TALK and "never speak for deleting" in prompts.DELETION_TALK)
 
 # ── the monologue strip keeps it ────────────────────────────────────────────
 facts = ("TITLE: Film D (2004) — movie, Drama\n"

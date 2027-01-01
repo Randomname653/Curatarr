@@ -25,7 +25,7 @@ RULES:
 
 For each principle set basis to how it was reached: user_established, user_endorsed_curator, converged, or unresolved.
 
-For each principle first give quote: the words of the USER it rests on, copied exactly from one USER message, in the language they were written in, at most 300 characters. Never the curator's words. For a point of the curator the user agreed to, copy the words of the agreement. The principle says no more than the quote and its context support; without such words there is no principle."""
+For each principle first give quote: the words of the USER it rests on, copied exactly from one USER message, in the language they were written in, at most 300 characters. Never the curator's words. For a point of the curator the user agreed to, copy the words of the agreement. The curator's closing sentence may give the user's reason back in clearer words: use it to understand the user, never as the quote. The principle says no more than the quote and its context support; without such words there is no principle."""
 
 # Read by: the curator, right after EXTRACT, with compare_request.
 # Why: it only sorts and never rewrites, or the rules drift away from what the owner said. The id

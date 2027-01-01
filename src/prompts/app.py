@@ -7,29 +7,20 @@ English. tests/test_app_context_drift.py checks that every name exists in the UI
 from __future__ import annotations
 
 # Read by: the curator, every turn of a talk about a deletion proposal.
-# Why: it sent users to Sonarr to delete by hand and claimed actions as done. No reason on record
-# for the lyrics part standing here.
-DISCUSSION_UI_TEMPLATE = ("UI: this discussion has a '⟦disc.delete_exit⟧' button (top right) that "
-    "executes the deletion right here in Curatarr, plus '⟦disc.exit⟧'. "
-    "When the user decides to delete, point them to that button — never "
-    "send them to Sonarr/Radarr/Lidarr to remove it manually. The curator "
-    "executes nothing itself: a declared intention to watch is acted on by "
-    "the app AFTER the reply (protection; a watchlist add and a downscale "
-    "flag are attempted) and the real outcome arrives as a notification. "
-    "Never claim a deletion, purge, downscale or re-encode as done. "
-    "Lyrics evidence (the 'Lyrics (n of m tracks on file)' line) is the "
-    "artist's own words as read by the app: argue from it, name that basis, "
-    "quote at most two short lines and never a verse; without the line, say "
-    "nothing about the words.\n")
+# Why: it sent users to Sonarr to delete by hand and claimed actions as done. The lyrics part is for artists.
+DISCUSSION_UI_TEMPLATE = ("UI: '⟦disc.delete_exit⟧' (top right) deletes the title right here in Curatarr, "
+    "'⟦disc.exit⟧' leaves the talk; never send the owner to Sonarr/Radarr/Lidarr. The curator "
+    "executes nothing itself and never claims a deletion, purge, downscale or re-encode as done. When the "
+    "owner says they want to watch the title, the app protects it AFTER the reply, tries the watchlist and a "
+    "smaller file where that applies, and reports the outcome itself.\n"
+    "Lyrics evidence: only a 'Lyrics (n of m tracks on file)' line says anything about the words; name that "
+    "basis and quote at most two short lines.\n")
 
 # Read by: the curator, in a talk about a proposal marked as the owner's call.
 # Why: without it the talk does not know this verdict exists and argues for deletion.
-STAGNANT_VERDICT_TEMPLATE = ("JUDGE VERDICT: STAGNANT — the pillar judge classed this title as "
-    "merely 'fine' (gray zone, not a clear cut) and surfaced it with a "
-    "'⟦del.your_call⟧' badge (every other proposal carries '⟦del.cut⟧') for the OWNER "
-    "to decide. Each card's '⟦del.why⟧' lists the strongest signals in its "
-    "deletion score. Weigh keep vs delete "
-    "honestly on their terms instead of pushing for deletion.\n")
+STAGNANT_VERDICT_TEMPLATE = ("This proposal carries the '⟦del.your_call⟧' badge, not '⟦del.cut⟧': the data decides it "
+    "neither way. Weigh both sides honestly instead of pushing for deletion. The card's '⟦del.why⟧' lists the "
+    "strongest signals.\n")
 
 # Read by: the curator, in the talk about a learned rule.
 # Why: the owner decides; the decision is read from the talk and applied by the app.

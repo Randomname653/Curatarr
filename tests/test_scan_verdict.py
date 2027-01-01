@@ -158,7 +158,7 @@ def _framed(result: str) -> str:
 framed = _framed(block)
 check("with a result the weighing steps give way to explaining it",
       "EVIDENCE BOTH WAYS" not in framed and "4. VERDICT" not in framed
-      and framed.endswith(block) and "UNVERIFIED TESTIMONY" in framed)
+      and framed.endswith(block))
 kept = _framed(sv.result_block("KEEP", ["Won 1 Oscar"], []))
 check("a KEEP asks for no confession: a mistake only where the proposal said something false",
       "CLAIM CHECK" not in kept and "name what the proposal missed" not in kept
@@ -172,8 +172,8 @@ check("storage space is no reason, for no verdict",
       all("storage space" in f and "neither for keeping nor for deleting" in f for f in (framed, kept, gone)))
 check("the owner may be told that the title was looked at again",
       all("Never mention data, a scan, a re-evaluation" not in f for f in (framed, kept, gone)))
-check("the verdict stands: the owner's own viewing counts for the decision, not for the result",
-      "they change the" not in framed and "the SCAN RESULT stays as it is" in framed)
+check("the verdict stands in this turn and is carried into the next ones",
+      "The verdict stands" in framed and "stays as it was" in sv.carried_block(block))
 
 # A second Reconsider: code says what is new, the model never compares.
 _old = sv.result_block("OWNER CALL", ["Critics: Metacritic 70/100"], [])

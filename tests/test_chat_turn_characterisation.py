@@ -732,20 +732,20 @@ def background():
     async def principles(user_id, **kw):
         asked.append((user_id, kw))
         return found_rules
-    from src.prompts.deletion import PILLAR_FRAMEWORK
+    from src.prompts.deletion import DELETION_TALK
     detect, cascade = {ASK_A: ("Film A", None)}, {"Film A": (FILM_A, "movie")}
     for name, on, fake, found_rules, expect in (
             ("on", True, principles, ["RULE-R"],
-             PILLAR_FRAMEWORK + "\n\n" + curator_principles.format_principles_block(["RULE-R"])),
-            ("none learned", True, principles, [], PILLAR_FRAMEWORK),
-            ("off", False, principles, ["RULE-R"], PILLAR_FRAMEWORK),
-            ("failing", True, adown, [], PILLAR_FRAMEWORK)):
+             DELETION_TALK + "\n\n" + curator_principles.format_principles_block(["RULE-R"])),
+            ("none learned", True, principles, [], DELETION_TALK),
+            ("off", False, principles, ["RULE-R"], DELETION_TALK),
+            ("failing", True, adown, [], DELETION_TALK)):
         asked.clear()
         with talk([(chat.settings, "PRINCIPLES_ENABLED", on), (curator_principles, "retrieve_principles", fake)],
                   detect=detect, cascade=cascade) as t:
             turn = t.say(ASK_A)
             check(f"principles, {name}: a normal talk has neither the law nor the rules",
-                  "CURATION FRAMEWORK" not in turn.blocks["pillar_framework"] and not asked, asked)
+                  "WHAT KEEPS A TITLE" not in turn.blocks["pillar_framework"] and not asked, asked)
             turn = t.say(ASK_A, thread="deletion_proposal:4")
             check(f"principles, {name}", turn.blocks["pillar_framework"] == expect, turn.blocks["pillar_framework"][-80:])
             check(f"principles, {name}: asked", asked == (

@@ -17,7 +17,7 @@ conn = app_db()
 
 import src.services.size_norms as sn  # noqa: E402
 from src.database.models import MediaSizeNorm, MediaTechProfile  # noqa: E402
-from src.prompts.deletion import PILLAR_FRAMEWORK  # noqa: E402
+from src.prompts.deletion import DELETION_TALK  # noqa: E402
 
 
 def _profile(key, tmdb_id, mb_per_min, duration_min, **kw):
@@ -80,16 +80,10 @@ check("a normal file kept twice is still flagged, without a size verdict",
 check("the film id does not pick up a series profile of the same number",
       sn.size_context_for(tmdb_id=501, media_type="show") == "")
 
-# The deletion talk gets the pillar framework as its law; it carries the same
-# rule in the judge's terms.
-check("the pillar framework names the tiebreaker / most-importantly dodges",
-      "never a reason, tiebreaker, or \"most importantly\" for deletion" in PILLAR_FRAMEWORK)
-check("...and why the downscale flag is the path: deletion loses the work",
-      "the downscale flag IS that path: it replaces the file; deletion loses the work"
-      in PILLAR_FRAMEWORK)
-
-check("...and a bitrate outlier never demotes a keep to a lower verdict tier",
-      "nor does an outlier LOWER a verdict tier: a hard keep does not become \"gray zone\" "
-      "because the file is fat" in PILLAR_FRAMEWORK)
+# The deletion talk has its own short line on size.
+check("in the deletion talk the size never speaks for deleting",
+      "file size and time on the shelf never speak for deleting" in DELETION_TALK)
+check("...a smaller file is for a title that stays, and mentioned once",
+      "Only when the title stays and its file is marked as oversized, you may mention once" in DELETION_TALK)
 
 check.done()

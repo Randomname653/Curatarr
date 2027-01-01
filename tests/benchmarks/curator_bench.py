@@ -85,20 +85,21 @@ MODELS_DEFAULT: list[str] = [
 # reproduce the older runs; ``--voice`` picks the user's voice.
 from src.services.setup_wizard import CURATOR_SYSTEM_PROMPT  # noqa: E402
 from src.services.chat_prompt import build_system_prompt  # noqa: E402
-from src.prompts.deletion import PILLAR_FRAMEWORK  # noqa: E402
+from src.prompts.deletion import DELETION_TALK  # noqa: E402
 PROMPT = {"mode": "chat", "voice": "elite"}
 
 
 def system_prompt(context: str = "", lang: str = "en") -> str:
     """The system message for a case. A hot-start context ("You previously
     proposed deleting ...") is what the router puts in the discussion block,
-    with the title as the active one and the pillar framework beside it."""
+    with the title as the active one and the text on deletion talks beside it."""
     if PROMPT["mode"] == "bake":
         return CURATOR_SYSTEM_PROMPT + ("\n\n" + context if context else "")
     m = re.search(r'proposed deleting "([^"]+)"', context or "")
     title = m.group(1) if m else ""
     return build_system_prompt(voice=PROMPT["voice"], user_lang=lang, discuss_block=context,
-                               active_title=title, pillar_framework=PILLAR_FRAMEWORK if title else "")
+                               active_title=title, pillar_framework=DELETION_TALK if title else "",
+                               deletion_talk=bool(title))
 
 # Buzzword blacklist from the system prompt itself. We auto-count hits as
 # a CHEAP automated signal — every hit is one of the model directly

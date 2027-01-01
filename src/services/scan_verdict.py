@@ -23,6 +23,7 @@ import logging
 import re
 
 from src.prompts import deletion as prompts
+from src.prompts.shared import UNTRUSTED_RULE
 from src.services import owner_said
 from src.services.llm_utils import curator_payload, scrub_untrusted
 from src.services.ollama_hosts import host_for
@@ -368,7 +369,7 @@ def _reason(e: Exception) -> str:
 async def scan_signals(facts: str, *, host=None) -> dict:
     """The quoted signals for one title. Raises ScanFailed when the call
     failed or did not answer with the fields."""
-    return await _copied_lines([{"role": "system", "content": prompts.SCAN_SIGNALS_SYSTEM},
+    return await _copied_lines([{"role": "system", "content": f"{prompts.SCAN_SIGNALS_SYSTEM}\n{UNTRUSTED_RULE}"},
                                 {"role": "user", "content": "FACTS:\n" + facts}],
                                SIGNALS_SCHEMA, host)
 
@@ -377,7 +378,8 @@ async def said_signals(facts: str, statements: list, *, host=None) -> dict:
     """The lines where one of the owner's statements and this title name the
     same thing. The taste text stays out of it. Raises ScanFailed."""
     said = "\n".join("- " + scrub_untrusted(s.line) for s in statements)
-    return await _copied_lines([{"role": "user", "content": prompts.said_request(
+    return await _copied_lines([{"role": "system", "content": f"{prompts.SAID_SYSTEM}\n{UNTRUSTED_RULE}"},
+                                {"role": "user", "content": prompts.said_request(
         _TASTE_LINE.sub("", facts).rstrip(), said)}], owner_said.SCHEMA, host)
 
 

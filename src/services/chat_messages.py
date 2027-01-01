@@ -39,7 +39,7 @@ def messages_for(text: str, back: Background, *, title: str, discussion: str, re
             voice=back.voice, user_lang=back.language, ui_lang=ui_lang, taste_context=back.taste,
             discuss_block=discussion, active_title=title, pillar_framework=back.pillars,
             hidden_metadata_context=record, tonight_context=back.tonight, app_help=app_help,
-            layout=layout, **blocks)
+            layout=layout, deletion_talk=back.deletion_talk, **blocks)
 
     def whole(**left_out) -> str:
         # The "cache" layout moves the context into the user turn after the

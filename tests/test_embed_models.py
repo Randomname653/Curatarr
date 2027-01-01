@@ -21,7 +21,8 @@ check("nomic keeps every value the code had (no behaviour change on a running in
       m.NOMIC_THRESHOLDS == {"ev_floor": 0.72, "ev_ceil": 0.95, "t_low": 0.78, "t_neg": 0.85,
                              "memory_dup": 0.80, "memory_neutral": 0.3, "consideration_floor": 0.34,
                              "lift_min": 0.2, "hook_min": 0.15, "taste_dup": 0.9,
-                             "aspect_phrase": 0.80})  # new with keep reasons Phase C
+                             "aspect_phrase": 0.80,        # new with keep reasons Phase C
+                             "close_title": 0.22})         # new with the deletion talk
 check("...and the formats the code had",
       m.formats({"model": "nomic-embed-text-v2-moe", "prefixes": True})
       == {"query": "search_query: {}", "document": "search_document: {}", "symmetric": "search_document: {}"})

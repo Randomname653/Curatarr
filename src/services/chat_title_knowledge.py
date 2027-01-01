@@ -132,17 +132,31 @@ async def season_shape_line(user_id: int, title: str) -> str:
     return f"SEASON SHAPE (AniDB episode ratings via Shoko): {note}\n" if note else ""
 
 
-def household_use_block(user_id: int, title: str, db: Session) -> str:
-    """The other members' use of a title (pillar III): an opinion on keeping
-    or cutting it has to know who else watches it. Raw counts, like the
-    deletion judge gets. "" when nobody else does."""
+def _others(user_id: int, item: dict, category: str, db: Session) -> list:
+    """One entry per other member who played the title."""
     lines = []
-    for o in pillars._other_users_watch(db, user_id, {"title": title}, "show"):
+    for o in pillars._other_users_watch(db, user_id, item, category):
         eps = o.get("distinct_episodes") or 0
         what = (f"{eps} distinct episodes" if eps
                 else "finished it" if o.get("completed") else "started it")
         last = o["last"].date().isoformat() if o.get("last") else "unknown"
         lines.append(f"{o['name']}: {what} ({o['views']} plays, last {last})")
+    return lines
+
+
+def proposal_household(user_id: int, title: str, category: str, tmdb_id: int | None, db: Session) -> str:
+    """Who else plays the title of a deletion proposal or asked to keep it, as the judge sees it."""
+    item = {"title": title, "tmdb_id": tmdb_id}
+    lines = _others(user_id, item, category, db)
+    lines += [f"{name}: asked to keep it" for name in pillars._other_users_keeps(db, user_id, item, category)]
+    return prompts.household_use(title, "; ".join(lines)) if lines else prompts.household_none(title)
+
+
+def household_use_block(user_id: int, title: str, db: Session) -> str:
+    """The other members' use of a title (pillar III): an opinion on keeping
+    or cutting it has to know who else watches it. Raw counts, like the
+    deletion judge gets. "" when nobody else does."""
+    lines = _others(user_id, {"title": title}, "show", db)
     if not lines:
         return ""
     return prompts.household_use(title, "; ".join(lines))
