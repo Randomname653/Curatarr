@@ -267,6 +267,7 @@ Condensed release history, newest first.
 - **Fixed:** Film and series nanogenres in the Wrap-Up show in your language (#332).
 - **New:** Each newly learned rule shows your own words it is based on (#333).
 - Keep fetched data during a game in a step of its own (#334).
+- An enrichment run's categories take turns in a step of its own (#335).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
