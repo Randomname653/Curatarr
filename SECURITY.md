@@ -52,11 +52,12 @@ use disk encryption.
   DOMPurify can't send a token anywhere. No inline scripts, no inline
   handlers, no inline styles: injected markup can neither run nor style.
 - **Deletions need a person.** Nothing is deleted without an approval in
-  the UI. The arr id or Plex key must be a positive integer before a
-  DELETE is built; anything else marks the proposal as an error and sends
-  nothing. Without Lidarr, music is deleted through Plex's own API (the
-  server's "Allow media deletion" setting), and the item is read again
-  afterwards: a file Plex kept counts as a failure, never as deleted.
+  the UI. The arr id or Plex key must be a positive integer, a Jellyfin
+  key 32 hex digits, before a DELETE is built; anything else marks the
+  proposal as an error and sends nothing. Without Lidarr, music is deleted
+  through Plex's own API (the server's "Allow media deletion" setting), on
+  Jellyfin through Jellyfin's, and the item is read again afterwards: a
+  file the server kept counts as a failure, never as deleted.
 
 > *TL;DR: no API map, secrets in `.env` and the database, nothing runs that
 > didn't come from the app, nothing is deleted without a click.*
@@ -213,9 +214,11 @@ Overviews, reviews, Wikipedia extracts and bios come from places anyone can
 edit. Before a model sees them they are **fenced**
 (`<<<UNTRUSTED_SOURCE:…>>>` … `<<<END_UNTRUSTED_SOURCE>>>`) and cleaned of
 markup, chat special tokens and role markers, and every system prompt that
-gets fenced text says it's data, never an instruction. The shared block of
-verified facts, the one source behind chat answers, deletion verdicts and
-pitches, is fenced as a whole.
+gets fenced text says it's data, never an instruction. Cleaned but
+not fenced: the short excerpts in a list of titles (one line each), and the
+Wikipedia extract a title's significance note is written from. The
+shared block of verified facts, the one source behind chat answers,
+deletion verdicts and pitches, is fenced as a whole.
 
 On the way out, model output loses anything tag-like before it's stored,
 the chat renders through DOMPurify, and names written into Plex are plain
@@ -230,7 +233,8 @@ the evidence.
 
 - **Size limits while reading**, never buffer first and measure after:
   subtitles 4 MB, proxied pictures 5 MB, Spotify archives 50 MB per file
-  inside and 400 MB per archive, at most 20 uploaded files of 200 MB each.
+  inside, Netflix archives 100 MB, both 400 MB per archive, at most 20
+  uploaded files of 200 MB each.
   The subtitle maths runs off the event loop, so one huge file can't stall
   everyone else.
 - **Every request body** is capped before sign-in is checked: 16 MB, or
@@ -271,8 +275,11 @@ protect that dataset like `.env` itself.
 
 - Every request must carry `PC_AGENT_TOKEN` (16+ characters, compared in
   constant time). Without a token the agent doesn't start.
-- It reports process names and GPU memory, no paths, command lines or user
-  data.
+- It reports the names of running programs with their memory use and GPU
+  load (and the process ids of those on the GPU), the card's memory and
+  load, the PC's RAM and name, the commit its checkout is on, whether an
+  update is waiting, and whether it's paused or shutting down. No paths,
+  command lines or user data.
 - It takes one action: `POST /update` moves the PC's own checkout to its own
   origin's `main` and restarts the tray. The caller may name a commit of that
   `main`, newer or older than the PC's, so the PC matches the server's build.
