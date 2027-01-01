@@ -51,6 +51,7 @@ Everything lives in `data/` and `.env`, in plain files:
 | What | Where | How long |
 |---|---|---|
 | Watch and listening history, ratings, taste profile, chat | SQLite and ChromaDB in `data/` | until you delete it |
+| The sentence of yours a learned rule rests on, quoted from the chat | SQLite in `data/` | until you clear the whole chat |
 | Translations of your taste text, the learned rules, the reasons of protected titles and the nanogenre names (your own model makes them) | SQLite in `data/` | until the text changes |
 | Your API keys and logins | `.env` | until you change them |
 | Each member's plex.tv token, sign-in sessions | SQLite in `data/` | the next sign-in replaces the token |

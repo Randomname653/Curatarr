@@ -66,12 +66,13 @@ _EXTRACT_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
+                    "quote": {"type": "string"},
                     "principle": {"type": "string"},
                     "basis": {"type": "string",
                               "enum": ["user_established", "user_endorsed_curator",
                                        "converged", "unresolved"]},
                 },
-                "required": ["principle", "basis"],
+                "required": ["quote", "principle", "basis"],
             },
         },
     },
@@ -137,9 +138,9 @@ async def _curator_json(system: str, user: str, schema: dict,
 
 # ── THREAD TEXT (both sides) ─────────────────────────────────────────────────
 
-def _thread_text(user_id: int, thread_id: str) -> tuple[str, int]:
+def _thread_text(user_id: int, thread_id: str) -> tuple[str, int, list]:
     """The full transcript of one thread — BOTH sides, oldest first — plus the
-    message count. Unlike memory extraction (user-only), principle extraction
+    message count and the user's messages. Unlike memory extraction (user-only), principle extraction
     must see the DEBATE: what the curator argued and whether the user conceded."""
     from src.database.models import ConversationMessage
     with get_db_session() as db:
@@ -153,7 +154,45 @@ def _thread_text(user_id: int, thread_id: str) -> tuple[str, int]:
         rows = q.order_by(ConversationMessage.created_at, ConversationMessage.id).all()
     lines = [f"{'USER' if role == 'user' else 'CURATOR'}: {(content or '').strip()}"
              for role, content in rows if (content or '').strip()]
-    return "\n\n".join(lines), len(lines)
+    return "\n\n".join(lines), len(lines), [c for role, c in rows if role == "user" and c]
+
+
+_QUOTE_MAX = 400
+_WORD = re.compile(r"[^\W_]+")
+
+
+def own_words(quote: str | None, messages: list) -> str | None:
+    """``quote`` as the user wrote it, or None when no message holds it.
+    Compared word by word, so case, punctuation and line breaks do not count;
+    a quote with "..." is looked up part by part in one message. Pure."""
+    pieces = [[w.lower() for w in _WORD.findall(p)] for p in re.split(r"\.{3}|…", quote or "")]
+    pieces = [p for p in pieces if p]
+    for text in messages if pieces else ():
+        found = list(_WORD.finditer(text))
+        words = [m.group().lower() for m in found]
+        at, out = 0, []
+        for p in pieces:
+            at = next((i for i in range(at, len(words) - len(p) + 1) if words[i:i + len(p)] == p), None)
+            if at is None:
+                break
+            out.append(text[found[at].start():found[at + len(p) - 1].end()])
+            at += len(p)
+        else:
+            said = " … ".join(out)
+            return said if len(said) <= _QUOTE_MAX else said[:_QUOTE_MAX].rsplit(" ", 1)[0] + " …"
+    return None
+
+
+def _resting_on_words(extracted: dict, messages: list, thread_id: str) -> list:
+    """The settled rules of an extraction whose quote the user really wrote."""
+    settled = [c for c in (extracted.get("principles") or [])
+               if isinstance(c, dict) and (c.get("principle") or "").strip()
+               and c.get("basis") != "unresolved"]
+    quoted = [{**c, "quote": said} for c in settled if (said := own_words(c.get("quote"), messages))]
+    if len(quoted) < len(settled):
+        logger.info("[principles] thread %s: %d rule(s) without the user's own words left out",
+                    thread_id, len(settled) - len(quoted))
+    return quoted
 
 
 # ── EXISTING CONTEXT for the novelty check ───────────────────────────────────
@@ -312,7 +351,7 @@ async def capture_principles_from_thread(user_id: int, thread_id: str,
     call on any thread — a thin / non-principled one just returns []."""
     if not getattr(settings, "PRINCIPLES_ENABLED", False):
         return []
-    convo, n = await run_read(_thread_text, user_id, thread_id)
+    convo, n, said = await run_read(_thread_text, user_id, thread_id)
     if n < _MIN_THREAD_MESSAGES:
         return []
 
@@ -322,18 +361,16 @@ async def capture_principles_from_thread(user_id: int, thread_id: str,
     from src.services.prompt_budget import budget_for, keep_tail
     # Budgeted for the host that extracts: its window, not this process's default.
     host = host_for("curator")
-    convo = keep_tail(convo, budget_for(host.num_ctx, 700, prompts.EXTRACT) - 8)
+    convo = keep_tail(convo, budget_for(host.num_ctx, 1100, prompts.EXTRACT) - 8)
 
     # 1 — extract (both sides, user-endorsed only)
     try:
-        ex = await _curator_json(prompts.EXTRACT, "DEBATE:\n" + convo, _EXTRACT_SCHEMA, 700,
+        ex = await _curator_json(prompts.EXTRACT, "DEBATE:\n" + convo, _EXTRACT_SCHEMA, 1100,
                                  host=host)
     except Exception as e:
         logger.warning("[principles] extract failed for %s: %s", thread_id, e)
         return []
-    candidates = [c for c in (ex.get("principles") or [])
-                  if isinstance(c, dict) and (c.get("principle") or "").strip()
-                  and c.get("basis") != "unresolved"]
+    candidates = _resting_on_words(ex, said, thread_id)
     if not candidates:
         logger.debug("[principles] thread %s: nothing endorsed to learn", thread_id)
         return []
@@ -390,7 +427,7 @@ async def capture_principles_from_thread(user_id: int, thread_id: str,
                     user_id=user_id, text=text, basis=c.get("basis"),
                     category=category, status=status, novelty=verdict.lower(),
                     related=related, origin_thread_id=thread_id,
-                    origin_summary=(r.get("reason") or None),
+                    origin_summary=(r.get("reason") or None), quote=c["quote"],
                     embedding_json=json.dumps(emb) if emb else None,
                     created_at=datetime.utcnow(),
                     activated_at=datetime.utcnow() if status == "active" else None,

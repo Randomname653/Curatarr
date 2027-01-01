@@ -356,174 +356,179 @@ def _v7_same_second_copies(conn) -> int:
     return gone or 0
 
 
+# Columns added after a table was first created: (table, column, SQL type).
+_NEW_COLUMNS = [
+    # Session revocation: JWT "ver" claim must match this per-user counter
+    ("users",                 "token_version", "INTEGER DEFAULT 0"),
+    # Subtitle metrics: the episode runtime they were measured against
+    # (MediaTechProfile holds the SERIES total, which is a different number)
+    ("media_subtitle_profiles", "duration_min", "FLOAT"),
+    # Starter anchors: which title a curator-opener is about
+    ("chat_starters",         "anchor_title",      "TEXT"),
+    ("chat_starters",         "anchor_media_type", "TEXT"),
+    # Proactive-message TTL: ignored bubbles expire instead of nagging
+    ("proactive_messages",    "expires_at",  "DATETIME"),
+    ("proactive_messages",    "impressions", "INTEGER DEFAULT 0"),
+    ("deletion_proposals",    "category",    "TEXT"),
+    ("deletion_proposals",    "poster_url",  "TEXT"),
+    ("deletion_proposals",    "synopsis",    "TEXT"),
+    ("deletion_proposals",    "genres",      "TEXT"),
+    ("cached_recommendations","synopsis",    "TEXT"),
+    # Two-lane recommendations: "library" (owned, unwatched) vs "discovery"
+    # (not owned, taste-fit). Existing rows backfill to "discovery".
+    ("cached_recommendations","lane",        "VARCHAR(20) DEFAULT 'discovery'"),
+    # A loved title moves its nearest picks up (services/rec_lift)
+    ("cached_recommendations","lifted_at",   "DATETIME"),
+    ("cached_recommendations","lifted_by",   "VARCHAR(500)"),
+    ("cached_recommendations","lift_source", "VARCHAR(16)"),
+    # Music / Spotify enrichment columns
+    ("watch_history",         "spotify_uri", "TEXT"),
+    ("watch_history",         "source",      "TEXT"),
+    # Pass 3.5: per-discussion thread isolation for chat history
+    ("conversation_messages", "thread_id",   "TEXT"),
+    # Pass 16f: pre-resolved MusicBrainz artist ID for the Spotify-Backlog
+    # → Lidarr-add flow. Indexed below in the same migration so lookups
+    # by artist name stay fast.
+    ("watch_history",         "artist_mbid", "TEXT"),
+    # Pass 16n: column was added to the EnrichmentStatus model but the
+    # auto-migration was missed. Fresh DBs get it from create_all,
+    # but existing DBs were stuck running a one-off add_col.py
+    # script until this entry. SQLite ALTER TABLE is idempotent
+    # via the existing-column check below.
+    ("enrichment_status",     "vector_ready", "BOOLEAN DEFAULT 0"),
+    # Pass 17: file-level activity timestamp on each deletion proposal.
+    # NULL on existing rows — backfilled at next proposal-generation.
+    ("deletion_proposals",    "latest_activity_at", "DATETIME"),
+    # Resolving IDs so the discussion path can on-demand fast-enrich an
+    # un-enriched title instead of cold-reading (the title-resolution case). NULL on
+    # legacy rows → those fall through to the no-verified-data hedge; new
+    # rows carry the id and self-heal on first discussion.
+    ("deletion_proposals",    "tvdb_id", "INTEGER"),
+    ("deletion_proposals",    "tmdb_id", "INTEGER"),
+    # RESONANCE 4-pillar judge: STAGNANT proposals flagged as soft "your call".
+    ("deletion_proposals",    "stagnant", "BOOLEAN DEFAULT 0"),
+    # The score's terms behind the card's "Why?" (NULL on older rows).
+    ("deletion_proposals",    "score_factors", "TEXT"),
+    # SoulSync ban of a deleted artist, and deleted items back in the library.
+    ("deletion_proposals",    "soulsync_ban", "TEXT"),
+    ("deletion_proposals",    "returned_at", "DATETIME"),
+    ("deletion_proposals",    "returned_info", "TEXT"),
+    # Which profile's model judged it: the PC re-judges the NAS's verdicts.
+    ("deletion_proposals",    "judged_on", "VARCHAR(16)"),
+    # The arr's path and import date for the card's fact line.
+    ("deletion_proposals",    "file_path", "VARCHAR(1024)"),
+    ("deletion_proposals",    "added_at", "DATETIME"),
+    ("deletion_proposals",    "download_via", "VARCHAR(16)"),
+    ("deletion_proposals",    "scanned_at", "DATETIME"),
+    ("deletion_proposals",    "scan_result", "TEXT"),
+    # The owner's own words a learned rule rests on (NULL on older rows).
+    ("curator_principles",    "quote", "TEXT"),
+    # A wish sent to SoulSync's wishlist, and what SoulSync said.
+    ("music_wishes",          "soulsync", "TEXT"),
+    # Redundant-version (duplicate) tracking on the tech profile.
+    ("media_tech_profiles",   "versions", "INTEGER DEFAULT 1"),
+    ("media_tech_profiles",   "redundant_mb", "FLOAT DEFAULT 0"),
+    # Remux class: untouched disc streams get their own size norms
+    # instead of reading as "3x bloated" against encode medians.
+    ("media_tech_profiles",   "is_remux", "INTEGER DEFAULT 0"),
+    # "Curatarr Recommended" Plex playlists: per-user plex token captured
+    # at PIN login (account-private playlist writes), and resolving ids on
+    # cached recommendations (library lane only; discovery stays NULL).
+    ("users",                  "plex_token", "VARCHAR(512)"),
+    ("cached_recommendations", "tmdb_id", "INTEGER"),
+    ("cached_recommendations", "tvdb_id", "INTEGER"),
+    ("cached_recommendations", "year", "INTEGER"),
+    ("cached_recommendations", "plex_rating_key", "VARCHAR(64)"),
+    # The rec card's "Why?" breakdown (NULL on older rows).
+    ("cached_recommendations", "score_factors", "TEXT"),
+    # Who rated: NULL = a Plex star rating, "jellyfin_like"
+    # = a Jellyfin like / favourite. A Jellyfin sync replaces only its own
+    # rows, so Plex stars carried over by a rebind stay.
+    ("plex_ratings",           "source", "VARCHAR(16)"),
+    # Pass 99-fu13 / Phase 2 #37: per-item enrichment-source tracking.
+    # ``fetch_tier`` distinguishes a provisional fast-pass enrichment
+    # ("fast" — only the cheap sources were consulted) from the
+    # canonical full pass ("full"); NULL on legacy rows is treated as
+    # "full" by the readers, so the migration is back-compat safe.
+    # ``sources_state`` holds a JSON map of per-source status +
+    # timestamps so the source-upgrade scheduler (#41) can find
+    # items where a slow source ("mb", "tmdb") is still pending.
+    # ``provisional`` is the denormalised "still upgradable" flag —
+    # True while a fast row hasn't been promoted, flipped to False
+    # once the slow source has been tried (whether it found data or
+    # not). All three are nullable / default-false; #38 onwards
+    # writes them.
+    ("enrichment_status",     "fetch_tier",    "VARCHAR(16)"),
+    ("enrichment_status",     "sources_state", "TEXT"),
+    ("enrichment_status",     "provisional",   "BOOLEAN DEFAULT 0"),
+    # Pillar judge: ProtectedMedia also stores AUTOMATIC protections the
+    # 4-pillar judge grants. ``source`` splits "manual" (user whitelist)
+    # from "judge" (auto); ``verdict`` records HARD_KEEP / KEEP_WITH_FLAG
+    # (the latter also feeds the downscale list). Pillar reasoning reuses
+    # the existing ``reason`` Text column. Legacy rows backfill to "manual".
+    ("protected_media",       "source",  "VARCHAR(16) DEFAULT 'manual'"),
+    ("protected_media",       "verdict", "VARCHAR(20)"),
+    ("protected_media",       "title",   "VARCHAR(512)"),
+    ("protected_media",       "arr_url", "VARCHAR(512)"),
+    # Healing: not-found backoff counter + match-quality record
+    # (services/enrichment_state.py). Existing "Not found" rows are
+    # backfilled below when the counter column is first added.
+    ("enrichment_status",     "attempt_count",    "INTEGER DEFAULT 0"),
+    ("enrichment_status",     "last_attempt_at",  "DATETIME"),
+    ("enrichment_status",     "next_retry_at",    "DATETIME"),
+    ("enrichment_status",     "match_basis",      "VARCHAR(16)"),
+    ("enrichment_status",     "match_confidence", "FLOAT"),
+    # Negative pin: candidates the owner excluded ("Not this one").
+    ("media_match_overrides", "rejected_ids",     "TEXT"),
+    # Series editions: the file-source count and AniDB's
+    # "disc still censored" verdict came a day after the table; rows
+    # without files_disc are re-walked by editions_sync.
+    ("music_lookup_misses",   "last_reason",         "VARCHAR(200)"),
+    ("series_editions",       "files_disc",          "INTEGER"),
+    ("series_editions",       "anidb_disc_censored", "BOOLEAN DEFAULT 0"),
+    ("series_editions",       "anidb_tags",          "VARCHAR(200)"),
+    # Swipe "Want to watch": a not-seen answer with intent.
+    ("swipe_ratings",         "want",                "BOOLEAN DEFAULT 0"),
+    # Debate outcomes: a resolution tied to the proposal it
+    # settled, and who convinced whom (services/debate_outcome).
+    ("curator_resolution_log", "proposal_id",     "INTEGER"),
+    ("curator_resolution_log", "score",           "FLOAT"),
+    ("curator_resolution_log", "verdict",         "VARCHAR(16)"),
+    ("curator_resolution_log", "storage_mb",      "FLOAT"),
+    ("curator_resolution_log", "thread_id",       "VARCHAR(64)"),
+    ("curator_resolution_log", "user_turns",      "INTEGER"),
+    ("curator_resolution_log", "persuader",       "VARCHAR(8)"),
+    ("curator_resolution_log", "persuader_basis", "VARCHAR(8)"),
+    # The user's own clock: the IANA zone their browser
+    # reports, for night-owl hours and calendars (services/user_time).
+    ("users",                  "timezone",        "VARCHAR(64)"),
+    # The UI language setting (UX design record 3.8): NULL = Automatic.
+    ("users",                  "ui_language",     "VARCHAR(8)"),
+    # Music context: album, and the Spotify export's own
+    # account of each play (services/spotify_import).
+    ("watch_history",          "album",           "VARCHAR(512)"),
+    ("watch_history",          "listened_ms",     "INTEGER"),
+    ("watch_history",          "platform",        "VARCHAR(64)"),
+    ("watch_history",          "reason_end",      "VARCHAR(32)"),
+    ("watch_history",          "shuffle",         "BOOLEAN"),
+    # The device of a Plex play, from its history event.
+    ("watch_history",          "player",          "VARCHAR(64)"),
+    # The ledger's arrivals from the arr history (services/arr_ledger).
+    ("library_events",         "entity",          "VARCHAR(48)"),
+    ("library_events",         "recorded_at",     "DATETIME"),
+    ("library_items",          "added_from",      "VARCHAR(8)"),
+    # Plays of media gone from Plex are marked, not deleted
+    # (database/orphaned).
+    ("watch_history",          "orphaned_at",     "DATETIME"),
+    # Netflix plays (services/netflix_import).
+    ("watch_history",          "source_ref",      "VARCHAR(64)"),
+    ("watch_history",          "date_only",       "BOOLEAN"),
+]
+
+
 def _migrate_columns() -> None:
     """Add columns introduced after initial schema creation (SQLite-safe)."""
     from sqlalchemy import text
-    new_cols = [
-        # Session revocation: JWT "ver" claim must match this per-user counter
-        ("users",                 "token_version", "INTEGER DEFAULT 0"),
-        # Subtitle metrics: the episode runtime they were measured against
-        # (MediaTechProfile holds the SERIES total, which is a different number)
-        ("media_subtitle_profiles", "duration_min", "FLOAT"),
-        # Starter anchors: which title a curator-opener is about
-        ("chat_starters",         "anchor_title",      "TEXT"),
-        ("chat_starters",         "anchor_media_type", "TEXT"),
-        # Proactive-message TTL: ignored bubbles expire instead of nagging
-        ("proactive_messages",    "expires_at",  "DATETIME"),
-        ("proactive_messages",    "impressions", "INTEGER DEFAULT 0"),
-        ("deletion_proposals",    "category",    "TEXT"),
-        ("deletion_proposals",    "poster_url",  "TEXT"),
-        ("deletion_proposals",    "synopsis",    "TEXT"),
-        ("deletion_proposals",    "genres",      "TEXT"),
-        ("cached_recommendations","synopsis",    "TEXT"),
-        # Two-lane recommendations: "library" (owned, unwatched) vs "discovery"
-        # (not owned, taste-fit). Existing rows backfill to "discovery".
-        ("cached_recommendations","lane",        "VARCHAR(20) DEFAULT 'discovery'"),
-        # A loved title moves its nearest picks up (services/rec_lift)
-        ("cached_recommendations","lifted_at",   "DATETIME"),
-        ("cached_recommendations","lifted_by",   "VARCHAR(500)"),
-        ("cached_recommendations","lift_source", "VARCHAR(16)"),
-        # Music / Spotify enrichment columns
-        ("watch_history",         "spotify_uri", "TEXT"),
-        ("watch_history",         "source",      "TEXT"),
-        # Pass 3.5: per-discussion thread isolation for chat history
-        ("conversation_messages", "thread_id",   "TEXT"),
-        # Pass 16f: pre-resolved MusicBrainz artist ID for the Spotify-Backlog
-        # → Lidarr-add flow. Indexed below in the same migration so lookups
-        # by artist name stay fast.
-        ("watch_history",         "artist_mbid", "TEXT"),
-        # Pass 16n: column was added to the EnrichmentStatus model but the
-        # auto-migration was missed. Fresh DBs get it from create_all,
-        # but existing DBs were stuck running a one-off add_col.py
-        # script until this entry. SQLite ALTER TABLE is idempotent
-        # via the existing-column check below.
-        ("enrichment_status",     "vector_ready", "BOOLEAN DEFAULT 0"),
-        # Pass 17: file-level activity timestamp on each deletion proposal.
-        # NULL on existing rows — backfilled at next proposal-generation.
-        ("deletion_proposals",    "latest_activity_at", "DATETIME"),
-        # Resolving IDs so the discussion path can on-demand fast-enrich an
-        # un-enriched title instead of cold-reading (the title-resolution case). NULL on
-        # legacy rows → those fall through to the no-verified-data hedge; new
-        # rows carry the id and self-heal on first discussion.
-        ("deletion_proposals",    "tvdb_id", "INTEGER"),
-        ("deletion_proposals",    "tmdb_id", "INTEGER"),
-        # RESONANCE 4-pillar judge: STAGNANT proposals flagged as soft "your call".
-        ("deletion_proposals",    "stagnant", "BOOLEAN DEFAULT 0"),
-        # The score's terms behind the card's "Why?" (NULL on older rows).
-        ("deletion_proposals",    "score_factors", "TEXT"),
-        # SoulSync ban of a deleted artist, and deleted items back in the library.
-        ("deletion_proposals",    "soulsync_ban", "TEXT"),
-        ("deletion_proposals",    "returned_at", "DATETIME"),
-        ("deletion_proposals",    "returned_info", "TEXT"),
-        # Which profile's model judged it: the PC re-judges the NAS's verdicts.
-        ("deletion_proposals",    "judged_on", "VARCHAR(16)"),
-        # The arr's path and import date for the card's fact line.
-        ("deletion_proposals",    "file_path", "VARCHAR(1024)"),
-        ("deletion_proposals",    "added_at", "DATETIME"),
-        ("deletion_proposals",    "download_via", "VARCHAR(16)"),
-        ("deletion_proposals",    "scanned_at", "DATETIME"),
-        ("deletion_proposals",    "scan_result", "TEXT"),
-        # A wish sent to SoulSync's wishlist, and what SoulSync said.
-        ("music_wishes",          "soulsync", "TEXT"),
-        # Redundant-version (duplicate) tracking on the tech profile.
-        ("media_tech_profiles",   "versions", "INTEGER DEFAULT 1"),
-        ("media_tech_profiles",   "redundant_mb", "FLOAT DEFAULT 0"),
-        # Remux class: untouched disc streams get their own size norms
-        # instead of reading as "3x bloated" against encode medians.
-        ("media_tech_profiles",   "is_remux", "INTEGER DEFAULT 0"),
-        # "Curatarr Recommended" Plex playlists: per-user plex token captured
-        # at PIN login (account-private playlist writes), and resolving ids on
-        # cached recommendations (library lane only; discovery stays NULL).
-        ("users",                  "plex_token", "VARCHAR(512)"),
-        ("cached_recommendations", "tmdb_id", "INTEGER"),
-        ("cached_recommendations", "tvdb_id", "INTEGER"),
-        ("cached_recommendations", "year", "INTEGER"),
-        ("cached_recommendations", "plex_rating_key", "VARCHAR(64)"),
-        # The rec card's "Why?" breakdown (NULL on older rows).
-        ("cached_recommendations", "score_factors", "TEXT"),
-        # Who rated: NULL = a Plex star rating, "jellyfin_like"
-        # = a Jellyfin like / favourite. A Jellyfin sync replaces only its own
-        # rows, so Plex stars carried over by a rebind stay.
-        ("plex_ratings",           "source", "VARCHAR(16)"),
-        # Pass 99-fu13 / Phase 2 #37: per-item enrichment-source tracking.
-        # ``fetch_tier`` distinguishes a provisional fast-pass enrichment
-        # ("fast" — only the cheap sources were consulted) from the
-        # canonical full pass ("full"); NULL on legacy rows is treated as
-        # "full" by the readers, so the migration is back-compat safe.
-        # ``sources_state`` holds a JSON map of per-source status +
-        # timestamps so the source-upgrade scheduler (#41) can find
-        # items where a slow source ("mb", "tmdb") is still pending.
-        # ``provisional`` is the denormalised "still upgradable" flag —
-        # True while a fast row hasn't been promoted, flipped to False
-        # once the slow source has been tried (whether it found data or
-        # not). All three are nullable / default-false; #38 onwards
-        # writes them.
-        ("enrichment_status",     "fetch_tier",    "VARCHAR(16)"),
-        ("enrichment_status",     "sources_state", "TEXT"),
-        ("enrichment_status",     "provisional",   "BOOLEAN DEFAULT 0"),
-        # Pillar judge: ProtectedMedia also stores AUTOMATIC protections the
-        # 4-pillar judge grants. ``source`` splits "manual" (user whitelist)
-        # from "judge" (auto); ``verdict`` records HARD_KEEP / KEEP_WITH_FLAG
-        # (the latter also feeds the downscale list). Pillar reasoning reuses
-        # the existing ``reason`` Text column. Legacy rows backfill to "manual".
-        ("protected_media",       "source",  "VARCHAR(16) DEFAULT 'manual'"),
-        ("protected_media",       "verdict", "VARCHAR(20)"),
-        ("protected_media",       "title",   "VARCHAR(512)"),
-        ("protected_media",       "arr_url", "VARCHAR(512)"),
-        # Healing: not-found backoff counter + match-quality record
-        # (services/enrichment_state.py). Existing "Not found" rows are
-        # backfilled below when the counter column is first added.
-        ("enrichment_status",     "attempt_count",    "INTEGER DEFAULT 0"),
-        ("enrichment_status",     "last_attempt_at",  "DATETIME"),
-        ("enrichment_status",     "next_retry_at",    "DATETIME"),
-        ("enrichment_status",     "match_basis",      "VARCHAR(16)"),
-        ("enrichment_status",     "match_confidence", "FLOAT"),
-        # Negative pin: candidates the owner excluded ("Not this one").
-        ("media_match_overrides", "rejected_ids",     "TEXT"),
-        # Series editions: the file-source count and AniDB's
-        # "disc still censored" verdict came a day after the table; rows
-        # without files_disc are re-walked by editions_sync.
-        ("music_lookup_misses",   "last_reason",         "VARCHAR(200)"),
-        ("series_editions",       "files_disc",          "INTEGER"),
-        ("series_editions",       "anidb_disc_censored", "BOOLEAN DEFAULT 0"),
-        ("series_editions",       "anidb_tags",          "VARCHAR(200)"),
-        # Swipe "Want to watch": a not-seen answer with intent.
-        ("swipe_ratings",         "want",                "BOOLEAN DEFAULT 0"),
-        # Debate outcomes: a resolution tied to the proposal it
-        # settled, and who convinced whom (services/debate_outcome).
-        ("curator_resolution_log", "proposal_id",     "INTEGER"),
-        ("curator_resolution_log", "score",           "FLOAT"),
-        ("curator_resolution_log", "verdict",         "VARCHAR(16)"),
-        ("curator_resolution_log", "storage_mb",      "FLOAT"),
-        ("curator_resolution_log", "thread_id",       "VARCHAR(64)"),
-        ("curator_resolution_log", "user_turns",      "INTEGER"),
-        ("curator_resolution_log", "persuader",       "VARCHAR(8)"),
-        ("curator_resolution_log", "persuader_basis", "VARCHAR(8)"),
-        # The user's own clock: the IANA zone their browser
-        # reports, for night-owl hours and calendars (services/user_time).
-        ("users",                  "timezone",        "VARCHAR(64)"),
-        # The UI language setting (UX design record 3.8): NULL = Automatic.
-        ("users",                  "ui_language",     "VARCHAR(8)"),
-        # Music context: album, and the Spotify export's own
-        # account of each play (services/spotify_import).
-        ("watch_history",          "album",           "VARCHAR(512)"),
-        ("watch_history",          "listened_ms",     "INTEGER"),
-        ("watch_history",          "platform",        "VARCHAR(64)"),
-        ("watch_history",          "reason_end",      "VARCHAR(32)"),
-        ("watch_history",          "shuffle",         "BOOLEAN"),
-        # The device of a Plex play, from its history event.
-        ("watch_history",          "player",          "VARCHAR(64)"),
-        # The ledger's arrivals from the arr history (services/arr_ledger).
-        ("library_events",         "entity",          "VARCHAR(48)"),
-        ("library_events",         "recorded_at",     "DATETIME"),
-        ("library_items",          "added_from",      "VARCHAR(8)"),
-        # Plays of media gone from Plex are marked, not deleted
-        # (database/orphaned).
-        ("watch_history",          "orphaned_at",     "DATETIME"),
-        # Netflix plays (services/netflix_import).
-        ("watch_history",          "source_ref",      "VARCHAR(64)"),
-        ("watch_history",          "date_only",       "BOOLEAN"),
-    ]
 
     import logging as _logging
     _mig_log = _logging.getLogger(__name__)
@@ -541,7 +546,7 @@ def _migrate_columns() -> None:
         try:
             tables = {r[0] for r in conn.exec_driver_sql(
                 "SELECT name FROM sqlite_master WHERE type='table'")}
-            for table, col, typ in new_cols:
+            for table, col, typ in _NEW_COLUMNS:
                 if table not in tables:
                     # create_all builds every model table first, so this is a
                     # table the model no longer declares — nothing to add to.

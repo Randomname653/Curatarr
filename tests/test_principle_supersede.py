@@ -93,18 +93,18 @@ old_rule = add("The owner keeps every short film.")
 dup_rule = add("The owner values series completion.")
 settings.PRINCIPLES_ENABLED = True
 settings.PRINCIPLE_AUTO_ACTIVATE = False
-cp._thread_text = lambda user_id, thread_id: ("USER: a\n\nCURATOR: b", 6)
+cp._thread_text = lambda user_id, thread_id: ("USER: a\n\nCURATOR: b", 6, ["a"])
 _sent: dict = {}
 
 
 async def _fake_curator(system, user, schema, num_predict=800, host=None):
     if system == cp.prompts.EXTRACT:
         return {"principles": [
-            {"principle": "Slow films stay only when the craft carries them.",
+            {"quote": "a", "principle": "Slow films stay only when the craft carries them.",
              "basis": "user_established"},
-            {"principle": "Franchise completion matters to the owner.",
+            {"quote": "a", "principle": "Franchise completion matters to the owner.",
              "basis": "user_established"},
-            {"principle": "Comfort rewatches are protected.", "basis": "converged"}]}
+            {"quote": "a", "principle": "Comfort rewatches are protected.", "basis": "converged"}]}
     _sent["novelty"] = user
     return {"results": [
         {"n": 1, "verdict": "CONTRADICTION", "related": "slow film", "related_id": old_rule},
@@ -183,8 +183,8 @@ check("…and supersedes the rule it contradicts", get(panel_base).status == "su
 async def _partial(system, user, schema, num_predict=800, host=None):
     if system == cp.prompts.EXTRACT:
         return {"principles": [
-            {"principle": "Quiet endings weigh more than loud ones.", "basis": "user_established"},
-            {"principle": "Long anthologies may lose single episodes.", "basis": "converged"}]}
+            {"quote": "a", "principle": "Quiet endings weigh more than loud ones.", "basis": "user_established"},
+            {"quote": "a", "principle": "Long anthologies may lose single episodes.", "basis": "converged"}]}
     return {"results": [{"n": 1, "verdict": "NEW", "related": "-"}]}
 
 

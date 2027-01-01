@@ -27,7 +27,7 @@ with conn.get_db_session() as db:
                          status="active", novelty="new", related=None, times_reinforced=3,
                          embedding_json=json.dumps([0.1] * 8), created_at=now - timedelta(days=2)),
         CuratorPrinciple(user_id=1, text="Newer rule.", basis="user_established", category=None,
-                         status="shadow", novelty="refinement", related="Older rule.",
+                         status="shadow", novelty="refinement", related="Older rule.", quote="my words",
                          times_reinforced=None, embedding_json=json.dumps([0.2] * 8), created_at=now),
         CuratorPrinciple(user_id=2, text="Someone else's.", status="active", created_at=now),
     ])
@@ -56,7 +56,7 @@ event.remove(engine, "before_cursor_execute", spy)
 check("the member's own, newest first", [p["text"] for p in out] == ["Newer rule.", "Older rule."], out)
 check("every field the page shows", out[0] == {
     "id": out[0]["id"], "text": "Newer rule.", "basis": "user_established", "category": None,
-    "status": "shadow", "novelty": "refinement", "related": "Older rule.", "times_reinforced": 0,
+    "status": "shadow", "novelty": "refinement", "related": "Older rule.", "quote": "my words", "times_reinforced": 0,
     "created_at": now.isoformat()}, out[0])
 check("reinforcement counts come through", out[1]["times_reinforced"] == 3, out[1])
 read = [s for s in statements if "curator_principles" in s]

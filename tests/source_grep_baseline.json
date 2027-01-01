@@ -65,7 +65,7 @@
   "test_image_proxy_dns.py": 1,
   "test_integration_audit_2026_10.py": 2,
   "test_jellyfin_history.py": 4,
-  "test_jellyfin_parity.py": 15,
+  "test_jellyfin_parity.py": 14,
   "test_jellyfin_setup.py": 4,
   "test_jellyfin_writes.py": 3,
   "test_judge_record.py": 1,

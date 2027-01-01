@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from src.database import get_db
-from src.database.models import ConversationMessage, User
+from src.database.models import ConversationMessage, CuratorPrinciple, User
 from src.database.runner import in_session as _in_session, run_read, run_write
 from src.routers.auth import get_current_user
 from src.schemas.chat import ChatMessage
@@ -1064,6 +1064,9 @@ async def clear_chat_history(
     def _clear(db):
         deleted = db.query(ConversationMessage).filter(*filters).delete(
             synchronize_session=False)
+        if thread_id is None:       # the learned rules stay, without the words quoted from the chat
+            db.query(CuratorPrinciple).filter(CuratorPrinciple.user_id == user.id).update(
+                {"quote": None}, synchronize_session=False)
         db.commit()
         return deleted
     deleted = await run_write(_in_session, _clear)
