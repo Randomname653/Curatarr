@@ -261,24 +261,27 @@ def _age(scope, period, hours):
         db.commit()
 
 
+RUNNING = "all"        # never closes: a year's facts are final once it is over
+
+
 async def _page_open():
-    first, _ = await wr.current_facts(who, "music", "year:2026")          # computed: nothing stored
-    await asyncio.get_running_loop().run_in_executor(None, _age, "music", "year:2026", 2)
-    served, _ = await wr.current_facts(who, "music", "year:2026", stale_ok=True)
-    busy = wr.refreshing(UID, "music", "year:2026")
+    first, _ = await wr.current_facts(who, "music", RUNNING)          # computed: nothing stored
+    await asyncio.get_running_loop().run_in_executor(None, _age, "music", RUNNING, 2)
+    served, _ = await wr.current_facts(who, "music", RUNNING, stale_ok=True)
+    busy = wr.refreshing(UID, "music", RUNNING)
     for _ in range(200):
-        if not wr.refreshing(UID, "music", "year:2026"):
+        if not wr.refreshing(UID, "music", RUNNING):
             break
         await asyncio.sleep(0.05)
-    after = store.load(UID, "music", "year:2026")
-    await asyncio.get_running_loop().run_in_executor(None, _age, "music", "year:2026", 48)
-    old, _ = await wr.current_facts(who, "music", "year:2026", stale_ok=True)
+    after = store.load(UID, "music", RUNNING)
+    await asyncio.get_running_loop().run_in_executor(None, _age, "music", RUNNING, 48)
+    old, _ = await wr.current_facts(who, "music", RUNNING, stale_ok=True)
     return first, served, busy, after, old
 first, served, busy, after, old = asyncio.run(_page_open())
 check("two hours old: the page gets the stored numbers at once",
       served["generated_at"] == first["generated_at"] and busy)
 check("...and they are made new behind the answer",
-      after["facts"]["generated_at"] != first["generated_at"] and not wr.refreshing(UID, "music", "year:2026"))
+      after["facts"]["generated_at"] != first["generated_at"] and not wr.refreshing(UID, "music", RUNNING))
 check("two days old: computed first, nothing that old is shown",
       old["generated_at"] not in (first["generated_at"], after["facts"]["generated_at"]))
 
