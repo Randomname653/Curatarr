@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import sessionmaker
 
+import src.services.plex_listing as pl
 import src.services.plex_sync as ps
 import src.services.taste_engine as te
 from src.database.models import Base, LibraryConfig, User, WatchHistoryEntry
@@ -163,8 +164,8 @@ ps.settings = types.SimpleNamespace(effective_plex_url="http://plex",
 ps.get_db_session = fake_db_session
 ps.get_datetime = lambda k: state.get(k)
 ps.set_datetime = lambda k, v: state.__setitem__(k, v)
-ps.get_state = lambda k: state.get(k)
-ps.set_state = lambda k, v: state.__setitem__(k, v)
+ps.get_state = pl.get_state = lambda k: state.get(k)
+ps.set_state = pl.set_state = lambda k, v: state.__setitem__(k, v)
 ps.acquire_state_lock = lambda k: True
 ps.release_state_lock = lambda k: None
 ps.httpx = types.SimpleNamespace(AsyncClient=FakeClient)

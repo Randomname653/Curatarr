@@ -529,6 +529,10 @@ backup run in worker threads; the Pass-90c rebuild had lost the two
   runs.
 - `src/routers/jellyfin.py`: Jellyfin webhook and setup routes.
 - `src/services/plex_sync.py`: the Plex history sync for every member.
+- `src/services/plex_listing.py`: what the mapped Plex libraries list as
+  played and as begun, read for one sync (`played_items`, `begun_items`),
+  without marks and copies, and the count that drops a library Plex no
+  longer has.
 - `src/services/plex_tech_profiles.py`: the Plex tech walk
   (`sync_tech_profiles`: `MediaTechProfile` and the library ledger).
 - `src/services/plex_sessions.py`: picks up a finished play right away
