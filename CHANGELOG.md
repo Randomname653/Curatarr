@@ -280,6 +280,8 @@ Condensed release history, newest first.
   new when you ask a second time. New card wording shows up with the next deletion scan (#343).
 - **Fixed:** cancelling a large enrichment run no longer blocks every later one until a restart
   (#344).
+- **Fixed:** Discovery no longer suggests titles you already own while Radarr, Sonarr or Lidarr is
+  down; the earlier suggestions stay until the library can be read again (#345).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
