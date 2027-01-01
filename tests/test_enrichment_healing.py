@@ -209,7 +209,7 @@ def test_producer_dispatch_never_polishes_a_miss():
         "src/services/enrichment_write.py"))
     body = src[src.index("async def _process_one"):src.index("async def _producer")]
     assert 'elif raw is not None and not raw.get("_not_found"):' in body
-    assert body.index('not raw.get("_not_found")') < body.index("cat_queues[pcat].put"), \
+    assert body.index('not raw.get("_not_found")') < body.index("fetched.put(pcat, "), \
         "the LLM queue branch must exclude the not-found dict"
     assert "_build_not_found_sentinel(canonical, pcat, raw)" in body
     assert "fresh_attempt=True" in body and "fresh_attempt=False" in body

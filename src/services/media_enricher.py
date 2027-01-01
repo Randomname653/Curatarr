@@ -1362,7 +1362,7 @@ async def _finalize_streaming_merge(
 
     Race-safety: the producer schedules THIS coroutine via
     ``asyncio.create_task`` only AFTER the consumer's polish-write has
-    been queued via ``cat_queues[cat].put``. The consumer's
+    been queued via ``FetchedItems.put``. The consumer's
     ``_write_enrichment_db`` commits provisional=True (initial state);
     when THIS function commits later, it does so on the same row but
     only touches the source-state columns (sources_state, fetch_tier,
