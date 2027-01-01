@@ -64,6 +64,7 @@ export async function loadUnreadMessages() {
       html += principles.slice(0, 3).map(p => `
         <div class="cursor-default msg-item">
           <div class="mi-text">${p.novelty === 'contradiction' ? `<span class="fs-10 mr-4 badge danger">${th('bell.contradiction')}</span>` : ''}${esc(p.text)}</div>
+          ${p.quote ? `<div class="clamp-3 italic fs-12 t3 mt-4">${th('cur.you_said', {quote: p.quote})}</div>` : ''}
           <div class="flex gap-8 mt-10">
             <button class="flex-1 btn btn-primary btn-sm" ${act('discussPrinciple', p.id, p.text)}>${th('bell.review_together')}</button>
           </div>

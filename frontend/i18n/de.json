@@ -925,6 +925,7 @@
  "cur.vs": "gegen:",
  "cur.why_protected": "Warum geschützt",
  "cur.why_qualifies": "Warum er infrage kommt:",
+ "cur.you_said": "Deine Worte: „{quote}“",
  "del.about_to_delete": "Du löschst gleich",
  "del.analysing": "Bibliothek wird mit KI analysiert…",
  "del.bulk.lost": "Das gemeinsame Löschen ist aus dem Blick geraten ({error}) – es läuft vielleicht noch. Unter Aktivität siehst du den Fortschritt.",

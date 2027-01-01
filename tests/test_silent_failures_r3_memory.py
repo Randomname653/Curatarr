@@ -642,7 +642,7 @@ def test_principles_novelty_failure_fails_closed():
     async def _cj(system, user, schema, num_predict=800, host=None):
         calls.append(system)
         if len(calls) == 1:
-            return {"principles": [{"principle": "Keep comfort rewatches.", "basis": "user"}]}
+            return {"principles": [{"quote": "x", "principle": "Keep comfort rewatches.", "basis": "user"}]}
         raise ConnectionError("curator down")
 
     stored = []
@@ -656,7 +656,7 @@ def test_principles_novelty_failure_fails_closed():
         return None
 
     with _patched(settings, PRINCIPLES_ENABLED=True), \
-            _patched(cp, _thread_text=lambda u, t: ("OWNER: x\nCURATOR: y", 10),
+            _patched(cp, _thread_text=lambda u, t: ("OWNER: x\nCURATOR: y", 10, ["x"]),
                      _curator_json=_cj, _existing_context=lambda u: ([(1, "r")], "", []),
                      _embed=_emb, get_db_session=_no_db), _logs(cp.__name__) as recs:
         out = asyncio.run(cp.capture_principles_from_thread(1, "deletion_proposal:5"))
@@ -668,10 +668,10 @@ def test_principles_novelty_failure_fails_closed():
     async def _cj_empty(system, user, schema, num_predict=800):
         calls.append(system)
         if len(calls) == 1:
-            return {"principles": [{"principle": "Keep comfort rewatches.", "basis": "user"}]}
+            return {"principles": [{"quote": "x", "principle": "Keep comfort rewatches.", "basis": "user"}]}
         return {}   # unparseable verdict JSON
     with _patched(settings, PRINCIPLES_ENABLED=True), \
-            _patched(cp, _thread_text=lambda u, t: ("OWNER: x\nCURATOR: y", 10),
+            _patched(cp, _thread_text=lambda u, t: ("OWNER: x\nCURATOR: y", 10, ["x"]),
                      _curator_json=_cj_empty, _existing_context=lambda u: ([], "", []),
                      _embed=_emb, get_db_session=_no_db), _logs(cp.__name__):
         out = asyncio.run(cp.capture_principles_from_thread(1, "deletion_proposal:5"))

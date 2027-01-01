@@ -1,5 +1,4 @@
 {
-  "src/database/connection.py::_migrate_columns": 306,
   "src/routers/chat.py::_send_message_guarded": 383,
   "src/routers/enrichment.py::_audit_enrichments": 458,
   "src/routers/recommendations.py::get_deletion_proposals": 307,

@@ -582,6 +582,7 @@ class CuratorPrinciple(Base):
     related = Column(Text, nullable=True)             # the existing rule it refines / contradicts
     origin_thread_id = Column(String(128), nullable=True)
     origin_summary = Column(Text, nullable=True)      # short note on the debate it came from
+    quote = Column(Text, nullable=True)               # the owner's own words it rests on (NULL on older rows)
     embedding_json = Column(Text, nullable=True)      # for novelty-check + per-title retrieval
     times_reinforced = Column(Integer, default=0)     # recurrence = confidence booster, not a gate
     created_at = Column(DateTime, default=datetime.utcnow)

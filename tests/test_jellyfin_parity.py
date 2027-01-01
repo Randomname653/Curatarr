@@ -277,7 +277,7 @@ try:
     check("the Music page names the server", "`· ${serverLabel()}`" in js["arr.js"]
           and "export function serverLabel()" in js["state.js"])
     check("the ratings' source column is migrated",
-          '("plex_ratings",           "source", "VARCHAR(16)")' in inspect.getsource(conn_mod._migrate_columns))
+          ("plex_ratings", "source", "VARCHAR(16)") in conn_mod._NEW_COLUMNS)
 finally:
     settings.MEDIA_SERVER_TYPE = None
     ms.get_adapter = real_get

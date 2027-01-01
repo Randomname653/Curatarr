@@ -925,6 +925,7 @@
  "cur.vs": "vs:",
  "cur.why_protected": "Why it's protected",
  "cur.why_qualifies": "Why it qualifies:",
+ "cur.you_said": "You said: “{quote}”",
  "del.about_to_delete": "You're about to delete",
  "del.analysing": "Analysing library with AI…",
  "del.bulk.lost": "Lost track of the bulk delete ({error}) — it may still be running. Activity shows its progress.",

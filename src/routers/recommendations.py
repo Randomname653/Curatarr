@@ -384,7 +384,7 @@ def list_principles(
     # by far the biggest column, which this view never reads.
     rows = (
         db.query(P.id, P.text, P.basis, P.category, P.status, P.novelty, P.related,
-                 P.times_reinforced, P.created_at)
+                 P.times_reinforced, P.created_at, P.quote)
         .filter(P.user_id == user.id)
         .order_by(P.created_at.desc())
         .all()
@@ -400,6 +400,7 @@ def list_principles(
                 "status": p.status,
                 "novelty": p.novelty,
                 "related": related_shown(p.related, said_as),
+                "quote": p.quote,
                 "times_reinforced": p.times_reinforced or 0,
                 "created_at": p.created_at.isoformat() if p.created_at else None,
             }

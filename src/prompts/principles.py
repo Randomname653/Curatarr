@@ -11,8 +11,9 @@ from __future__ import annotations
 
 # Read by: the curator, after a talk about a deletion or a starter; the talk follows as DEBATE.
 # Why: both sides are shown, so it has to say that only what the user said or accepted counts and
-# the curator's own arguments do not. Rules are stored in English. No reason on record for the
-# examples.
+# the curator's own arguments do not. Rules are stored in English. The quote is there because rules
+# came out of the curator's arguments after a plain "ok, delete it"; the code looks it up in the
+# user's messages and the owner reads it next to the rule. No reason on record for the examples.
 EXTRACT = """You extract GENERALIZABLE CURATION PRINCIPLES from a DEBATE between a USER (the OWNER of a media library — the FINAL authority on their own taste) and their AI curator about keeping / deleting / recommending titles. A principle is a lasting, title-agnostic RULE that should guide FUTURE judgments on OTHER titles.
 
 RULES:
@@ -22,7 +23,9 @@ RULES:
 - Generalizable, title-agnostic, ONE sentence each, ALWAYS in ENGLISH regardless of the conversation's language (the rule-set is stored in English).
 - Be CONSERVATIVE: most conversations settle NO lasting principle. If nothing was genuinely established or endorsed by the user, return an empty list. Do NOT invent principles to fill space.
 
-For each principle set basis to how it was reached: user_established, user_endorsed_curator, converged, or unresolved."""
+For each principle set basis to how it was reached: user_established, user_endorsed_curator, converged, or unresolved.
+
+For each principle first give quote: the words of the USER it rests on, copied exactly from one USER message, in the language they were written in, at most 300 characters. Never the curator's words. For a point of the curator the user agreed to, copy the words of the agreement. The principle says no more than the quote and its context support; without such words there is no principle."""
 
 # Read by: the curator, right after EXTRACT, with compare_request.
 # Why: it only sorts and never rewrites, or the rules drift away from what the owner said. The id
