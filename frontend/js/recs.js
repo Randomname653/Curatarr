@@ -8,7 +8,7 @@ import { onDiscussRec } from './chat.js';
 import { api } from './api.js';
 import { _whyButton } from './deletions.js';
 import { tabToHash } from './nav.js';
-import { t, th, word } from './i18n.js';
+import { genreName, genreNames, t, th, word } from './i18n.js';
 import { watchTasks } from './activity.js';
 import { progressPanel } from './task_progress.js';
 
@@ -110,7 +110,7 @@ export function _recWhy(rec, key) {
 export function _recCard(rec, key) {
   const why = _recWhy(rec, key);
   const genreTags = (rec.genres||'').split(',').map(g=>g.trim()).filter(Boolean).slice(0,6)
-    .map(g=>`<span class="badge muted badge-sm">${esc(g)}</span>`).join('');
+    .map(g=>`<span class="badge muted badge-sm">${esc(genreName(g))}</span>`).join('');
   const isLib = ['library', 'because', 'rediscover'].includes(rec.lane);
   const laneBadge = `<span class="badge muted badge-sm" title="${th(isLib ? 'recs.lane_library_title' : 'recs.lane_discovery_title')}">${th(isLib ? 'recs.badge.lib' : 'recs.badge.new')}</span>`
     + (rec.lifted_by ? `<span class="badge amber badge-sm" title="${th('recs.moved_up_title', {title: rec.lifted_by})}">${th('recs.moved_up')}</span>` : '');
@@ -274,7 +274,7 @@ export async function searchLibrary() {
             ${h.size_tag ? `<span class="badge muted">${esc(h.size_tag)}</span>` : ''}
           </div>
         </div>
-        ${h.genres ? `<div class="fs-11 t3 mt-4">${esc(h.genres)}${h.themes ? ` · ${esc(h.themes)}` : ''}</div>` : ''}
+        ${h.genres ? `<div class="fs-11 t3 mt-4">${esc(genreNames(h.genres))}${h.themes ? ` · ${esc(h.themes)}` : ''}</div>` : ''}
         ${h.fit_note ? `<div class="italic fs-11 t3 mt-4">${esc(h.fit_note)}</div>` : ''}
         ${h.doc ? `<div class="clamp-2 fs-12 t2 mt-8">${esc(h.doc.slice(0, 220))}</div>` : ''}
       </div>`).join('');

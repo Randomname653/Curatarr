@@ -62,6 +62,18 @@ export function word(v) {
   return v ?? '';
 }
 
+/** A genre by its name in the UI's language; English, and one the dictionary
+ *  does not hold (a style, a free tag), as it came. services/i18n.genre. */
+let _genreKeys;
+export function genreName(name) {
+  if (_lang === 'en') return name ?? '';
+  _genreKeys ??= new Map(Object.entries(DICTS.en).filter(([k]) => k.startsWith('genre.')).map(([k, v]) => [v.toLowerCase(), k]));
+  const key = _genreKeys.get(String(name ?? '').trim().toLowerCase());
+  return key ? t(key) : name ?? '';
+}
+/** "Drama, Comedy" the same way. */
+export const genreNames = list => String(list || '').split(',').map(g => genreName(g.trim())).filter(Boolean).join(', ');
+
 /** t() for HTML: the text escaped (its values may be titles). */
 export function th(key, vars) {
   return t(key, vars).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

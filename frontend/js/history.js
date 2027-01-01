@@ -6,7 +6,7 @@ import { CAT_LABELS, EL, _errHtml, _errMsg, act, countTo, emptyHtml, esc, loc, m
 import { _swrInvalidate, _swrRun, api } from './api.js';
 import { loadEnrichStatus } from './kb.js';
 import { serverLabel, state } from './state.js';
-import { t, th, uiLang, word } from './i18n.js';
+import { genreName, t, th, uiLang, word } from './i18n.js';
 export async function recomputeTaste(statusId = null) {
   const status = statusId ? document.getElementById(statusId) : null;
   const el = document.getElementById('history-stats');
@@ -182,7 +182,7 @@ export function showTasteTabData(byType, summary, type) {
   document.getElementById('taste-content').innerHTML=`
     <div class="mb-16 card">
       ${compRow}
-      ${d.top_genres?.length?`<div class="mb-8"><span class="eyebrow">${th('history.top_genres')}</span><div class="mt-6 flex gap-6 flex-wrap">${d.top_genres.slice(0,8).map(g=>`<span class="badge amber">${esc(g)}</span>`).join('')}</div></div>`:''}
+      ${d.top_genres?.length?`<div class="mb-8"><span class="eyebrow">${th('history.top_genres')}</span><div class="mt-6 flex gap-6 flex-wrap">${d.top_genres.slice(0,8).map(g=>`<span class="badge amber">${esc(genreName(g))}</span>`).join('')}</div></div>`:''}
       ${d.top_titles?.length?`<div><span class="eyebrow">${th('history.most_watched')}</span><div class="mt-4 fs-12 t2">${d.top_titles.slice(0,8).map(esc).join(' · ')}</div></div>`:''}
       ${typeSummary?`<div class="footnote">${esc(typeSummary)}</div>`:''}
     </div>`;
@@ -198,7 +198,7 @@ export function renderRecent(entries, category) {
       let title=e.title;
       if(e.media_type==='music'&&e.series_title) title=`${e.title} — ${e.series_title}`;
       else if((e.media_type==='anime'||e.media_type==='show')&&e.series_title) title=`${e.series_title}: ${e.title}`;
-      return `<tr><td class="cell-primary">${esc(title)}</td><td><span class="t3 fs-12">${esc((e.genres||'').split(',')[0])}</span></td><td class="t3 fs-12 nowrap">${(e.viewed_at||'').slice(0,10)}</td></tr>`;
+      return `<tr><td class="cell-primary">${esc(title)}</td><td><span class="t3 fs-12">${esc(genreName((e.genres||'').split(',')[0]))}</span></td><td class="t3 fs-12 nowrap">${(e.viewed_at||'').slice(0,10)}</td></tr>`;
     }).join('')}
     </tbody></table></div>`;
 }

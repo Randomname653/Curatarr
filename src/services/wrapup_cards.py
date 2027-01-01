@@ -24,7 +24,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Optional
 
-from src.services.i18n import table
+from src.services.i18n import genre, table, word
 
 _WEEK_TTL_S = 1800
 _week_cache: dict = {}          # (user id, week key) -> (monotonic, card or None)
@@ -93,7 +93,7 @@ def week_card(user_id: int, now: Optional[datetime] = None, zone=None,
         lines.append(tx["most"].format(title=top["title"], hours=_num(top["hours"], lang)))
     new = ((facts.get("genres") or {}).get("first_time") or [None])[0]
     if new:
-        lines.append(tx["new"].format(genre=new))
+        lines.append(tx["new"].format(genre=word(genre(new), lang)))
     return {"kind": "week", "key": key, "label": tx["week"], "lines": lines}
 
 

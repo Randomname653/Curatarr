@@ -9,7 +9,7 @@ import { _busyStreaming, enterThread, sendMessage } from './chat.js';
 import { _repBar as _bar, renderLedger } from './report.js';
 import { skeletonHtml, EL, _errHtml, _errMsg, _posterImg, act, actOn, btnBusy, btnDone, countTo, esc, safeUrl, haptic, loc, toast } from './ui.js';
 import { asOf, closeWrapupStory, periodLabel, playStory, seasonLabel, shareWrapupSummary } from './wrapup_story.js';
-import { t, th } from './i18n.js';
+import { genreName, t, th } from './i18n.js';
 import { brandMarkHtml } from './brand.js';
 import { progressPanel } from './task_progress.js';
 
@@ -475,10 +475,10 @@ function _bento(f) {
     t('wrapup.top_artist', {name: m.top_artists[0].artist})));
   const g = f.genres;
   if (g?.first_time?.length || g?.rising?.length) tiles.push(_tile('wu-span-sm', t('wrapup.tile.genres'),
-    `${(g.rising || []).map(x => `<div class="wu-pairline"><b class="t-amber">+${_s(x.pp)}</b> ${th('wrapup.pts')} <span>${esc(x.genre)}</span></div>`).join('')}
-     ${(g.fading || []).slice(0, 1).map(x => `<div class="wu-pairline"><b>${_s(x.pp)}</b> ${th('wrapup.pts')} <span>${esc(x.genre)}</span></div>`).join('')}
-     ${g.first_time?.length ? `<div class="wu-meta">${th('wrapup.genres_new', {n: g.new_count ?? '', list: g.first_time.slice(0, 3).join(', ')})}</div>` : ''}`,
-    g.rising?.length ? t('wrapup.genre_rising', {genre: g.rising[0].genre}) : t('wrapup.genres_new_share', {n: g.new_count || 0})));
+    `${(g.rising || []).map(x => `<div class="wu-pairline"><b class="t-amber">+${_s(x.pp)}</b> ${th('wrapup.pts')} <span>${esc(genreName(x.genre))}</span></div>`).join('')}
+     ${(g.fading || []).slice(0, 1).map(x => `<div class="wu-pairline"><b>${_s(x.pp)}</b> ${th('wrapup.pts')} <span>${esc(genreName(x.genre))}</span></div>`).join('')}
+     ${g.first_time?.length ? `<div class="wu-meta">${th('wrapup.genres_new', {n: g.new_count ?? '', list: g.first_time.slice(0, 3).map(genreName).join(', ')})}</div>` : ''}`,
+    g.rising?.length ? t('wrapup.genre_rising', {genre: genreName(g.rising[0].genre)}) : t('wrapup.genres_new_share', {n: g.new_count || 0})));
   const cu = f.curatarr || {};
   if (cu.graveyard) tiles.push(_tile('wu-span-purge', t('wrapup.tile.graveyard'),
     `<div class="wu-big">${_num(cu.graveyard.gb_freed, 'GB')}</div>

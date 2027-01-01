@@ -113,6 +113,18 @@ def category(cat: str):
     return spec(key) if key else cat
 
 
+@lru_cache(maxsize=None)
+def _genre_keys() -> dict:
+    return {text.lower(): key for key, text in dictionary("en").items() if key.startswith("genre.")}
+
+
+def genre(name):
+    """A genre as a spec of its name in the reader's language; one the
+    dictionary does not hold (a style like "Hardstyle", a free tag) as it came."""
+    key = _genre_keys().get(str(name or "").strip().lower())
+    return spec(key) if key else name
+
+
 def joined(items, sep: str = ", ") -> dict:
     """A list read as one value ("Movies, Shows"), each item translated."""
     return {"join": list(items), "sep": sep}

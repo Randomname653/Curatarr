@@ -6,7 +6,7 @@ import { state } from './state.js';
 import { loadMusicStatus } from './music.js';
 import { openMatchPicker } from './picker.js';
 import { tabToHash } from './nav.js';
-import { t, th, uiLang, word } from './i18n.js';
+import { genreName, t, th, uiLang, word } from './i18n.js';
 export async function loadMappingStats(btn) {
   const el = document.getElementById('mapping-stats');
   btnBusy(btn, t('common.loading'));
@@ -77,7 +77,7 @@ export async function loadProfiles(offset = 0) {
                 ${p.rating ? `<span class="fs-11 t-amber">${SVG_STAR} ${p.rating}</span>` : ''}
                 <span class="fs-11 t3">${p.enriched_at ? parseTs(p.enriched_at).toLocaleDateString(loc()) : '?'}</span>
               </div>
-              ${p.genres?.length ? `<div class="gap-4 row mt-4">${p.genres.slice(0, 5).map(g => `<span class="badge muted badge-sm">${esc(g)}</span>`).join('')}</div>` : ''}
+              ${p.genres?.length ? `<div class="gap-4 row mt-4">${p.genres.slice(0, 5).map(g => `<span class="badge muted badge-sm">${esc(genreName(g))}</span>`).join('')}</div>` : ''}
             </div>
             <span class="fs-11 t3">${th('kb.details')}</span>
           </summary>

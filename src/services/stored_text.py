@@ -25,6 +25,8 @@ KEYS = (
     "stored.kept_after_return_note",  # ... its user_comment / a protection's reason
     "stored.kept_from_chat",     # ProtectedMedia.reason
     "stored.kept_from_deletions",
+    "stored.rule_merged",        # CuratorPrinciple.related
+    "stored.rule_superseded",
 )
 
 
