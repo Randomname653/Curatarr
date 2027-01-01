@@ -460,7 +460,7 @@ executes nothing itself.
 ### Rows are not viewings
 
 **Code:** `series_progress` (`replays`, `abandoned_starts`,
-`count_real_views`), `plex_sync` RESUME_WINDOW_DAYS
+`count_real_views`), `plex_plays` RESUME_WINDOW_DAYS
 
 One viewing can write two `watch_history` rows: Plex reports the partial
 view and the finished view through different queries. Counting raw rows also
@@ -533,6 +533,9 @@ backup run in worker threads; the Pass-90c rebuild had lost the two
   played and as begun, read for one sync (`played_items`, `begun_items`),
   without marks and copies, and the count that drops a library Plex no
   longer has.
+- `src/services/plex_plays.py`: one sync's entries written to the watch
+  history (`write_plays`): whose play each is, whether it is stored already
+  or ends one that was only begun, and the ids its title is known by.
 - `src/services/plex_tech_profiles.py`: the Plex tech walk
   (`sync_tech_profiles`: `MediaTechProfile` and the library ledger).
 - `src/services/plex_sessions.py`: picks up a finished play right away
@@ -2317,7 +2320,7 @@ uploaded.
   opener.
 - `src/services/plex_players.py`: fills in the player and platform of the
   Plex plays already stored, once, from Plex's history; the sync writes them
-  for new plays (`plex_sync.player_of`). The card on which device had
+  for new plays (`plex_plays.player_of`). The card on which device had
   the late hours reads the platform.
 - `src/services/fanart_tv.py`: fanart.tv pictures for the story's slides: an
   artist's background and logo, a title's logo, drawn character art.

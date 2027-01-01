@@ -67,7 +67,7 @@
  "src/services/plex_collections.py": 1,
  "src/services/plex_playlists.py": 4,
  "src/services/plex_sessions.py": 3,
- "src/services/plex_sync.py": 11,
+ "src/services/plex_sync.py": 10,
  "src/services/plex_tech_profiles.py": 3,
  "src/services/post_watch.py": 1,
  "src/services/proactive_messages.py": 8,

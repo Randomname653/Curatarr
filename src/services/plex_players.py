@@ -4,7 +4,7 @@ What the Wrap-Up's "phone after midnight" needs, and nothing stored
 (measured against a live server): every Plex history event names
 its device (``deviceID``); Plex's ``/devices`` gives that device's name and
 platform ("iPhone" / "iOS", a TV box / "Android"). The sync
-writes them from now on (plex_sync.player_of); ``run_player_backfill``
+writes them from now on (plex_plays.player_of); ``run_player_backfill``
 fills the plays already stored, once, from the whole history Plex still
 holds. No model. (An artist's moods come from services/music_tags.)
 """

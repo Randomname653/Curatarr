@@ -32,6 +32,7 @@ from src.database.connection import get_db_session
 from src.database.models import LibraryConfig, WatchHistoryEntry
 from src.database.runner import run_read, run_write
 from src.services.http_client import tls_context
+from src.services.plex_plays import same_play_s
 
 logger = logging.getLogger(__name__)
 
@@ -106,11 +107,10 @@ def already_have(stored: dict, item: dict) -> bool:
     """True when Curatarr holds this history play: a stored play of the same
     title at its stamp (a song's whole length apart at most: Plex stamps a
     song's end in one place and its start in the other)."""
-    from src.services.plex_sync import _same_play_s
     stamps = stored.get(_norm(item.get("title")))
     if not stamps or not item.get("viewedAt"):
         return False
-    ts, slack = int(item["viewedAt"]), _same_play_s(item)
+    ts, slack = int(item["viewedAt"]), same_play_s(item)
     for shift in _CLOCK_SHIFTS:
         i = bisect.bisect_left(stamps, ts + shift - slack)
         if i < len(stamps) and stamps[i] <= ts + shift + slack:

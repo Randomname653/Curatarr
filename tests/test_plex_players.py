@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from src.database.models import Base, WatchHistoryEntry as W  # noqa: E402
 import src.services.plex_players as pp  # noqa: E402
-from src.services import plex_sync as ps  # noqa: E402
+from src.services import plex_plays as plays, plex_sync as ps  # noqa: E402
 
 
 PLAYERS = {7: ("iPhone", "iOS"), 9: ("Desktop", "Windows")}
@@ -30,18 +30,18 @@ TS = calendar.timegm(T.utctimetuple())
 
 # ── one play's player, in the sync ──────────────────────────────────────────
 check("a history event names its own device",
-      ps.player_of(7, "100", TS, {}, PLAYERS) == ("iPhone", "iOS"))
+      plays.player_of(7, "100", TS, {}, PLAYERS) == ("iPhone", "iOS"))
 check("a listed play takes the device of the same item's event within 90 s",
-      ps.player_of(None, "100", TS, {"100": [(TS + 40, 9), (TS + 3000, 7)]}, PLAYERS) == ("Desktop", "Windows"))
+      plays.player_of(None, "100", TS, {"100": [(TS + 40, 9), (TS + 3000, 7)]}, PLAYERS) == ("Desktop", "Windows"))
 check("no event near it, or an unknown device: nothing",
-      ps.player_of(None, "100", TS, {"100": [(TS + 300, 9)]}, PLAYERS) == (None, None)
-      and ps.player_of(55, "100", TS, {}, PLAYERS) == (None, None))
+      plays.player_of(None, "100", TS, {"100": [(TS + 300, 9)]}, PLAYERS) == (None, None)
+      and plays.player_of(55, "100", TS, {}, PLAYERS) == (None, None))
 check("the history walk keeps the device", "deviceID" in ps._HISTORY_EVENT_KEYS)
 src = (ROOT / "src/services/plex_sync.py").read_text(encoding="utf-8")
-check("the sync writes the player and the platform of a new play",
-      "player=player, platform=platform," in src and "players = await fetch_players(plex_url, headers)" in src)
+# That the sync writes both: tests/test_plex_plays.py.
+check("the sync asks Plex for its devices", "players = await fetch_players(plex_url, headers)" in src)
 orphan = (ROOT / "src/services/orphan_repair.py").read_text(encoding="utf-8")
-check("...and so does the import of history plays", "player=_player[0], platform=_player[1]," in orphan)
+check("the import of history plays writes the player and the platform", "player=_player[0], platform=_player[1]," in orphan)
 
 # ── the plays already stored ────────────────────────────────────────────────
 from _checks import memory_engine, with_users  # noqa: E402
