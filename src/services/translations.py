@@ -35,11 +35,37 @@ def _taste_texts(db) -> list:
             for _, text in split_parts(stored) if text and not is_stats_line(text)]
 
 
+_RULE_ID = re.compile(r"#\d+(?:: |$)")
+
+
+def _split_related(related) -> tuple:
+    """("#12: ", the words to translate) of the rule another one was compared
+    with; no words for a bare number, a dash or a fixed note ("merged into #3")."""
+    text = (related or "").strip()
+    m = _RULE_ID.match(text)
+    words = text[m.end():] if m else text
+    return m.group() if m else "", "" if words in ("", "-", "—") or on_read(words) != words else words
+
+
+def related_shown(related, done: dict):
+    """``related`` with its words from ``done``; a fixed note as its key."""
+    number, words = _split_related(related)
+    if words:
+        return number + done.get(words, words)
+    text = (related or "").strip()
+    return None if text in ("", "-", "—") else on_read(text)
+
+
+def rules_shown(db, user_id: int, rows: list, lang: str) -> dict:
+    """{English words: translated} for ``rows`` of rules. Blocking."""
+    return shown(db, user_id, [t for p in rows for t in (p.text, _split_related(p.related)[1]) if t], lang)
+
+
 def _rules(db) -> list:
     """The learned rules and the rule each was compared with, newest first."""
     rows = db.query(CuratorPrinciple.user_id, CuratorPrinciple.text, CuratorPrinciple.related).order_by(
         CuratorPrinciple.created_at.desc())
-    return [(uid, text) for uid, *texts in rows for text in texts if text and text.strip()]
+    return [(uid, t) for uid, text, related in rows for t in (text, _split_related(related)[1]) if t and t.strip()]
 
 
 # A protection's reason is one line per pillar; the names stay out of the

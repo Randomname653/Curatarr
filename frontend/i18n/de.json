@@ -4593,6 +4593,8 @@
  "stored.kept_after_return": "Behalten, nachdem es wieder in die Bibliothek kam.",
  "stored.kept_after_return_note": "Behalten, nachdem es wiederkam",
  "stored.kept_from_chat": "Im Chat behalten",
+ "stored.rule_merged": "zusammengeführt mit #{id}",
+ "stored.rule_superseded": "ersetzt durch #{id}",
  "stored.kept_from_deletions": "In den Löschvorschlägen behalten und geschützt",
  "err.chat.memory_flush": "Erinnerungen konnten nicht extrahiert werden; siehe das Server-Log",
  "err.match.service": "Der Dienst muss Radarr, Sonarr oder Lidarr sein.",

@@ -4593,6 +4593,8 @@
  "stored.kept_after_return": "Kept after it came back to the library.",
  "stored.kept_after_return_note": "Kept after it came back",
  "stored.kept_from_chat": "Kept from the chat",
+ "stored.rule_merged": "merged into #{id}",
+ "stored.rule_superseded": "superseded by #{id}",
  "stored.kept_from_deletions": "Kept and protected from the Deletions view",
  "err.chat.memory_flush": "memory extraction failed; see the server log",
  "err.match.service": "The service must be Radarr, Sonarr or Lidarr.",

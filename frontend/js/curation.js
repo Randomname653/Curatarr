@@ -112,7 +112,7 @@ export async function loadPrinciples() {
           <div class="minw-200 grow">
             <div>${st}${nov}${reinf}</div>
             <div class="fs-13 mt-4">${esc(p.text || '')}</div>
-            <div class="panel-item-meta fs-11 mt-4">${meta}${when ? ' · ' + when : ''}${p.related ? ` · ${th('cur.vs')} ` + esc(p.related) : ''}</div>
+            <div class="panel-item-meta fs-11 mt-4">${meta}${when ? ' · ' + when : ''}${p.related ? ` · ${th('cur.vs')} ` + esc(word(p.related)) : ''}</div>
           </div>
           <div class="panel-actions">
             ${actions}

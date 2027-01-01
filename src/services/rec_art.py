@@ -11,6 +11,7 @@ a throttled call is not kept, so the next view asks again.
 """
 
 import asyncio
+import hashlib
 import logging
 import re
 import time
@@ -115,6 +116,36 @@ async def fetch_rec_art(title: str, category: str, year=None) -> tuple:
     return await fetch_tmdb(t, category, year=year or y)
 
 
+async def _plot_by_name(title: str, category: str, year, english: str, lang: str) -> Optional[str]:
+    """The plot in ``lang`` for a card without an id: of the entry under that
+    name whose English plot is the card's own, None without one. The first hit
+    alone was another work of the name in some cases."""
+    if not settings.tmdb_key:
+        return None
+    from src.services.media_enricher import TMDBTransientError, _tmdb_get
+    key = f"plot:{hashlib.sha256(english.encode()).hexdigest()[:16]}:{category}:{lang}"
+    hit = _TMDB_CACHE.get(key)
+    if hit and (time.monotonic() - hit[2]) < _TMDB_CACHE_TTL:
+        return hit[1]
+    kind = "movie" if category == "movie" else "tv"
+    params = {"query": title, "page": 1}
+    if year:
+        params["year" if kind == "movie" else "first_air_date_year"] = year
+    try:
+        async with httpx.AsyncClient(verify=tls_context(), timeout=8) as client:
+            found = ((await _tmdb_get(client, f"/search/{kind}", params)) or {}).get("results") or []
+            same = next((r for r in found if (r.get("overview") or "").strip() == english.strip()), None)
+            entry = await _tmdb_get(client, f"/{kind}/{same['id']}", {"language": lang}) if same else {}
+    except TMDBTransientError:
+        return None                    # asked again next time
+    except Exception as e:  # noqa: BLE001 - the English plot stays
+        log_topup_failure(logger, "[recs] plot by name", title, e)
+        return None
+    plot = ((entry or {}).get("overview") or "").strip() or None
+    await _keep(key, None, plot)
+    return plot
+
+
 async def localise_synopses(cards: list, lang: str, *, wait: float = 2.5) -> None:
     """Put the plots of ``cards`` (title, category, synopsis, poster_url; the
     ids and year where known) in ``lang``. A card keeps its English plot where
@@ -126,8 +157,12 @@ async def localise_synopses(cards: list, lang: str, *, wait: float = 2.5) -> Non
 
     async def one(c: dict) -> None:
         title, year = poster_query(c.get("title") or "", c["category"])
-        _, plot = await fetch_tmdb(title, c["category"], tmdb_id=c.get("tmdb_id"),
-                                   year=c.get("year") or year, tvdb_id=c.get("tvdb_id"), lang=lang)
+        year = c.get("year") or year
+        if c.get("tmdb_id") or c.get("tvdb_id"):
+            _, plot = await fetch_tmdb(title, c["category"], tmdb_id=c.get("tmdb_id"),
+                                       year=year, tvdb_id=c.get("tvdb_id"), lang=lang)
+        else:
+            plot = await _plot_by_name(title, c["category"], year, c["synopsis"], lang)
         if plot:
             c["synopsis"] = plot
 
