@@ -341,8 +341,9 @@ async def fetch_arr_candidates(category: Optional[str] = None) -> list:
 def listing_unread(category: str) -> bool:
     """True when the arr behind ``category`` is set up but its last fetch got
     no listing, so an empty ``fetch_arr_candidates`` says nothing about the
-    library. Ask right after that call. Music has no single arr: False."""
-    service = {"movie": "radarr", "show": "sonarr", "anime": "sonarr"}.get(category)
+    library. Ask right after that call. Music without Lidarr comes from the
+    media server's index, not from an arr: False."""
+    service = {"movie": "radarr", "show": "sonarr", "anime": "sonarr", "music": "lidarr"}.get(category)
     if not service or not (getattr(settings, f"{service.upper()}_URL")
                            and getattr(settings, f"{service.upper()}_API_KEY")):
         return False

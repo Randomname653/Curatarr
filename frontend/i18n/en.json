@@ -3002,6 +3002,7 @@
   "other": "{cat}/{lane}: {n} recommendations cached"
  },
  "task.recs.lane_failed": "{cat}/{lane} failed: {error}",
+ "task.recs.owned_unread": "{cat}: your library could not be read, so there are no new suggestions this time. The earlier ones stay.",
  "task.recs.lane": "{cat}/{lane}…",
  "task.recs.done": {
   "one": "{count} recommendation cached",

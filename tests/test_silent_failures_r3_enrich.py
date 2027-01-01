@@ -325,9 +325,12 @@ def test_memory_indexes_and_watched_lookup_warn():
     async def arr_down(category=None):
         raise httpx.ConnectError("radarr down")
     with patched(dc, fetch_arr_candidates=arr_down), capture(lm.logger) as recs:
-        owned = asyncio.run(lm.owned_index("movie"))
-    check("owned index: WARNING on an unreadable library",
-          owned["titles"] == set() and warned(recs, "owned_index fetch failed"))
+        try:
+            owned = asyncio.run(lm.owned_index("movie"))
+        except lm.OwnedUnread:
+            owned = None
+    check("owned index: an unreadable library is no empty one, and a WARNING",
+          owned is None and warned(recs, "owned_index fetch failed"))
 
     with broken_db(), capture(ws.logger) as recs:
         w = ws.watched_lookup(7, ["Artist DA"])

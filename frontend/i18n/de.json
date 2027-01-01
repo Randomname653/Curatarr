@@ -3002,6 +3002,7 @@
   "other": "{cat}/{lane}: {n} Empfehlungen gespeichert"
  },
  "task.recs.lane_failed": "{cat}/{lane} fehlgeschlagen: {error}",
+ "task.recs.owned_unread": "{cat}: Deine Bibliothek war nicht lesbar, deshalb gibt es diesmal keine neuen Vorschläge. Die bisherigen bleiben.",
  "task.recs.lane": "{cat}/{lane}…",
  "task.recs.done": {
   "one": "{count} Empfehlung gespeichert",
