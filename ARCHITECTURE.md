@@ -684,13 +684,13 @@ across **per-category** `asyncio.Queue`s (no longer a single shared FIFO):
   `Lock(1)` + rate limit would otherwise hit the same abort.
   `_process_one`'s per-category abort/rolling/streak state is
   order-independent, so the lanes need no change there.
-- **Per-category output queues + round-robin consumer** (Pass 99-fu12).
+- **Per-category output queues + round-robin consumer** (`FetchedItems` in
+  `enrichment_queues.py`).
   Each lane writes into its OWN `asyncio.Queue(maxsize=_PREFETCH_DEPTH)`
-  (`cat_queues[cat]`), and a `lanes_done: set` tracks lane completion in
-  place of a sentinel. The consumer is a single LLM coroutine but rotates
-  fairly: each pass walks `active_cats`, pulls up to `_CONSUME_BATCH = 10`
+  (`put`) and reports its end (`lane_done`) in place of a sentinel. The consumer is a single LLM coroutine but rotates
+  fairly (`drain`): each pass walks the categories, pulls up to `_CONSUME_BATCH = 10`
   items per category (skipping empty queues), processes them serially, then
-  rotates. It exits when all lanes are in `lanes_done` AND every queue is
+  rotates. It exits when all lanes are done AND every queue is
   empty; a short `asyncio.sleep(0.25)` covers the idle case while lanes are
   still feeding. WHY round-robin: the pre-fu12 single FIFO queue meant the
   music lane (instant raw-cache hits → puts a music item every few ms) filled
@@ -1067,6 +1067,9 @@ transaction holds the single writer long.
 - `src/services/enrichment_outage.py`: when a run stops asking for a
   category (`OutageGuard`: the misses among its last titles, the titles in a
   row no source answered) and the attempts it then takes back.
+- `src/services/enrichment_queues.py`: the fetched titles on their way to the
+  summarizer (`FetchedItems`): one queue per category, emptied in turn, by
+  this server alone or with the node beside it.
 - `src/services/enrichment_write.py`: what a finished item leaves behind:
   the status row and its not-found backoff, the *arr mirror, the series
   fan-out and the cached profile, plus the outage rollback of attempts, the
@@ -3724,9 +3727,10 @@ without understanding why they exist.
   queue back-pressure) and stopped fetching entirely → the user saw "only
   music in the activity feed" for 10-30 min stretches even though the
   movie/show/anime lanes were healthy. Fix: per-category output queues
-  (`cat_queues[cat]`) + a round-robin consumer pulling `_CONSUME_BATCH = 10`
-  per category per pass, plus a `lanes_done: set` for termination in place
-  of a single sentinel. **Lesson:** when producers have wildly different
+  (`FetchedItems` in `enrichment_queues.py`) + a round-robin consumer pulling
+  `_CONSUME_BATCH = 10` per category per pass, which ends when every lane is
+  done and nothing is left, in place of a single sentinel. **Lesson:** when
+  producers have wildly different
   per-item latencies (cache hits vs network round-trips), a shared FIFO
   hides which side is bottlenecked because the back-pressure couples them.
   Per-category queues + fair scheduling decouples the lanes, and the

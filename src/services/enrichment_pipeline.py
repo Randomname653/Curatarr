@@ -9,6 +9,7 @@ and the taste vectors recomputed after.
 import asyncio
 import logging
 from datetime import datetime
+from functools import partial
 from typing import List, Optional
 
 from src.database.connection import get_db_session
@@ -20,6 +21,7 @@ from src.services.app_state import set_state
 from src.services.enrichment_items import (
     _BATCH_SIZE, _enrichment_order, _interleave_by_cat, collect_items, targeted_items)
 from src.services.enrichment_outage import OutageGuard
+from src.services.enrichment_queues import _CONSUME_BATCH, _PREFETCH_DEPTH, FetchedItems
 from src.services.enrichment_write import (
     _build_not_found_sentinel, _raw_source_hash, _write_enrichment_db, clear_for_force,
     save_raw_for_later)
@@ -29,11 +31,6 @@ from src.services.task_monitor import task_monitor
 logger = logging.getLogger(__name__)
 
 
-# Queue depth per category: deep enough that the parallel producer stays
-# well ahead of the LLM consumer (~12 items/min), which the fetch lanes
-# can outrun within seconds. A 500-deep buffer means a brief LLM stall
-# (model reload, etc.) doesn't make the producer waste time waiting.
-_PREFETCH_DEPTH = 500
 # Not read by the run: the lanes size their own workers (``lane_workers``
 # in ``_producer``).
 _PRODUCER_WORKERS = 8
@@ -307,18 +304,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         )
         task_monitor.start(main_task)
 
-        # Per-category output queues + round-robin consumer. A single FIFO
-        # queue lets the music lane (instant raw-cache hits) monopolise it —
-        # movie/show/anime queue behind a huge music backlog and starve for
-        # hours, and the fast lanes' producers block on queue.put (so
-        # OMDb/TMDB go idle). Each category has its own queue; the consumer pulls up to _CONSUME_BATCH per category in turn,
-        # skipping empties → every category gets a fair turn the moment it has
-        # items, and the fast producers keep fetching at full rate.
-        _CONSUME_BATCH = 10
-        cat_queues: dict[str, asyncio.Queue] = {
-            c: asyncio.Queue(maxsize=_PREFETCH_DEPTH) for c in active_cats
-        }
-        lanes_done: set = set()
+        fetched = FetchedItems(active_cats)
 
         from src.services.media_enricher import fetch_and_prepare_raw, process_and_save
         # The bulk consumer waits on the combined gate: it yields to BOTH
@@ -399,7 +385,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     # provisional state is VISIBLE in the UI bucket as
                     # items pass through, instead of finalizer racing
                     # ahead and the bucket never lighting up.
-                    await cat_queues[pcat].put((pitem, raw))
+                    await fetched.put(pcat, pitem, raw)
                     guard.answered(pcat)
                 else:
                     # No usable API data: a legacy ``None`` or the evidence-
@@ -442,10 +428,9 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
             So each category gets its OWN worker count, matched to its
             upstream's concurrency cap. A slow lane (music) cannot starve a
             fast lane (movie/show): the lanes fetch independently and each
-            writes into its OWN output queue (``cat_queues[cat]``), so
+            writes into its OWN queue of ``FetchedItems``, so
             music's back-pressure stays in its own queue; movie/show/anime keep
-            fetching at full rate. The consumer rotates fairly across
-            ``cat_queues`` (round-robin, ``_CONSUME_BATCH=10`` per cat).
+            fetching at full rate. The consumer takes from them in turn.
             The outage guard counts per category, so it works across lanes.
 
             NOTE: the consumer is a single LLM coroutine (~16/min) — THAT,
@@ -488,7 +473,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
 
                 lane_tasks = [asyncio.create_task(_worker()) for _ in range(n_workers)]
                 await asyncio.gather(*lane_tasks, return_exceptions=True)
-                lanes_done.add(cat)
+                fetched.lane_done(cat)
 
             lanes = []
             for cat, lane_items in by_cat.items():
@@ -516,8 +501,6 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     "[enrichment] Producer lanes aborted (status=skipped). "
                     "Consumer will drain the remaining queues and exit.",
                 )
-            # No sentinel needed: the round-robin consumer stops when lanes_done
-            # covers all active categories AND every per-category queue is empty.
 
         from src.services.llm_lane import CPU as _LANE_CPU, lane as _llm_lane
         from src.services.process_monitor import is_game_running
@@ -626,60 +609,26 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     processed_total += 1
                     task_monitor.update(main_task, processed=processed_total, total=total)
 
-            # Round-robin: up to _CONSUME_BATCH items per
-            # category per cycle, skipping empty queues — every category gets a
-            # fair turn the moment it has items, instead of the music lane
-            # monopolising a single FIFO queue. Stop when all lanes finished AND
-            # all per-category queues drained (or the task was cancelled).
-            #
-            # Two cards: with ENRICH_ON_PC the node runs a second
-            # drain on the same queues, pinned to its card (pin_enrich), so
-            # both summarise at once - pull-based, like Tdarr's worker slots:
-            # each card takes the next item when it is done with its last,
-            # and a fast card simply takes more. The node's drain pulls only
-            # while it is usable; between items it yields to chat and the
-            # curator on its own card (the gates above read its lane), and a
-            # call the node drops mid-way stays due (pc_guard).
-            def _finished() -> bool:
-                return len(lanes_done) >= len(active_cats) and all(
-                    q.empty() for q in cat_queues.values())
+            def _cancelled() -> bool:
+                return main_task.status.value == "skipped"
 
-            async def _drain(node: bool) -> None:
-                where = f" on {pc_host.node_name()}" if node else ""
-                while True:
-                    if main_task.status.value == "skipped":
-                        break
-                    if node and not _node_takes_work():
-                        if _finished():
-                            break
-                        await asyncio.sleep(5)
-                        continue
-                    progressed = False
-                    for ccat in active_cats:
-                        q = cat_queues[ccat]
-                        for _ in range(_CONSUME_BATCH):
-                            if node and not _node_takes_work():
-                                break
-                            try:
-                                citem, raw = q.get_nowait()
-                            except asyncio.QueueEmpty:
-                                break
-                            progressed = True
-                            await _consume_entry(citem, raw, ccat, where)
-                    if not progressed:
-                        if len(lanes_done) >= len(active_cats):
-                            break
-                        await asyncio.sleep(0.25)
-
+            # With ENRICH_ON_PC the node runs a second drain on the same
+            # queues, pinned to its card (pin_enrich), so both summarise at
+            # once. It pulls only while the node is usable; between items it
+            # yields to chat and the curator on its own card (the gates above
+            # read its lane), and a call the node drops mid-way stays due
+            # (pc_guard).
             async def _node_drain() -> None:
                 with _oh.pin_enrich("pc"):
-                    await _drain(True)
+                    await fetched.drain(
+                        partial(_consume_entry, where=f" on {pc_host.node_name()}"),
+                        stopped=_cancelled, may_take=_node_takes_work)
 
             from src.services import pc_host
             if _oh.split():
-                await asyncio.gather(_drain(False), _node_drain())
+                await asyncio.gather(fetched.drain(_consume_entry, stopped=_cancelled), _node_drain())
             else:
-                await _drain(False)
+                await fetched.drain(_consume_entry, stopped=_cancelled)
 
             # Surface the producer-side not_found count in the
             # done message so the user can tell at a glance how much of
