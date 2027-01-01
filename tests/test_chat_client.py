@@ -179,6 +179,8 @@ const haptic = () => {}, addMsg = () => {}, _follow = () => {}, _atBottom = () =
       toast = () => {}, loadUnreadMessages = () => {}, renderMarkdown = s => s,
       addThinkingMsg = () => BUBBLE, _threadIdForContext = () => 'general',
       showEarlierChat = () => {};
+let DIALOG = null;
+const activeDialog = () => DIALOG;
 let WORK = 0;
 const modelWorkStarted = () => WORK++, modelWorkEnded = () => WORK--;
 const turnProgress = () => ({push() {}, stop() {}, handoff() { return null; }, failed: null});
@@ -291,6 +293,49 @@ def test_a_partial_reply_survives_the_drop_with_a_note_beside_it():
     _, dropped = got
     assert dropped["text"] == "Half a ", "the partial reply must stay on screen"
     assert "went quiet" in dropped["note"] and "not saved" in dropped["note"], dropped
+
+
+# ── where the focus is when a reply ends ────────────────────────────────────
+
+def test_a_finished_reply_takes_the_focus_only_from_someone_still_at_the_composer():
+    # The user moves on (or not) while the reply streams; the real sendMessage
+    # then ends the turn. ``None``: focus stayed where the user had put it.
+    chat = _read("chat.js")
+    consts = "\n".join(re.findall(r"^const STREAM_(?:IDLE|HEADERS)_MS = [\d_]+;$", chat, re.M))
+    body = "\n".join([consts, "let _stream = null;", "let _tonightAsk = false;", _function(chat, "abortActiveStream"),
+                      _function(chat, "_busyStreaming"), _function(chat, "sendMessage")])
+    out = _node(_RIG + body + """
+document.body = el('body');
+let TOOK = null;
+DOM['chat-input'].focus = () => { TOOK = 'chat-input'; };
+async function endWith(at, dialog = null) {
+  SCRIPT = {headersAt: 10, frames: [[20, 'data: {"token": "Hi"}\\n'], [500, 'data: {"done": true}\\n']], endAt: 510};
+  DOM['chat-input'].value = 'hello';
+  TOOK = null; DIALOG = null;
+  const turn = sendMessage();
+  await advance(100);
+  document.activeElement = at; DIALOG = dialog;
+  await advance(1000); await turn;
+  return TOOK;
+}
+(async () => {
+  const r = {};
+  r.page = await endWith(document.body);
+  r.input = await endWith(DOM['chat-input']);
+  r.send = await endWith(DOM['send-btn']);
+  r.elsewhere = await endWith(el('msg-bell'));
+  r.dialog = await endWith(el('confirm-cancel'), el('dialog'));
+  r.dialogText = await endWith(document.body, el('dialog'));
+  process.stdout.write(JSON.stringify(r));
+})();
+""")
+    if out is None:
+        return
+    got = json.loads(out)
+    for still_there in ("page", "input", "send"):
+        assert got[still_there] == "chat-input", f"{still_there}: the next message needs a click first"
+    for moved_on in ("elsewhere", "dialog", "dialogText"):
+        assert got[moved_on] is None, f"{moved_on}: the finished reply pulled the focus into the message box"
 
 
 # ── the thread pane ─────────────────────────────────────────────────────────
