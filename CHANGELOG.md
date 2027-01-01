@@ -264,6 +264,7 @@ Condensed release history, newest first.
 - **Fixed:** Deletion notes, the taste text, chat openers and the labels in the library search now
   follow your language setting (#329).
 - **Fixed:** Plots, genres, learned rules and protection reasons show in your language (#330).
+- **Fixed:** Film and series nanogenres in the Wrap-Up show in your language (#332).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
