@@ -310,9 +310,10 @@ _WORDS_ARE_IT = ("The verdict rests on the owner's word above: open with it, as 
 
 # Waiting time and size are no argument, the owner decided. Ratings may be named since a title may go
 # because it is bad, but the work comes first.
-_VIEW_RULES = ("A liking for one thing is no dislike of another. Size, time on the shelf and few votes are "
-               "no reasons. Every reason rests on a line above or in the verified data. You may say that you "
-               "looked at the title again, but not how the app works. Close with its VERDICT line, unchanged.")
+_VIEW_RULES = ("A liking for one thing is no dislike of another. Size, storage space, time on the "
+               "shelf and few votes are no reasons, neither for keeping nor for deleting. Every reason rests on a "
+               "line above or in the verified data. You may say that you looked at "
+               "the title again, but not how the app works. Close with its VERDICT line, unchanged.")
 
 # What the title is comes before what others think of it.
 _WORK_ITSELF = ("The reasons are about the work itself first: its story, style, people or theme. Ratings, prizes, "

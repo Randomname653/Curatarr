@@ -168,6 +168,8 @@ check("a DELETE asks for a point for the title only where the data holds one",
       "Against that:" not in gone and "only if the data holds one" in gone, gone)
 check("every answer goes beyond the card, and is shorter where little is known",
       all("more than the card" in f and "name what is missing" in f for f in (framed, kept, gone)))
+check("storage space is no reason, for no verdict",
+      all("storage space" in f and "neither for keeping nor for deleting" in f for f in (framed, kept, gone)))
 check("the owner may be told that the title was looked at again",
       all("Never mention data, a scan, a re-evaluation" not in f for f in (framed, kept, gone)))
 check("the verdict stands: the owner's own viewing counts for the decision, not for the result",
