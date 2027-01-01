@@ -287,6 +287,8 @@ Condensed release history, newest first.
   reports, and which outside text is cleaned but not fenced (#347).
 - The library page reads its stored profiles in batches instead of several queries per title (#348).
 - **Security:** a crafted subtitle file or Wikipedia article can't freeze the server (#349).
+- **Fixed:** chats about a title no longer turn into a talk about deleting it, unless you ask
+  (#350).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
