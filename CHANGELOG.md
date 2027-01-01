@@ -260,6 +260,7 @@ Condensed release history, newest first.
   (#327).
 - **Fixed:** Messages and check questions in the bell follow your language setting, and a plan to
   watch a title is no longer missed as a wish to keep it (#328).
+- The wrap-up suite's stored-facts checks no longer depend on the year they run in (#331).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
