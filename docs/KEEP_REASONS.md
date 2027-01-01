@@ -11,11 +11,15 @@ works.
 
 ## Where the reasons come from
 
-Curatarr reads three places:
+Curatarr reads five places:
 
-- **Chat.** Anything you say about keeping or not keeping a title, for
-  example while the curator argues for a deletion.
-- **The delete dialog.** The comment you leave when you delete something.
+- **Chat.** What you say about keeping or valuing something. A chat remark
+  that you hate something or find it boring isn't read as a reason. Say
+  that in one of the other places.
+- **The Keep and Delete dialogs.** The reason you type there.
+- **The note on a card.** What you write into the field on a proposal.
+- **Recommendations.** What you answer when Curatarr asks how a title it
+  recommended was.
 - **Deletion discussions.** Your own messages in a discussion that ended
   with a Keep or a Delete. Only your words, not the curator's.
 
@@ -54,19 +58,24 @@ synopsis:
 | A title | that title |
 | A franchise | the Radarr collection, or the series name |
 | A person | the cast, crew and character lists |
-| A genre | the genres from Radarr and Sonarr |
+| A genre | the genres from Radarr, Sonarr and Lidarr |
 | A theme or style | the title's own theme phrases, by meaning |
+
+A format, or who you watch it with, is stored but not matched against
+other titles, and moves no score.
 
 A few guards keep one remark from spreading too far:
 
-- A genre counts once two statements give it, or one strong one does.
+- A genre counts once two statements give it, or one strong one does, or
+  one comment you gave to several titles at once.
   "Anime" is no genre inside the anime library.
 - A theme said once, in the discussion of a single title, stays with that
   title. Say it again or say it strongly and it counts everywhere.
 - A reason that fits more than a tenth of the titles in view says nothing
   about any one of them and is left out.
 - Something you said both ways ("keep" once, "don't want" once) cancels
-  out. That's also how you change your mind: say the opposite in a chat.
+  out. That's also how you change your mind: say in a chat that you do
+  want to keep it, or give the opposite reason when you delete something.
 - If you said you keep something for someone else in the household, your
   "don't like it" stays with that one title.
 
