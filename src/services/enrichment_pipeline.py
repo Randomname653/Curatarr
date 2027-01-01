@@ -9,6 +9,7 @@ and the taste vectors recomputed after.
 import asyncio
 import logging
 from datetime import datetime
+from functools import partial
 from typing import List, Optional
 
 from src.database.connection import get_db_session
@@ -17,25 +18,18 @@ from src.database.runner import run_read, run_write
 from src.services import enrichment_state as _ES
 from src.services.activity import fmt_list
 from src.services.app_state import set_state
+from src.services.enrichment_fetch import fetch_title
 from src.services.enrichment_items import (
     _BATCH_SIZE, _enrichment_order, _interleave_by_cat, collect_items, targeted_items)
+from src.services.enrichment_lanes import fetch_in_lanes
 from src.services.enrichment_outage import OutageGuard
-from src.services.enrichment_write import (
-    _build_not_found_sentinel, _raw_source_hash, _write_enrichment_db, clear_for_force)
+from src.services.enrichment_polish import polish_title
+from src.services.enrichment_queues import FetchedItems
+from src.services.enrichment_write import _raw_source_hash, clear_for_force
 from src.services.i18n import spec
 from src.services.task_monitor import task_monitor
 
 logger = logging.getLogger(__name__)
-
-
-# Queue depth per category: deep enough that the parallel producer stays
-# well ahead of the LLM consumer (~12 items/min), which the fetch lanes
-# can outrun within seconds. A 500-deep buffer means a brief LLM stall
-# (model reload, etc.) doesn't make the producer waste time waiting.
-_PREFETCH_DEPTH = 500
-# Not read by the run: the lanes size their own workers (``lane_workers``
-# in ``_producer``).
-_PRODUCER_WORKERS = 8
 
 
 def _load_prefilter() -> tuple[set, dict]:
@@ -196,8 +190,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
     setup_task = main_task = None
     try:
         # Looked up per run, so a router import never waits on this module.
-        from src.routers.enrichment import CATEGORIES, _source_answered
-        from src.services.music_credits import looks_like_credit as _looks_like_credit
+        from src.routers.enrichment import CATEGORIES
         # Normalize legacy source value
         if source == "all":
             source = "both"
@@ -306,23 +299,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         )
         task_monitor.start(main_task)
 
-        # Per-category output queues + round-robin consumer. A single FIFO
-        # queue lets the music lane (instant raw-cache hits) monopolise it —
-        # movie/show/anime queue behind a huge music backlog and starve for
-        # hours, and the fast lanes' producers block on queue.put (so
-        # OMDb/TMDB go idle). Each category has its own queue; the consumer pulls up to _CONSUME_BATCH per category in turn,
-        # skipping empties → every category gets a fair turn the moment it has
-        # items, and the fast producers keep fetching at full rate.
-        _CONSUME_BATCH = 10
-        cat_queues: dict[str, asyncio.Queue] = {
-            c: asyncio.Queue(maxsize=_PREFETCH_DEPTH) for c in active_cats
-        }
-        lanes_done: set = set()
-
-        from src.services.media_enricher import fetch_and_prepare_raw, process_and_save
-        # The bulk consumer waits on the combined gate: it yields to BOTH
-        # the curator (chat) and a user-triggered priority re-enrich.
-        from src.services.llm_priority import wait_for_enrichment_slot, make_room_for_summarizer
+        fetched = FetchedItems(active_cats)
 
         # Shared progress counter — producer counts not_found sentinels
         # (which bypass the consumer), consumer counts everything that
@@ -335,245 +312,50 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
         from src.services.media_enricher import TMDBTransientError
         guard = OutageGuard(main_task, CATEGORIES)
 
+        def _cancelled() -> bool:
+            return main_task.status.value == "skipped"
+
         async def _process_one(pitem: dict) -> None:
-            """Per-item logic, run by N lane workers in parallel. Per-service concurrency caps inside
-            ``fetch_and_prepare_raw`` (TMDB 16, OMDb 4, AniList 1-lock,
-            Jikan 2, MB 1-semaphore) keep us within each API's rate
-            limits even with 8 workers in flight. The outage guard
-            counts per category, whatever the processing order.
-            """
+            """One title, called by all lane workers at once: fetched and handed to the
+            summariser or counted as done, and the guard told how it went. The caps per
+            service inside ``fetch_and_prepare_raw`` keep each API's rate limit."""
             nonlocal processed_total, producer_not_found
-            if main_task.status.value == "skipped":
+            if _cancelled():
                 return
             pcat = pitem["media_type"]
             canonical = pitem.get("series_title") or pitem["title"]
             if guard.stopped(pcat):
                 return
             try:
-                raw = await fetch_and_prepare_raw(
-                    title=canonical,
-                    media_type=pcat,
-                    tmdb_id=pitem.get("tmdb_id"),
-                    anilist_id=pitem.get("anilist_id"),
-                    anidb_id=pitem.get("anidb_id"),
-                    tvdb_id=pitem.get("tvdb_id"),
-                    imdb_id=pitem.get("imdb_id"),
-                    plex_rating_key=pitem["plex_rating_key"],
-                    sonarr_series_type=pitem.get("sonarr_series_type"),
-                    year=pitem.get("year"),     # disambiguate same-name title search
-                    mbid=pitem.get("mbid"),     # MusicBrainz id for name-colliding artists
-                    fast_only=fast_only,
-                )
-                if raw is not None and raw.get("_already_enriched"):
-                    # Cache hit shows the item is already
-                    # fully enriched (LLM-polished, or fresh cache).
-                    # Reconcile the EnrichmentStatus row to reflect
-                    # that — no re-fetch, no LLM polish needed.
-                    cached_profile = raw["_cached_profile"]
-                    if cached_profile.get("vector_pending"):
-                        # Polished, but its vector never landed (embed or
-                        # Chroma down at the time). Re-embed from the cache:
-                        # one embedding call, no summariser call.
-                        from src.services.media_enricher import store_profile_vector
-                        if await store_profile_vector(
-                                cached_profile,
-                                media_type=cached_profile.get("media_type") or pcat,
-                                fallback_title=pitem.get("title") or ""):
-                            cached_profile.pop("vector_pending", None)
-                            from src.cache.metadata_cache import acache_set
-                            await acache_set(raw["_cache_key"], cached_profile, days=30)
-                    await _write_enrichment_db(pitem, cached_profile, pcat, fresh_attempt=False)
-                    processed_total += 1
-                    task_monitor.update(main_task, processed=processed_total, total=total)
+                got = await fetch_title(pitem, pcat, fast_only=fast_only)
+                if isinstance(got, dict):
+                    await fetched.put(pcat, pitem, got)     # counted once it is summarised
                     guard.answered(pcat)
-                elif raw is not None and not raw.get("_not_found"):
-                    # Streaming merge — leave the finalizer
-                    # transport fields ATTACHED to raw so they ride
-                    # through the queue. The consumer pops them in
-                    # _consume_entry AFTER the polish-write commits, and
-                    # spawns _finalize_streaming_merge then. This makes
-                    # the consumer's provisional=True write LAND FIRST
-                    # in the DB row, then the finalizer's
-                    # provisional=False update comes later — so the
-                    # provisional state is VISIBLE in the UI bucket as
-                    # items pass through, instead of finalizer racing
-                    # ahead and the bucket never lighting up.
-                    await cat_queues[pcat].put((pitem, raw))
+                    return
+                if got is not None:
+                    producer_not_found += 1
+                processed_total += 1
+                task_monitor.update(main_task, processed=processed_total, total=total)
+                if got is None:
                     guard.answered(pcat)
                 else:
-                    # No usable API data: a legacy ``None`` or the evidence-
-                    # carrying ``_not_found`` dict. NEVER the LLM queue — the
-                    # branch above excludes ``_not_found`` explicitly, so a
-                    # miss can't be polished into a confident fake profile.
-                    sentinel = _build_not_found_sentinel(canonical, pcat, raw)
-                    counted = await _write_enrichment_db(
-                        pitem, sentinel, pcat, fresh_attempt=True)
-                    # A collaboration credit or a stray tag nobody knows is
-                    # expected, not an outage: it neither counts toward the
-                    # abort ratio nor gets its attempt refunded, so the normal
-                    # backoff applies. Otherwise a batch of mostly such
-                    # credits aborts music as "upstream degraded" every tick,
-                    # refunds them and tries the same batch again. The same
-                    # holds for a miss where a source answered with the
-                    # entity but nothing usable (an artist Last.fm knows
-                    # without tags or bio): an API that answers is not down,
-                    # and nearly all due music misses can be such answers.
-                    credit = pcat == "music" and _looks_like_credit(canonical)
-                    expected = credit or _source_answered(raw)
-                    producer_not_found += 1
-                    processed_total += 1
-                    task_monitor.update(main_task, processed=processed_total, total=total)
-                    guard.missed(pcat, pitem["plex_rating_key"], counted=counted, expected=expected)
+                    guard.missed(pcat, pitem["plex_rating_key"], counted=got.counted, expected=got.expected)
             except TMDBTransientError as te:
                 await guard.no_answer(pcat, canonical, te)
             except Exception as e:
                 logger.warning("Producer error [%s] '%s': %s", pcat, canonical, e)
 
-        async def _producer():
-            """Per-category fetch lanes feeding per-category output queues,
-            drained by a round-robin consumer.
-
-            One shared inbox for generic workers is fatal on a mostly-music
-            library: most workers grab music items and block on the
-            MusicBrainz ``Semaphore(1)`` (MB enforces ~1 req/sec) while the
-            TMDB lanes sit idle, so throughput collapses to the music rate.
-
-            So each category gets its OWN worker count, matched to its
-            upstream's concurrency cap. A slow lane (music) cannot starve a
-            fast lane (movie/show): the lanes fetch independently and each
-            writes into its OWN output queue (``cat_queues[cat]``), so
-            music's back-pressure stays in its own queue; movie/show/anime keep
-            fetching at full rate. The consumer rotates fairly across
-            ``cat_queues`` (round-robin, ``_CONSUME_BATCH=10`` per cat).
-            The outage guard counts per category, so it works across lanes.
-
-            NOTE: the consumer is a single LLM coroutine (~16/min) — THAT,
-            not the producer, is the throughput ceiling. (We deliberately do NOT parallelise the consumer:
-            that needs OLLAMA_NUM_PARALLEL + concurrent client requests,
-            which is a separate, opt-in change.)
-            """
-            # Worker count per lane, sized to each API's concurrency cap.
-            # Kept gentle: more movie/show workers overrun TMDB (real limit
-            # ~5/s) → 429 → the 5-transient guard aborts those categories.
-            # The movie/show fetch goes through OMDb (supporter key), so TMDB
-            # only supplements (429-safe). anime stays AniList-primary → keep it to
-            # ONE worker so AniList's Lock(1) + rate limit can't trip the abort.
-            # The single LLM consumer (~12/min) is the ceiling anyway, so a few
-            # fetch workers per lane is plenty.
-            lane_workers = {
-                "movie": 4,   # OMDb-primary (supporter key); TMDB supplement only
-                "show":  2,   # OMDb-primary
-                "anime": 1,   # AniList Lock(1) — gentle, avoids the 429-abort
-                "music": 1,   # MusicBrainz Semaphore(1) — hard 1/sec cap
-            }
-            by_cat: dict[str, list] = {}
-            for p in interleaved:
-                by_cat.setdefault(p["media_type"], []).append(p)
-
-            async def _lane(cat: str, lane_items: list, n_workers: int) -> None:
-                inbox: asyncio.Queue = asyncio.Queue()
-                for p in lane_items:
-                    inbox.put_nowait(p)
-
-                async def _worker() -> None:
-                    while True:
-                        if main_task.status.value == "skipped":
-                            return
-                        try:
-                            pitem = inbox.get_nowait()
-                        except asyncio.QueueEmpty:
-                            return
-                        await _process_one(pitem)
-
-                lane_tasks = [asyncio.create_task(_worker()) for _ in range(n_workers)]
-                await asyncio.gather(*lane_tasks, return_exceptions=True)
-                lanes_done.add(cat)
-
-            lanes = []
-            for cat, lane_items in by_cat.items():
-                if not lane_items:
-                    continue
-                n = lane_workers.get(cat, 4)
-                logger.info(
-                    "[enrichment] lane '%s': %d items, %d workers", cat, len(lane_items), n,
-                )
-                lanes.append(asyncio.create_task(_lane(cat, lane_items, n)))
-
-            logger.info(
-                "[enrichment] Producer lanes started (%d categories, %d items total, "
-                "per-cat output queue depth %d, round-robin consumer batch=%d). "
-                "Consumer is the ceiling at ~16/min.",
-                len(lanes), len(interleaved), _PREFETCH_DEPTH, _CONSUME_BATCH,
-            )
-            await asyncio.gather(*lanes, return_exceptions=True)
+        async def _producer() -> None:
+            await fetch_in_lanes(interleaved, _process_one, stopped=_cancelled, lane_done=fetched.lane_done)
 
             # Every lane worker is done here, so what the guard counted is final.
             await guard.take_back()
 
-            if main_task.status.value == "skipped":
+            if _cancelled():
                 logger.warning(
                     "[enrichment] Producer lanes aborted (status=skipped). "
                     "Consumer will drain the remaining queues and exit.",
                 )
-            # No sentinel needed: the round-robin consumer stops when lanes_done
-            # covers all active categories AND every per-category queue is empty.
-
-        from src.services.llm_lane import CPU as _LANE_CPU, lane as _llm_lane
-        from src.services.process_monitor import is_game_running
-
-        def _llm_yields() -> bool:
-            """True when this run must skip the LLM and only bank raw API
-            data. A GPU held by another program no longer means that: the
-            summariser keeps going on the CPU lane (slower, but the library
-            stays current). A real game still parks everything."""
-            return is_game_running() and _llm_lane("summarizer") != _LANE_CPU
-
-        async def _write_game_mode_db(item: dict, cat: str, raw: dict):
-            """Persist raw API data to SQLite and mark item api_cached in EnrichmentStatus.
-            Next normal run hits the raw_prefetch cache — no repeated API calls needed."""
-            canonical = item.get("series_title") or item["title"]
-
-            # Persist raw dict so fetch_and_prepare_raw can return it on the next run
-            try:
-                from src.cache.metadata_cache import acache_set
-                await acache_set(
-                    f"raw_prefetch:{item['plex_rating_key']}",
-                    raw,
-                    days=7,
-                )
-            except Exception as _ce:
-                _ES.log_topup_failure(logger, "[game-mode] raw cache write", canonical, _ce)
-
-            def _write_status():
-                with get_db_session() as db:
-                    # Looked up by the unique key, plex_rating_key, not title.
-                    status = db.query(EnrichmentStatus).filter(
-                        EnrichmentStatus.plex_rating_key == item["plex_rating_key"],
-                    ).first()
-                    if not status:
-                        status = EnrichmentStatus(
-                            plex_rating_key=item["plex_rating_key"],
-                            title=canonical,
-                            media_category=cat,
-                        )
-                        db.add(status)
-                    else:
-                        status.title          = canonical
-                        status.media_category = cat
-                    status.enriched    = True
-                    status.enriched_at = datetime.utcnow()
-                    status.error       = "api_cached — LLM pending"
-                    db.commit()
-
-            for _attempt in range(5):
-                try:
-                    await run_write(_write_status)
-                    break
-                except Exception as _e:
-                    if "database is locked" in str(_e) and _attempt < 4:
-                        await asyncio.sleep(1.0 * (_attempt + 1))
-                    else:
-                        raise
 
         from src.services import ollama_hosts as _oh
 
@@ -591,72 +373,13 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                 nonlocal consumed, game_skipped, processed_total
                 canonical = citem.get("series_title") or citem["title"]
                 task_monitor.update(main_task, message=f"[{ccat}] '{canonical[:50]}'{where}")
-                # Pop the streaming-finalizer transport fields
-                # BEFORE process_and_save (we don't want them in the LLM
-                # prompt) so we can spawn the finalizer AFTER the polish-
-                # write commits. This ordering is what makes the UI's
-                # 🌗 "Enriched (provisional)" bucket actually light up:
-                # consumer writes provisional=True first, then the
-                # finalizer flips it to provisional=False once all slow
-                # sources are back. A finalizer spawned in _process_one
-                # would race ahead and the bucket would always be 0.
-                remaining = raw.pop("_remaining_tasks", None)
-                live_ref  = raw.pop("_live_raw_ref",     None)
-                raw.pop("_live_sources_state", None)
-                fin_mt = raw.pop("_finalize_media_type", ccat)
-                fin_ik = raw.pop("_finalize_id_key",     None)
-                fin_ia = raw.pop("_finalize_is_anime",   False)
                 try:
-                    if _llm_yields():
-                        # Persist raw API data to SQLite, skip LLM, mark for later
-                        await _write_game_mode_db(citem, ccat, raw)
-                        # The slow-source fetches spawned for this
-                        # item are never awaited on this path — cancel them
-                        # or they run into the void (and the finalizer that
-                        # would consume them is never spawned).
-                        if remaining:
-                            for _rt in (remaining.values()
-                                        if isinstance(remaining, dict) else remaining):
-                                try:
-                                    _rt.cancel()
-                                except Exception:  # noqa: BLE001 - cancel in teardown; task is abandoned anyway
-                                    pass
+                    if not await polish_title(citem, ccat, raw):
                         game_skipped += 1
                         if game_skipped == 1:
                             logger.info("Game detected — LLM paused, unloading models, API pre-fetching only")
                             from src.services.process_monitor import unload_llm_models
                             await unload_llm_models()
-                    else:
-                        await wait_for_enrichment_slot()
-                        # The gates above only close WHILE a curator call
-                        # runs; between chat turns they are open, and the 8B
-                        # load would push the idle curator out of VRAM under
-                        # the user's next message. Wait for a quiet window.
-                        await make_room_for_summarizer()
-                        profile = await process_and_save(raw)
-                        # fresh_attempt: a real round ended here. profile=None
-                        # (LLM failure) writes "Processing failed" — no attempt
-                        # is counted for that, only for not-found sentinels.
-                        await _write_enrichment_db(citem, profile, ccat, fresh_attempt=True)
-                        # AFTER the polish-write has committed
-                        # provisional=True (via profile["provisional"] set
-                        # by process_and_save) we can safely spawn the
-                        # finalizer. It awaits slow-source tasks, merges
-                        # results, then commits provisional=False +
-                        # fetch_tier='full' as a SECOND DB update.
-                        if remaining and live_ref is not None:
-                            from src.services.media_enricher import _finalize_streaming_merge
-                            from src.services.bg_tasks import track_task
-                            # Not a bare create_task: GC could collect the
-                            # finalizer and leave the item provisional forever.
-                            track_task(_finalize_streaming_merge(
-                                citem["plex_rating_key"],
-                                live_ref,
-                                remaining,
-                                fin_mt,
-                                fin_ik,
-                                fin_ia,
-                            ))
                 except Exception as e:
                     import traceback
                     logger.warning("Consumer error [%s] '%s': %s\n%s",
@@ -672,60 +395,23 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     processed_total += 1
                     task_monitor.update(main_task, processed=processed_total, total=total)
 
-            # Round-robin: up to _CONSUME_BATCH items per
-            # category per cycle, skipping empty queues — every category gets a
-            # fair turn the moment it has items, instead of the music lane
-            # monopolising a single FIFO queue. Stop when all lanes finished AND
-            # all per-category queues drained (or the task was cancelled).
-            #
-            # Two cards: with ENRICH_ON_PC the node runs a second
-            # drain on the same queues, pinned to its card (pin_enrich), so
-            # both summarise at once - pull-based, like Tdarr's worker slots:
-            # each card takes the next item when it is done with its last,
-            # and a fast card simply takes more. The node's drain pulls only
-            # while it is usable; between items it yields to chat and the
-            # curator on its own card (the gates above read its lane), and a
-            # call the node drops mid-way stays due (pc_guard).
-            def _finished() -> bool:
-                return len(lanes_done) >= len(active_cats) and all(
-                    q.empty() for q in cat_queues.values())
-
-            async def _drain(node: bool) -> None:
-                where = f" on {pc_host.node_name()}" if node else ""
-                while True:
-                    if main_task.status.value == "skipped":
-                        break
-                    if node and not _node_takes_work():
-                        if _finished():
-                            break
-                        await asyncio.sleep(5)
-                        continue
-                    progressed = False
-                    for ccat in active_cats:
-                        q = cat_queues[ccat]
-                        for _ in range(_CONSUME_BATCH):
-                            if node and not _node_takes_work():
-                                break
-                            try:
-                                citem, raw = q.get_nowait()
-                            except asyncio.QueueEmpty:
-                                break
-                            progressed = True
-                            await _consume_entry(citem, raw, ccat, where)
-                    if not progressed:
-                        if len(lanes_done) >= len(active_cats):
-                            break
-                        await asyncio.sleep(0.25)
-
+            # With ENRICH_ON_PC the node runs a second drain on the same
+            # queues, pinned to its card (pin_enrich), so both summarise at
+            # once. It pulls only while the node is usable; between items it
+            # yields to chat and the curator on its own card (the gates above
+            # read its lane), and a call the node drops mid-way stays due
+            # (pc_guard).
             async def _node_drain() -> None:
                 with _oh.pin_enrich("pc"):
-                    await _drain(True)
+                    await fetched.drain(
+                        partial(_consume_entry, where=f" on {pc_host.node_name()}"),
+                        stopped=_cancelled, may_take=_node_takes_work)
 
             from src.services import pc_host
             if _oh.split():
-                await asyncio.gather(_drain(False), _node_drain())
+                await asyncio.gather(fetched.drain(_consume_entry, stopped=_cancelled), _node_drain())
             else:
-                await _drain(False)
+                await fetched.drain(_consume_entry, stopped=_cancelled)
 
             # Surface the producer-side not_found count in the
             # done message so the user can tell at a glance how much of

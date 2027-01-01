@@ -5,7 +5,8 @@ What one finished enrichment item leaves behind: the status row with its
 error text and not-found backoff, the *arr-keyed mirror, the series fan-out
 and the metadata-cache entries with their lifetimes. Plus the outage
 rollback of attempts, the raw-payload hash behind change-based
-invalidation and what a forced run clears before it starts.
+invalidation, the fetched data kept for a later run while a game holds the
+GPU, and what a forced run clears before it starts.
 """
 
 import asyncio
@@ -18,6 +19,7 @@ from src.database.connection import get_db_session
 from src.database.models import AppState, EnrichmentStatus, WatchHistoryEntry
 from src.database.runner import run_read, run_write
 from src.services import enrichment_state as _ES
+from src.services.clock import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -178,7 +180,7 @@ async def _write_enrichment_db(item: dict, profile, cat: str, *,
             # scheduler (``WHERE fetch_tier='fast' AND provisional=1``)
             # selects exactly the items meant. For streamed items this is
             # always the FIRST write (the finalizer is spawned in
-            # ``_consume_entry`` only after it commits): it stores the
+            # ``polish_title`` only after it commits): it stores the
             # fast/provisional snapshot that the finalizer later flips to
             # full once the slow sources are back.
             if profile is not None:
@@ -318,6 +320,50 @@ async def _write_enrichment_db(item: dict, profile, cat: str, *,
 
             await run_write(_mark_related)
     return counted
+
+
+async def save_raw_for_later(item: dict, cat: str, raw: dict) -> None:
+    """Keep a title's fetched data while no summariser may run: cached for the
+    next run, which then needs no API call, and the status row marked as
+    waiting for the summariser. A failed cache write is logged and the row
+    is written all the same."""
+    canonical = item.get("series_title") or item["title"]
+    try:
+        from src.cache.metadata_cache import acache_set
+        await acache_set(f"raw_prefetch:{item['plex_rating_key']}", raw, days=7)
+    except Exception as e:
+        _ES.log_topup_failure(logger, "[game-mode] raw cache write", canonical, e)
+
+    def _write_status():
+        with get_db_session() as db:
+            # Looked up by the unique key, plex_rating_key, not title.
+            status = db.query(EnrichmentStatus).filter(
+                EnrichmentStatus.plex_rating_key == item["plex_rating_key"],
+            ).first()
+            if not status:
+                status = EnrichmentStatus(
+                    plex_rating_key=item["plex_rating_key"],
+                    title=canonical,
+                    media_category=cat,
+                )
+                db.add(status)
+            else:
+                status.title          = canonical
+                status.media_category = cat
+            status.enriched    = True
+            status.enriched_at = utc_now()
+            status.error       = "api_cached — LLM pending"
+            db.commit()
+
+    for _attempt in range(5):
+        try:
+            await run_write(_write_status)
+            break
+        except Exception as e:
+            if "database is locked" in str(e) and _attempt < 4:
+                await asyncio.sleep(1.0 * (_attempt + 1))
+            else:
+                raise
 
 
 def _related_play_keys(series_title: str, media_type: str, cap: int) -> list:

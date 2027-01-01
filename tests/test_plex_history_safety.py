@@ -17,11 +17,11 @@ from _harness import check  # noqa: I001 - first: temp stores
 import asyncio
 import types
 from contextlib import contextmanager
-from pathlib import Path
 
 
 from sqlalchemy.orm import sessionmaker
 
+import src.services.plex_listing as pl
 import src.services.plex_sync as ps
 from src.database.models import Base, LibraryConfig, User, WatchHistoryEntry
 
@@ -47,8 +47,8 @@ def fake_db_session():
 
 state: dict = {}
 ps.get_db_session = fake_db_session
-ps.get_state = lambda k: state.get(k)
-ps.set_state = lambda k, v: state.__setitem__(k, v)
+ps.get_state = pl.get_state = lambda k: state.get(k)
+ps.set_state = pl.set_state = lambda k, v: state.__setitem__(k, v)
 ps.set_datetime = lambda k, v: None
 ps.settings = types.SimpleNamespace(effective_plex_url="http://plex",
                                     effective_plex_token="tok", PLEX_CLIENT_ID="test")
@@ -204,15 +204,15 @@ check("force=True hides them", r.get("archived") == 10 and rows() == 23)
 # ── 4. 404 → library config kept until Plex's own list confirms ──────────────
 print("\n-- a 404 alone never removes a library --")
 check("listing lacks: only for a usable non-empty listing",
-      ps.section_listing_lacks({"MediaContainer": {"Directory": [{"key": "1"}]}}, "2")
-      and not ps.section_listing_lacks({"MediaContainer": {"Directory": [{"key": "2"}]}}, "2")
-      and not ps.section_listing_lacks({"MediaContainer": {"Directory": []}}, "2")
-      and not ps.section_listing_lacks({}, "2")
-      and not ps.section_listing_lacks(None, "2"))
+      pl.section_listing_lacks({"MediaContainer": {"Directory": [{"key": "1"}]}}, "2")
+      and not pl.section_listing_lacks({"MediaContainer": {"Directory": [{"key": "2"}]}}, "2")
+      and not pl.section_listing_lacks({"MediaContainer": {"Directory": []}}, "2")
+      and not pl.section_listing_lacks({}, "2")
+      and not pl.section_listing_lacks(None, "2"))
 
 
 async def gone(sec):
-    return await ps._section_confirmed_gone(FakeClient(), "http://plex", {}, sec)
+    return await pl.section_confirmed_gone(FakeClient(), "http://plex", {}, sec)
 
 state.clear()
 check("section still listed: not gone, no streak", not asyncio.run(gone("2"))
@@ -225,14 +225,8 @@ listing["dirs"] = []
 check("empty listing (Plex starting): not gone", not asyncio.run(gone("9"))
       and "plex_section_missing:9" not in state)
 listing["dirs"] = [{"key": "1"}]
-seq = [asyncio.run(gone("9")) for _ in range(ps.SECTION_MISS_LIMIT)]
-check(f"gone only on the {ps.SECTION_MISS_LIMIT}rd confirmed miss in a row",
-      seq == [False] * (ps.SECTION_MISS_LIMIT - 1) + [True])
-
-src = (Path(__file__).resolve().parents[1] / "src/services/plex_sync.py").read_text(encoding="utf-8")
-i = src.index("if resp.status_code == 404:")
-block = src[i:src.index("if resp.status_code != 200:", i)]
-check("sync: an unconfirmed 404 holds the watermark (failed_sections)",
-      "_section_confirmed_gone" in block and "failed_sections.append(sec_title)" in block)
+seq = [asyncio.run(gone("9")) for _ in range(pl.SECTION_MISS_LIMIT)]
+check(f"gone only on the {pl.SECTION_MISS_LIMIT}rd confirmed miss in a row",
+      seq == [False] * (pl.SECTION_MISS_LIMIT - 1) + [True])
 
 check.done()

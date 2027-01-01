@@ -30,7 +30,7 @@
  "src/services/deletion_scoring.py": 1,
  "src/services/editions.py": 1,
  "src/services/embedding_switch.py": 6,
- "src/services/enrichment_pipeline.py": 5,
+ "src/services/enrichment_pipeline.py": 4,
  "src/services/enrichment_state.py": 7,
  "src/services/enrichment_write.py": 5,
  "src/services/episode_context.py": 1,

@@ -529,6 +529,10 @@ backup run in worker threads; the Pass-90c rebuild had lost the two
   runs.
 - `src/routers/jellyfin.py`: Jellyfin webhook and setup routes.
 - `src/services/plex_sync.py`: the Plex history sync for every member.
+- `src/services/plex_listing.py`: what the mapped Plex libraries list as
+  played and as begun, read for one sync (`played_items`, `begun_items`),
+  without marks and copies, and the count that drops a library Plex no
+  longer has.
 - `src/services/plex_tech_profiles.py`: the Plex tech walk
   (`sync_tech_profiles`: `MediaTechProfile` and the library ledger).
 - `src/services/plex_sessions.py`: picks up a finished play right away
@@ -667,10 +671,12 @@ across **per-category** `asyncio.Queue`s (no longer a single shared FIFO):
   out at the old 10 s under load). Failures use `_format_arr_error` so the
   log isn't an empty string. Radarr items carry `imdb_id`, so OMDb is asked beside TMDB
   ([5.3](#53-fetch_and_prepare_raw-the-two-tier-cache--tri-state-return)); Sonarr items currently do not (known gap).
-- **Producer** = **per-category fetch lanes** (Pass 99-fu10/fu11). One
+- **Producer** = **per-category fetch lanes** (`fetch_in_lanes` in
+  `enrichment_lanes.py`; Pass 99-fu10/fu11). One
   worker group per category, sized to each upstream's concurrency cap:
   `movie`=4, `show`=2, `anime`=1, `music`=1. Each worker calls
-  `_process_one(pitem)`; per-service caps live in `media_enricher.py`
+  `_process_one(pitem)` (the title itself: `fetch_title` in
+  `enrichment_fetch.py`); per-service caps live in `media_enricher.py`
   ([5.6](#56-per-service-concurrency-caps-pass-99-fu3)). WHY lanes: a single mixed 8-worker pool let a **music-heavy**
   library pile most of the workers onto the MusicBrainz `Semaphore(1)` (MB enforces
   ~1 req/sec) while TMDB (movie/show, 16 concurrent) sat idle → throughput
@@ -684,13 +690,13 @@ across **per-category** `asyncio.Queue`s (no longer a single shared FIFO):
   `Lock(1)` + rate limit would otherwise hit the same abort.
   `_process_one`'s per-category abort/rolling/streak state is
   order-independent, so the lanes need no change there.
-- **Per-category output queues + round-robin consumer** (Pass 99-fu12).
+- **Per-category output queues + round-robin consumer** (`FetchedItems` in
+  `enrichment_queues.py`).
   Each lane writes into its OWN `asyncio.Queue(maxsize=_PREFETCH_DEPTH)`
-  (`cat_queues[cat]`), and a `lanes_done: set` tracks lane completion in
-  place of a sentinel. The consumer is a single LLM coroutine but rotates
-  fairly: each pass walks `active_cats`, pulls up to `_CONSUME_BATCH = 10`
+  (`put`) and reports its end (`lane_done`) in place of a sentinel. The consumer is a single LLM coroutine but rotates
+  fairly (`drain`): each pass walks the categories, pulls up to `_CONSUME_BATCH = 10`
   items per category (skipping empty queues), processes them serially, then
-  rotates. It exits when all lanes are in `lanes_done` AND every queue is
+  rotates. It exits when all lanes are done AND every queue is
   empty; a short `asyncio.sleep(0.25)` covers the idle case while lanes are
   still feeding. WHY round-robin: the pre-fu12 single FIFO queue meant the
   music lane (instant raw-cache hits → puts a music item every few ms) filled
@@ -771,7 +777,7 @@ The new model (`_streaming_fetch_runner` in `media_enricher.py`):
      as the initial snapshot + returns it with `_remaining_tasks`
      attached. The producer queues the snapshot for LLM polish.
   4. Remaining slow-source tasks keep running in the background; the
-     consumer's `_consume_entry` spawns `_finalize_streaming_merge`
+     consumer's `polish_title` spawns `_finalize_streaming_merge`
      AFTER its polish-write commits (see [5.3.1](#531-the-consumer-first-finalizer-ordering), the consumer-first
      ordering is what makes the 🌗 provisional bucket visible). The
      finalizer awaits each remaining task, merges each result into the
@@ -795,7 +801,7 @@ isn't fired. Closing that gap is a known follow-up.
 ### 5.3.1 The consumer-first finalizer ordering
 
 The streaming finalizer (`_finalize_streaming_merge`) is spawned by the
-CONSUMER (`_consume_entry` in enrichment_pipeline.py) AFTER the consumer's
+CONSUMER (`polish_title` in enrichment_polish.py) AFTER the consumer's
 `_write_enrichment_db` call commits, NOT by the producer's
 `_process_one`. This ordering matters:
 
@@ -928,7 +934,7 @@ and the taste engine and the Wrap-Up sound read the plex_rating_key form.
   while none answered; the producer sleeps `retry_after_s` and SKIPS the
   item; nothing is written. All sources genuinely missed → the
   `{"_not_found": True, "_reason", "_sources_state", "_context"}` dict, which
-  `_process_one` checks BEFORE the LLM queue (a not-found dict must never be
+  `fetch_title` checks BEFORE the LLM queue (a not-found dict must never be
   polished into a confident fake profile).
 - **50%-not_found abort** (`OutageGuard` in `enrichment_outage.py`, like the
   next one): a per-category rolling window (last 50 items); if
@@ -1064,13 +1070,26 @@ transaction holds the single writer long.
 - `src/services/enrichment_pipeline.py`: one run: the pre-filter
   of live profiles, the per-category fetch lanes feeding the summarizer, its
   task cards and the taste recompute after.
+- `src/services/enrichment_lanes.py`: a run's titles fetched side by side
+  (`fetch_in_lanes`): a lane per category, with as many workers as its
+  source takes.
+- `src/services/enrichment_fetch.py`: one title asked of the sources
+  (`fetch_title`): its data for the summarizer, or it is finished there, as
+  already enriched or as a miss.
 - `src/services/enrichment_outage.py`: when a run stops asking for a
   category (`OutageGuard`: the misses among its last titles, the titles in a
   row no source answered) and the attempts it then takes back.
+- `src/services/enrichment_queues.py`: the fetched titles on their way to the
+  summarizer (`FetchedItems`): one queue per category, emptied in turn, by
+  this server alone or with the node beside it.
+- `src/services/enrichment_polish.py`: one fetched title at the summarizer
+  (`polish_title`): summarised, saved and then merged with the sources still
+  under way, or only kept while a game holds the GPU.
 - `src/services/enrichment_write.py`: what a finished item leaves behind:
   the status row and its not-found backoff, the *arr mirror, the series
-  fan-out and the cached profile, plus the outage rollback of attempts and
-  what a forced run clears before it starts.
+  fan-out and the cached profile, plus the outage rollback of attempts, the
+  fetched data kept for a later run while a game holds the GPU and what a
+  forced run clears before it starts.
 - `src/services/match_override.py`: the owner's entity pins behind the
   match picker: the candidate search (arr lookup, TMDB, AniList), pin,
   exclusion and unpin, and the purge that rebuilds the item on the pin.
@@ -2326,7 +2345,7 @@ the enrichment consumer pauses for both.
 
 **Game mode** (`process_monitor.py`): a 30 s scheduler watcher detects known
 game processes. When a game is running, both models are evicted and the
-enrichment pipeline only does API pre-fetch (`_write_game_mode_db` writes the
+enrichment pipeline only does API pre-fetch (`save_raw_for_later` writes the
 `api_cached` marker, no LLM). Resumes automatically on game exit.
 `is_game_running()` is the union of two causes that `llm_lane` tells apart:
 `game_process_running()` (a game owns the whole box) and `gpu_pressure()`
@@ -3723,9 +3742,10 @@ without understanding why they exist.
   queue back-pressure) and stopped fetching entirely → the user saw "only
   music in the activity feed" for 10-30 min stretches even though the
   movie/show/anime lanes were healthy. Fix: per-category output queues
-  (`cat_queues[cat]`) + a round-robin consumer pulling `_CONSUME_BATCH = 10`
-  per category per pass, plus a `lanes_done: set` for termination in place
-  of a single sentinel. **Lesson:** when producers have wildly different
+  (`FetchedItems` in `enrichment_queues.py`) + a round-robin consumer pulling
+  `_CONSUME_BATCH = 10` per category per pass, which ends when every lane is
+  done and nothing is left, in place of a single sentinel. **Lesson:** when
+  producers have wildly different
   per-item latencies (cache hits vs network round-trips), a shared FIFO
   hides which side is bottlenecked because the back-pressure couples them.
   Per-category queues + fair scheduling decouples the lanes, and the
@@ -3742,7 +3762,7 @@ without understanding why they exist.
   False`. The 🌗 "Enriched (provisional)" bucket NEVER lit up -
   the user designed for visible provisional → upgraded transitions
   and couldn't see any. Fix: spawn the finalizer in the CONSUMER
-  (`_consume_entry`) AFTER the polish-write commits the initial
+  (`polish_title`) AFTER the polish-write commits the initial
   `fetch_tier='fast', provisional=True` snapshot. The finalizer's
   later UPDATE then visibly flips it to full. **Lesson:** in a
   two-writer race where one writer is "fast & happens in the

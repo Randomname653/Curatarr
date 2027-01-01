@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 import src.database.connection as conn_mod  # noqa: E402
 from src.database.models import Base, User, WatchHistoryEntry as W  # noqa: E402
-from src.services import plex_sync as ps  # noqa: E402
+from src.services import plex_listing, plex_sync as ps  # noqa: E402
 from src.services import wrapup_facts as wf  # noqa: E402
 
 
@@ -30,7 +30,7 @@ items = [{"ratingKey": str(k), "lastViewedAt": 1700000000} for k in range(10, 22
 items += [{"ratingKey": "30", "lastViewedAt": 1700000700}, {"ratingKey": "31", "lastViewedAt": 1700000701},
           {"ratingKey": "40", "lastViewedAt": 1699990000, "_in_progress": True},
           {"ratingKey": "41", "lastViewedAt": 1699990000}]
-n = ps.mark_bulk_marked(items)
+n = plex_listing.mark_bulk_marked(items)
 check("twelve episodes in one second are a mark; plays seconds apart, and two items, are not",
       n == 12 and all(i.get("_marked") for i in items[:12])
       and not any(i.get("_marked") for i in items[12:]))

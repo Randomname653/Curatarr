@@ -333,6 +333,5 @@ finally:
     taste_engine.compute_all_taste_vectors = real_compute
 check("[] recomputes nothing, None everything, a list only its own",
       taste_calls == [(1, None), (1, ["music"])], taste_calls)
-check("the producer and prefetch sizes", (pipe._PREFETCH_DEPTH, pipe._PRODUCER_WORKERS) == (500, 8))
 
 check.done()

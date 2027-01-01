@@ -22,7 +22,7 @@ with get_db_session() as _db:
     _db.add(User(id=1, plex_user_id="1", plex_username="owner", is_admin=True))
     _db.commit()
 
-from src.services import enrichment_outage as outage  # noqa: E402
+from src.services import enrichment_fetch, enrichment_outage as outage  # noqa: E402
 from src.services import enrichment_pipeline as pipe  # noqa: E402
 from src.services import llm_priority, media_enricher as me, music_metadata, process_monitor  # noqa: E402
 from src.services import taste_engine, verification_session  # noqa: E402
@@ -259,15 +259,15 @@ try:
           [w["i18n"] for w in r.warned] == ["task.enrich.abort_mb_busy"], r.warned)
 
     print("taking the attempts back")
-    keep_write = pipe._write_enrichment_db
+    keep_write = enrichment_fetch._write_enrichment_db
 
     async def uncounted(item, profile, cat, **kw):
         got = await keep_write(item, profile, cat, **kw)
         return got and item["plex_rating_key"] != "anime3"
 
-    pipe._write_enrichment_db = uncounted
+    enrichment_fetch._write_enrichment_db = uncounted
     r = Run({"anime": [MISS] * 50})
-    pipe._write_enrichment_db = keep_write
+    enrichment_fetch._write_enrichment_db = keep_write
     check("only an attempt this run counted is taken back",
           {k for k, n in r.attempts.items() if n} == {"anime3"}, r.attempts)
 
