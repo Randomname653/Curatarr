@@ -21,10 +21,10 @@ from src.services.app_state import set_state
 from src.services.enrichment_items import (
     _BATCH_SIZE, _enrichment_order, _interleave_by_cat, collect_items, targeted_items)
 from src.services.enrichment_outage import OutageGuard
+from src.services.enrichment_polish import polish_title
 from src.services.enrichment_queues import _CONSUME_BATCH, _PREFETCH_DEPTH, FetchedItems
 from src.services.enrichment_write import (
-    _build_not_found_sentinel, _raw_source_hash, _write_enrichment_db, clear_for_force,
-    save_raw_for_later)
+    _build_not_found_sentinel, _raw_source_hash, _write_enrichment_db, clear_for_force)
 from src.services.i18n import spec
 from src.services.task_monitor import task_monitor
 
@@ -306,10 +306,7 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
 
         fetched = FetchedItems(active_cats)
 
-        from src.services.media_enricher import fetch_and_prepare_raw, process_and_save
-        # The bulk consumer waits on the combined gate: it yields to BOTH
-        # the curator (chat) and a user-triggered priority re-enrich.
-        from src.services.llm_priority import wait_for_enrichment_slot, make_room_for_summarizer
+        from src.services.media_enricher import fetch_and_prepare_raw
 
         # Shared progress counter — producer counts not_found sentinels
         # (which bypass the consumer), consumer counts everything that
@@ -376,9 +373,9 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                 elif raw is not None and not raw.get("_not_found"):
                     # Streaming merge — leave the finalizer
                     # transport fields ATTACHED to raw so they ride
-                    # through the queue. The consumer pops them in
-                    # _consume_entry AFTER the polish-write commits, and
-                    # spawns _finalize_streaming_merge then. This makes
+                    # through the queue. ``polish_title`` pops them and
+                    # spawns _finalize_streaming_merge AFTER the
+                    # polish-write commits. This makes
                     # the consumer's provisional=True write LAND FIRST
                     # in the DB row, then the finalizer's
                     # provisional=False update comes later — so the
@@ -502,16 +499,6 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                     "Consumer will drain the remaining queues and exit.",
                 )
 
-        from src.services.llm_lane import CPU as _LANE_CPU, lane as _llm_lane
-        from src.services.process_monitor import is_game_running
-
-        def _llm_yields() -> bool:
-            """True when this run must skip the LLM and only bank raw API
-            data. A GPU held by another program no longer means that: the
-            summariser keeps going on the CPU lane (slower, but the library
-            stays current). A real game still parks everything."""
-            return is_game_running() and _llm_lane("summarizer") != _LANE_CPU
-
         from src.services import ollama_hosts as _oh
 
         def _node_takes_work() -> bool:
@@ -528,72 +515,13 @@ async def _run_enrichment(user_id: int, categories: list, source: str,
                 nonlocal consumed, game_skipped, processed_total
                 canonical = citem.get("series_title") or citem["title"]
                 task_monitor.update(main_task, message=f"[{ccat}] '{canonical[:50]}'{where}")
-                # Pop the streaming-finalizer transport fields
-                # BEFORE process_and_save (we don't want them in the LLM
-                # prompt) so we can spawn the finalizer AFTER the polish-
-                # write commits. This ordering is what makes the UI's
-                # 🌗 "Enriched (provisional)" bucket actually light up:
-                # consumer writes provisional=True first, then the
-                # finalizer flips it to provisional=False once all slow
-                # sources are back. A finalizer spawned in _process_one
-                # would race ahead and the bucket would always be 0.
-                remaining = raw.pop("_remaining_tasks", None)
-                live_ref  = raw.pop("_live_raw_ref",     None)
-                raw.pop("_live_sources_state", None)
-                fin_mt = raw.pop("_finalize_media_type", ccat)
-                fin_ik = raw.pop("_finalize_id_key",     None)
-                fin_ia = raw.pop("_finalize_is_anime",   False)
                 try:
-                    if _llm_yields():
-                        # Persist raw API data to SQLite, skip LLM, mark for later
-                        await save_raw_for_later(citem, ccat, raw)
-                        # The slow-source fetches spawned for this
-                        # item are never awaited on this path — cancel them
-                        # or they run into the void (and the finalizer that
-                        # would consume them is never spawned).
-                        if remaining:
-                            for _rt in (remaining.values()
-                                        if isinstance(remaining, dict) else remaining):
-                                try:
-                                    _rt.cancel()
-                                except Exception:  # noqa: BLE001 - cancel in teardown; task is abandoned anyway
-                                    pass
+                    if not await polish_title(citem, ccat, raw):
                         game_skipped += 1
                         if game_skipped == 1:
                             logger.info("Game detected — LLM paused, unloading models, API pre-fetching only")
                             from src.services.process_monitor import unload_llm_models
                             await unload_llm_models()
-                    else:
-                        await wait_for_enrichment_slot()
-                        # The gates above only close WHILE a curator call
-                        # runs; between chat turns they are open, and the 8B
-                        # load would push the idle curator out of VRAM under
-                        # the user's next message. Wait for a quiet window.
-                        await make_room_for_summarizer()
-                        profile = await process_and_save(raw)
-                        # fresh_attempt: a real round ended here. profile=None
-                        # (LLM failure) writes "Processing failed" — no attempt
-                        # is counted for that, only for not-found sentinels.
-                        await _write_enrichment_db(citem, profile, ccat, fresh_attempt=True)
-                        # AFTER the polish-write has committed
-                        # provisional=True (via profile["provisional"] set
-                        # by process_and_save) we can safely spawn the
-                        # finalizer. It awaits slow-source tasks, merges
-                        # results, then commits provisional=False +
-                        # fetch_tier='full' as a SECOND DB update.
-                        if remaining and live_ref is not None:
-                            from src.services.media_enricher import _finalize_streaming_merge
-                            from src.services.bg_tasks import track_task
-                            # Not a bare create_task: GC could collect the
-                            # finalizer and leave the item provisional forever.
-                            track_task(_finalize_streaming_merge(
-                                citem["plex_rating_key"],
-                                live_ref,
-                                remaining,
-                                fin_mt,
-                                fin_ik,
-                                fin_ia,
-                            ))
                 except Exception as e:
                     import traceback
                     logger.warning("Consumer error [%s] '%s': %s\n%s",

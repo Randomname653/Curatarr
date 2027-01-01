@@ -21,7 +21,7 @@ with get_db_session() as _db:
     _db.add(User(id=1, plex_user_id="1", plex_username="owner", is_admin=True))
     _db.commit()
 
-from src.services import enrichment_pipeline as pipe  # noqa: E402
+from src.services import enrichment_pipeline as pipe, enrichment_polish  # noqa: E402
 from src.services import llm_priority, media_enricher as me, ollama_hosts, pc_host, process_monitor  # noqa: E402
 from src.services import taste_engine, verification_session  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
@@ -162,14 +162,15 @@ async def all_fetched(run, key):
 
 
 _patched = [(me, "fetch_and_prepare_raw"), (me, "process_and_save"), (pipe, "collect_items"),
-            (pipe, "_enrichment_order"), (pipe, "_write_enrichment_db"), (ollama_hosts, "split"),
+            (pipe, "_enrichment_order"), (enrichment_polish, "_write_enrichment_db"),
+            (ollama_hosts, "split"),
             (ollama_hosts, "enrich_on_pc"), (ollama_hosts, "pc_usable"), (pc_host, "node_name"),
             (process_monitor, "is_game_running"), (llm_priority, "wait_for_enrichment_slot"),
             (llm_priority, "make_room_for_summarizer"), (taste_engine, "compute_all_taste_vectors"),
             (verification_session, "start_verification_session")]
 real = [(mod, name, getattr(mod, name)) for mod, name in _patched]
 pipe._enrichment_order = lambda items, ts: items
-pipe._write_enrichment_db = note_row
+enrichment_polish._write_enrichment_db = note_row
 pc_host.node_name = lambda cap=False: "Node N"
 process_monitor.is_game_running = lambda: False
 llm_priority.wait_for_enrichment_slot = nothing
