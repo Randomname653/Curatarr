@@ -319,6 +319,26 @@ for ok_text in ("justify its presence in your library",
 check("the bitrate note stays legal on a flag verdict",
       not _mv("Bitrate: 173 MB/min, 2.4x the class median", "KEEP_WITH_FLAG")
       and bool(_mv("padded to 12 GB of filler", "CUT")))
+# The note is written in the owner's language: the same shapes in German.
+for leak in ("die Spannung, die du ständig verlangst",
+             "passt nicht zu deinem anspruchsvollen Geschmack",
+             "das Tempo, das deine Sammlung fordert",
+             "scharfe Dialoge schätzt du sonst",
+             "unvereinbar mit deinen Vorlieben",
+             "hält deinen Maßstäben nicht stand",
+             "86 Folgen, die nur Speicherplatz fressen",
+             "löschen würde Platz schaffen",
+             "belegt 12,5 GB für nichts",
+             "reine Platzverschwendung"):
+    check(f"German leak caught: {leak[:44]!r}", bool(_mv(leak, "CUT")))
+for ok_text in ("rechtfertigt seinen Platz in deiner Sammlung nicht",
+                "nimmt sich keine Zeit für deine Aufmerksamkeit",
+                "die Satire, die die Vorlage verlangt",
+                "der Film verlangt Geduld und belohnt sie nicht",
+                "ein Krimi ohne Geschmack und ohne Tempo",
+                "du hast die erste Staffel beendet",
+                "der Held nimmt Platz und redet"):
+    check(f"honest German passes: {ok_text[:40]!r}", not _mv(ok_text, "CUT"))
 # That a violation triggers exactly one named retry is checked on the running
 # code in test_monologue_retry.py.
 

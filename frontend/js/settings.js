@@ -1,6 +1,6 @@
 // ── ADMIN MAINTENANCE ACTIONS ─────────────────────────────────────────────────
 import { EL, _errHtml, _errMsg, _showTestResult, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, haptic, loc, openModal, setLocale, setStatus, toast, trackDirty, loadingHtml , parseTs } from './ui.js';
-import { setLanguage, t, th } from './i18n.js';
+import { setLanguage, t, th, word } from './i18n.js';
 import { CANCELLED, followModelBuild, withProgress } from './task_progress.js';
 // _muEval and _muHistory name a vote tally `t` (tests read it): they say their words through these.
 const _t = t, _th = th;
@@ -749,6 +749,8 @@ const MU_REC = {update: ['ok', 'set.mu.rec_update'], stay: ['warn', 'set.mu.rec_
                 either: ['', 'set.mu.rec_either'],
                 // The judge did not answer most pairs: no recommendation, not a draw.
                 'no verdict': ['warn', 'set.mu.rec_none']};
+const MU_WIN = {new: 'set.mu.win_new', old: 'set.mu.win_old', tie: 'set.mu.win_tie',
+                unreadable: 'set.mu.win_unreadable'};
 function _muEval(role, ev, facts_rebuilt, run, err, summary) {
   if (run?.role === role && run.kind === 'review')
     return `<div class="banner mt-8"><span class="banner-icon">…</span><div class="banner-text">${_th('set.mu.reviewing', {time: _muTime(run.since)})}</div></div>`;
@@ -760,8 +762,8 @@ function _muEval(role, ev, facts_rebuilt, run, err, summary) {
   // Reviews from before f3ea0a1 carry no vram_source: their VRAM may be /api/ps's.
   const stale = !summary?.vram_source;
   const rules = ev.guards.length
-    ? `<p class="fs-12 mt-4">${_th('set.mu.hard_rules')} ${esc(ev.guards.join('; '))}${ev.overruled ? _th('set.mu.overruled') : '.'}</p>` : '';
-  const per = ev.titles.map(r => `<li>${esc(r.key)}: <b>${esc(r.winner)}</b>${r.position_flip ? _th('set.mu.flipped') : ''} — ${esc(r.reasons[0] || '')}</li>`).join('');
+    ? `<p class="fs-12 mt-4">${_th('set.mu.hard_rules')} ${esc(ev.guards.map(word).join('; '))}${ev.overruled ? _th('set.mu.overruled') : '.'}</p>` : '';
+  const per = ev.titles.map(r => `<li>${esc(r.key)}: <b>${esc(MU_WIN[r.winner] ? _t(MU_WIN[r.winner]) : r.winner)}</b>${r.position_flip ? _th('set.mu.flipped') : ''} — ${esc(r.reasons[0] || '')}</li>`).join('');
   return `<div class="banner ${kind} mt-8"><span class="banner-icon">${ev.recommendation === 'no verdict' ? '!' : '✓'}</span><div class="banner-text">
       <b>${esc(ev.judge_model)}</b> ${esc(label)}: ${esc(ev.model_reason)}
       <p class="fs-12 mt-4">${_th('set.mu.tally_titles', {new: t.new, old: t.old, tie: t.tie})}${t.unreadable ? _th('set.mu.unreadable_n', {n: t.unreadable}) : ''} · ${_th('set.mu.tally_chat', {new: c.new, old: c.old, tie: c.tie})}${c.unreadable ? _th('set.mu.unreadable_n', {n: c.unreadable}) : ''}</p>${rules}
@@ -857,7 +859,7 @@ function _muHistory(hist) {
   if (!hist?.length) return '';
   const rows = [...hist].reverse().map(h => {
     const t = h.tally?.titles;
-    return `<li>${esc(h.at ? parseTs(h.at).toLocaleString(loc()) : '?')} — ${h.recommendation ? esc(h.recommendation) : _th('set.mu.no_review')}`
+    return `<li>${esc(h.at ? parseTs(h.at).toLocaleString(loc()) : '?')} — ${h.recommendation ? esc(MU_REC[h.recommendation] ? _t(MU_REC[h.recommendation][1]) : h.recommendation) : _th('set.mu.no_review')}`
       + (t ? _th('set.mu.hist_tally', {new: t.new, old: t.old, tie: t.tie}) : '')
       + `<span class="t3"> · ${esc((h.titles || []).join(', '))}</span></li>`;
   }).join('');

@@ -93,7 +93,6 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
                                     cache_only: bool = False):
     from src.database.models import CachedRecommendation
     from src.services.app_state import get_state
-    CAT_LABEL = {"movie":"🎬 Movies","show":"📺 TV Shows","anime":"⛩️ Anime","music":"🎵 Music"}
 
     # Library-based: from ARR items not yet watched
     if source == "library":
@@ -119,7 +118,6 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
                 rec["arr_url"] = match.get("arr_url", "") if user.is_admin else ""
                 rec["size_gb"] = round(match.get("size_mb", 0) / 1024, 1)
                 rec["poster_url"] = await rec_art._fetch_poster(rec.get("title", ""), cat)
-                rec["category_label"] = CAT_LABEL.get(cat, cat)
             all_recs.extend(recs)
         return {"recommendations": all_recs, "category": category, "source": "library", "from_cache": False}
 
@@ -144,7 +142,6 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
                                     CachedRecommendation.confidence.desc()).limit(cap).all()
                 return [{"title": r.title, "reason": r.reason, "confidence": r.confidence,
                          "genres": r.genres, "category": r.category,
-                         "category_label": CAT_LABEL.get(r.category, r.category),
                          "lane": r.lane or "discovery",
                          "year": r.year,   # library lane only; helps [+ Add] disambiguate
                          "poster_url": r.poster_url, "synopsis": r.synopsis,
@@ -185,7 +182,6 @@ async def _get_recommendations_impl(category, limit, refresh, source, lane, user
         for rec, (poster, synopsis) in zip(recs, posters):
             rec["poster_url"] = poster
             rec["synopsis"] = synopsis
-            rec["category_label"] = CAT_LABEL.get(cat, cat)
         all_recs.extend(recs)
     return {"recommendations": all_recs, "category": category, "from_cache": False, "source": "external"}
 

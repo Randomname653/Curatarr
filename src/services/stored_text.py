@@ -18,6 +18,7 @@ from src.services.i18n import dictionary, spec, t
 
 # The keys a stored text can be read back as (frontend/i18n/<lang>.json).
 KEYS = (
+    "stored.no_note",            # DeletionProposal.reason, the note could not be written
     "stored.back_on",            # DeletionProposal.reason, deleted again
     "stored.back_earlier",
     "stored.kept_after_return",  # DeletionProposal.reason, kept after it came back

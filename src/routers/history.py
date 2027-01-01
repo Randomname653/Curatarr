@@ -16,6 +16,8 @@ from src.database.runner import run_read
 from src.database.models import User, WatchHistoryEntry, TasteVectorEntry
 from src.routers.auth import get_current_user, require_admin
 from src.services.ttl_memo import ttl_response
+from src.services.translations import taste_shown
+from src.services.user_language import user_language
 from src.services.plex_sync import (
     sync_plex_history, get_user_taste_context,
     reattribute_watch_history, cleanup_orphan_watch_history,
@@ -188,7 +190,7 @@ def sync_status(
                 "100% means Plex only tracks completion for fully-watched items. "
                 "In-progress items are synced separately and show real completion %."
             ) if tv and tv.avg_completion >= 0.99 else None,
-            "summary": tv.summary_text if tv else None,
+            "summary": taste_shown(db, user.id, tv.summary_text, user_language(user.id)) if tv else None,
             "computed_at": tv.computed_at.isoformat() if tv else None,
             "by_type": per_type,
             "note": (spec("history.note.partial", n=num(tv.watch_count), of=num(count))

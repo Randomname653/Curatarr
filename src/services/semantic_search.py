@@ -29,7 +29,8 @@ from collections import OrderedDict
 
 from src.database.runner import run_read
 from src.prompts import recommendations as prompts
-from src.services.watch_status import watched_lookup, watch_tag
+from src.services.i18n import said_list, said_text
+from src.services.watch_status import was_seen, watched_lookup, watch_tag
 from src.services.llm_utils import scrub_untrusted
 from src.services.pc_guard import ollama_client
 from src.services.ollama_hosts import ollama_for
@@ -254,6 +255,7 @@ def _hits_from_results(results: dict, user_id: int = None,
             "doc": doc or "",
             "doc_id": str(ids[idx]) if idx < len(ids) and ids[idx] else None,
             "watch_tag": watch_tag(watched.get(title)),
+            "seen": was_seen(watched.get(title)),
             # The index never wrote tmdb/tvdb/plex keys into metadata, so the
             # size lookup has always resolved by title — call it that way.
             "size_tag": short_size_tag(title=title),
@@ -271,6 +273,7 @@ def _decorate_hits(new_hits: list, user_id: int = None,
     from src.services.size_norms import short_size_tag
     for h in new_hits:
         h["watch_tag"] = watch_tag(watched.get(h["title"]))
+        h["seen"] = was_seen(watched.get(h["title"]))
         h["size_tag"] = short_size_tag(title=h["title"])
 
 
@@ -815,22 +818,21 @@ def _evidence_scores(constraints: list, cand_tags: list, hits: list) -> list:
                 if best_sim >= t_neg:
                     capped2 = True
                     evs.append(0.0)
-                    notes.append(f"violates '{text}' ↔ {best_tag} ({best_sim:.2f})")
+                    notes.append(said_text("tag.fit.violates", want=text, tag=best_tag, sim=f"{best_sim:.2f}"))
                 else:
                     evs.append(1.0)
                     met += 1
-                    notes.append(f"free of '{text}' ✓")
+                    notes.append(said_text("tag.fit.free_of", want=text))
             else:
                 ev = max(0.0, min(1.0, (best_sim - ev_floor) / (ev_ceil - ev_floor)))
                 evs.append(ev)
                 if best_sim < t_low:
                     capped5 = True
-                    notes.append(
-                        f"{text}: unbelegt"
-                        + (f" (best: {best_tag} {best_sim:.2f})" if best_tag else ""))
+                    notes.append(said_text("tag.fit.none_best", want=text, tag=best_tag, sim=f"{best_sim:.2f}")
+                                 if best_tag else said_text("tag.fit.none", want=text))
                 else:
                     met += 1
-                    notes.append(f"{text} ↔ {best_tag} ({best_sim:.2f})")
+                    notes.append(said_text("tag.fit.met", want=text, tag=best_tag, sim=f"{best_sim:.2f}"))
         ev_mean = sum(evs) / len(evs) if evs else 0.5
         fit = 10.0 * (_W_RETRIEVAL * r_norm + _W_EVIDENCE * ev_mean)
         if capped5:
@@ -842,7 +844,7 @@ def _evidence_scores(constraints: list, cand_tags: list, hits: list) -> list:
         # a CONTRAST query ("cute pastel" + "psychological warfare") whose
         # halves no single library title carries reads as the partial-match
         # list it is, instead of masquerading as recommendations.
-        out.append((int(round(fit)), " · ".join(notes)[:220], met))
+        out.append((int(round(fit)), said_list(notes, " · "), met))
     return out
 
 

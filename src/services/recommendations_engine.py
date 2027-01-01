@@ -31,6 +31,8 @@ from src.services import judge_record, llm_priority
 from src.services.pc_guard import ollama_client
 from src.services.llm_utils import (clean_llm_text, strip_think_tags, curator_options, CURATOR_KEEP_ALIVE,
                                      seasonal_context, scrub_untrusted)
+from src.services.stored_text import english
+from src.services.user_language import user_language
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.database.models import (
@@ -347,14 +349,6 @@ _LANE_CHECK_WARNED: list = []
 # is down for the next title too. Each attempt can hold the GPU gate for the
 # full judge timeout, and a 60-title cap of them is five hours.
 _OUTAGE_STOP_AFTER = 2
-
-
-CATEGORY_LABELS = {
-    "music": "🎵 Music",
-    "movie": "🎬 Movies",
-    "show":  "📺 TV Shows",
-    "anime": "⛩️ Anime",
-}
 
 
 # Loading the curator on the server and a full answer take 80 to 100 s with
@@ -677,7 +671,6 @@ async def generate_recommendations(
     # is written ahead with no conversation to read: detect_user_language
     # answers English then, so every member got English pitches.
     from src.services.llm_utils import language_directive
-    from src.services.user_language import user_language
 
     _lang_code = await run_read(user_language, user_id)
     lang_directive_str = language_directive(_lang_code)
@@ -911,7 +904,6 @@ async def generate_recommendations(
         nb_n = {normalize_title(n) for n in nb}
         for rec in recs:
             rec["category"] = cat
-            rec["category_label"] = CATEGORY_LABELS.get(cat, cat)
             rec["lane"] = lane
             t_n = normalize_title(rec.get("title") or "")
             fit, vals = _why_by_title.get(t_n, (None, None))
@@ -1124,11 +1116,9 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
     (tens of thousands of rows for music) and the music ratings. Runs on a
     worker thread so the reads never block the event loop, hence no awaits
     and no task_monitor calls in here."""
-    # The pitch is written in the language the owner chats in.
-    from src.services.llm_utils import detect_user_language, language_directive
-    with get_db_session() as _ld_db:
-        _lang_code = detect_user_language(user_id, _ld_db)
-    lang_directive_str = language_directive(_lang_code)
+    # The note on a card is written in the owner's language (services/user_language).
+    from src.services.llm_utils import language_directive
+    lang_directive_str = language_directive(user_language(user_id))
     # Every veto below SHIELDS titles. One that cannot be read must stop
     # the category, not score it as if nobody had kept, discussed, played
     # or rated anything: an empty set reads as "no protection".
@@ -2266,8 +2256,7 @@ def _judged_proposal(cand: dict, verdict: dict, pitch: Optional[str], category: 
     call). A pitch that could not be written gets an honest stand-in."""
     item = cand["item"]
     if not pitch or not pitch.strip():
-        pitch = ("Curatarr flagged this title but couldn't write its "
-                 "reasoning. Use Discuss to ask why.")
+        pitch = english("stored.no_note")
     size_mb = item.get("size_mb") or 0
     return {
         "title": item.get("title"),

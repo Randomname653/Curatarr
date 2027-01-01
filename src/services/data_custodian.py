@@ -50,6 +50,7 @@ from datetime import datetime, timedelta, timezone
 from src.database.runner import run_read, run_write
 from src.services.clock import utc_now
 from src.services.i18n import spec, num
+from src.services.translations import run_translations
 
 
 def t_en(key: str, **values) -> str:
@@ -577,6 +578,18 @@ async def _run_nanogenre_names(deep: bool = False, task=None) -> bool:
     """The summarizer names the nanogenres, a budget a run."""
     from src.services.nanogenres import run_nanogenre_names
     return await run_nanogenre_names(task=task)
+
+
+async def _run_translations(deep: bool = False, task=None) -> bool:
+    """Stored English texts, translated for their readers (services/translations)."""
+    from src.services.episodic_memory import ask_curator
+    from src.services.task_monitor import task_monitor
+
+    def on_text(i: int, total: int) -> None:
+        if task is not None:
+            task_monitor.update(task, processed=i, total=total, message=spec("task.translations.writing"))
+
+    return await run_translations(ask_curator, on_text)
 
 
 async def _run_taste_snapshots(deep: bool = False, task=None) -> bool:
@@ -1200,6 +1213,9 @@ def _registry() -> list[Task]:
         # while the card is free (phase A of the aspect design).
         Task("keep_reasons", "Keep and delete reasons", 24.0, _run_keep_reasons,
              needs_llm=True, takes_task=True, takes_deep=True),
+        # The stored English texts a member with another language reads.
+        Task("text_translations", "Translations", 24.0, _run_translations,
+             needs_llm=True, takes_task=True),
         # The deletion scan compares every title with the owner's memories: the
         # titles' vectors, made ahead. Embedder only, 15 minutes a run.
         Task("title_vectors", "Title vectors", 24.0, _run_title_vectors, takes_task=True),

@@ -45,6 +45,7 @@ from src.services.clock import utc_now_aware
 from src.services.i18n import keyed, spec
 from src.database.runner import run_read, run_write
 from src.services.http_client import tls_context
+from src.services.user_language import user_language
 from src.services.ollama_hosts import main_host
 
 logger = logging.getLogger(__name__)
@@ -652,9 +653,8 @@ def _clear_marker(role: str) -> None:
 
 
 async def _compare(role, row, endpoint, user_id, pinned, msg) -> dict:
-    from src.database.connection import get_db_session
     from src.services.llm_priority import curator_priority, evict_if_resident
-    from src.services.llm_utils import detect_user_language, language_directive
+    from src.services.llm_utils import language_directive
     from src.services.setup_wizard import pull_ollama_model
     base, bake, running = row["base"], row["bake"], row["running"]
     r = None
@@ -690,11 +690,7 @@ async def _compare(role, row, endpoint, user_id, pinned, msg) -> dict:
         used |= set(past.get("titles") or [])
     sample = await sample_evidence(user_id, exclude=used)
 
-    def _lang():
-        with get_db_session() as db:
-            return language_directive(detect_user_language(user_id, db))
-
-    lang = await run_read(_lang)
+    lang = language_directive(await run_read(user_language, user_id))
     async with curator_priority("model update test", exclusive_model=bake, url=endpoint):
         msg(spec("task.mu.run_current", base=base, n=len(sample)))
         old = await _run_side(endpoint, bake, sample, lang)
@@ -743,6 +739,7 @@ async def run_evaluation(role: str, user_id: int, task=None) -> dict:
     comparison blind and recommends; model_update_eval has the method."""
     from src.config import settings
     from src.services.llm_priority import curator_priority, evict_if_resident
+    from src.services.llm_utils import language_directive
     from src.services.model_update_eval import evaluate
     from src.services.task_monitor import task_monitor
     endpoint = settings.effective_ollama
@@ -784,7 +781,8 @@ async def run_evaluation(role: str, user_id: int, task=None) -> dict:
                 timings_contaminated=not all(
                     (cmp_.get(side) or {}).get("clean", False) for side in ("old", "new")))
             await _alone(endpoint, judge)
-            ev = await evaluate(cmp_, endpoint, judge)
+            lang = await run_read(user_language, user_id)
+            ev = await evaluate(cmp_, endpoint, judge, "\n" + language_directive(lang))
             await evict_if_resident(judge, url=endpoint)
     finally:
         release_bulk_hold()

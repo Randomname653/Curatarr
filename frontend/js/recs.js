@@ -3,7 +3,7 @@
 // Moved state._recsPollTimer to state
 // Moved state._recsPollKillswitch to state
 import { serverLabel, state } from './state.js';
-import { skeletonHtml, EL, EVENT, _errHtml, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, safeUrl, loc, toast } from './ui.js';
+import { CAT_LABELS, skeletonHtml, EL, EVENT, _errHtml, _fmtAbs, _fmtRel, _posterImg, act, actOn, btnBusy, btnDone, confirmDialog, emptyHtml, esc, escAttr, safeUrl, loc, toast } from './ui.js';
 import { onDiscussRec } from './chat.js';
 import { api } from './api.js';
 import { _whyButton } from './deletions.js';
@@ -133,7 +133,7 @@ export function _recCard(rec, key) {
           </div>
         </div>
         ${why.panel}
-        <div class="fs-12 t3 mt-4">${esc(rec.category_label||'')}</div>
+        <div class="fs-12 t3 mt-4">${esc(CAT_LABELS[rec.category] || rec.category || '')}</div>
         ${genreTags ? `<div class="gap-5 row mt-8">${genreTags}</div>` : ''}
         ${rec.synopsis ? `<div class="clamp-3 fs-12 t3 mt-8">${esc(rec.synopsis)}</div>` : ''}
         <div class="quote-text t2 mt-8">${esc(rec.reason||rec.pitch||'')}</div>
@@ -270,7 +270,7 @@ export async function searchLibrary() {
         <div class="panel-item-head">
           <div class="fs-14 panel-item-title">${esc(h.title)}</div>
           <div class="row">
-            <span class="badge ${/unwatched|not/i.test(h.watch_tag || '') ? 'muted' : 'amber'}">${esc(h.watch_tag || '')}</span>
+            <span class="badge ${h.seen ? 'amber' : 'muted'}">${esc(h.watch_tag || '')}</span>
             ${h.size_tag ? `<span class="badge muted">${esc(h.size_tag)}</span>` : ''}
           </div>
         </div>

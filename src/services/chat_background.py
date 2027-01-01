@@ -19,6 +19,7 @@ from src.services.chat_timing import mark
 from src.services.comment_memories import titles_of
 from src.services.llm_utils import detect_user_language
 from src.services.taste_context import get_user_taste_context
+from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,8 @@ async def background_for(user_id: int, text: str, *, owner: bool, thread_id: str
         status.append(say("chat.status.memories", n=len(found)))
 
     language = await run_read(in_session, detect_user_language, user_id,
-                              thread_id=thread_id, current_message=text)
+                              thread_id=thread_id, current_message=text,
+                              default=await run_read(user_language, user_id))
     pillars = await _pillars_with_rules(user_id, title, category) if title else ""
     candidates = await _tonight_candidates(user_id, domain) if tonight_ask else ""
     voice = await run_read(curator_voice.voice_for, user_id, owner)

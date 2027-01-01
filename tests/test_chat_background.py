@@ -77,6 +77,7 @@ def gather(text="hi", *, memories=(), rules=(), broken=None, principles_on=True,
         (background, "get_user_taste_context", answers_later("taste", "TASTE-T")),
         (background, "_get_rag_context", answers_later("library", "RAG-R")),
         (background, "detect_user_language", language),
+        (background, "user_language", lambda user_id: "LANG-D"),
         (background.settings, "PRINCIPLES_ENABLED", principles_on),
         (episodic_memory, "retrieve_memories", answers_later("memories", list(memories))),
         (episodic_memory, "format_memories_for_context", lambda ms: "|".join(m["content"] for m in ms)),
@@ -127,7 +128,7 @@ check("free talk: asked with the bare words, no rules and no evening list", call
     ("taste", (1,), {"query": "is it good?", "category": None}),
     ("library", ("is it good?",), {"domain": None, "user_id": 1}),
     ("memories", (1, "is it good?"), {"top_k": 6, "media_category": None}),
-    ("language", (1,), {"thread_id": "general", "current_message": "is it good?"}),
+    ("language", (1,), {"thread_id": "general", "current_message": "is it good?", "default": "LANG-D"}),
     ("voice", (1, False), {})], calls)
 check("free talk: the client reads one step, the log nothing", (status, log) == ([LOADING], []), (status, log))
 check("the turn's clock splits the time by source",
@@ -139,7 +140,7 @@ check("about a title: the searches carry it, the taste keeps the member's words"
     ("taste", (1,), {"query": "keep it", "category": "show"}),
     ("library", ("Show A: keep it",), {"domain": "anime", "user_id": 1}),
     ("memories", (1, "Show A: keep it"), {"top_k": 6, "media_category": "anime"}),
-    ("language", (1,), {"thread_id": "deletion_proposal:9", "current_message": "keep it"}),
+    ("language", (1,), {"thread_id": "deletion_proposal:9", "current_message": "keep it", "default": "LANG-D"}),
     ("rules", (1,), {"category": "show", "item_profile": "Show A", "top_k": 6}),
     ("tonight", (1, "anime"), {}),
     ("voice", (1, True), {})], calls)

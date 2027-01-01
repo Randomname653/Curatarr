@@ -16,7 +16,7 @@ from src.database.runner import run_read
 from src.prompts import memory as prompts
 from src.prompts.recommendations import banned_phrases
 from src.services.episodic_memory import format_memories_for_context, retrieve_memories
-from src.services.llm_utils import detect_user_language, language_directive, strip_think_tags
+from src.services.llm_utils import language_directive, strip_think_tags
 from src.services.ollama_hosts import ollama_for
 from src.services.pc_guard import PcLost, ollama_client
 from src.services.taste_text import stats_line
@@ -86,19 +86,9 @@ async def _generate_taste_summary(
     )
     memory_context = format_memories_for_context(memories)
 
-    # The taste summary is downstream fuel for every pitch, deletion
-    # proposal, and chat opener — if it's written in English it acts as a
-    # hidden English anchor in the system. Detect the user's chat language
-    # and pass the directive in so the summary lands in the same language as
-    # the other LLM surfaces.
-    from src.database.connection import get_db_session
-
-    def _lang():
-        with get_db_session() as _db:
-            return detect_user_language(user_id, _db)
-
-    user_lang = await run_read(_lang)
-    lang_line = language_directive(user_lang)
+    # Always English: other prompts read it again. The member reads its
+    # translation (services/translations).
+    lang_line = language_directive("en")
 
     prompt = prompts.taste_summary(
         language=lang_line, category=type_label, volume=volume_str, titles=titles_str,

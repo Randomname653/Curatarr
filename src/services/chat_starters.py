@@ -35,9 +35,8 @@ by the current hour — no per-request LLM anywhere. The hour, the weekday
 and "today" are the MEMBER's (``users.timezone``, services/user_time): the
 machine's clock put a Berlin evening in UTC on a Docker install.
 
-Batch surfaces speak English by the deterministic-language law
-(llm_utils.detect_user_language rule 3); the reply follows whatever
-language the user answers in, as always.
+Openers are written in the member's language (services/user_language); the
+reply follows whatever language the user answers in, as always.
 """
 
 import json
@@ -58,6 +57,8 @@ from src.services.viewing_sessions import rhythm as _viewing_rhythm, sittings as
 from src.prompts.messages import STARTERS
 from src.services.user_time import to_local, to_utc, user_zone_by_id
 from src.services.i18n import table
+from src.services.season_calendar import language_name
+from src.services.user_language import user_language
 
 logger = logging.getLogger(__name__)
 
@@ -393,7 +394,11 @@ _PACE_RE = re.compile(
     r"\b(paus\w*|stall\w*|stagnat\w*|abandon\w*|drift\w*|glacial|crawl\w*|erratic|"
     r"flatlin\w*|hiatus|dead for|losing interest|lost interest|lose interest|half-finished|"
     r"(have|has)n'?t touched|barely touch\w*|skipp\w*|slow(ed|ing)? down|"
-    r"pac(e|ing)|rhythm|momentum|lost steam|gave up|give up|giving up)\b", re.IGNORECASE)
+    r"pac(e|ing)|rhythm|momentum|lost steam|gave up|give up|giving up|"
+    r"aufgegeben|aufgeben|abgebroch\w*|abbrech\w*|abbruch|unterbroch\w*|unterbrechung|stock(t|en|te)|"
+    r"stillstand|(auf|aufs) eis|eingeschlafen|schlepp\w*|(liegen|ruhen|schleifen) (gelassen|geblieben|(zu )?lassen)|gestrandet|wiederbeleb\w*|hängen geblieben|"
+    r"interesse (an .{1,60} )?verloren|halb ?fertig|(nicht|kaum) angerührt|vernachlässig\w*|rhythmus|tempo|"
+    r"schwung|kriech\w*)\b", re.IGNORECASE)
 
 
 def _pace_ok(text: str, anchor: Optional[str], facts: list[dict]) -> bool:
@@ -413,7 +418,7 @@ def _pace_ok(text: str, anchor: Optional[str], facts: list[dict]) -> bool:
 
 
 def _opening(text: str) -> str:
-    return " ".join(re.sub(r"[^a-z0-9 ]", "", text.lower()).split()[:3])
+    return " ".join(re.sub(r"[^a-z0-9äöüß ]", "", text.lower()).split()[:3])
 
 
 # User silence a starters refill waits for before taking the GPU.
@@ -428,8 +433,10 @@ async def generate_starters(user_id: int, n: int = 5) -> int:
 
     from src.services import curator_voice
     voice = await run_read(curator_voice.voice_for, user_id)
+    lang = await run_read(user_language, user_id)
     prompt = STARTERS.format(facts=json.dumps(facts, ensure_ascii=False, indent=1),
-                            n=n, forms=list(FORMS), voice=curator_voice.STARTER_VOICE[voice])
+                            n=n, forms=list(FORMS), voice=curator_voice.STARTER_VOICE[voice],
+                            language=language_name(lang) + (" (address the user as du)" if lang == "de" else ""))
     # Sent, not left to the bake: the baked persona is the elite one.
     system = curator_voice.persona(voice)
     # Through the priority gate, never past it: a deletion run holding the
@@ -633,7 +640,6 @@ def chips_for(user_id: int, is_admin: bool, now: Optional[datetime] = None,
               zone: Optional[tzinfo] = None) -> list[dict]:
     """``user_chips`` for a member, from their facts and language. Blocking.
     Never raises: a failed read leaves the clock and mood chips."""
-    from src.services.user_language import user_language
     try:
         facts = collect_facts(user_id, now=now, zone=zone)
     except Exception as e:  # noqa: BLE001 - chips are a nicety; the clock alone still fills them

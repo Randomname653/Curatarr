@@ -626,16 +626,17 @@ _EN_TOKENS = (
 
 
 def detect_user_language(user_id: int, db, thread_id: str = None,
-                         current_message: str = None) -> str:
+                         current_message: str = None, default: str = "en") -> str:
     """Return ISO-639-1 code based on the user's recent chat content.
 
     Precedence: the CURRENT message (when substantial) > this thread's own
-    user messages > English. A user whose app history is German but who is
+    user messages > ``default``. A user whose app history is German but who is
     holding THIS conversation in English gets English — the live
     conversation outranks the average, and a caller with no live
     conversation at all (batch pitches, proactive nudges) gets English
     rather than a guess drawn from unrelated chat. If nothing is
-    classifiable, returns 'en'. Currently distinguishes German vs English;
+    classifiable, returns ``default`` (the chat passes the member's language,
+    services/user_language). Currently distinguishes German vs English;
     other languages fall through to 'en'.
 
     Pass 99-fu6: density-based detection. The previous single-threshold
@@ -722,7 +723,7 @@ def detect_user_language(user_id: int, db, thread_id: str = None,
         if lang:
             return lang
 
-    # 3. No live conversation to read: answer in English.
+    # 3. No live conversation to read: the caller's default.
     #
     # This used to classify the user's last 20 messages ACROSS ALL THREADS,
     # which is the wrong question for a surface that isn't part of any
@@ -736,10 +737,8 @@ def detect_user_language(user_id: int, db, thread_id: str = None,
     #
     # Following the user's language is a real feature, but it belongs to
     # surfaces that can see what language is being spoken to them. Batch
-    # surfaces need a stable answer, and the UI they appear in is English.
-    # A per-user locale setting is the proper home for the general case
-    # (see ROADMAP) — until then this is deterministic rather than lucky.
-    return "en"
+    # surfaces ask services/user_language instead.
+    return default
 
 
 def language_directive(code: str) -> str:

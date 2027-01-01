@@ -131,6 +131,22 @@ class WatchHistoryEntry(Base):
     )
 
 
+class TextTranslation(Base):
+    """An English text of a member, translated for their screen
+    (services/translations). Found by the text's hash, so a changed text has
+    no translation until the next run and the old one is deleted."""
+    __tablename__ = "text_translations"
+
+    id          = Column(Integer, primary_key=True, autoincrement=True)
+    user_id     = Column(Integer, ForeignKey("users.id"), nullable=False)
+    source_hash = Column(String(64), nullable=False)
+    lang        = Column(String(8), nullable=False)
+    text        = Column(Text, nullable=False)
+    created_at  = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "source_hash", "lang", name="uq_text_translation"),)
+
+
 class TasteVectorEntry(Base):
     """Computed taste vector per user, refreshed after each Plex sync.
 

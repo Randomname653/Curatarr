@@ -39,6 +39,9 @@ export async function loadJudgeProtections() {
   }
 }
 
+// A stored code word by its dictionary name, as it came where there is none.
+const _word = (key, raw) => { const said = t(key); return said === key ? raw : said; };
+
 // The judge's reason is one line per pillar ("III Household — …", "Bitrate
 // — …"). Folded by default — a list of protections reads as titles, not as
 // walls of text — and unfolded into a two-column sheet: the pillar, then
@@ -95,9 +98,9 @@ export async function loadPrinciples() {
               : `<span class="badge amber">${th('cur.st_shadow')}</span>`;
       const nov = p.novelty === 'contradiction'
         ? ` <span class="badge danger" title="${th('cur.contradiction_title')}">${th('cur.contradiction')}</span>`
-        : (p.novelty ? ` <span class="badge muted">${esc(p.novelty)}</span>` : '');
+        : (p.novelty ? ` <span class="badge muted">${esc(_word(`cur.nov_${p.novelty}`, p.novelty))}</span>` : '');
       const reinf = (p.times_reinforced || 0) > 0 ? ` <span class="fs-11 t3">×${p.times_reinforced} ${th('cur.reinforced')}</span>` : '';
-      const meta = [p.basis, p.category].filter(Boolean).map(esc).join(' · ');
+      const meta = [p.basis && _word(`cur.basis_${p.basis}`, p.basis), CAT_LABELS[p.category] || p.category].filter(Boolean).map(esc).join(' · ');
       const when = p.created_at ? parseTs(p.created_at).toLocaleDateString(loc()) : '';
       const actions = p.status === 'merged'
         ? ''

@@ -829,10 +829,15 @@ async def retrieve_considerations(
                                    loaded, top_k)
 
 
+async def ask_curator(system: str, user: str, schema: dict, num_predict: int) -> dict:
+    """The model call of services/translations: the curator, behind any chat turn."""
+    from src.services.curator_principles import _curator_json
+    return await _curator_json(system, user, schema, num_predict=num_predict)
+
+
 async def ask_about_saying(system: str, user: str, schema: dict) -> dict:
     """The model call of services/saying_fit: the curator, behind any chat turn."""
-    from src.services.curator_principles import _curator_json
-    return await _curator_json(system, scrub_untrusted(user), schema, num_predict=20)
+    return await ask_curator(system, scrub_untrusted(user), schema, 20)
 
 
 def _column_key(user_id: int, media_category: Optional[str]) -> str:

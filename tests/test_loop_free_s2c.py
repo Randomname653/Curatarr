@@ -444,7 +444,7 @@ check("curated_search: evidence ranking unchanged",
       and [(h["title"], h["fit"]) for h in legacy["results"]]
       == [("Anime BB", 10), ("Anime BM", 2), ("Anime AZ", 1), ("Anime BV", 0)]
       and legacy["results"][0]["fit_note"] == "adult cast ↔ Primarily Adult Cast (1.00)"
-      and legacy["results"][2]["fit_note"] == "adult cast: unbelegt (best: Found Family 0.60)")
+      and legacy["results"][2]["fit_note"] == "adult cast: no evidence (best: Found Family 0.60)")
 check("curated_search: facet-hit decoration ran off the loop",
       facet_threads and not any(facet_threads))
 _ph = next((h for h in facet["results"] if h["title"] == "Probe Title"), None)
