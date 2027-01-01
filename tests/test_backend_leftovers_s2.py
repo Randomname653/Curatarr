@@ -208,9 +208,9 @@ _RAW = [{"id": 1, "title": "Series A", "rootFolderPath": "/srv/private-share/ani
 async def _fresh(service, *, force_refresh=False):
     return _RAW, [], {"source": "cache", "age_s": 1, "ttl_s": 900}
 
-_real_cache, _real_lookup, _real_fetch = mc_mod.MetadataCache, lib._enrichment_lookup, lib._fetch_arr_library
+_real_cache, _real_lookup, _real_fetch = mc_mod.MetadataCache, lib._enrichment_lookups, lib._fetch_arr_library
 mc_mod.MetadataCache = _FakeCache
-lib._enrichment_lookup = lambda svc, raw, cache: None
+lib._enrichment_lookups = lambda svc, items, cache: [None] * len(items)
 lib._fetch_arr_library = _fresh
 
 
@@ -229,7 +229,7 @@ try:
           and total(MEMBER, "anime") == 1 and total(MEMBER, "TV") == 1
           and total(MEMBER, None) == 2 and total(ADMIN, "private-share") == 2)
 finally:
-    mc_mod.MetadataCache, lib._enrichment_lookup, lib._fetch_arr_library = \
+    mc_mod.MetadataCache, lib._enrichment_lookups, lib._fetch_arr_library = \
         _real_cache, _real_lookup, _real_fetch
 
 

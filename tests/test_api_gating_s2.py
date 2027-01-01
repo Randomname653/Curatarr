@@ -165,7 +165,7 @@ class _FakeCache:
 
 _real_cache = mc_mod.MetadataCache
 mc_mod.MetadataCache = _FakeCache
-lib._enrichment_lookup = lambda svc, raw, cache: None
+lib._enrichment_lookups = lambda svc, items, cache: [None] * len(items)
 _RAW = [{"id": 7, "title": "Series A", "rootFolderPath": "/data/anime", "tags": []}]
 fetches = []
 

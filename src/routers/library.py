@@ -513,77 +513,104 @@ def _flatten_arr_item(svc: str, item: dict, enrich: dict | None,
     return out
 
 
-def _enrichment_lookup(svc: str, item: dict, cache) -> dict | None:
-    """Best-effort lookup of an enriched profile from MetadataCache.
+def _enrichment_id_keys(svc: str, item: dict) -> tuple[tuple, list]:
+    """``(media types, id keys)`` an item's profile may be stored under, best first."""
+    # ALL the key shapes the writers have used over the app's history —
+    # the browser previously checked only tmdb/tvdb and missed everything
+    # keyed by arr doc-id ("sonarr:123", the ARR enrichment run), by
+    # plex rating-key / title[:40] (the watch-history path), which is why
+    # some items showed "no synopsis" at 100% enriched.
+    if svc == "sonarr":
+        mts = ("anime", "show") if (item.get("seriesType") == "anime") else ("show", "anime")
+        id_keys = [item.get("tmdbId"), item.get("tvdbId"),
+                   f"sonarr:{item.get('id')}" if item.get("id") else None,
+                   (item.get("title") or "")[:40] or None]
+    elif svc == "radarr":
+        mts = ("movie",)
+        id_keys = [item.get("tmdbId"),
+                   f"radarr:{item.get('id')}" if item.get("id") else None,
+                   (item.get("title") or "")[:40] or None]
+    else:  # lidarr
+        mts = ("music",)
+        name = item.get("artistName") or ""
+        id_keys = [name[:40] or None,
+                   f"lidarr:{item.get('id')}" if item.get("id") else None,
+                   item.get("foreignArtistId")]
+    return mts, [k for k in id_keys if k]
+
+
+def _raw_as_profile(row: dict) -> dict | None:
+    """The real synopsis out of a raw API record, None when it has none."""
+    resp = row.get("response")
+    if isinstance(resp, dict) and (resp.get("overview")
+                                   or resp.get("overview_extended")
+                                   or resp.get("bio")):
+        return {
+            "plot_summary": resp.get("overview_extended") or resp.get("overview"),
+            "bio": resp.get("bio"),
+            "source": "raw metadata (awaiting polish)",
+            "_cached_at": row.get("created_at"),
+        }
+    return None
+
+
+# Items looked up together: a page walks the whole library, so the decoded
+# profiles held at once stay bounded on a small NAS.
+_LOOKUP_CHUNK = 100
+
+
+def _enrichment_lookups(svc: str, items: list, cache):
+    """Best-effort enriched profile from MetadataCache for each item, in order
+    (None without one). A generator: one chunk of profiles is held at a time.
 
     Cache keys written by ``enrich_media_item`` are
     ``enriched:{media_type}:{id_key}`` where ``id_key`` falls back through
-    anilist_id → anidb_id → tmdb_id → tvdb_id → title[:40].
-
-    Pass 16h fixes:
-      - Sonarr's anime tab was missing because cache keys for anime use
-        ``enriched:anime:`` (set by chat cascade calling with
-        ``media_type="anime"``) — we now check both show + anime keys,
-        prioritising by the arr's seriesType.
-      - Lidarr was lowercasing the artist name before lookup but the
-        enricher stores title[:40] verbatim — case-mismatch caused a
-        100% cache miss in the music browser. Fix: drop the .lower().
+    anilist_id → anidb_id → tmdb_id → tvdb_id → title[:40]. Both the show and
+    the anime keys are checked for Sonarr, the arr's seriesType first. An
+    artist's name is stored verbatim: never lower-case it here.
     """
-    try:
-        # ALL the key shapes the writers have used over the app's history —
-        # the browser previously checked only tmdb/tvdb and missed everything
-        # keyed by arr doc-id ("sonarr:123", the ARR enrichment run), by
-        # plex rating-key / title[:40] (the watch-history path), which is why
-        # some items showed "no synopsis" at 100% enriched.
-        if svc == "sonarr":
-            mts = ("anime", "show") if (item.get("seriesType") == "anime") else ("show", "anime")
-            id_keys = [item.get("tmdbId"), item.get("tvdbId"),
-                       f"sonarr:{item.get('id')}" if item.get("id") else None,
-                       (item.get("title") or "")[:40] or None]
-        elif svc == "radarr":
-            mts = ("movie",)
-            id_keys = [item.get("tmdbId"),
-                       f"radarr:{item.get('id')}" if item.get("id") else None,
-                       (item.get("title") or "")[:40] or None]
-        else:  # lidarr
-            mts = ("music",)
-            name = item.get("artistName") or ""
-            id_keys = [name[:40] or None,
-                       f"lidarr:{item.get('id')}" if item.get("id") else None,
-                       item.get("foreignArtistId")]
-        id_keys = [k for k in id_keys if k]
+    for i in range(0, len(items), _LOOKUP_CHUNK):
+        chunk = items[i:i + _LOOKUP_CHUNK]
+        try:
+            found = _lookup_chunk(svc, chunk, cache)
+        except Exception as e:
+            # A broken cache fails every chunk of every page: warn once.
+            found = {}
+            if not _LOOKUP_WARNED:
+                _LOOKUP_WARNED.append(True)
+                logger.warning("[library] enrichment lookup failed for %d %s items: %r",
+                               len(chunk), svc, e, exc_info=True)
+            else:
+                logger.debug("[library] enrichment lookup failed: %s", e)
+        for n in range(len(chunk)):
+            yield found.get(n)
 
-        for mt in mts:
-            for ext in id_keys:
-                row = cache.get_cache(f"enriched:{mt}:{ext}")
-                if row:
-                    return row.get("response")
-        # No live enriched profile — fall back to the raw API cache so the
-        # browser can at least show the real synopsis instead of "no synopsis
-        # on file" while the item waits for its (re-)polish.
-        for mt in mts:
-            for ext in id_keys:
-                row = cache.get_cache(f"raw:{mt}:{ext}")
-                resp = (row or {}).get("response")
-                if isinstance(resp, dict) and (resp.get("overview")
-                                               or resp.get("overview_extended")
-                                               or resp.get("bio")):
-                    return {
-                        "plot_summary": resp.get("overview_extended") or resp.get("overview"),
-                        "bio": resp.get("bio"),
-                        "source": "raw metadata (awaiting polish)",
-                        "_cached_at": row.get("created_at"),
-                    }
-    except Exception as e:
-        # Runs once per library row: one warning, not one per item.
-        if not _LOOKUP_WARNED:
-            _LOOKUP_WARNED.append(True)
-            logger.warning("[library] enrichment lookup failed for %r: %r",
-                           item.get("title") or item.get("artistName"), e,
-                           exc_info=True)
-        else:
-            logger.debug("[library] enrichment lookup failed: %s", e)
-    return None
+
+def _lookup_chunk(svc: str, chunk: list, cache) -> dict:
+    """{position in chunk: profile}. Each round asks one key shape for the
+    items still open, so a later shape is only read when it is needed."""
+    keys = []
+    for item in chunk:
+        mts, ids = _enrichment_id_keys(svc, item)
+        keys.append([f"{mt}:{ext}" for mt in mts for ext in ids])
+    found: dict = {}
+    # No live enriched profile — fall back to the raw API cache so the
+    # browser can at least show the real synopsis instead of "no synopsis
+    # on file" while the item waits for its (re-)polish.
+    for prefix in ("enriched", "raw"):
+        for shape in range(max(map(len, keys), default=0)):
+            todo = {n: f"{prefix}:{ks[shape]}" for n, ks in enumerate(keys)
+                    if n not in found and shape < len(ks)}
+            rows = cache.get_cache_many(todo.values()) if todo else {}
+            for n, key in todo.items():
+                row = rows.get(key)
+                if not row:
+                    continue
+                if prefix == "enriched":
+                    found[n] = row.get("response")
+                elif (profile := _raw_as_profile(row)):
+                    found[n] = profile
+    return found
 
 
 _LOOKUP_WARNED: list = []
@@ -987,9 +1014,8 @@ async def library_items(
                 except Exception as e:
                     logger.warning("[library] artist pictures from the SoulSync catalogue: %r", e)
             return [
-                _flatten_arr_item(service, raw, _enrichment_lookup(service, raw, cache),
-                                  deezer.get(raw.get("artistName")))
-                for raw in items_raw
+                _flatten_arr_item(service, raw, enrich, deezer.get(raw.get("artistName")))
+                for raw, enrich in zip(items_raw, _enrichment_lookups(service, items_raw, cache))
             ]
         finally:
             cache.close()
