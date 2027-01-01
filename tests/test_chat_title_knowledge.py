@@ -68,10 +68,10 @@ def logged():
 
 # ── the stance ──────────────────────────────────────────────────────────────
 
-def stance(*rows, title="Show A"):
+def stance(*rows, title="Show A", page=None):
     seed(*rows)
     with conn.get_db_session() as db:
-        return knowledge.stance_block(1, title, db)
+        return knowledge.stance_block(1, title, db, page)
 
 
 AGREED = ("\n[YOUR PRIOR STANCE — RESOLVED BY AGREEMENT]\n"
@@ -116,6 +116,9 @@ for status in ("pending", "limbo"):
     check(f"stance, a {status} proposal: the reason, only for when the user asks",
           got.startswith("\n[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]\n") and '"REASON-D"\n' in got
           and "only if the user asks" in got and "GB" not in got and "%" not in got, got)
+check("stance, a proposal: the owner hears where it waits", "'PAGE-P' page" in stance(proposal(), page="PAGE-P"))
+check("stance, a proposal without a page to point at names none", " page" not in stance(proposal()))
+check("stance, no proposal, no page", "PAGE-P" not in stance(resolution(), protected(), page="PAGE-P"))
 got = stance(proposal(reason=None))
 check("stance, a proposal without a reason", '"(no reason recorded)"' in got, got)
 got = stance(proposal(), resolution(), protected())

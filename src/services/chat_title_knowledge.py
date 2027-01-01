@@ -16,13 +16,14 @@ from src.services.enrichment_state import log_topup_failure
 logger = logging.getLogger(__name__)
 
 
-async def title_knowledge(user_id: int, title: str, *, owner: bool) -> str:
+async def title_knowledge(user_id: int, title: str, *, owner: bool, deletions_page: str | None = None) -> str:
     """Everything known about ``title`` here, "" when nothing is. A source
     that fails costs its own lines, never the reply.
 
     ``owner``: they curate for the household and read who else watches it. A
-    member reads their own record only (household compare is opt-in)."""
-    stance = await run_read(in_session, stance_block, user_id, title)
+    member reads their own record only (household compare is opt-in).
+    ``deletions_page``: its name in the menu, told to the owner for an open proposal."""
+    stance = await run_read(in_session, stance_block, user_id, title, page=deletions_page if owner else None)
     if stance:
         logger.info("[chat] stance injected for %r (%d chars)", title, len(stance))
     known = stance + await _viewing_lines(user_id, title) + await season_shape_line(user_id, title)
@@ -58,7 +59,7 @@ async def _viewing_lines(user_id: int, title: str) -> str:
     return lines
 
 
-def stance_block(user_id: int, title: str, db: Session) -> str:
+def stance_block(user_id: int, title: str, db: Session, page: str | None = None) -> str:
     """What the user and the curator settled on for a title: a pending deletion
     proposal, how a talk about it ended, a protection. "" without any.
 
@@ -76,7 +77,7 @@ def stance_block(user_id: int, title: str, db: Session) -> str:
             DeletionProposal.status.in_(["pending", "limbo"]),
         ).first()
         if proposal:
-            out.append(prompts.proposal_pending(proposal.reason or "(no reason recorded)"))
+            out.append(prompts.proposal_pending(proposal.reason or "(no reason recorded)", page))
     except Exception as e:
         # WARNING: without its stance the curator contradicts itself.
         logger.warning("[chat] stance check (deletion) failed: %s", e)

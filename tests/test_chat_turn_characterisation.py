@@ -226,9 +226,9 @@ def plain():
         check("plain turn: no detector, no lookup, no anchor",
               (t.seen.detected, t.seen.cascades, t.anchor()) == ([], [], None))
         b = turn.blocks
-        check("plain turn: no title, no pillars, no title context",
-              (b["active_title"], b["pillar_framework"], b["hidden_metadata_context"],
-               b["discuss_block"], b["tonight_context"]) == ("", "", "", "", ""), b)
+        check("plain turn: no title, no law, no title context",
+              (b["active_title"], b["pillar_framework"][:9], b["hidden_metadata_context"],
+               b["discuss_block"], b["tonight_context"]) == ("", "DELETING:", "", "", ""), b)
         check("plain turn: taste and library background reach the builder",
               (b["taste_context"], b["rag_context"]) == ("TASTE-T", "RAG-R"))
         check("plain turn: everything is asked with the bare message",
@@ -614,9 +614,12 @@ def title_knowledge():
               else not any("crashed" in x for x in t.log), t.log)
     check("knowledge: the stop point's own episode is described", set(seen) == {("Show A", 2, 3)}, seen)
 
-    extra, _, t = anchored(rows=[proposal("Show A", "show")])
+    extra = anchored(rows=[proposal("Show A", "show")])[0]
+    check("knowledge: a member is not sent to the page", "REASON-D" in extra and "'Deletions' page" not in extra, extra)
+    extra, _, t = anchored(rows=[proposal("Show A", "show")], admin=True)
     check("knowledge: the pending proposal is told as the prior stance",
-          "[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]" in extra and "REASON-D" in extra, extra)
+          "[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]" in extra and "REASON-D" in extra
+          and "'Deletions' page" in extra, extra)
     check("knowledge: the stance is logged",
           any(x.startswith("[chat] stance injected for 'Show A'") for x in t.log))
 

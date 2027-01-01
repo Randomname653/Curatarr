@@ -73,14 +73,12 @@ async def background_for(user_id: int, text: str, *, owner: bool, thread_id: str
     language = await run_read(in_session, detect_user_language, user_id,
                               thread_id=thread_id, current_message=text,
                               default=await run_read(user_language, user_id))
-    if not title:
-        pillars = ""
-    elif thread_id.startswith("deletion_proposal:"):
-        pillars = await _pillars_with_rules(user_id, title, category)
+    if thread_id.startswith("deletion_proposal:"):
+        pillars = await _pillars_with_rules(user_id, title, category) if title else ""
     else:
         # Any other talk is about the work: with the law in it, the curator
         # judged every title that was only mentioned.
-        pillars = prompts.if_asked_to_delete(say("nav.deletions") if owner else None)
+        pillars = prompts.if_asked_to_delete(owner)
     candidates = await _tonight_candidates(user_id, domain) if tonight_ask else ""
     voice = await run_read(curator_voice.voice_for, user_id, owner)
     mark("lang+principles+tonight+voice")

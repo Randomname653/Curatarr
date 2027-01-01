@@ -187,32 +187,33 @@ title they named and ask if they mean it. If it names none, they mean '{title}'.
 # ── Deleting, outside the talk about a proposal ───────────────────────────────
 
 
-# Read by: the curator, every turn about a title that is no talk about a deletion proposal.
-# Filled in: the name of the Deletions page for the owner, None for a member.
+# Read by: the curator, every turn outside the talk about a deletion proposal.
+# Filled in: whether it is the owner's chat.
 # Why: with the deletion law in it, a chat about a film just watched turned into a trial. A
 # member cannot delete anything.
-def if_asked_to_delete(page: str | None) -> str:
-    asked = (f"If the user asks whether it can go, give a clear opinion with reasons from the facts, the work first. "
-             f"It is your view, not a verdict. If you have an open proposal for it, say that it waits on the '{page}' page."
-             if page else
-             "If the user asks to have it deleted, talk about the title and say that the owner of this library decides.")
+def if_asked_to_delete(owner: bool) -> str:
+    asked = ("If the user asks whether a title can go, give a clear opinion with reasons from the facts, the work "
+             "first. It is your view, not a verdict."
+             if owner else
+             "If the user asks to have a title deleted, talk about it and say that the owner of this library decides.")
     return ("DELETING: This talk is about the work. Do not bring up deleting, keeping or storage space on your own, "
-            "and do not ask whether it can go. " + asked)
+            "and do not ask whether a title can go. " + asked)
 
 
 # ── What was settled about a title before ─────────────────────────────────────
 
 
 # Read by: the curator in free chat, for a title with an open deletion proposal.
-# Filled in: the reason on the card.
+# Filled in: the reason on the card, the name of the Deletions page (None for a member).
 # Why: it gave one verdict in the talk about a proposal and another in free chat.
-def proposal_pending(reason: str) -> str:
+def proposal_pending(reason: str, page: str | None) -> str:
+    waits = f", and say that it waits on the '{page}' page" if page else ""
     return (
         f"\n[YOUR PRIOR STANCE — PENDING DELETION PROPOSAL]\n"
         f"You suggested DELETING this title, and the user has not decided yet. Your reasoning was:\n"
         f"\"{reason}\"\n"
-        f"Bring the proposal up only if the user asks whether the title can go. Then stay consistent with it; if "
-        f"a new argument changes your view, say what changed.\n"
+        f"Bring the proposal up only if the user asks whether the title can go. Then stay consistent with it"
+        f"{waits}; if a new argument changes your view, say what changed.\n"
     )
 
 
