@@ -771,7 +771,7 @@ The new model (`_streaming_fetch_runner` in `media_enricher.py`):
      as the initial snapshot + returns it with `_remaining_tasks`
      attached. The producer queues the snapshot for LLM polish.
   4. Remaining slow-source tasks keep running in the background; the
-     consumer's `_consume_entry` spawns `_finalize_streaming_merge`
+     consumer's `polish_title` spawns `_finalize_streaming_merge`
      AFTER its polish-write commits (see [5.3.1](#531-the-consumer-first-finalizer-ordering), the consumer-first
      ordering is what makes the 🌗 provisional bucket visible). The
      finalizer awaits each remaining task, merges each result into the
@@ -795,7 +795,7 @@ isn't fired. Closing that gap is a known follow-up.
 ### 5.3.1 The consumer-first finalizer ordering
 
 The streaming finalizer (`_finalize_streaming_merge`) is spawned by the
-CONSUMER (`_consume_entry` in enrichment_pipeline.py) AFTER the consumer's
+CONSUMER (`polish_title` in enrichment_polish.py) AFTER the consumer's
 `_write_enrichment_db` call commits, NOT by the producer's
 `_process_one`. This ordering matters:
 
@@ -1070,6 +1070,9 @@ transaction holds the single writer long.
 - `src/services/enrichment_queues.py`: the fetched titles on their way to the
   summarizer (`FetchedItems`): one queue per category, emptied in turn, by
   this server alone or with the node beside it.
+- `src/services/enrichment_polish.py`: one fetched title at the summarizer
+  (`polish_title`): summarised, saved and then merged with the sources still
+  under way, or only kept while a game holds the GPU.
 - `src/services/enrichment_write.py`: what a finished item leaves behind:
   the status row and its not-found backoff, the *arr mirror, the series
   fan-out and the cached profile, plus the outage rollback of attempts, the
@@ -3747,7 +3750,7 @@ without understanding why they exist.
   False`. The 🌗 "Enriched (provisional)" bucket NEVER lit up -
   the user designed for visible provisional → upgraded transitions
   and couldn't see any. Fix: spawn the finalizer in the CONSUMER
-  (`_consume_entry`) AFTER the polish-write commits the initial
+  (`polish_title`) AFTER the polish-write commits the initial
   `fetch_tier='fast', provisional=True` snapshot. The finalizer's
   later UPDATE then visibly flips it to full. **Lesson:** in a
   two-writer race where one writer is "fast & happens in the

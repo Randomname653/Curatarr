@@ -180,7 +180,7 @@ async def _write_enrichment_db(item: dict, profile, cat: str, *,
             # scheduler (``WHERE fetch_tier='fast' AND provisional=1``)
             # selects exactly the items meant. For streamed items this is
             # always the FIRST write (the finalizer is spawned in
-            # ``_consume_entry`` only after it commits): it stores the
+            # ``polish_title`` only after it commits): it stores the
             # fast/provisional snapshot that the finalizer later flips to
             # full once the slow sources are back.
             if profile is not None:

@@ -247,10 +247,7 @@ def test_the_wiring():
     assert "'notice': True" in branch and "'state': 'fail'" in branch, \
         "it goes out as a failed step the client shows as a notice"
 
-    enr = "".join((_ROOT / f).read_text(encoding="utf-8") for f in (
-        "src/routers/enrichment.py", "src/services/enrichment_pipeline.py"))
-    assert "def _llm_yields() -> bool:" in enr and "if _llm_yields():" in enr
-    assert "if is_game_running():" not in enr, "the bare gate is gone from the worker"
+    # Which lane an enrichment run may use during a game: tests/test_enrichment_polish.py.
 
     cfg = (_ROOT / "src/config.py").read_text(encoding="utf-8")
     assert "LLM_CPU_LANE: bool = True" in cfg and "LLM_CPU_THREADS: int = 6" in cfg

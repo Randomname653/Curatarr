@@ -76,7 +76,7 @@
   "test_lidarr_optional.py": 10,
   "test_limbo_reconcile.py": 3,
   "test_llm_gating.py": 8,
-  "test_llm_lane.py": 34,
+  "test_llm_lane.py": 31,
   "test_loop_free_probes.py": 4,
   "test_loop_free_raw.py": 2,
   "test_loop_free_vector.py": 2,
