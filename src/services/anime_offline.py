@@ -238,38 +238,88 @@ def anilist_for_title(title: str, year, anidb_id=None) -> Optional[int]:
     crossref's entry: it settles it in the exact year. A year off it may be a
     side story, so one entry of that name in the exact year goes first (AniDB
     ids drift). A film or special counts only under its own title, not a synonym."""
+    return anilist_for_titles([(title, year, anidb_id)])[0]
+
+
+def anilist_for_titles(series: list) -> list:
+    """``anilist_for_title``'s answer for each (title, year, AniDB id), in
+    their order, over one connection: a run over a library asks once."""
+    asked = []                   # per series: (its names, its year, its AniDB id)
+    for title, year, anidb_id in series:
+        year = _whole(year) or 0
+        # Sonarr sets a year behind a title that two series share.
+        names = {_norm(title), _norm(re.sub(r"\s*\(\d{4}\)\s*$", "", title or ""))} - {""}
+        asked.append((names if year else set(), year, _whole(anidb_id)))
+    if not any(names for names, _, _ in asked) or not OFFLINE_DB_PATH.exists():
+        return [None] * len(asked)
+    cols = "a.anilist, a.year, a.type, a.title FROM offline_anime a "
     try:
-        year = int(year or 0)
-    except (TypeError, ValueError):
-        year = 0
-    # Sonarr sets a year behind a title that two series share.
-    names = {_norm(title), _norm(re.sub(r"\s*\(\d{4}\)\s*$", "", title or ""))} - {""}
-    if not names or not year or not OFFLINE_DB_PATH.exists():
-        return None
-    cols = "SELECT a.anilist, a.year, a.type, a.title FROM offline_anime a "
-    near = "a.anilist IS NOT NULL AND a.year BETWEEN ? AND ?"
-    try:
-        con = sqlite_connect(OFFLINE_DB_PATH)
-        try:
-            rows = [r for n in names for r in con.execute(
-                cols + "JOIN offline_names n ON a.id=n.anime_id WHERE n.name=? AND " + near,  # nosec B608 - literals only
-                (n, year - 1, year + 1))]
-            linked = con.execute(cols + "WHERE a.anidb=? AND " + near,  # nosec B608 - literals only
-                                 (int(anidb_id), year - 1, year + 1)).fetchall() if anidb_id else []
-        finally:
-            con.close()
+        with contextlib.closing(sqlite_connect(OFFLINE_DB_PATH)) as con:
+            named = _rows_by(con, f"SELECT n.name, {cols}JOIN offline_names n ON a.id=n.anime_id WHERE n.name",
+                             {n for names, _, _ in asked for n in names})
+            linked = _rows_by(con, f"SELECT a.anidb, {cols}WHERE a.anidb",
+                              {anidb for names, _, anidb in asked if names and anidb})
     except Exception as e:  # noqa: BLE001 - no snapshot answer, the online search decides
-        logger.debug("[anime-offline] anilist_for_title(%r) failed: %s", title, e)
+        logger.debug("[anime-offline] the entries of %d title(s) failed: %s", len(asked), e)
+        return [None] * len(asked)
+    return [_series_entry(names, year, [r for n in names for r in named.get(n, ())], linked.get(anidb, ()))
+            for names, year, anidb in asked]
+
+
+def _whole(value) -> Optional[int]:
+    """An id or a year as a number; None for none, 0 or something else."""
+    try:
+        return int(value or 0) or None
+    except (TypeError, ValueError):
         return None
 
+
+def _rows_by(con, select: str, keys) -> dict:
+    """{key: its rows without the key} for a SELECT whose first column is the
+    key and whose text ends on the column to match."""
+    keys, out = sorted(keys), {}
+    for i in range(0, len(keys), 500):
+        some = keys[i:i + 500]
+        for key, *row in con.execute(f"{select} IN ({','.join('?' * len(some))})", some):  # nosec B608 - callers pass literals, values are bound
+            out.setdefault(key, []).append(row)
+    return out
+
+
+def _series_entry(names: set, year: int, rows, linked) -> Optional[int]:
+    """Which entry a series is, of those with its name (``rows``) and the
+    crossref's (``linked``); each is (AniList id, year, type, title)."""
     def ids(found, exact=False):
         return {a for a, y, kind, own in found
-                if (y == year or not exact) and (kind not in ("MOVIE", "SPECIAL") or _norm(own) in names)}
-    for found in (ids(linked, exact=True), ids(rows, exact=True) if linked else (),
+                if a is not None and y is not None and abs(y - year) <= (0 if exact else 1)
+                and (kind not in ("MOVIE", "SPECIAL") or _norm(own) in names)}
+    near = any(a is not None and y is not None and abs(y - year) <= 1 for a, y, _, _ in linked)
+    for found in (ids(linked, exact=True), ids(rows, exact=True) if near else (),
                   ids(linked), ids(rows)):
         if len(found) == 1:
             return next(iter(found))
     return None
+
+
+def entries_for_records(records: list) -> list:
+    """For each (AniList id, MyAnimeList id) the AniList id of the snapshot
+    entry ``lookup`` finds, as a one-tuple (an entry may have none); None when
+    the snapshot has no such entry. One connection for all of them."""
+    # An AniList id that is no number: the record is not trusted, as in ``lookup``.
+    asked = [(_whole(a), _whole(m) if _whole(a) or not a else None) for a, m in records]
+    if not any(a or m for a, m in asked) or not OFFLINE_DB_PATH.exists():
+        return [None] * len(asked)
+    try:
+        with contextlib.closing(sqlite_connect(OFFLINE_DB_PATH)) as con:
+            by_anilist = _rows_by(con, "SELECT anilist, anilist FROM offline_anime WHERE anilist",
+                                  {a for a, _ in asked if a})
+            by_mal = _rows_by(con, "SELECT mal, anilist, id FROM offline_anime WHERE mal",
+                              {m for a, m in asked if m and a not in by_anilist})
+    except Exception as e:  # noqa: BLE001 - a missing snapshot only means "no second opinion"
+        logger.warning("[anime-offline] entries of %d records failed: %r", len(asked), e)
+        return [None] * len(asked)
+    # Two entries on one MyAnimeList id: the first answers.
+    first = {m: (min(rows, key=lambda r: r[1])[0],) for m, rows in by_mal.items()}
+    return [(a,) if a in by_anilist else first.get(m) for a, m in asked]
 
 
 def names_for(anilist_id) -> Optional[tuple]:
