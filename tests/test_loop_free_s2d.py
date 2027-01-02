@@ -292,7 +292,7 @@ _saved_mods = {k: sys.modules.get(k) for k in
                ("src.routers.recommendations", "src.services.deletion_candidates",
                 "src.services.recommendations_engine")}
 sys.modules["src.services.deletion_candidates"] = types.SimpleNamespace(
-    fetch_arr_candidates=_candidates, enrich_proposal=_enrich,
+    fetch_arr_candidates=_candidates, unread_arrs=lambda items: "", enrich_proposal=_enrich,
     build_proposal_item_map=lambda items: {})
 sys.modules["src.routers.recommendations"] = types.SimpleNamespace(
     _retire_switched_off=lambda db, uid: 0,

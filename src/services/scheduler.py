@@ -815,7 +815,7 @@ async def job_arr_sync():
     try:
         from src.database.connection import get_db_session
         from src.database.models import User, DeletionProposal
-        from src.services.deletion_candidates import fetch_arr_candidates
+        from src.services.deletion_candidates import fetch_arr_candidates, unread_arrs
         from src.services.recommendations_engine import generate_deletion_proposals
         from src.services.app_state import set_state
 
@@ -831,6 +831,14 @@ async def job_arr_sync():
 
         task_monitor.update(task, message=spec("task.arr.fetching"))
         arr_items = await fetch_arr_candidates()
+        unread = unread_arrs(arr_items)
+        if unread and not arr_items:
+            # Nothing was scanned: False keeps the custodian task due.
+            task_monitor.error(task, spec("task.arr.unread", arrs=unread))
+            logger.warning("[scheduler] ARR sync: no listing from %s — nothing scanned", unread)
+            return False
+        if unread:
+            task_monitor.update(task, message=spec("task.arr.unread_some", arrs=unread), level="warn")
         if not arr_items:
             task_monitor.skip(task, spec("task.arr.none"))
             logger.info("[scheduler] ARR sync: no items or no ARR configured")

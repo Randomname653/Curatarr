@@ -831,6 +831,12 @@ async def _serve_proposals(user_id: int, category: Optional[str], recent_only: b
     }
 
 
+def _nothing_listed_said(category: Optional[str]) -> dict:
+    """Why Analyze had no titles: the arrs did not answer, or there are none."""
+    unread = deletion_candidates.unread_arrs([], category)
+    return said("message", "msg.del.arr_unread", arrs=unread) if unread else said("message", "msg.del.no_arr")
+
+
 @router.get("/deletions")
 async def get_deletion_proposals(
     category: Optional[str] = Query(None),
@@ -869,7 +875,7 @@ async def get_deletion_proposals(
     arr_items = await deletion_candidates.fetch_arr_candidates(category)
     if not arr_items:
         return {"proposals": [], "total_gb": 0,
-                **said("message", "msg.del.no_arr")}
+                **_nothing_listed_said(category)}
 
     # Pass 25b: visibility into the candidate pool. "Only 1 proposal returned"
     # could mean (a) tiny library after filtering, (b) very tight taste fit,

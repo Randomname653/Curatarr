@@ -2682,6 +2682,10 @@ prefetch (summarizer) can both be due at once, so the first minutes after a
 restart can see LLM contention. That is the usual answer to "why is
 enrichment slow right after a restart".
 
+An arr sync that got no listing at all stays due and its card names the arrs;
+with one arr away the others are scanned and the card says whose titles are
+missing.
+
 ### Data Custodian
 
 **Code:** `src/services/data_custodian.py`
