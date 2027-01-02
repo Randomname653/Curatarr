@@ -317,6 +317,11 @@ GHSA-x24x-6cph-g679: hash collisions in `loads()`, heap overflows in
 embedded client uses, and no Curatarr module imports it. No fixed release
 exists yet; the four ids are excepted the same way.
 
+`pillow` 13.0.0 has one (GHSA-rr9w-vmjp-9cg9: a division in `ImageMath` that
+can crash the process). Curatarr uses Pillow to open, resize and draw
+pictures, never `ImageMath`. No fixed release exists yet; the id is excepted
+the same way, and the test fails if the code starts to use `ImageMath`.
+
 How the scans work:
 
 - `requirements.txt` holds the direct dependencies and is scanned without
@@ -329,8 +334,8 @@ How the scans work:
   CI and the launchers install with `--require-hashes`, so a package file
   that doesn't match a checksum in this repository is never installed.
 
-> *TL;DR: the eight open advisories hit parts of ChromaDB Curatarr never
-> starts.*
+> *TL;DR: the nine open advisories hit parts of ChromaDB and Pillow Curatarr
+> never uses.*
 
 ## Reporting a vulnerability
 
