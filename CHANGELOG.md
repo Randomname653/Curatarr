@@ -289,6 +289,19 @@ Condensed release history, newest first.
 - **Security:** a crafted subtitle file or Wikipedia article can't freeze the server (#349).
 - **Fixed:** chats about a title no longer turn into a talk about deleting it, unless you ask
   (#350).
+- **Fixed:** Chat keeps your place when a button you press disappears (Not now, Exit discussion,
+  Retry and others) (#351).
+- **Fixed:** the deletion scan no longer skips a day when Radarr, Sonarr or Lidarr is down; it tries
+  again, and the card and Analyze say which one did not answer (#352).
+- **Fixed:** the media server page says which Jellyfin plugin covers the time Curatarr was off, and
+  that Playback Reporting has to be installed before the first sync (#353).
+- What a Plex sync writes to the watch history is a step of its own (#354).
+- **Fixed:** Chat's "Couldn't load this conversation's history" goes away when Retry works and there
+  are no messages yet (#356).
+- **Fixed:** a sentence you type in the chat is no longer searched as a title on TMDB and the other
+  metadata services (#355).
+- The daily search for anime stored under the wrong title opens its lookup files once per run
+  instead of three times per series (#357).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.

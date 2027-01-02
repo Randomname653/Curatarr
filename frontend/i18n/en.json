@@ -2949,6 +2949,8 @@
  },
  "task.arr.fetching": "Fetching the Arr library",
  "task.arr.none": "No Arr items, or no Arr app set up",
+ "task.arr.unread": "No listing from {arrs}, so nothing was scanned. Tries again on the next run.",
+ "task.arr.unread_some": "No listing from {arrs}: those titles are left out of this run.",
  "task.arr.manual_running": "A deletion analysis started by hand is running — retries on the next run",
  "task.arr.analysing": {
   "one": "Analysing {count} item (movies, shows, anime, music)",
@@ -4619,6 +4621,7 @@
  "msg.recs.no_unwatched": "No unwatched items in your Arr libraries, or no Arr app is set up.",
  "msg.recs.generating": "Generating recommendations in the background…",
  "msg.del.no_arr": "No Arr apps are set up, or none returned candidates.",
+ "msg.del.arr_unread": "No listing from {arrs}, so nothing was analysed. Check that each one is running and its API key is right, then run the analysis again. Your earlier proposals stay.",
  "msg.del.no_recent": {
   "one": "No items imported in the last day. Turn off 'Just-arrived only' to evaluate the full library, or widen the window.",
   "other": "No items imported in the last {n} days. Turn off 'Just-arrived only' to evaluate the full library, or widen the window."

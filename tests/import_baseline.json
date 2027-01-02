@@ -1136,7 +1136,7 @@
   "plex_sessions -> plex_sync": 1,
   "plex_sessions -> seek_checks": 1,
   "plex_sync -> enrichment_state": 1,
-  "plex_sync -> reused_keys": 3,
+  "plex_sync -> reused_keys": 2,
   "plex_sync -> seek_checks": 1,
   "plex_tech_profiles -> size_norms": 1,
   "plex_watchlist -> media_server.plex_http": 1,

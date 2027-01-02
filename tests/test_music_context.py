@@ -160,10 +160,7 @@ check("the owner's history events keep the album", "parentTitle" in ps._HISTORY_
 ev = ps._member_entry({"ratingKey": "9", "viewedAt": 1, "parentTitle": "Album F", "librarySectionID": 3},
                       {"3": ("music", "artist", "Music")}, 2002)
 check("a history event as a sync entry carries the album", ev["parentTitle"] == "Album F")
-src = (Path(__file__).resolve().parents[1] / "src/services/plex_sync.py").read_text(encoding="utf-8")
-check("the sync writes a track's album, and none for video",
-      'album=((entry.get("parentTitle") or "")[:512] or None)' in src
-      and 'if media_type == "music" else None' in src)
+# That the sync writes it, and none for video: tests/test_plex_plays.py.
 
 from src.services.data_custodian import _registry  # noqa: E402
 

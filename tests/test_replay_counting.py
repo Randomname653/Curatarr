@@ -94,10 +94,7 @@ check("proactive rewatch detector reads prog['replays']",
 check("film path counts real views, not rows",
       "count_real_views(plays)" in pm and "movie_counter[key] += 1" not in pm)
 
-ps = (Path(__file__).resolve().parents[1]
-      / "src/services/plex_sync.py").read_text(encoding="utf-8")
-check("plex_sync promotes the unfinished row when the finished view arrives",
-      "RESUME_WINDOW_DAYS" in ps and "_stale.completed = True" in ps)
+# The finished view promotes the unfinished row: tests/test_plex_plays.py.
 
 # ── batch surfaces get a deterministic language ─────────────────────────────
 from src.services.llm_utils import detect_user_language

@@ -2949,6 +2949,8 @@
  },
  "task.arr.fetching": "Arr-Bibliothek wird geladen",
  "task.arr.none": "Keine Arr-Einträge oder keine Arr-App eingerichtet",
+ "task.arr.unread": "Keine Titelliste von {arrs}, deshalb wurde nichts geprüft. Neuer Versuch beim nächsten Lauf.",
+ "task.arr.unread_some": "Keine Titelliste von {arrs}: Diese Titel fehlen in diesem Lauf.",
  "task.arr.manual_running": "Eine von Hand gestartete Löschanalyse läuft – neuer Versuch beim nächsten Lauf",
  "task.arr.analysing": {
   "one": "Analysiere {count} Eintrag (Filme, Serien, Anime, Musik)",
@@ -4619,6 +4621,7 @@
  "msg.recs.no_unwatched": "Keine ungesehenen Titel in deinen Arr-Bibliotheken, oder keine Arr-App eingerichtet.",
  "msg.recs.generating": "Empfehlungen werden im Hintergrund erstellt…",
  "msg.del.no_arr": "Keine Arr-Apps eingerichtet, oder keine hat Kandidaten geliefert.",
+ "msg.del.arr_unread": "Keine Titelliste von {arrs}, deshalb wurde nichts analysiert. Prüfe, ob die Apps laufen und die API-Schlüssel stimmen, und starte die Analyse dann noch einmal. Deine bisherigen Vorschläge bleiben.",
  "msg.del.no_recent": {
   "one": "Am letzten Tag wurde nichts importiert. Schalte 'Just-arrived only' aus, um die ganze Bibliothek zu bewerten, oder vergrößere das Zeitfenster.",
   "other": "In den letzten {n} Tagen wurde nichts importiert. Schalte 'Just-arrived only' aus, um die ganze Bibliothek zu bewerten, oder vergrößere das Zeitfenster."

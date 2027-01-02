@@ -16,6 +16,7 @@ and stay for the owner.
 
 An item that already has a pin is never touched: the owner's pin wins, and
 an automatic pin that did not fix the item is not re-pinned in a loop."""
+import contextlib
 import logging
 import sqlite3
 from typing import Optional
@@ -35,25 +36,39 @@ def main_anidb(tvdb_id: int, path=None) -> Optional[int]:
     """The AniDB entry a TVDB series maps to: the one primary row, or the
     only row. Several entries without a single primary one (one TVDB series
     split into seasons on AniDB) give None - which one is meant is a guess."""
+    return main_anidbs([tvdb_id], path).get(int(tvdb_id or 0))
+
+
+def main_anidbs(tvdb_ids, path=None) -> dict:
+    """{TVDB id: ``main_anidb``'s answer} for the ids that have one, over one
+    connection: a run over a library asks once."""
     from src.database.loop_guard import sqlite_connect
     from src.services.anime_mapping import MAPPING_DB_PATH
     path = path or MAPPING_DB_PATH
-    if not tvdb_id or not path.exists():
-        return None
-    con = sqlite_connect(path)
-    try:
+    ids = sorted({int(t) for t in tvdb_ids if t})
+    if not ids or not path.exists():
+        return {}
+    entries: dict = {}           # TVDB id -> [(AniDB id, primary)]
+    with contextlib.closing(sqlite_connect(path)) as con:
+        primary = "is_primary"
         try:
-            rows = con.execute("SELECT anidb_id, is_primary FROM anime_mapping WHERE tvdb_id=?",
-                               (int(tvdb_id),)).fetchall()
+            con.execute("SELECT is_primary FROM anime_mapping LIMIT 1")
         except sqlite3.OperationalError:
-            rows = [(r[0], 1) for r in con.execute(
-                "SELECT anidb_id FROM anime_mapping WHERE tvdb_id=?", (int(tvdb_id),)).fetchall()]
-    finally:
-        con.close()
-    primary = {a for a, p in rows if p}
-    if len(primary) == 1:
-        return primary.pop()
-    return rows[0][0] if len(rows) == 1 else None
+            primary = "1"        # a file from before the column: every row counts as primary
+        for i in range(0, len(ids), 500):
+            some = ids[i:i + 500]
+            for tvdb, anidb, main in con.execute(
+                    f"SELECT tvdb_id, anidb_id, {primary} FROM anime_mapping WHERE tvdb_id IN "  # nosec B608 - a literal and '?' placeholders
+                    f"({','.join('?' * len(some))})", some):
+                entries.setdefault(tvdb, []).append((anidb, main))
+    out = {}
+    for tvdb, rows in entries.items():
+        mains = {a for a, p in rows if p}
+        if len(mains) == 1:
+            out[tvdb] = mains.pop()
+        elif len(rows) == 1:
+            out[tvdb] = rows[0][0]
+    return out
 
 
 def _profile_anilist(kind: str, detail: dict):
@@ -122,7 +137,7 @@ def drifted(db) -> list[dict]:
     rows = [r for r in db.query(AES.arr_id, AES.title, AES.tmdb_id, AES.tvdb_id).filter(
                 AES.service == "sonarr", AES.category == "anime", AES.tvdb_id.isnot(None))
             if r.arr_id not in pinned and r.arr_id in years]
-    out = []
+    stored = []                  # (AniList id, MyAnimeList id) of each row's record
     with MetadataCache() as cache:
         for i in range(0, len(rows), 100):      # raw records are large: a few at a time
             part = rows[i:i + 100]
@@ -130,13 +145,12 @@ def drifted(db) -> list[dict]:
             for r in part:
                 hit = raw.get(f"raw:anime:{r.tmdb_id}") or raw.get(f"raw:anime:{r.tvdb_id}")
                 rec = (hit or {}).get("response") or {}
-                have = anime_offline.lookup(anilist_id=rec.get("anilist_id"), mal_id=rec.get("mal_id"))
-                pick = have and anime_offline.anilist_for_title(
-                    r.title, years[r.arr_id], anidb_id=main_anidb(r.tvdb_id))
-                if pick and pick != have["anilist_id"]:
-                    out.append({"arr_id": r.arr_id, "title": r.title, "pick": pick,
-                                "profile_anilist_id": have["anilist_id"]})
-    return out
+                stored.append((rec.get("anilist_id"), rec.get("mal_id")))
+    known = [(r, have[0]) for r, have in zip(rows, anime_offline.entries_for_records(stored)) if have]
+    anidb = main_anidbs(r.tvdb_id for r, _ in known)
+    picks = anime_offline.anilist_for_titles([(r.title, years[r.arr_id], anidb.get(r.tvdb_id)) for r, _ in known])
+    return [{"arr_id": r.arr_id, "title": r.title, "pick": pick, "profile_anilist_id": have}
+            for (r, have), pick in zip(known, picks) if pick and pick != have]
 
 
 def pin(c: dict, anilist_id: int) -> bool:

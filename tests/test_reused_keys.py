@@ -19,6 +19,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import sessionmaker
 
 import src.services.reused_keys as rk
+import src.services.plex_plays as plays
 import src.services.plex_sync as ps
 from src.database.models import Base, WatchHistoryEntry
 from _checks import memory_engine, with_users
@@ -261,14 +262,14 @@ seed([play(1, "1002", "Artist CG", "Series HV", 1, 0)])
 ev = {"_category": "anime", "index": 1, "parentIndex": 1, "title": "Artist CG", "ratingKey": "1001"}
 with Session() as db:
     check("the moved play is found under its show by moment, episode and title",
-          ps._refiled_elsewhere(db, 1, T0, ev))
+          plays.refiled_elsewhere(db, 1, T0, ev))
     check("...not at another moment, for another member, or another episode",
-          not ps._refiled_elsewhere(db, 1, T0 + timedelta(hours=1), ev)
-          and not ps._refiled_elsewhere(db, 2, T0, ev)
-          and not ps._refiled_elsewhere(db, 1, T0, {**ev, "index": 2}))
+          not plays.refiled_elsewhere(db, 1, T0 + timedelta(hours=1), ev)
+          and not plays.refiled_elsewhere(db, 2, T0, ev)
+          and not plays.refiled_elsewhere(db, 1, T0, {**ev, "index": 2}))
     check("...and a placeholder title or a film is no evidence",
-          not ps._refiled_elsewhere(db, 1, T0, {**ev, "title": "Episode 1"})
-          and not ps._refiled_elsewhere(db, 1, T0, {**ev, "_category": "movie"}))
+          not plays.refiled_elsewhere(db, 1, T0, {**ev, "title": "Episode 1"})
+          and not plays.refiled_elsewhere(db, 1, T0, {**ev, "_category": "movie"}))
 
 # ── the sync no longer lends a stray event the listing's metadata ───────────
 lib = {"5": ("anime", None, "Anime")}
