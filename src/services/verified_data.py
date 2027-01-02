@@ -157,6 +157,7 @@ def build_verified_data(
             "runtime_min":    pick(raw.get("runtime_min"), _ao.get("runtime_min"), _id.get("runtime")),
             # IMDb's datasets ("Lighten API load"): years on air, the crew behind
             # the look and sound, the cast with their roles, each season's rating.
+            "imdb_genres":    _id.get("genres"),
             "imdb_years":     _id.get("years"),
             "imdb_crew":      _id.get("crew"),
             "imdb_roles":     _id.get("roles"),

@@ -165,7 +165,8 @@ def _run_caps(open_slots: int) -> tuple:
 
 def _pooled(user_id: int, category: str) -> dict:
     """{media_id: the profile that judged it} for the category's open
-    proposals young enough to stand."""
+    proposals young enough to stand. A card without a stored ruling
+    (title_rank) is from before the shared rule: it is judged once more."""
     from datetime import timedelta
     from src.database.models import DeletionProposal
     cutoff = datetime.utcnow() - timedelta(days=POOL_MAX_AGE_DAYS)
@@ -174,6 +175,7 @@ def _pooled(user_id: int, category: str) -> dict:
             DeletionProposal.user_id == user_id,
             DeletionProposal.status == "pending",
             DeletionProposal.category == category,
+            DeletionProposal.score_factors.like('%"ruling"%'),
             DeletionProposal.created_at >= cutoff).all())
 
 
@@ -386,7 +388,7 @@ def _score_factors(cand: dict) -> dict | None:
         return None
 
 
-def _with_guard(sf: dict | None, cand: dict, verdict: dict | None) -> dict | None:
+def _with_guard(sf: dict | None, cand: dict, verdict: dict | None, ruling: dict | None = None) -> dict | None:
     """Carry a Python-side override of the model's verdict (``_guard``, e.g.
     "household_floor": a CUT turned into "Your call" because another member
     engaged with the title) inside the stored score_factors JSON, so the card
@@ -395,10 +397,16 @@ def _with_guard(sf: dict | None, cand: dict, verdict: dict | None) -> dict | Non
     tooltip — the opposite of the real reason. Rides in the existing column: no schema
     change, and older rows simply have no "guard"."""
     guard = (verdict or {}).get("_guard")
-    if not guard:
+    if not guard and not ruling:
         return sf
-    base = sf or {"total": round(cand.get("score") or 0, 1), "factors": []}
-    return {**base, "guard": guard}
+    out = {**(sf or {"total": round(cand.get("score") or 0, 1), "factors": []})}
+    if guard and (verdict or {}).get("verdict") != "CUT":
+        out["guard"] = guard
+        if (verdict or {}).get("_guard_detail"):
+            out["guard_detail"] = (verdict or {})["_guard_detail"]
+    if ruling:                      # what Reconsider starts from (title_rank.ruling)
+        out["ruling"] = ruling
+    return out
 
 
 def _play_protection(plays: int) -> float:

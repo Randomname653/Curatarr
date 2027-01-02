@@ -37,7 +37,7 @@ from src.database.runner import run_read, run_write
 from src.database.models import (
     TasteVectorEntry, EncryptedTasteVector, ProtectedMedia
 )
-from src.services import saying_fit, score_log
+from src.services import saying_fit, score_log, title_rank
 from src.services.clock import utc_now
 from src.services.http_client import tls_context
 from src.services.i18n import genre, num, spec, joined, word, category as cat_label
@@ -2150,45 +2150,30 @@ def _deferral_gate(flags: dict) -> Optional[_DeferralGate]:
     return next((g for g in _DEFERRAL_GATES if any(flags.get(f) for f in g.flags)), None)
 
 
-@dataclass(frozen=True)
-class _Floor:
-    """How a run counts and logs a verdict it turned into the owner's call."""
-    counter: str                   # the _JudgeRun field that counts it
-    level: int
-    log: str                       # takes category, verdict, title and detail
-
-
-# By the guard the floored verdict carries.
-_FLOORS = {
-    "household_floor": _Floor(
-        "household_floored", logging.WARNING,
-        "[deletions] %s: %s on %r overruled — %s engaged with it (household floor)"),
-    "stature_floor": _Floor(
-        "stature_floored", logging.INFO,
-        "[deletions] %s: %s on %r turned into the owner's call - %s (stature floor)"),
-    "owner_rating": _Floor(
-        "owner_floored", logging.INFO,
-        "[deletions] %s: %s on %r turned into the owner's call - rated %s by the "
-        "owner (owner-rating floor)"),
+# The run report's heading for each reason the shared rule (title_rank) gives
+# for a label other than the judge's own.
+_RULED = {
+    "household_floor": "household", "top_prize": "prize", "outstanding": "prize",
+    "stature_floor": "stature", "owner_rating": "owner", "owner_finished": "finished",
+    "score_above": "score_above", "no_scores": "no_scores", "bad_scores": "bad",
 }
+_AS_VERDICT = {"KEEP": "HARD_KEEP", "DELETE": "CUT", "OWNER CALL": "STAGNANT"}
 
 
-def _apply_floors(verdict: dict, cand: dict, flags: dict) -> Optional[dict]:
-    """The verdict as the owner's call (STAGNANT, with the guard that made it
-    so) when a floor overrules the judge, else None. Never a keep either: the
-    owner decides."""
-    claim, honours = flags.get("household_claim"), flags.get("major_honours")
-    if (verdict or {}).get("verdict") == "CUT":
-        # A model can miss the sacred pillar under a strong taste mismatch:
-        # another member's genuine engagement never ends in a CUT.
-        if claim:
-            return {**verdict, "verdict": "STAGNANT",
-                    "_guard": "household_floor", "_guard_detail": claim}
-        # Nor does a major honour in the evidence (Emmy, Grammy, Oscar, ...).
-        if honours:
-            return {**verdict, "verdict": "STAGNANT",
-                    "_guard": "stature_floor", "_guard_detail": ", ".join(honours)}
-    return owner_rating_floor(verdict, cand, claim)
+def _apply_rule(verdict: dict, cand: dict, flags: dict) -> Optional[dict]:
+    """The judge's verdict as the shared rule labels it (title_rank.label),
+    with the reason as ``_guard``, or None when it stands as it is."""
+    v = (verdict or {}).get("verdict")
+    if v not in ("CUT", "STAGNANT"):
+        return owner_rating_floor(verdict, cand, flags.get("household_claim"))
+    d = title_rank.label(v, {**flags, "owner_low": cand.get("owner_low")})
+    now = _AS_VERDICT[d.label]
+    if now == v and not d.guard:
+        return None
+    out = {**verdict, "verdict": now, "_guard": d.guard, "_guard_detail": d.detail}
+    if now == "HARD_KEEP":
+        out["protecting_pillar"] = "HOUSEHOLD" if d.guard == "household_floor" else "CUSTODIAN"
+    return out
 
 
 class _RunCard:
@@ -2233,9 +2218,7 @@ class _JudgeRun:
     unchecked_skipped: int = 0
     watch_unknown_skipped: int = 0
     signal_unknown_skipped: int = 0
-    household_floored: int = 0
-    stature_floored: int = 0
-    owner_floored: int = 0
+    ruled: CounterT[str] = field(default_factory=Counter)   # by _RULED heading
     consecutive_outages: int = 0
     # Why titles got no verdict, by llm_errors.LLMFailure value. A real
     # EVALUATE is not in here: the model looked and could not decide.
@@ -2252,7 +2235,7 @@ class _JudgeRun:
 
 
 def _judged_proposal(cand: dict, verdict: dict, pitch: Optional[str], category: str,
-                     judged_on: str) -> dict:
+                     judged_on: str, ruling: dict) -> dict:
     """The proposal for a title the judge ruled CUT or STAGNANT (the owner's
     call). A pitch that could not be written gets an honest stand-in."""
     item = cand["item"]
@@ -2263,7 +2246,7 @@ def _judged_proposal(cand: dict, verdict: dict, pitch: Optional[str], category: 
         "title": item.get("title"),
         "pitch": pitch,
         "confidence": min(0.99, max(0.10, cand["score"] / 100)),
-        "score_factors": _with_guard(_score_factors(cand), cand, verdict),
+        "score_factors": _with_guard(_score_factors(cand), cand, verdict, ruling),
         "size_mb": size_mb,
         "size_gb": round(size_mb / 1024, 1),
         "arr_id": item.get("arr_id"),
@@ -2293,9 +2276,7 @@ def _report_judge_run(category: str, run: _JudgeRun, flagged: int, *, kept: set,
         ("task.del.done.unchecked", run.unchecked_skipped),
         ("task.del.done.watch_unknown", run.watch_unknown_skipped),
         ("task.del.done.signal_unknown", run.signal_unknown_skipped),
-        ("task.del.done.household", run.household_floored),
-        ("task.del.done.stature", run.stature_floored),
-        ("task.del.done.owner", run.owner_floored)) if n]
+        *((f"task.del.done.{h}", run.ruled[h]) for h in dict.fromkeys(_RULED.values()))) if n]
     if run.fill_later:
         from src.services.bg_tasks import track_task
         track_task(fill_deferred(category, run.fill_later), name=f"deletions-fill-{category}")
@@ -2677,13 +2658,14 @@ async def generate_deletion_proposals(
                 run.consecutive_outages = 0
                 v = (verdict or {}).get("verdict")
                 _model_v = v
-                floored = _apply_floors(verdict, cand, ev.get("flags") or {})
-                if floored is not None:
-                    floor = _FLOORS[floored["_guard"]]
-                    setattr(run, floor.counter, getattr(run, floor.counter) + 1)
-                    logger.log(floor.level, floor.log, category, v, item.get("title"),
-                               floored["_guard_detail"])
-                    verdict, v = floored, "STAGNANT"
+                _flags = ev.get("flags") or {}
+                ruled = _apply_rule(verdict, cand, _flags)
+                if ruled is not None:
+                    run.ruled[_RULED[ruled["_guard"]]] += 1
+                    logger.info("[deletions] %s: %s on %r became %s - %s %s", category, v,
+                                item.get("title"), ruled["verdict"], ruled["_guard"],
+                                ruled["_guard_detail"])
+                    verdict, v = ruled, ruled["verdict"]
                 # Kept past the verdict cache's 30 days (services/judge_record):
                 # the Wrap-Up's court record reads the whole year.
                 await judge_record.keep_verdict(
@@ -2708,13 +2690,15 @@ async def generate_deletion_proposals(
                         await asyncio.to_thread(verdict_cache.put_pitch, _vkey, _variant,
                                                 pitch or "")
                     final_proposals.append(_judged_proposal(
-                        cand, verdict, pitch, category, judge_host.profile))
+                        cand, verdict, pitch, category, judge_host.profile,
+                        title_rank.ruling(_model_v or "", {**_flags, "owner_low": cand.get("owner_low")})))
                 elif v in ("HARD_KEEP", "KEEP_WITH_FLAG"):
                     # Over-protection fix: persist ONLY when a higher pillar
                     # (Household / Custodian / Resonance) is what keeps it. A bare
                     # Ego(0) taste-match is the owner's own edge — re-judged each
                     # scan, never persisted (persisting it would bury their picks).
-                    if (verdict.get("protecting_pillar") or "").upper() in (
+                    # Nor one the shared rule keeps: its facts are read anew each scan.
+                    if ruled is None and (verdict.get("protecting_pillar") or "").upper() in (
                             "HOUSEHOLD", "CUSTODIAN", "RESONANCE"):
                         await run_write(_persist_judge_protection,
                                         user_id, item, category, v, verdict)

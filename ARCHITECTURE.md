@@ -1516,6 +1516,17 @@ Deletion verdicts (HARD_KEEP/KEEP_WITH_FLAG/CUT/STAGNANT/EVALUATE) from
 assembled evidence facts; KEEPs persist to ProtectedMedia; thin evidence
 skips the judge. `del_score` only pre-ranks.
 
+The label on a card is decided in code, by one rule for the scan and for
+Reconsider (`src/services/title_rank.py`): the highest prizes, two
+independent sources in the top twentieth or a household member who watched it
+keep a title; a CUT stays a CUT only with a usable score and none above its
+median, or with bad scores; the rest is the owner's call, with the reason as
+`score_factors.guard`. Scores come from the verified data's fields, never
+from prose; the limits come from public datasets and are dated
+(`LIMITS_AS_OF`). A card stores the judge's own verdict and the lines on
+record (`score_factors.ruling`), so Reconsider can say what changed; a card
+without them is judged once more by the next scan.
+
 ### FORM guards
 
 **Code:** `pillars.build_evidence` (with

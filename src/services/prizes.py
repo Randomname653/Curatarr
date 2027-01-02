@@ -17,6 +17,8 @@ MAJOR_AWARDS = (
     "silver bear", "silver lion", "golden leopard", "european film award", "annie award",
     "annecy", "japan academy film prize", "tokyo anime award", "japan media arts festival",
     "mainichi film", "seiun award", "crunchyroll anime award",
+    "german film award", "david di donatello", "golden horse", "blue dragon film award",
+    "hong kong film award", "national film award", "grimme", "animation division grand prize",
 )
 
 # Prizes juries or peers award, the ones that speak to a musician's or a
@@ -34,7 +36,6 @@ MAJOR_MUSIC = (
 BIG = "(?:" + "|".join(map(re.escape, (*MAJOR_AWARDS, *MAJOR_MUSIC, "oscar"))) + ")"
 BIG_WIN = re.compile(rf"\b(?:won|wins?|winner|winning|received|awarded)\b(?:(?!nominat)[^.|\n]){{0,160}}?{BIG}"
                      rf"|{BIG}s?[\s-]+(?:winning|winner)\b", re.I)
-COUNT = re.compile(r"\b\d+ (?:wins?|nominations?)\b|\brecorded awards\b", re.I)
 OSCAR_NOM = re.compile(r"nominated for (?:\d+|an?|the|two|three|four|five|six|seven|eight|nine|ten)"
                        r"(?: [\w-]+){0,2} (?:oscars?|academy awards?)\b"
                        r"|\b(?:oscar|academy award)[- ]nominated\b"

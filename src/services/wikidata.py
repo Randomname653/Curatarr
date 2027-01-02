@@ -63,7 +63,7 @@ SELECT ?itemLabel ?basedOnLabel ?authorLabel ?awardLabel WHERE {
 _LOGIC_VERSION = hashlib.sha1(_QUERY.encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
 
 # Raise with prizes.MAJOR_AWARDS: an answer that named no big prize is asked for again.
-_AWARDS_V = 2
+_AWARDS_V = 3
 
 
 def _is_major(award: str) -> bool:

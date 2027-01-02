@@ -108,6 +108,7 @@ check("the film's block: look and sound, roles",
       "Look and sound (IMDb): Cinematography: Person C; Music: Composer D" in block
       and "Roles (IMDb): Actor A as Person X" in block, block)
 film_vd = vd.build_verified_data("Film R", "movie", tmdb_id=101, cache=c)
+check("IMDb's own genres are in the record, for the limits by genre", film_vd["imdb_genres"] == ["Drama"], film_vd["imdb_genres"])
 check("the judge's block leaves the roles out, the crew in",
       "Roles (IMDb)" not in vd.format_verified_block(film_vd, judge=True)
       and "Look and sound (IMDb)" in vd.format_verified_block(film_vd, judge=True))

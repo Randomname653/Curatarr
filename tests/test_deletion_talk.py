@@ -214,7 +214,7 @@ finally:
     (own_titles._vectors, own_titles.corpus_mean, own_titles._anchor_keys, embed_models.athreshold,
      own_titles.known_titles) = saved
 
-# ── the copying calls of a Reconsider ───────────────────────────────────────
+# ── the copying call of a Reconsider ───────────────────────────────────────
 sent = []
 
 
@@ -223,12 +223,11 @@ async def copied(messages, schema, host):
     return {}
 real, sv._copied_lines = sv._copied_lines, copied
 try:
-    asyncio.run(sv.scan_signals("TITLE: Film A"))
     asyncio.run(sv.said_signals("TITLE: Film A", []))
 finally:
     sv._copied_lines = real
-check("both calls bring a system message of their own, so the built-in persona does not speak",
-      [m[0]["role"] for m in sent] == ["system", "system"], sent)
+check("the call brings a system message of its own, so the built-in persona does not speak",
+      [m[0]["role"] for m in sent] == ["system"], sent)
 check("...with the rule on outside text", all(UNTRUSTED_RULE in m[0]["content"] for m in sent))
 
 check.done()
