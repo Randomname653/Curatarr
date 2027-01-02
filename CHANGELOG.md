@@ -310,6 +310,7 @@ Condensed release history, newest first.
 - Internal: the OSV scan skips a Pillow advisory in a part Curatarr does not use (#361).
 - **Fixed:** an analysis queued on the Deletions page is no longer lost when Radarr, Sonarr or
   Lidarr is down as it starts (#362).
+- The architecture page describes how recommendations and deletion proposals really run (#363).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
