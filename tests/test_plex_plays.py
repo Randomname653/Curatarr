@@ -382,11 +382,11 @@ check("... read once per item", len([1 for sql, _ in r.reads if sql.startswith("
       [sql[:60] for sql, _ in r.reads])
 r = Run([play("a", **bare)], stored=[old("a", days(3), duration_ms=90)])
 check("... as far as that one has it", r.got("duration_ms", "genres", "tmdb_id")[1] == (90, "", None), r.rows)
-episode = {"_category": "show", "parentIndex": 1, "index": 4, "title": "The Tale", "grandparentRatingKey": "g"}
-moved = old("new", title="The Tale", media_type="show", season=1, episode=4)
+episode = {"_category": "show", "parentIndex": 1, "index": 4, "title": "Invented A", "grandparentRatingKey": "g"}
+moved = old("new", title="Invented A", media_type="show", season=1, episode=4)
 r = Run([play("e", **episode, **X)], stored=[moved])
 check("an episode refiled under another key since is not written again", r.counts == (0, 1, 0, 0) and r.ids == {}, r.rows)
-for name, entry, row in (("with another title", {"title": "The Other"}, {}), ("of another season", {}, {"season": 2}),
+for name, entry, row in (("with another title", {"title": "Invented B"}, {}), ("of another season", {}, {"season": 2}),
                          ("without a real title", {"title": "Episode 4"}, {"title": "Episode 4"}),
                          ("that is a film", {"_category": "movie"}, {})):
     r = Run([play("e", **{**episode, **X, **entry})], stored=[{**moved, **row}])
