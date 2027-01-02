@@ -55,12 +55,9 @@ def test_album_line_counts_the_albums_tracks_and_quotes_one_line():
 
 
 def test_the_curator_is_told_how_to_use_lyrics():
-    from src.prompts.deletion import OWNER_TESTIMONY as chat
-    assert "LYRICS: when the verified block carries a Lyrics line" in chat
-    assert "quote at most two short lines, never a\nverse or a whole song" in chat
-    assert "Without a Lyrics line say nothing about the words" in chat
     from src.services.app_context import DISCUSSION_UI_BLOCK
     assert "Lyrics evidence" in DISCUSSION_UI_BLOCK and "at most two short lines" in DISCUSSION_UI_BLOCK
+    assert "only a 'Lyrics (n of m tracks on file)' line says anything about the words" in DISCUSSION_UI_BLOCK
     dossier = (_ROOT / "src/services/album_dossier.py").read_text(encoding="utf-8")
     assert "album_lyrics_line" in dossier
 

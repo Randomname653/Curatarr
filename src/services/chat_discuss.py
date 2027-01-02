@@ -13,12 +13,12 @@ import re
 
 from sqlalchemy import func
 
-from src.database.runner import run_read, run_write
+from src.database.runner import in_session, run_read, run_write
 from src.prompts import chat as chat_prompts, deletion as prompts
-from src.services import scan_verdict
+from src.services import own_titles, scan_verdict
 from src.services.chat_context import _verified_block_for, _verified_for_chat
 from src.services.chat_timing import mark as _tmark
-from src.services.chat_title_knowledge import season_shape_line
+from src.services.chat_title_knowledge import proposal_household, season_shape_line
 from src.services.deletion_candidates import fetch_arr_candidates
 from src.services.enrichment_state import log_topup_failure
 from src.services.name_script import with_own_script
@@ -33,6 +33,16 @@ logger = logging.getLogger(__name__)
 def _title_key(title) -> str:
     """A title as the library check of the discussion compares it."""
     return with_own_script(re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip(), title)
+
+
+async def _household_line(proposal) -> str:
+    """Who else uses the title; "" when that could not be read."""
+    try:
+        return await run_read(in_session, proposal_household, proposal.user_id, proposal.title,
+                              proposal.category or "movie", proposal.tmdb_id)
+    except Exception as e:  # noqa: BLE001 - the talk goes on without the line
+        logger.warning("[chat] household use unreadable: %s", e)
+        return ""
 
 
 def _store_scan_result(proposal_id: int, user_id: int, result: str) -> None:
@@ -400,6 +410,7 @@ async def _build_discuss_context_block(
                                   + "\n".join(_fl) + "\n")
             except Exception as _e:
                 logger.warning("[chat] franchise library check failed: %s", _e)
+        block += await _household_line(proposal) + await own_titles.close_titles(proposal)
         # Richer grounding for the discussion: the actual Wikipedia LEAD (entity-
         # matched, collision-guarded). The curator reasons far more precisely from
         # the real article than a thin synopsis — and a discussion is one title +
@@ -498,7 +509,6 @@ async def _build_discuss_context_block(
         # framing lives only in the system prompt for this single turn,
         # never in ConversationMessage. The frontend clears the flag after
         # the first send so follow-up turns don't re-inject this.
-        block += prompts.OWNER_TESTIMONY
         _tmark("d:wikipedia+rest")
         if getattr(ctx, "reevaluate", False):
             _result = await scan_verdict.scan_result(proposal)

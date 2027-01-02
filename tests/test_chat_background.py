@@ -22,7 +22,7 @@ import src.services.tonight as tonight
 from _checks import with_users
 from src.database.models import ConversationMessage
 from src.prompts import chat as prompts
-from src.prompts.deletion import PILLAR_FRAMEWORK
+from src.prompts.deletion import DELETION_TALK
 
 conn = app_db()
 with_users(conn.engine, 1, 2)
@@ -124,7 +124,8 @@ got, calls, status, log = gather("is it good?")
 check("free talk: every block comes back under its own name", got._asdict() == {
     "taste": "TASTE-T", "library": "RAG-R", "memories": "", "language": "LANG-L",
     "conversation": [{"role": "user", "content": "QUESTION-Q"}, {"role": "assistant", "content": "ANSWER-A"}],
-    "pillars": prompts.if_asked_to_delete(False), "tonight": "", "voice": "VOICE-V"}, got)
+    "pillars": prompts.if_asked_to_delete(False), "tonight": "", "voice": "VOICE-V",
+    "deletion_talk": False, "note": ""}, got)
 check("free talk: asked with the bare words, no rules and no evening list", calls == [
     ("taste", (1,), {"query": "is it good?", "category": None}),
     ("library", ("is it good?",), {"domain": None, "user_id": 1}),
@@ -137,8 +138,7 @@ check("the turn's clock splits the time by source",
 
 got, calls, status, log = gather("keep it", title="Show A", category="show", domain="anime",
                                  thread_id="deletion_proposal:9", owner=True, tonight_ask=True)
-check("about a title: the searches carry it, the taste keeps the member's words", calls == [
-    ("taste", (1,), {"query": "keep it", "category": "show"}),
+check("the talk about a proposal: the searches carry the title, the general taste text stays out", calls == [
     ("library", ("Show A: keep it",), {"domain": "anime", "user_id": 1}),
     ("memories", (1, "Show A: keep it"), {"top_k": 6, "media_category": "anime"}),
     ("language", (1,), {"thread_id": "deletion_proposal:9", "current_message": "keep it", "default": "LANG-D"}),
@@ -147,6 +147,11 @@ check("about a title: the searches carry it, the taste keeps the member's words"
     ("voice", (1, True), {})], calls)
 check("about a title: another thread's messages stay out", got.conversation == [], got.conversation)
 check("tonight's list comes only when asked for", got.tonight == "TONIGHT-N", got.tonight)
+
+check("...and the prompt is told which talk it is", (got.deletion_talk, got.taste) == (True, ""), got)
+got, calls, _, _ = gather("keep it", title="Show A", category="show")
+check("any other talk about a title: the taste keeps the member's words",
+      calls[0] == ("taste", (1,), {"query": "keep it", "category": "show"}) and got.taste == "TASTE-T", calls[0])
 
 # ── the memories ────────────────────────────────────────────────────────────
 
@@ -169,13 +174,13 @@ check("memories: none left, no count", (got.memories, status) == ("", [LOADING])
 
 # ── the pillars and the learned rules ───────────────────────────────────────
 
-RULED = PILLAR_FRAMEWORK + "\n\n" + curator_principles.format_principles_block(["RULE-R"])
+RULED = DELETION_TALK + "\n\n" + curator_principles.format_principles_block(["RULE-R"])
 FAILED = [(logging.WARNING, "[chat] learned-principles injection failed: fake outage")]
 for name, options, expect, asks, wrote in (
-        ("learned rules follow the pillars", {"rules": ["RULE-R"]}, RULED, True, []),
-        ("none learned: the pillars alone", {}, PILLAR_FRAMEWORK, True, []),
-        ("switched off: not even asked", {"rules": ["RULE-R"], "principles_on": False}, PILLAR_FRAMEWORK, False, []),
-        ("unreadable: the pillars alone, and a warning", {"broken": "rules"}, PILLAR_FRAMEWORK, True, FAILED)):
+        ("learned rules follow the talk's text", {"rules": ["RULE-R"]}, RULED, True, []),
+        ("none learned: the talk's text alone", {}, DELETION_TALK, True, []),
+        ("switched off: not even asked", {"rules": ["RULE-R"], "principles_on": False}, DELETION_TALK, False, []),
+        ("unreadable: the talk's text alone, and a warning", {"broken": "rules"}, DELETION_TALK, True, FAILED)):
     got, calls, _, log = gather(title="Show A", thread_id="deletion_proposal:4", **options)
     check(name, (got.pillars, "rules" in [c[0] for c in calls], log) == (expect, asks, wrote), (got.pillars[-80:], log))
 
@@ -183,7 +188,7 @@ for name, options, expect, asks, wrote in (
 for thread in ("general", "starter:4", "proactive_message:7", "watched:Show A"):
     got, calls, _, _ = gather(title="Show A", owner=True, thread_id=thread, rules=["RULE-R"])
     check(f"{thread}: the owner's talk carries no deletion law and asks for no rules",
-          "CURATION FRAMEWORK" not in got.pillars and "RULE-R" not in got.pillars
+          "WHAT KEEPS A TITLE" not in got.pillars and "RULE-R" not in got.pillars
           and "rules" not in [c[0] for c in calls], got.pillars[:200])
 owners = gather(title="Show A", owner=True)[0].pillars
 members = gather(title="Show A")[0].pillars

@@ -89,6 +89,12 @@ check("cache: what changes by the message rides in front of the member's words",
                    {"role": "user", "content": chat_prompt.with_context(context, WORDS)}] and context != "",
       messages)
 check("cache: nothing logged", log == [], log)
+noted = BACK._replace(note="NOTE-N")
+for layout in ("classic", "cache"):
+    last = turn(layout=layout, back=noted)[0][-1]["content"]
+    check(f"{layout}: a note stands in front of the words, marked as Curatarr's, once",
+          last.endswith(WORDS) and last.count(chat_prompt.CONTEXT_OPEN) == 1
+          and last.index("NOTE-N") < last.index(chat_prompt.CONTEXT_CLOSE), last[-300:])
 check("an unknown layout is the classic one", turn(layout="no such")[0] == turn()[0])
 check("the first message of a thread: system and words",
       [m["role"] for m in turn(back=BACK._replace(conversation=[]))[0]] == ["system", "user"])

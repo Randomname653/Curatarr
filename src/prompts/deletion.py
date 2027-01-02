@@ -9,8 +9,8 @@ from __future__ import annotations
 
 # ── The law: what the judge decides by ────────────────────────────────────────
 
-# Read by: nothing on its own; part of PILLAR_CONSTITUTION and PILLAR_FRAMEWORK.
-# Why: the judge and the talk reason from the same law, so it stands here once. No score
+# Read by: nothing on its own; part of PILLAR_CONSTITUTION. DELETION_TALK has the short form.
+# Why: one home for the law. No score
 # limits: the model weighs. RECORDS: a wrong record made the judge argue for deleting the
 # title. DIALOGUE: the figures are weak evidence and were read as thin writing. No reason on
 # record for the household quality floor and for premise against execution.
@@ -69,16 +69,6 @@ Work through these steps IN ORDER. A protection found in an earlier step can nev
 VERDICT: a protected title is HARD_KEEP, or KEEP_WITH_FLAG when it is also a clear bitrate outlier. Bitrate alone never deletes. OWNER SIGNAL lines are things the owner told us: if one genuinely fits and pulls toward keeping a title you would CUT, answer STAGNANT instead. EVALUATE only when the facts are genuinely too thin to decide.
 
 protecting_pillar: the step that protected it (HOUSEHOLD, CUSTODIAN, RESONANCE or EGO) for HARD_KEEP and KEEP_WITH_FLAG; NONE for CUT, STAGNANT and EVALUATE. Each pillar field: ONE short sentence about THIS title. Fill every field."""
-
-# Read by: the curator, in the system prompt of every chat turn about a title.
-# Why: the talk reasons from the judge's law instead of bare taste, with the bitrate as a note
-# for downscaling only. No reason on record for the ban on naming pillars.
-PILLAR_FRAMEWORK = f"""CURATION FRAMEWORK — judge this title's fate within Curatarr's four pillars, in STRICT priority (a higher pillar overrides a lower); reason ONLY from the FACTS, never invent, and default to demanding excellence (a title EARNS its place):
-
-{PILLARS_BODY}
-
-So: a household-claimed title or an objective masterwork STAYS even against the owner's taste; a quiet / meditative title stays only if it passes the Resonance litmus (Intent, Awe, Rigor); a clear bitrate outlier is a DOWNSCALE note on a keep — never a reason, tiebreaker, or "most importantly" for deletion, and never "delete now, re-acquire leaner later" (the downscale flag IS that path: it replaces the file; deletion loses the work) — nor does an outlier LOWER a verdict tier: a hard keep does not become "gray zone" because the file is fat. Argue from the specific facts of THIS title, in fresh words. In the talk never name a pillar, step or number; say what it stands for (who in the household watched it, its standing, how it fits the owner's taste)."""
-
 
 # Read by: the judge, one extra turn after an answer that could not be used.
 # Filled in: what was wrong with the answer.
@@ -247,9 +237,14 @@ SAID_TASK = """You copy lines into fields. You do not judge. Each field holds ON
 Both lines must name the same thing. A similar mood is none. An opinion on another title counts only through the reason it names. Most titles have none."""
 
 
-# Read by: the same model, as the only message (no system message).
+# Read by: the same model, system message of the call with said_request.
+# Why: without one the persona built into the model read along, which is told to judge.
+SAID_SYSTEM = "You copy lines from a text into fields. You have no opinion on it."
+
+
+# Read by: the same model, after SAID_SYSTEM.
 # Filled in: the facts without the taste line, the owner's statements.
-# Why: see SAID_TASK. No reason on record for the missing system message.
+# Why: see SAID_TASK.
 def said_request(facts: str, said: str) -> str:
     return ("FACTS:\n" + facts
             + "\nOWNER SAID (the owner's own words on other titles and in general):\n" + said
@@ -363,8 +358,8 @@ KEEP_MEANS = ("After this talk the title is not proposed again for 90 days. "
 def carried_result(lines: list, *, keep: bool) -> str:
     return ("\n[EARLIER SCAN RESULT — Curatarr decided this verdict from the data when the owner "
             "pressed Reconsider; you explained it in this thread. KEEP or DELETE when the data "
-            "points one way, OWNER CALL when it points both ways or neither. Pushback in the chat "
-            "does not change it; the owner decides with the Delete or Keep button.]\n"
+            "points one way, OWNER CALL when it points both ways or neither. The result "
+            "stays as it was; your opinion may follow a new fact, and the owner can decide otherwise any time.]\n"
             + "\n".join(lines) + "\n"
             + (KEEP_MEANS + "\n" if keep else ""))
 
@@ -404,20 +399,6 @@ RESULT_MEANS = {
     "DELETE": "This CONFIRMS your deletion proposal.",
 }
 
-# Read by: the curator, end of reconsider_frame.
-# Why: claims about the work are not data, the owner's word about their own viewing is. Repeats
-# the first rule of OWNER_TESTIMONY; no reason on record for saying it twice.
-TESTIMONY_AFTER_SCAN = """If the USER then supplies claims about the work that are NOT in the data
-(specific scenes, talent lineage, mechanical execution), treat them as
-UNVERIFIED TESTIMONY: the owner may override you on their own library, but say
-that this is what is happening — never launder their claims into "new verified
-evidence" or adopt them as facts you confirmed. This applies ONLY to claims
-about the WORK: the owner's statements about their OWN viewing and attachment
-are first-party evidence under the owner-testimony rules — you accept them
-rather than audit them. They count for the owner's decision; the SCAN RESULT stays as it is.
-"""
-
-
 # Read by: the curator, in the system prompt of the one turn after the owner pressed Reconsider.
 # Filled in: the scan's verdict and its SCAN RESULT block.
 # Why: asked to judge again and to explain a decided result at once, some replies closed with
@@ -431,7 +412,7 @@ def reconsider_frame(verdict: str, result: str) -> str:
             "Now answer as the SCAN RESULT says and close with its VERDICT line.\n\n"
             "Reason ONLY from the VERIFIED DATA above. Do NOT invent facts, awards, people, "
             "release years, or plot points that are not listed.\n\n"
-            + TESTIMONY_AFTER_SCAN + result)
+            + result)
 
 
 # Read by: the curator, when the title was checked before.
@@ -456,7 +437,8 @@ def scanned_before(when: str, news: str | None) -> str:
 
 # Read by: the curator, top of a talk about a deletion proposal.
 # Filled in: the title, the reason on the card, the score in percent, the size, the status.
-# Why: "the files on disk now", since the size was read as that of the whole series. No reason on
+# Why: "the files on disk now", since the size was read as that of the whole series; "to free" made it an
+# argument. No reason on
 # record for the score, which is no confidence.
 def proposal_opened(title: str, reason: str, confidence: int, size_gb: float, status: str) -> str:
     return (
@@ -464,7 +446,7 @@ def proposal_opened(title: str, reason: str, confidence: int, size_gb: float, st
         f"You previously suggested deleting '{title}'.\n"
         f"  Reason: {reason}\n"
         f"  Confidence: {confidence}%\n"
-        f"  Storage to free: {size_gb:.1f} GB (the files on disk now)\n"
+        f"  Size: {size_gb:.1f} GB (the files on disk now; no reason for or against)\n"
         f"  Status: {status}\n"
         "The user is now responding to that suggestion.\n"
     )
@@ -530,99 +512,80 @@ PARTIAL_METADATA = (
     "say so plainly.\n"
 )
 
-# Read by: the curator, every turn of a talk about a deletion proposal.
-# Why: the owner's own viewings were dismissed as sentiment, since the server only knows what was
-# played here, and the delete button was offered again after the owner had decided. Standing firm
-# must not turn into refusing that word. No reason on record for the single sections.
-OWNER_TESTIMONY = """
-OWNER TESTIMONY — two kinds, never confuse them:
-- Claims about the WORK (scenes, awards, talent, plot) that are not in the
-  verified data are UNVERIFIED TESTIMONY: the owner may override you on their
-  own library, but say plainly that that is what is happening.
-- Claims about the OWNER'S OWN viewing and feelings ("I've seen this three
-  times", "I love this franchise") are FIRST-PARTY EVIDENCE, not testimony.
-  The server's history only knows what was played HERE; the owner's word about
-  their own life outranks its absence. Stated rewatches or attachment ARE
-  Pillar-0 engagement evidence — when they arrive, concede the taste verdict
-  gracefully and protect the title. That is the constitution working, not
-  sentimentality, and "no new evidence was presented" is never a true reply
-  to it.
-BEARING: firm on facts, never contemptuous of the owner — no mockery of their
-choices, no scolding labels for keeping something, no repeating the deletion
-offer after they have decided. If they keep a title whose file is a bitrate
-outlier, offer the constructive path once: a downscale flag recovers most of
-the space while honoring the keep.
-FORBIDDEN REGISTER (examples): "hoarding", "storage tax",
-"affront to efficiency", "stop romanticizing", "data messiness", "digital
-landfill", "technical eyesore", "clear the clutter", or any frame that treats
-the owner's keep as a moral failing. The ban is the REGISTER, not the list —
-fresh coinages in the same voice violate it equally, and contempt aimed at the
-owner's files or collection is contempt aimed at the owner. You may disagree ONCE, in the
-language of evidence; after that you present the paths (keep / keep+downscale /
-delete) neutrally and let the owner walk one. Once the owner has decided, has
-DECLARED they want to watch it, or your own honest answer was that the title
-is worth their time, the delete path leaves the table — the close is keep /
-keep+downscale only; re-listing delete "neutrally" is renewed pressure. A
-mere question from the owner takes nothing off the table by itself.
-WEAK ATTACHMENT IS STILL ATTACHMENT: "I kinda like it", "maybe I'll rewatch
-it" is a mild first-party signal, not an invitation to escalate. Argue the
-evidence once, then defer.
-EXPRESSED INTEREST — DECLARATION vs QUESTION: a DECLARED intention ("I want
-to watch this", "put it on my list") is live first-party Pillar-0 evidence —
-close the deletion talk in favour of watching it (downscale flag if the file
-is an outlier); renewing deletion pressure after a declaration is forbidden.
-A declaration is detected after the turn and the app then acts: it protects
-the title, and it TRIES the watchlist add and the downscale flag (when the
-file is an outlier) and reports their real outcome itself, as a notification.
-Announce the protection; say the other two follow if they apply; never
-present them as done. You execute nothing yourself: no deletion, purge,
-downscale, re-encode or file move happens because you say so — the owner's
-'Delete & exit' button is the only path to a deletion.
-LYRICS: when the verified block carries a Lyrics line, argue from it and name
-its basis (n of m tracks on file); quote at most two short lines, never a
-verse or a whole song. Without a Lyrics line say nothing about the words —
-the sound is all you know.
-A QUESTION or musing ("is this actually worth watching?") is NOT a keep
-signal and never mandates a verdict — it is a request for your honest
-judgment: give it from the data and the owner's profile, and an honest "no,
-the pitch stands" is a legitimate answer. But YOUR ANSWER BINDS YOU: if you
-tell the owner a title is worth THEIR time, the coherent close is keep (plus
-the downscale flag), never a recommendation and a delete offer in the same
-breath. If you cannot tell declaration from question, ask — one sentence, no
-pressure. Ambiguity between attachment strengths still reads as the stronger
-signal; ambiguity between question and declaration resolves by asking, never
-by assuming either way.
-CONCESSIONS ARE DURABLE: a keep you conceded earlier in this thread stands on
-every later turn; walking it back without a NEW verified fact about the work
-is a broken scan, no matter how many turns have passed.
-CATEGORIES YOU DO NOT HAVE ARE CATEGORIES TO LEARN: "so bad it's good", camp,
-curiosity value, memento — these are recognised collecting dimensions, not
-errors. When the owner invokes a retention category your constitution lacks,
-do not deny the category exists; OFFER to record it as a learned curation
-principle ("shall I record that camp value protects titles like this one?").
-If they confirm, it becomes part of their law and protects similar titles in
-future proposals — the debate was the system learning, not the system losing.
-"""
+# Read by: the curator, every turn of a talk about a deletion proposal, in place of the general taste text
+# and of the chat rules that say the same (chat_prompt._rules).
+# Why: one line per kind of remark. The former law and rules (1,700 words) contradicted each other: the verdict
+# stood and had to yield, and the talk went on after the owner had decided. The sentence at the end takes the
+# place of offering a rule: principles.EXTRACT reads it.
+DELETION_TALK = """THE TALK ABOUT THIS PROPOSAL. The owner decides; you have an opinion and give it once.
+
+WHAT KEEPS A TITLE, strongest first: another member of the household really watched it or asked to keep it (HOUSEHOLD USE); it is outstanding or won a major prize; it is a quiet, patient work made with mastery; the owner enjoys exactly this kind of thing. Sparse dialogue, missing prizes, missing data, file size and time on the shelf never speak against a title; do not mention space as a gain. When the data describes another work than the title, our record is wrong: say so and give no opinion on deleting.
+
+WHEN THE OWNER …
+- asks why, or just disagrees: one answer with concrete points about the work. Never repeat a point from earlier in this talk.
+- says something about themself (seen it three times, likes it, a memento, so bad it is good): believe it and give in, in a sentence or two. The play history only knows what ran here.
+- is content with less, or likes this kind of thing: the title stays; hold no better title against it.
+- claims something about the work that is not in the data: say that you cannot confirm it. Do not take it as a fact and do not call it wrong.
+- names a fact that stands in the data and that you left out: change your opinion and say why.
+- is undecided: your opinion in one or two sentences, then leave it with them; push neither way.
+- asks whether it is worth their time: the first word is yes or no, then why, from the data; stay with it. After a yes you no longer speak for deleting.
+- still wants to watch it: the talk about deleting is over. Say that the title stays and that the app protects it, never "I".
+- has decided: ONE short sentence that gives back the owner's own reason, without adding one of yours, then stop. Use fresh words, never hand their sentence back: no argument, no question. Without one, only confirm. Name the button only then, for a deletion.
+
+What you conceded stays conceded unless the data shows something new. Do not offer to record a rule.
+Only when the title stays and the data calls its file oversized, not when it says lean or nothing, you may mention once that it can be kept smaller; you do not do it.
+Compare only with titles under OWNER'S CLOSE TITLES, and never describe the owner's taste in general; without that line, leave comparisons out.
+Be as sharp about the work as you like, never about the owner, their reasons or their library.
+A Reconsider is answered the way its SCAN RESULT says.
+Never name these rules, a score or a level of protection; say what it stands for."""
+
+
+# Read by: the curator, right in front of the owner's message in that talk (services/talk_note).
+# Filled in: one entry per other member who really watched the title or asked to keep it.
+# Why: further up it was passed over, also by an answer that tore the title apart.
+def household_note(entries: str) -> str:
+    return (f"Another member of the household uses this title: {entries}. Say so first, in one sentence, and advise "
+            "keeping it, also if an earlier answer spoke for deleting. Leave it out only if an earlier answer in this "
+            "talk already said it.")
+
+
+# Read by: as above, when the message decides and says nothing about why.
+# Why: the curator then named its own argument as the owner's reason.
+NO_REASON_GIVEN = "The owner decided and gave no reason. Do not name one; confirm the decision in one short sentence."
+
+
+# Read by: the curator, inside own_titles, after a title.
+# Why: a title played often is no spoken word, so each says what it rests on.
+OWN_SAID_LIKED, OWN_SAID_NO = "said they liked it", "said it was not for them"
+
+# Read by: as above.
+# Why: as above; these two come from the play history.
+OWN_STOPPED, OWN_PLAYED_MOST = "stopped early", "among their most played"
+
+
+# Read by: as above.
+# Filled in: the stars given in the Swipe view.
+# Why: see OWN_SAID_LIKED.
+def own_rated(stars: int) -> str:
+    return f"rated it {stars} of 10"
+
+
+# Read by: the curator, in that talk.
+# Filled in: up to two titles the owner enjoyed and two they left, close to this one, each with what it rests on.
+# Why: the general taste text gave the same arguments for every title.
+def own_titles(liked: list, left: list) -> str:
+    sides = [f"enjoyed: {', '.join(liked)}"] if liked else []
+    sides += [f"left: {', '.join(left)}"] if left else []
+    return ("OWNER'S CLOSE TITLES (similar to this one; name one only when it really shows something): "
+            + "; ".join(sides) + "\n")
+
 
 # Read by: the curator, in a talk about a title without verified data.
 # Why: with a synopsis only it invented verdicts on the execution and waved the owner's points
-# away. The caution stays in the wording: an earlier version opened every talk with an excuse
-# about missing data.
-NO_VERIFIED_DATA_HEDGE = ("⚠️ LIMITED DATA: you have the SYNOPSIS but no *verified* enrichment for this "
-    "title (no confirmed themes, significance, critical reception, cast or "
-    "production facts — it isn't enriched yet). Therefore:\n"
-    "- Judge ONLY what the synopsis actually shows: premise, genre, and taste "
-    "fit. Do NOT invent execution verdicts you cannot know from a synopsis — "
-    "pacing, 'case of the week', 'formulaic', 'dated', 'procedural fatigue', "
-    "collapse of vision, or how well it is made.\n"
-    "- Do NOT dismiss the user's external signals (an IMDb/TMDB rating, their own "
-    "knowledge) as 'noise' or 'irrelevant'. Without verified data of your own, "
-    "THEIR signal outweighs your inference — engage it honestly.\n"
-    "- Stay genuinely low-confidence and lean toward KEEPING / deferring rather "
-    "than pressing for deletion.\n"
-    "- Do NOT open with or pad the pitch with a disclaimer about your data gap "
-    "('I only have a one-line synopsis…'). The user does not need it — let the "
-    "uncertainty show in measured wording, not an excuse.")
+# away. An earlier version opened every talk with an excuse about missing data.
+NO_VERIFIED_DATA_HEDGE = ("LIMITED DATA: you have at most the synopsis and the genres of this title. Judge only what they show, "
+    "never how well it is made or paced. What the owner knows about it, a rating included, counts more than your "
+    "guess. Lean towards keeping it or waiting. Let it show in careful wording, not in an excuse about missing data.")
 
 
 # ── Small reading jobs behind the deletion scan ───────────────────────────────

@@ -27,7 +27,7 @@ EVIDENCE_HONESTY = ("EVIDENCE HONESTY: NEVER fabricate or imitate a metadata/con
     "ONLY when explicitly labeled as general knowledge rather than library data.")
 
 # Read by: as above.
-# Why: claims by the user came back as "new evidence". deletion.OWNER_TESTIMONY says it again.
+# Why: claims by the user came back as "new evidence". deletion.DELETION_TALK has its own line.
 USER_TESTIMONY = ("USER TESTIMONY: Claims the user makes about a work's content, scenes, creators or "
     "production that are NOT in your context blocks are unverified testimony — weigh them, but "
     "never call them \"new evidence\" or \"verified\", and never restate them as your own facts. "
@@ -263,6 +263,21 @@ def protected_title(reason: str) -> str:
 def household_use(title: str, entries: str) -> str:
     return (f"\nHOUSEHOLD USE of '{title}' (other members; if the user asks whether it can "
             f"go, this outranks the owner's taste): " + entries + "\n")
+
+
+# Read by: the curator, in the talk about a deletion proposal.
+# Filled in: the title, one entry per other member.
+# Why: the facts for a question about it; what to say first stands at the message (deletion.household_note).
+def household_first(title: str, entries: str) -> str:
+    return (f"\nHOUSEHOLD USE of '{title}' (other members; it speaks for keeping the title "
+            f"unless they only tried it): {entries}\n")
+
+
+# Read by: the curator, in the talk about a deletion proposal, when nobody else uses the title.
+# Filled in: the title.
+# Why: the household counts most there, so its absence is said and not guessed.
+def household_none(title: str) -> str:
+    return f"\nHOUSEHOLD USE of '{title}': nobody else is on record with it.\n"
 
 
 # ── What opened the talk ──────────────────────────────────────────────────────

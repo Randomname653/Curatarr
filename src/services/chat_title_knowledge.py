@@ -132,17 +132,42 @@ async def season_shape_line(user_id: int, title: str) -> str:
     return f"SEASON SHAPE (AniDB episode ratings via Shoko): {note}\n" if note else ""
 
 
-def household_use_block(user_id: int, title: str, db: Session) -> str:
-    """The other members' use of a title (pillar III): an opinion on keeping
-    or cutting it has to know who else watches it. Raw counts, like the
-    deletion judge gets. "" when nobody else does."""
+_REALLY_EPISODES = 3    # fewer is a try
+
+
+def _others(user_id: int, item: dict, category: str, db: Session, *, really: bool = False) -> list:
+    """One entry per other member who played the title; ``really``: without those who only tried it."""
     lines = []
-    for o in pillars._other_users_watch(db, user_id, {"title": title}, "show"):
+    for o in pillars._other_users_watch(db, user_id, item, category):
         eps = o.get("distinct_episodes") or 0
+        if really and not (eps >= _REALLY_EPISODES if eps else o.get("completed")):
+            continue
         what = (f"{eps} distinct episodes" if eps
                 else "finished it" if o.get("completed") else "started it")
         last = o["last"].date().isoformat() if o.get("last") else "unknown"
         lines.append(f"{o['name']}: {what} ({o['views']} plays, last {last})")
+    return lines
+
+
+def proposal_others(user_id: int, title: str, category: str, tmdb_id: int | None, db: Session, *,
+                    really: bool = False) -> list:
+    """Who else plays the title of a deletion proposal or asked to keep it, one entry each."""
+    item = {"title": title, "tmdb_id": tmdb_id}
+    lines = _others(user_id, item, category, db, really=really)
+    return lines + [f"{name}: asked to keep it" for name in pillars._other_users_keeps(db, user_id, item, category)]
+
+
+def proposal_household(user_id: int, title: str, category: str, tmdb_id: int | None, db: Session) -> str:
+    """The line about them, as the judge sees them."""
+    lines = proposal_others(user_id, title, category, tmdb_id, db)
+    return prompts.household_first(title, "; ".join(lines)) if lines else prompts.household_none(title)
+
+
+def household_use_block(user_id: int, title: str, db: Session) -> str:
+    """The other members' use of a title (pillar III): an opinion on keeping
+    or cutting it has to know who else watches it. Raw counts, like the
+    deletion judge gets. "" when nobody else does."""
+    lines = _others(user_id, {"title": title}, "show", db)
     if not lines:
         return ""
     return prompts.household_use(title, "; ".join(lines))

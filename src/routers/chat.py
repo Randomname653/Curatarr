@@ -528,7 +528,7 @@ async def _send_message_guarded(message: ChatMessage, user: User,
     back = await background_for(
         user.id, message.message, owner=user.is_admin, thread_id=thread_id,
         title=active_title, switched=topic_changed, category=discuss_domain, domain=domain,
-        tonight_ask=tonight_ask, say=_say, status=pre_stream_status)
+        say=_say, status=pre_stream_status, tonight_ask=tonight_ask, reconsider=bool(getattr(message.discuss_context, "reevaluate", False)))
 
     app_help = await _app_help_task
     # Only the wait left after everything above: help_for ran alongside it.

@@ -147,16 +147,14 @@ def test_the_evidence_flags_a_misfiled_record():
 
 def test_the_law_forbids_deleting_a_work_over_our_own_filing_error():
     """A verdict must never say, of an item carrying another work's plot,
-    that removing it resolves the factual error. Both judge and discussion read PILLARS_BODY, so one edit binds
-    both."""
+    that removing it resolves the factual error. The judge reads PILLARS_BODY, the discussion its own line."""
     from src.prompts import deletion as prompts
     body = prompts.PILLARS_BODY
     assert "RECORDS vs WORK" in body
     assert "fault in OUR records" in body
     assert "reach NO verdict" in body
-    # and it must reach both consumers unchanged
     assert body in prompts.PILLAR_CONSTITUTION
-    assert body in prompts.PILLAR_FRAMEWORK
+    assert "our record is wrong: say so" in prompts.DELETION_TALK
 
 
 def test_the_refresher_reads_the_keys_collect_arr_items_actually_writes():

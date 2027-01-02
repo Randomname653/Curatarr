@@ -13,8 +13,8 @@ from src.config import settings
 from src.database.models import ConversationMessage
 from src.database.runner import in_session, run_read
 from src.prompts import chat as prompts
-from src.prompts.deletion import PILLAR_FRAMEWORK
-from src.services import curator_principles, curator_voice, episodic_memory, tonight
+from src.prompts.deletion import DELETION_TALK
+from src.services import curator_principles, curator_voice, episodic_memory, talk_note, tonight
 from src.services.chat_context import _get_rag_context
 from src.services.chat_timing import mark
 from src.services.comment_memories import titles_of
@@ -39,11 +39,14 @@ class Background(NamedTuple):
     pillars: str          # how deleting comes up in this talk, "" without a title
     tonight: str          # "" unless the turn asked for it
     voice: str
+    deletion_talk: bool = False    # the thread is about a deletion proposal
+    note: str = ""                 # said right at the message (talk_note)
 
 
 async def background_for(user_id: int, text: str, *, owner: bool, thread_id: str,
                          title: str, switched: bool, category: str | None, domain: str | None,
-                         tonight_ask: bool, say: Callable[..., str], status: list[str]) -> Background:
+                         tonight_ask: bool, say: Callable[..., str], status: list[str],
+                         reconsider: bool = False) -> Background:
     """Everything around the title for the reply to ``text``.
 
     ``title``: what the turn is about, "" for none; ``switched``: the thread
@@ -51,7 +54,9 @@ async def background_for(user_id: int, text: str, *, owner: bool, thread_id: str
     taste: guessed from a reply it would bring in the wrong profile, so free
     chat gets all of them. ``domain`` may be guessed from the words and scopes
     the rest. Every step the user should read is added to ``status``."""
-    taste = await get_user_taste_context(user_id, query=text, category=category)
+    # The talk about a deletion names the owner's close titles instead (own_titles).
+    deletion_talk = thread_id.startswith("deletion_proposal:")
+    taste = "" if deletion_talk else await get_user_taste_context(user_id, query=text, category=category)
     mark("taste")
     # A bare reply ("let's actually discuss this") is close to anything: the
     # title keeps the searches on the subject.
@@ -73,8 +78,8 @@ async def background_for(user_id: int, text: str, *, owner: bool, thread_id: str
     language = await run_read(in_session, detect_user_language, user_id,
                               thread_id=thread_id, current_message=text,
                               default=await run_read(user_language, user_id))
-    if thread_id.startswith("deletion_proposal:"):
-        pillars = await _pillars_with_rules(user_id, title, category) if title else ""
+    if deletion_talk:
+        pillars = await _talk_with_rules(user_id, title, category) if title else ""
     else:
         # Any other talk is about the work: with the law in it, the curator
         # judged every title that was only mentioned.
@@ -82,22 +87,23 @@ async def background_for(user_id: int, text: str, *, owner: bool, thread_id: str
     candidates = await _tonight_candidates(user_id, domain) if tonight_ask else ""
     voice = await run_read(curator_voice.voice_for, user_id, owner)
     mark("lang+principles+tonight+voice")
-    return Background(taste, library, conversation, memories, language, pillars, candidates, voice)
+    return Background(taste, library, conversation, memories, language, pillars, candidates, voice,
+                      deletion_talk, await talk_note.note_for(user_id, thread_id, text, reconsider=reconsider))
 
 
-async def _pillars_with_rules(user_id: int, title: str, category: str | None) -> str:
-    """The law the deletion judge uses, with the learned rules it applies: a
-    talk can only defend or debate a verdict whose rules it has read."""
+async def _talk_with_rules(user_id: int, title: str, category: str | None) -> str:
+    """How to talk about the proposal, with the learned rules the judge
+    applied: a talk can only debate a verdict whose rules it has read."""
     try:
         if settings.PRINCIPLES_ENABLED:
             rules = await curator_principles.retrieve_principles(
                 user_id, category=category, item_profile=title, top_k=6)
             if rules:
-                return PILLAR_FRAMEWORK + "\n\n" + curator_principles.format_principles_block(rules)
+                return DELETION_TALK + "\n\n" + curator_principles.format_principles_block(rules)
     except Exception as e:
         # The discussion then argues without the rules its verdict rests on.
         logger.warning("[chat] learned-principles injection failed: %s", e)
-    return PILLAR_FRAMEWORK
+    return DELETION_TALK
 
 
 async def _tonight_candidates(user_id: int, domain: str | None) -> str:

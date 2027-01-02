@@ -1,7 +1,7 @@
 """The discussion context a chat turn opens on (services/chat_discuss).
 
 Pins what each kind of server record turns into: the deletion proposal's
-block (header, Wikipedia plot split, owner-testimony rules on every turn, the
+block (header, Wikipedia plot split, household use, the owner's close titles, the
 Level-2 framing only on a reevaluate turn, the thread anchor it warms), the
 ownership and stale-id refusals, a proactive message, a starter, a curator
 principle and a wrap-up. No network: the verified data and the Wikipedia
@@ -22,8 +22,8 @@ conn = app_db()
 import src.routers.chat as chat  # noqa: E402
 import src.services.chat_after_turn as after  # noqa: E402
 import src.services.chat_discuss as cd  # noqa: E402
-from src.prompts import deletion as prompts  # noqa: E402
 import src.services.media_enricher as me  # noqa: E402
+import src.services.own_titles as own_titles  # noqa: E402
 import src.services.reception as reception  # noqa: E402
 from src.database.models import (  # noqa: E402
     ChatStarter, CuratorPrinciple, DeletionProposal, ProactiveMessage, User)
@@ -91,6 +91,15 @@ me.topup_significance = fake_topup
 reception.topup_reception = fake_topup
 
 
+close_calls = []
+
+
+async def fake_close(proposal):
+    close_calls.append(proposal.title)
+    return "CLOSE-TITLES\n"
+own_titles.close_titles = fake_close
+
+
 def ctx(**kw):
     base = dict(kind=None, type=None, action=None, category=None, proposal_id=None,
                 message_id=None, title=None, reevaluate=False)
@@ -126,7 +135,7 @@ try:
         "You previously suggested deleting 'Film CD'.\n"
         "  Reason: Unwatched for years.\n"
         "  Confidence: 82%\n"
-        "  Storage to free: 20.0 GB (the files on disk now)\n"
+        "  Size: 20.0 GB (the files on disk now; no reason for or against)\n"
         "  Status: pending\n"
         "The user is now responding to that suggestion.\n"), block[:300])
     check("verified data looked up by the arr doc key",
@@ -144,54 +153,11 @@ try:
     check("the teaser plot goes once the article's plot is there",
           "\nVERIFIED: Film CD\n" in block and "Teaser plot." not in block)
     check("watch status for an unseen title", "\nUSER WATCH STATUS for 'Film CD': " in block)
-    check("owner-testimony rules close a plain turn, no Level-2 framing",
-          block.endswith(prompts.OWNER_TESTIMONY) and "LEVEL 2 RE-EVALUATION" not in block)
+    check("a plain turn carries no Level-2 framing", "LEVEL 2 RE-EVALUATION" not in block)
     check("no top-ups on a plain turn", topups == [])
-    # The owner's word about their own viewing is evidence, and disagreeing
-    # with it has a register; these rules ride on every turn.
-    check("the two kinds of owner testimony are distinguished",
-          "OWNER TESTIMONY — two kinds" in block
-          and "FIRST-PARTY EVIDENCE, not testimony" in block)
-    check("stated rewatches are Pillar-0 evidence that wins concession",
-          "Stated rewatches or attachment ARE" in block)
-    check("no contempt, no re-offered delete after the owner decided",
-          "no repeating the deletion" in block and "never contemptuous of the owner" in block)
-    check("an overruled bitrate outlier gets the downscale offer, once",
-          "downscale flag recovers most of" in block)
-    check("the forbidden register is named, not implied",
-          "FORBIDDEN REGISTER" in block and '"hoarding"' in block
-          and '"storage tax"' in block)
-    check("disagree once, then present the paths neutrally", "You may disagree ONCE" in block)
-    check("weak attachment is still attachment", "WEAK ATTACHMENT IS STILL ATTACHMENT" in block)
-    check("an unknown retention category becomes a principle offer, not a denial",
-          "CATEGORIES YOU DO NOT HAVE ARE CATEGORIES TO LEARN" in block
-          and "OFFER to record it as a learned curation" in block)
-    # After the owner speaks: a declared intention ends the deletion talk, a
-    # question gets an honest answer that then binds the close, and ambiguity
-    # is asked about. The forbidden register covers new words in the same voice.
-    check("a DECLARED intention to watch closes the deletion talk",
-          "EXPRESSED INTEREST — DECLARATION vs QUESTION" in block
-          and "renewing deletion pressure after a declaration is forbidden" in block)
-    check("a question is answered honestly, not counted as a keep signal",
-          "is NOT a keep\nsignal" in block
-          and '"no,\nthe pitch stands" is a legitimate answer' in block)
-    check("the curator's own 'worth your time' answer binds its close",
-          "YOUR ANSWER BINDS YOU" in block
-          and "never a recommendation and a delete offer in the same" in block)
-    check("question-vs-declaration ambiguity resolves by asking",
-          "ambiguity between question and declaration resolves by asking" in block)
-    check("the register ban is the register, not the word list",
-          '"digital\nlandfill"' in block
-          and "The ban is the REGISTER, not the list" in block)
-    check("...and fresh coinages in the same voice are named as violations",
-          "fresh coinages in the same voice violate it equally" in block)
-    check("after a decision or expressed interest, delete leaves the close",
-          "the delete path leaves the table — the close is keep /\nkeep+downscale only" in block)
-    check("attachment-strength ambiguity still reads owner-favouring",
-          "Ambiguity between attachment strengths still reads as the stronger\nsignal" in block)
-    check("a conceded keep binds later turns of the thread",
-          "CONCESSIONS ARE DURABLE: a keep you conceded earlier in this thread stands on\n"
-          "every later turn" in block)
+    check("who else uses the title, or that nobody does", "HOUSEHOLD USE of 'Film CD': nobody else" in block)
+    check("the owner's close titles ride along, asked for this proposal",
+          "CLOSE-TITLES" in block and close_calls[-1] == "Film CD", close_calls)
     warmed = chat._get_thread_active_title(A, "deletion_proposal:41")
     check("the thread anchor is warmed with the verified payload",
           warmed and warmed[0] == "Film CD" and warmed[2] == "movie"
@@ -206,7 +172,7 @@ try:
     block2, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
     check("a check that did not run gives no verdict and no weighing",
-          block2.endswith(prompts.OWNER_TESTIMONY + sv.failed_block("failed"))
+          block2.endswith(sv.failed_block("failed"))
           and "EVIDENCE BOTH WAYS" not in block2 and "VERDICT: KEEP" not in block2)
     check("a reevaluate turn tops up significance and reception",
           topups == [("Film CD", "movie"), ("Film CD", "movie")], topups)
@@ -216,9 +182,6 @@ try:
     check("with a scan result the turn explains it instead of weighing",
           block2b.endswith(_scan["result"]) and "EVIDENCE BOTH WAYS" not in block2b
           and "answer as the SCAN RESULT says" in block2b)
-    check("the Reconsider testimony paragraph keeps the owner's own viewing as evidence",
-          "This applies ONLY to claims" in block2b
-          and "This applies ONLY to claims" not in block)
     _scan["result"] = sv.failed_block("the model did not answer in time")
     block2c, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                             reevaluate=True))
@@ -245,7 +208,7 @@ try:
     block4, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                            reevaluate=True))
     check("a repeat check that did not run says nothing about changes",
-          block4.endswith(prompts.OWNER_TESTIMONY + sv.failed_block("failed")), block4[-300:])
+          block4.endswith(sv.failed_block("failed")), block4[-300:])
     _scan["result"] = sv.result_block("OWNER CALL", [], [])
     block4b, _, _ = run(ctx(kind="deletion_proposal", proposal_id=41, category="movie",
                             reevaluate=True))

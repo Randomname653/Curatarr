@@ -88,11 +88,11 @@ check("the token is never logged",
 
 # The router, the discussion context builder and its texts are read as one.
 _ch = "\n".join((Path(__file__).resolve().parents[1] / p).read_text(encoding="utf-8")
-                for p in ("src/routers/chat.py", "src/services/chat_discuss.py", "src/prompts/deletion.py"))
+                for p in ("src/prompts/app.py", "src/prompts/deletion.py"))
 check("the curator announces the protection and claims nothing the app has not done",
-      "the app then acts: it protects" in _ch
-      and "never\npresent them as done" in _ch
-      and "You execute nothing yourself" in _ch)
+      "the app protects it AFTER the reply" in _ch
+      and "reports the outcome itself" in _ch
+      and "executes nothing itself" in _ch)
 from src.services import chat_prompt as _cp  # noqa: E402
 check("the chat LLM still executes no library actions itself",
       _cp.NO_LIBRARY_ACTIONS_RULE in _cp.build_system_prompt(voice="neutral", user_lang="en")
