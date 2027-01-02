@@ -289,6 +289,8 @@ Condensed release history, newest first.
 - **Security:** a crafted subtitle file or Wikipedia article can't freeze the server (#349).
 - **Fixed:** chats about a title no longer turn into a talk about deleting it, unless you ask
   (#350).
+- **Fixed:** Chat keeps your place when a button you press disappears (Not now, Exit discussion,
+  Retry and others) (#351).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
