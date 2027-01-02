@@ -265,6 +265,14 @@ def household_use(title: str, entries: str) -> str:
             f"go, this outranks the owner's taste): " + entries + "\n")
 
 
+# Read by: the curator, in the talk about a deletion proposal.
+# Filled in: the title, one entry per other member.
+# Why: what to do with it stands next to it, since the talk passed over it (bench).
+def household_first(title: str, entries: str) -> str:
+    return (f"\nHOUSEHOLD USE of '{title}' (other members; say this first, and it speaks for keeping the title "
+            f"unless they only tried it): {entries}\n")
+
+
 # Read by: the curator, in the talk about a deletion proposal, when nobody else uses the title.
 # Filled in: the title.
 # Why: the household counts most there, so its absence is said and not guessed.

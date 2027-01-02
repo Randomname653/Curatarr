@@ -67,12 +67,17 @@ for name, parts in {
         "the owner's own viewing is believed": ("believe it", "give in"),
         "a claim that is not in the data: neither fact nor false": ("cannot confirm", "do not call it wrong"),
         "a new fact from the data changes the opinion, with the reason": ("change your opinion", "say why"),
-        "undecided: once, then leave it": ("undecided",),
-        "worth the time: an honest answer that holds": ("worth their time", "stay with it"),
+        "the household speaks first": ("say that first", "advise keeping it"),
+        "undecided: once, then leave it": ("undecided", "push neither way"),
+        "worth the time: an honest answer that holds": ("worth their time", "first word is yes or no", "stay with it"),
+        "content with less: believed too": ("content with less",),
+        "no reason given: none is made up": ("do not supply one",),
+        "the button only after the owner chose to delete": ("Name the button only then",),
+        "the app protects, not the curator": ("never \"I\"",),
         "wants to watch it: the topic is over": ("still wants to watch", "is over"),
         "decided: the owner's reason in one sentence, then stop": ("ONE short sentence", "the owner's own reason", "then stop"),
         "what was conceded stays conceded": ("stays conceded",),
-        "a smaller file is offered once, for an oversized one that stays": ("oversized", "once"),
+        "a smaller file is offered once, for an oversized one that stays": ("oversized", "once", "not when it says lean"),
         "sharp about the work, never about the owner": ("sharp about the work", "never about the owner"),
         "a wrong record is no reason": ("our record",),
         "only the listed titles are compared with": ("OWNER'S CLOSE TITLES",)}.items():
@@ -106,6 +111,9 @@ with conn.get_db_session() as db:
     nobody = proposal_household(1, "Film N", "movie", None, db)
 check("who watches it and how far", "Sam: 5 distinct episodes" in used, used)
 check("who asked to keep it", "Kim" in kept and "keep" in kept, kept)
+check("...and next to it what that means", "first" in used and "keeping" in used, used)
+opened = prompts.proposal_opened("Film A", "R", 60, 3.0, "pending")
+check("the size stands there as a figure, not as a gain", "3.0 GB" in opened and "to free" not in opened, opened)
 check("nobody: said, so nobody is made up", "HOUSEHOLD USE" in nobody and "nobody" in nobody, nobody)
 
 # ── the owner's close titles ────────────────────────────────────────────────

@@ -149,7 +149,7 @@ def proposal_household(user_id: int, title: str, category: str, tmdb_id: int | N
     item = {"title": title, "tmdb_id": tmdb_id}
     lines = _others(user_id, item, category, db)
     lines += [f"{name}: asked to keep it" for name in pillars._other_users_keeps(db, user_id, item, category)]
-    return prompts.household_use(title, "; ".join(lines)) if lines else prompts.household_none(title)
+    return prompts.household_first(title, "; ".join(lines)) if lines else prompts.household_none(title)
 
 
 def household_use_block(user_id: int, title: str, db: Session) -> str:

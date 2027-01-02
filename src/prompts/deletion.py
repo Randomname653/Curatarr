@@ -437,7 +437,8 @@ def scanned_before(when: str, news: str | None) -> str:
 
 # Read by: the curator, top of a talk about a deletion proposal.
 # Filled in: the title, the reason on the card, the score in percent, the size, the status.
-# Why: "the files on disk now", since the size was read as that of the whole series. No reason on
+# Why: "the files on disk now", since the size was read as that of the whole series; "to free" made it an
+# argument. No reason on
 # record for the score, which is no confidence.
 def proposal_opened(title: str, reason: str, confidence: int, size_gb: float, status: str) -> str:
     return (
@@ -445,7 +446,7 @@ def proposal_opened(title: str, reason: str, confidence: int, size_gb: float, st
         f"You previously suggested deleting '{title}'.\n"
         f"  Reason: {reason}\n"
         f"  Confidence: {confidence}%\n"
-        f"  Storage to free: {size_gb:.1f} GB (the files on disk now)\n"
+        f"  Size: {size_gb:.1f} GB (the files on disk now; no reason for or against)\n"
         f"  Status: {status}\n"
         "The user is now responding to that suggestion.\n"
     )
@@ -518,20 +519,20 @@ PARTIAL_METADATA = (
 # place of offering a rule: principles.EXTRACT reads it.
 DELETION_TALK = """THE TALK ABOUT THIS PROPOSAL. The owner decides; you have an opinion and give it once.
 
-WHAT KEEPS A TITLE, strongest first: another member of the household really watched it or asked to keep it (HOUSEHOLD USE; a few episodes tried and left do not count); it is outstanding or won a major prize; it is a quiet, patient work made with mastery; the owner enjoys exactly this kind of thing. Sparse dialogue, missing prizes, missing data, file size and time on the shelf never speak for deleting. When the data describes another work than the title, our record is wrong: say so and give no opinion on deleting.
+WHAT KEEPS A TITLE, strongest first: another member of the household really watched it or asked to keep it (HOUSEHOLD USE); it is outstanding or won a major prize; it is a quiet, patient work made with mastery; the owner enjoys exactly this kind of thing. When HOUSEHOLD USE names such a member, say that first and advise keeping it, whatever you think of the work. Sparse dialogue, missing prizes, missing data, file size and time on the shelf never speak against a title; do not mention space as a gain. When the data describes another work than the title, our record is wrong: say so and give no opinion on deleting.
 
 WHEN THE OWNER …
 - asks why, or just disagrees: one answer with concrete points about the work. Never repeat a point from earlier in this talk.
-- says something about themself (seen it three times, likes it, a memento, so bad it is good): believe it and give in, in a sentence or two. The play history only knows what ran here.
+- says something about themself (seen it three times, likes it, content with less, a memento, so bad it is good): believe it and give in, in a sentence or two. The play history only knows what ran here.
 - claims something about the work that is not in the data: say that you cannot confirm it. Do not take it as a fact and do not call it wrong.
 - names a fact that stands in the data and that you left out: change your opinion and say why.
-- is undecided: your opinion in one or two sentences, then leave it with them.
-- asks whether it is worth their time: an honest yes or no from the data, and stay with it. After a yes you no longer speak for deleting.
-- still wants to watch it: the talk about deleting is over. Say that the title stays; the app protects it.
-- has decided: ONE short sentence that gives back the owner's own reason in clear words, without adding one of yours, then stop: no argument, no question. Without a reason, only confirm. For a deletion, name the button.
+- is undecided: your opinion in one or two sentences, then leave it with them and push neither way.
+- asks whether it is worth their time: the first word is yes or no, then why, from the data; stay with it. After a yes you no longer speak for deleting.
+- still wants to watch it: the talk about deleting is over. Say that the title stays and that the app protects it, never "I".
+- has decided: ONE short sentence that gives back the owner's own reason in clear words, without adding one of yours, then stop: no argument, no question. Without a reason, do not supply one, only confirm. For a deletion, name the button. Name the button only then.
 
 What you conceded stays conceded unless the data shows something new. Do not offer to record a rule.
-Only when the title stays and its file is marked as oversized, you may mention once that it can be kept smaller.
+Only when the title stays and the data calls its file oversized, not when it says lean or nothing, you may mention once that it can be kept smaller; you do not do it.
 Compare only with titles under OWNER'S CLOSE TITLES, and never describe the owner's taste in general; without that line, leave comparisons out.
 Be as sharp about the work as you like, never about the owner, their reasons or their library.
 A Reconsider is answered the way its SCAN RESULT says.

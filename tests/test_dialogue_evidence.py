@@ -157,8 +157,8 @@ for name, text in (("the judge (large)", pillars.judge_system_prompt(profile="la
 check("the judge (small): sparse dialogue is never a defect",
       "Sparse dialogue is never a defect" in pillars.judge_system_prompt(profile="small"))
 
-check("the talk: sparse dialogue never speaks for deleting",
-      "Sparse dialogue" in prompts.DELETION_TALK and "never speak for deleting" in prompts.DELETION_TALK)
+check("the talk: sparse dialogue never speaks against a title",
+      "Sparse dialogue" in prompts.DELETION_TALK and "never speak against a title" in prompts.DELETION_TALK)
 
 # ── the monologue strip keeps it ────────────────────────────────────────────
 facts = ("TITLE: Film D (2004) — movie, Drama\n"

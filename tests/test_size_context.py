@@ -81,9 +81,9 @@ check("the film id does not pick up a series profile of the same number",
       sn.size_context_for(tmdb_id=501, media_type="show") == "")
 
 # The deletion talk has its own short line on size.
-check("in the deletion talk the size never speaks for deleting",
-      "file size and time on the shelf never speak for deleting" in DELETION_TALK)
+check("in the deletion talk the size never speaks against a title",
+      "file size and time on the shelf never speak against a title" in DELETION_TALK)
 check("...a smaller file is for a title that stays, and mentioned once",
-      "Only when the title stays and its file is marked as oversized, you may mention once" in DELETION_TALK)
+      "Only when the title stays and the data calls its file oversized, not when it says lean or nothing, you may mention once" in DELETION_TALK)
 
 check.done()
