@@ -338,6 +338,158 @@ async function endWith(at, dialog = null) {
         assert got[moved_on] is None, f"{moved_on}: the finished reply pulled the focus into the message box"
 
 
+# ── where the focus goes when a control takes itself away ───────────────────
+
+_FOCUS_RIG = i18n_js() + r"""
+let AT = null, DIALOG = null, HISTORY = [];
+const body = {name: 'body'};
+// A small tree: removing, hiding or disabling the focused node drops the focus to <body>.
+class Node {
+  constructor(name) { Object.assign(this, {name, kids: [], up: null, attrs: {}, on: {}, className: '', dataset: {},
+    textContent: '', _hidden: false, _disabled: false, classList: {add() {}, remove() {}}, scrollTop: 0, scrollHeight: 0}); }
+  contains(n) { for (; n; n = n.up) if (n === this) return true; return false; }
+  _drop(n) { if (n.contains(AT)) { AT = body; n.on.blur?.(); } }
+  set hidden(v) { this._hidden = v; if (v) this._drop(this); } get hidden() { return this._hidden; }
+  set disabled(v) { this._disabled = v; if (v) this._drop(this); } get disabled() { return this._disabled; }
+  set id(v) { this._id = v; } get id() { return this._id; }
+  set innerHTML(h) {
+    this.replaceChildren();
+    for (const m of h.matchAll(/<button[^>]*>([^<]*)/g)) this.appendChild(mk(m[1]));
+  }
+  appendChild(k) { return this.insertBefore(k, null); }
+  insertBefore(k, ref) { k.up = this; const i = this.kids.indexOf(ref); this.kids.splice(i < 0 ? this.kids.length : i, 0, k); return k; }
+  replaceChildren() { for (const k of this.kids) this._drop(k); this.kids = []; }
+  remove() { const u = this.up; if (!u) return; u._drop(this); u.kids.splice(u.kids.indexOf(this), 1); this.up = null; }
+  get firstChild() { return this.kids[0] || null; }
+  all() { return this.kids.flatMap(k => [k, ...k.all()]); }
+  querySelectorAll(sel) {
+    const [last, ...up] = sel.split(' ').reverse();
+    const is = (n, q) => q[0] === '.' ? q.slice(1).split('.').every(c => n.className.split(' ').includes(c)) : n.tag === q;
+    return this.all().filter(n => is(n, last) && up.every(q => { for (let p = n.up; p; p = p.up) if (is(p, q)) return true; }));
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  matches() { return this.ring !== false; }
+  addEventListener(ev, fn) { this.on[ev] = fn; }
+  removeAttribute(k) { if (k === 'tabindex') delete this.tabIndex; }
+  setAttribute() {} scrollTo() {}
+  focus() { if (this._hidden || this._disabled || !(this.tag === 'button' || this.tabIndex === -1)) return;
+    const was = AT; AT = this; was?.on?.blur?.(); }
+}
+const mk = (name, tag = 'button', cls = '') => Object.assign(new Node(name), {tag, className: cls, textContent: name});
+const IDS = {};
+const put = (id, n = mk(id, 'div')) => { n.id = id; return IDS[id] = n; };
+const find = id => IDS[id] || IDS.messages.all().find(n => n.id === id) || null;
+const LANDING = mk('landing first');
+globalThis.document = {body, get activeElement() { return AT; }, getElementById: find, createElement: tag => mk(tag, tag),
+  querySelector: sel => sel.startsWith('#landing') ? LANDING : null};
+globalThis.window = {matchMedia: () => ({matches: false})};
+const activeDialog = () => DIALOG, toast = () => {}, haptic = () => {}, act = () => '', esc = s => s, _errMsg = e => String(e),
+  loadUnreadMessages = () => {}, _flushThreadMemories = () => {}, _busyStreaming = () => false, _follow = () => {},
+  _threadIdForContext = () => 'general', activeThreadId = () => 'general', _quietRepaint = (m, paint) => paint(),
+  _setDiscussBanner = () => { IDS['discuss-banner'].hidden = true; }, _stream = null,
+  exclusionCheck = () => null, exclusionChoice = () => true, deleteFateLines = async () => '', _deleteBody = () => '',
+  confirmDialog = async () => ({ok: true}),
+  _historyBubble = m => mk(m, 'div', 'msg'), _loadThread = async () => HISTORY.shift(),
+  addMsg = text => IDS.messages.appendChild(mk(text, 'div', 'msg'));
+const state = {pendingDiscussContext: null};
+let API = async () => ({ok: true});
+const api = (...a) => API(...a);
+"""
+
+
+def _private(src: str, start: str) -> str:
+    m = re.search(r"^%s.*?^\}[;]?$" % re.escape(start), src, re.M | re.S)
+    assert m, f"{start} not found"
+    return m.group(0)
+
+
+def test_a_control_that_takes_itself_away_hands_the_focus_on():
+    # Each press removes, hides, disables or repaints the button it came from.
+    # "body" would leave a keyboard user nowhere on the page.
+    chat = _read("chat.js")
+    parts = ["let _threadSeq = 0;"]
+    for start in ("const _focusWasIn", "function _focusLanding", "function _focusText", "function _historyErrorRow",
+                  "async function _showThread"):
+        parts.append(_private(chat, start))
+    parts += re.findall(r"^const (?:_focusLostFrom|_onRetry) = .*;$", chat, re.M)
+    parts += [_function(chat, n) for n in ("jumpLatest", "correctChatAnchor", "answerFollowup", "hideFollowup",
+                                           "restoreChatHistory", "showEarlierChat", "exitDiscussion",
+                                           "deleteFromDiscussion")]
+    out = _node(_FOCUS_RIG + "\n".join(parts) + r"""
+function page() {
+  for (const k in IDS) delete IDS[k];
+  DIALOG = null; HISTORY = []; API = async () => ({ok: true}); state.pendingDiscussContext = null;
+  const msgs = put('messages', mk('messages', 'div'));
+  put('landing', msgs.appendChild(mk('landing', 'div')));
+  put('followup-panel').innerHTML = '<button>Loved it</button><button>Not now</button>';
+  const banner = put('discuss-banner');
+  put('discuss-delete-btn', banner.appendChild(mk('Delete & exit')));
+  banner.appendChild(mk('Exit'));
+  put('recheck-btn', mk('Re-enrich')).querySelector = () => null;
+  put('jump-latest', mk('New reply'));
+  return msgs;
+}
+const where = () => AT.name + (AT.tag === 'button' ? '' : AT === body ? '' : ':text');
+const press = async (btn, fn) => { AT = btn; await fn(); return where(); };
+(async () => {
+  const r = {};
+  let m = page(), panel = IDS['followup-panel'];
+  r.not_now = await press(panel.kids[1], hideFollowup);
+  page(); panel = IDS['followup-panel'];
+  r.verdict = await press(panel.kids[0], () => answerFollowup(1, 'loved', 'x', panel.kids[0]));
+  r.done = await press(panel.kids[1], hideFollowup);
+  page(); panel = IDS['followup-panel'];
+  API = async () => { AT = IDS['jump-latest']; return {ok: true}; };
+  r.verdict_moved_on = await press(panel.kids[0], () => answerFollowup(1, 'loved', 'x', panel.kids[0]));
+  page(); panel = IDS['followup-panel'];
+  API = async () => { DIALOG = {}; return {ok: true}; };
+  r.verdict_dialog = await press(panel.kids[0], () => answerFollowup(1, 'loved', 'x', panel.kids[0]));
+
+  m = page(); m.appendChild(mk('old', 'div', 'msg')); m.appendChild(mk('reply', 'div', 'msg'));
+  r.jump = await press(IDS['jump-latest'], jumpLatest);
+  const reply = AT; IDS['recheck-btn'].focus(); r.tabindex_after_blur = reply.tabIndex ?? null;
+  page().appendChild(mk('reply', 'div', 'msg')); IDS['jump-latest'].ring = false;
+  r.jump_by_mouse = await press(IDS['jump-latest'], jumpLatest);
+
+  m = page(); HISTORY = [['a', 'b']]; AT = body; await restoreChatHistory();
+  r.boot_leaves_focus = where();
+  r.unfold = await press(find('earlier-chat-btn'), showEarlierChat);
+  m = page(); HISTORY = [null, null, ['a']]; AT = body; await restoreChatHistory();
+  r.boot_retry_failed = await press(m.querySelector('.load-err button'), restoreChatHistory);
+  r.boot_retry = await press(m.querySelector('.load-err button'), restoreChatHistory);
+  m = page(); HISTORY = [null, null, ['a']]; AT = body; await _showThread('t');
+  r.thread_retry_failed = await press(m.querySelector('.load-err button'), () => _showThread('t'));
+  r.thread_retry = await press(m.querySelector('.load-err button'), () => _showThread('t'));
+
+  page(); HISTORY = [['a']];
+  r.exit = await press(IDS['discuss-banner'].kids[1], exitDiscussion);
+  const del = () => { page(); HISTORY = [['a']];
+    state.pendingDiscussContext = {kind: 'deletion_proposal', proposal_id: 3, title: 'Film B'}; };
+  del(); r.delete_exit = await press(IDS['discuss-delete-btn'], deleteFromDiscussion);
+  del(); API = async url => url.includes('approve') ? {limbo: true, error: 'down'} : {};
+  r.delete_unreachable = await press(IDS['discuss-delete-btn'], deleteFromDiscussion);
+  page(); r.re_enrich = await press(IDS['recheck-btn'], correctChatAnchor);
+  process.stdout.write(JSON.stringify(r));
+})();
+""")
+    if out is None:
+        return
+    got = json.loads(out)
+    want = {
+        "not_now": "landing first", "verdict": "Tell the curator why", "done": "landing first",
+        "verdict_moved_on": "New reply", "verdict_dialog": "body",
+        "jump": "reply:text", "tabindex_after_blur": None, "jump_by_mouse": "body",
+        "boot_leaves_focus": "body", "unfold": "messages:text",
+        "boot_retry_failed": "button", "boot_retry": "button",
+        "thread_retry_failed": "button", "thread_retry": "messages:text",
+        "exit": "div:text", "delete_unreachable": "Delete & exit", "re_enrich": "Re-enrich",
+    }
+    closed = got.pop("delete_exit")
+    wrong = {k: (got[k], v) for k, v in want.items() if got[k] != v}
+    assert not wrong, f"(got, wanted): {wrong}"
+    assert "Film B" in closed and closed.endswith(":text"), closed
+
+
 # ── the thread pane ─────────────────────────────────────────────────────────
 
 def test_every_way_into_a_thread_is_guarded_and_loads_its_history():

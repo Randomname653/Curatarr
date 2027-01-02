@@ -122,6 +122,7 @@ export async function correctChatAnchor() {
     btn.disabled = false;
     btn.classList.remove('busy');
     label.textContent = original;
+    if (_focusLostFrom(btn)) btn.focus();
   }
 }
 
@@ -177,7 +178,12 @@ export function jumpLatest() {
   const msgs = document.getElementById('messages');
   if (!msgs) return;
   msgs.scrollTo({top: msgs.scrollHeight, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
-  document.getElementById('jump-latest').hidden = true;
+  const pill = document.getElementById('jump-latest');
+  // A pill reached by keyboard hands its focus to the newest message; after a
+  // mouse or touch press the composer still takes it when the reply ends.
+  const byKeyboard = pill === document.activeElement && pill.matches(':focus-visible');
+  pill.hidden = true;
+  if (byKeyboard) _focusText([...msgs.querySelectorAll('.msg')].pop());
 }
 let _pillBound = false;
 function _bindJumpPill(msgs) {
@@ -577,6 +583,7 @@ export async function answerFollowup(id, verdict, msgText, btn) {
   try {
     const r = await api(`/api/messages/${encodeURIComponent(id)}/verdict`, 'POST', { verdict });
     haptic('light');
+    const lost = _focusLostFrom(el);
     el.innerHTML = `<div class="card mt-14" role="status">
       <p>${(r.lifted || []).length
         ? th('followup.lifted', {n: r.lifted.length, title: r.title})
@@ -585,6 +592,7 @@ export async function answerFollowup(id, verdict, msgText, btn) {
         <button type="button" class="btn btn-secondary btn-sm" ${act('explainFollowup', id, msgText)}>${th('followup.tell_why')}</button>
         <button type="button" class="btn btn-ghost btn-sm" ${act('hideFollowup')}>${th('common.done')}</button>
       </div></div>`;
+    if (lost) el.querySelector('button')?.focus();
     loadUnreadMessages();
   } catch (e) {
     el.querySelectorAll('button').forEach(b => { b.disabled = false; });
@@ -648,6 +656,17 @@ const _focusWasIn = el => {
   const ae = document.activeElement;
   return !!el && (el.contains(ae) || ae === document.body || !ae);
 };
+// The same question after a wait: a dialog opened meanwhile keeps the focus.
+const _focusLostFrom = el => !activeDialog() && _focusWasIn(el);
+// Focus on text, for when no button is left to take it: unlike the message box
+// it opens no phone keyboard. The tabindex goes again on blur, because a
+// lasting -1 takes a scrolling log out of the browser's own Tab order.
+function _focusText(el) {
+  if (!el) return;
+  el.tabIndex = -1;
+  el.addEventListener('blur', () => el.removeAttribute('tabindex'), {once: true});
+  el.focus({preventScroll: true});
+}
 // After a landing card is gone: the landing's first action, else the message box.
 function _focusLanding() {
   (document.querySelector('#landing button, #landing a[href]') || document.getElementById('chat-input'))?.focus();
@@ -744,7 +763,9 @@ export function hideTonight() {
 }
 export function hideFollowup() {
   const el = document.getElementById('followup-panel');
+  const wasIn = _focusWasIn(el);
   if (el) el.innerHTML = '';
+  if (wasIn) _focusLanding();
 }
 // The fallback before /starters answers (and if it fails): the static chips
 // of the page's initial HTML, the owner's clean-up chip for the owner only --
@@ -971,6 +992,9 @@ function _historyErrorRow(onRetry) {
   return row;
 }
 
+// A repaint replaces the Retry button that asked for it.
+const _onRetry = msgs => !!msgs.querySelector('.load-err')?.contains(document.activeElement);
+
 // Repaint #messages with thread `tid`: the curator's opener first (UI-only —
 // the backend injects the real record as context and never persists it),
 // then the saved exchange. False when a newer switch overtook this one.
@@ -979,6 +1003,7 @@ async function _showThread(tid, opener) {
   const history = await _loadThread(tid);
   const msgs = document.getElementById('messages');
   if (seq !== _threadSeq || !msgs) return false;
+  const retried = _onRetry(msgs);
   _quietRepaint(msgs, () => {
     msgs.replaceChildren();
     if (opener) addMsg(opener, 'assistant');
@@ -986,6 +1011,10 @@ async function _showThread(tid, opener) {
     else for (const m of history) msgs.appendChild(_historyBubble(m));
   });
   _follow(msgs, true);
+  if (retried) {
+    const again = msgs.querySelector('.load-err button');
+    if (again) again.focus(); else _focusText(msgs);
+  }
   return true;
 }
 
@@ -1012,10 +1041,12 @@ export async function restoreChatHistory() {
   if (seq !== _threadSeq || !msgs || state.pendingDiscussContext
       || msgs.querySelector('.msg.user')) return;
   const anchor = document.getElementById('landing');
+  const retried = _onRetry(msgs);
   if (history === null) {
     // keep the greeting and the landing panels, but say the history is missing
     msgs.querySelector('.msg.load-err')?.remove();
     msgs.insertBefore(_historyErrorRow(restoreChatHistory), anchor);
+    if (retried) msgs.querySelector('.load-err button')?.focus();
     return;
   }
   if (!history.length) return;
@@ -1035,6 +1066,7 @@ export async function restoreChatHistory() {
       b.hidden = true;
       msgs.insertBefore(b, first);
     }
+    if (retried) fold.focus();
   });
 }
 // Unfolds the history restoreChatHistory loaded folded, and scrolls to its end.
@@ -1042,8 +1074,11 @@ export function showEarlierChat() {
   const msgs = document.getElementById('messages');
   if (!msgs) return;
   msgs.querySelectorAll('.chat-earlier').forEach(el => { el.hidden = false; el.classList.remove('chat-earlier'); });
-  document.getElementById('earlier-chat-btn')?.remove();
+  const fold = document.getElementById('earlier-chat-btn');
+  const wasOn = !!fold && fold === document.activeElement;
+  fold?.remove();
   _follow(msgs, true);
+  if (wasOn) _focusText(msgs);
 }
 
 // ── DISCUSS IN CHAT ───────────────────────────────────────────────────────────
@@ -1231,6 +1266,7 @@ export async function exitDiscussion() {
     note.textContent = t('disc.exited');
     msgs.appendChild(note);
     _follow(msgs, true);
+    if (_focusLostFrom(document.getElementById('discuss-banner'))) _focusText(note);
   }
 }
 
@@ -1272,6 +1308,13 @@ export async function deleteFromDiscussion() {
 
   const btn = document.getElementById('discuss-delete-btn');
   if (btn) { btn.disabled = true; btn.textContent = t('del.deleting'); }
+  // The banner re-arms its button for whichever discussion opened since.
+  const rearm = () => {
+    if (!btn || !stillHere()) return;
+    btn.disabled = false;
+    btn.textContent = t('disc.delete_exit');
+    if (_focusLostFrom(btn)) btn.focus();
+  };
 
   try {
     // Lightweight audit trail — the actual reasoning lives in the thread
@@ -1282,8 +1325,6 @@ export async function deleteFromDiscussion() {
     ).catch(e => console.warn('[chat] deletion audit comment failed', id, e));
 
     const r = await api(`/api/recommendations/deletions/${encodeURIComponent(id)}/approve?exclude=${exclude}`, 'POST');
-    // The banner re-arms its button for whichever discussion opened since.
-    const rearm = () => { if (btn && stillHere()) { btn.disabled = false; btn.textContent = t('disc.delete_exit'); } };
 
     if (r.limbo) {
       // ARR unreachable — proposal kept in limbo, user can retry.
@@ -1315,14 +1356,15 @@ export async function deleteFromDiscussion() {
       state.pendingDiscussContext = null;
       _setDiscussBanner(null);
       if (!_stream) await _showThread('general');
-      addMsg(t('disc.deleted_closed', {title}), 'assistant');
+      const closed = addMsg(t('disc.deleted_closed', {title}), 'assistant');
+      if (_focusLostFrom(document.getElementById('discuss-banner'))) _focusText(closed);
     } else {
       say(t('disc.delete_failed', {title}), 'danger');
       rearm();
     }
   } catch (e) {
     say(t('disc.request_failed', {title}), 'danger');
-    if (btn && stillHere()) { btn.disabled = false; btn.textContent = t('disc.delete_exit'); }
+    rearm();
   }
 }
 
