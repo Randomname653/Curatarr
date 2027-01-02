@@ -295,6 +295,7 @@ Condensed release history, newest first.
   again, and the card and Analyze say which one did not answer (#352).
 - **Fixed:** the media server page says which Jellyfin plugin covers the time Curatarr was off, and
   that Playback Reporting has to be installed before the first sync (#353).
+- What a Plex sync writes to the watch history is a step of its own (#354).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
