@@ -305,6 +305,7 @@ Condensed release history, newest first.
 - **Fixed:** talking about a deletion proposal is shorter and to the point: the curator names who
   else watches the title, believes what you say about yourself and stops once you have decided
   (#358).
+- The lyrics job reads the artists' cache entries in batches instead of one by one (#360).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
