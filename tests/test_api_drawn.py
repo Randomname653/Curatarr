@@ -45,7 +45,7 @@ const out = {
   err: _drawn({ok: false, error: 'English', error_i18n: {i18n: 'err.x'}}),
   msg: _drawn({message: 'English', message_i18n: {i18n: 'msg.x'}, total: 3}),
   reason: _drawn({reason: 'English', reason_i18n: {i18n: 'err.r'}}),
-  inline: _drawn({warning: {i18n: 'w.x', vars: {}}}),
+  inline: _drawn({warning: {i18n: 'w.x', vars: {}}, queued_note: {i18n: 'q.x'}}),
   plain: _drawn({error: 'just text', reason: 'calibration'}),
   list: _drawn([{error_i18n: {i18n: 'x'}}]),
   arr: _drawn({detail: ['a', 'b']}),
@@ -62,7 +62,8 @@ console.log(JSON.stringify(out));
     check("message_i18n and reason_i18n are drawn the same way; other fields untouched",
           out.get("msg", {}).get("message") == "DE:msg.x" and out["msg"].get("total") == 3
           and out.get("reason", {}).get("reason") == "DE:err.r", out)
-    check("a spec in the field itself is drawn", out.get("inline", {}).get("warning") == "DE:w.x", out.get("inline"))
+    check("a spec in the field itself is drawn", out.get("inline") == {"warning": "DE:w.x", "queued_note": "DE:q.x"},
+          out.get("inline"))
     check("plain text, codes, arrays and a top-level list pass through",
           out.get("plain") == {"error": "just text", "reason": "calibration"}
           and out.get("arr") == {"detail": ["a", "b"]}

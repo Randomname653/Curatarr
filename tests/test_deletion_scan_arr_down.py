@@ -4,6 +4,7 @@ An arr that gives no listing leaves the scan without titles. That is not an
 empty library and not an install without arrs: the daily run stays due and its
 card names the arr, and Analyze says the same instead of "not set up". With
 one arr away the others are still scanned, and the card says what is missing.
+An Analyze that was queued for the node stays queued until it could run.
 
 A local aiohttp server stands in for the arrs; every title is invented.
 
@@ -12,6 +13,7 @@ A local aiohttp server stands in for the arrs; every title is invented.
 from _harness import app_db, check  # noqa: I001 - first: temp stores
 
 import asyncio
+import time
 from types import SimpleNamespace
 
 from aiohttp import web
@@ -27,7 +29,9 @@ import src.services.recommendations_engine as engine  # noqa: E402
 import src.services.scheduler as sched  # noqa: E402
 from src.config import settings  # noqa: E402
 from src.database.models import User  # noqa: E402
-from src.services.app_state import set_state  # noqa: E402
+from src.services import deletion_queue as dq  # noqa: E402
+from src.services.app_state import acquire_state_lock, get_state, release_state_lock, set_state  # noqa: E402
+from src.services.i18n import word  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
 
 task_monitor.persist = False
@@ -169,5 +173,75 @@ got = scan(configured=())
 check("no arr set up: nothing to do, the day is done",
       got.status == "skipped" and not got.due and NOT_SET_UP in got.said, got)
 check("...and Analyze says so", NOT_SET_UP in analyze(configured=()))
+
+# ── an Analyze that was queued for the node ─────────────────────────────────
+
+def start_queued(*, later=0.0, **mode) -> SimpleNamespace:
+    """One poll that finds the node free, ``later`` seconds on: did a run
+    start, what was judged, and what the queue holds and says after it."""
+    async def poll():
+        clock = dq.time.monotonic
+        dq.time = SimpleNamespace(time=dq.time.time, monotonic=lambda: clock() + later)
+        try:
+            started = await dq.kick()
+            if started:
+                await dq._mem["task"]
+            req = await dq.pending()
+            return SimpleNamespace(started=started, cats=sorted(scanned), req=req,
+                                   said=word(dq.note(req), "en") or "")
+        finally:
+            dq.time = time
+    got = with_arrs(poll, **mode)
+    got.stored = dq._parse(get_state(dq.STATE_KEY))
+    return got
+
+
+def ask(category=None, recent_only=False):
+    asyncio.run(dq.queue(1, category, recent_only, 7))
+
+
+for name, mode in (("no answer", {"server": False}), ("a 503", {"away": ARRS})):
+    ask()
+    asked_at = dq._mem["req"]["at"]
+    got = start_queued(**mode)
+    check(f"queued, {name}: nothing was judged, so the request is kept, also over a restart",
+          got.started and not got.cats and got.req and got.stored == got.req
+          and got.req["at"] == asked_at, got)
+    check("...and the banner names the arrs", all(a.capitalize() in got.said for a in ARRS), got)
+got = start_queued()
+check("the next poll seconds later does not ask the arrs again", not got.started and got.req, got)
+got = start_queued(later=dq.RETRY_S + 1)
+check("some minutes later, the arrs back: it runs by itself and is done",
+      got.started and got.cats == ["movie", "music", "show"] and not got.req and not got.stored, got)
+
+ask("movie")
+acquire_state_lock("deletion_run")
+got = start_queued()
+release_state_lock("deletion_run")
+check("queued while another analysis runs: kept, and the banner says so",
+      got.started and not got.cats and got.req and "already running" in got.said, got)
+got = start_queued(later=dq.RETRY_S + 1)
+check("...it runs after that one", got.cats == ["movie"] and not got.req, got)
+
+ask("movie", recent_only=True)
+got = start_queued()                    # the stand-in has no import history: 404
+check("just-arrived titles while the import history can't be read: kept, and the arr is named",
+      got.started and not got.cats and got.req and "radarr" in got.said.lower(), got)
+
+ask("movie")
+start_queued(away=ARRS)
+hosts.judge_ready = lambda: False
+check("the node away again: the banner names the node", "is free" in (word(dq.note(dq._mem["req"]), "en") or ""))
+hosts.judge_ready = lambda: True
+ask("show")
+got = start_queued()
+check("a new click while one waits replaces it and starts at once", got.cats == ["show"] and not got.req, got)
+
+ask()
+got = start_queued(empty=True)
+check("libraries that are empty: the request is done", got.started and not got.req, got)
+ask()
+got = start_queued(configured=())
+check("no arr set up: the request is done", got.started and not got.req, got)
 
 check.done()
