@@ -457,6 +457,11 @@ const press = async (btn, fn) => { AT = btn; await fn(); return where(); };
   m = page(); HISTORY = [null, null, ['a']]; AT = body; await restoreChatHistory();
   r.boot_retry_failed = await press(m.querySelector('.load-err button'), restoreChatHistory);
   r.boot_retry = await press(m.querySelector('.load-err button'), restoreChatHistory);
+  m = page(); HISTORY = [null, []]; AT = body; await restoreChatHistory();
+  r.boot_retry_empty = await press(m.querySelector('.load-err button'), restoreChatHistory);
+  r.boot_retry_empty_error = !!m.querySelector('.load-err');
+  m = page(); HISTORY = [null, []]; AT = body; await restoreChatHistory();
+  r.boot_empty_moved_on = await press(IDS['jump-latest'], restoreChatHistory);
   m = page(); HISTORY = [null, null, ['a']]; AT = body; await _showThread('t');
   r.thread_retry_failed = await press(m.querySelector('.load-err button'), () => _showThread('t'));
   r.thread_retry = await press(m.querySelector('.load-err button'), () => _showThread('t'));
@@ -481,6 +486,7 @@ const press = async (btn, fn) => { AT = btn; await fn(); return where(); };
         "jump": "reply:text", "tabindex_after_blur": None, "jump_by_mouse": "body",
         "boot_leaves_focus": "body", "unfold": "messages:text",
         "boot_retry_failed": "button", "boot_retry": "button",
+        "boot_retry_empty": "landing first", "boot_retry_empty_error": False, "boot_empty_moved_on": "New reply",
         "thread_retry_failed": "button", "thread_retry": "messages:text",
         "exit": "div:text", "delete_unreachable": "Delete & exit", "re_enrich": "Re-enrich",
     }
