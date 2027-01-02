@@ -2597,7 +2597,9 @@ after the fact.
   install, the last click wins, in app_state) and started by the first poll
   that finds the node free (`pc_host` calls `kick`). Cleared before the run
   starts, re-checked for an admin, dropped after 7 days so a long absence
-  does not fire a stale analysis. The scheduled scan needs none of it: it
+  does not fire a stale analysis. A run that could look at no title (the
+  arrs gave no listing, another analysis was running) keeps the request and
+  tries again ten minutes later. The scheduled scan needs none of it: it
   stays due and retries every tick.
 - `src/services/compute_cards.py`: what each card is doing right now (the
   lane's holder and queue, the node's state and VRAM, the container's

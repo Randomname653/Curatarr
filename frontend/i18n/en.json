@@ -4627,6 +4627,8 @@
   "other": "No items imported in the last {n} days. Turn off 'Just-arrived only' to evaluate the full library, or widen the window."
  },
  "msg.del.running": "A deletion analysis is already running (scheduled scan or another session). Its results appear here when it finishes; run the analysis again after that if you still want a fresh pass.",
+ "msg.del.queued_arr": "The queued analysis could not start: no answer from {arrs}. It tries again every {n} minutes. The proposals below stay until then.",
+ "msg.del.queued_running": "Another deletion analysis is already running. The queued one starts by itself once that is finished. The proposals below stay until then.",
  "msg.del.none": "Analysis returned no candidates. Previous proposals retained.",
  "msg.setup.saved": "Configuration saved. Building the Ollama models in the background.",
  "err.backfill.unknown_source": "unknown source {source}",
