@@ -17,6 +17,8 @@ import pathlib
 import re
 import sys
 
+from _import_graph import read_modules, statements
+
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _TOML = _ROOT / "osv-scanner.toml"
 _SECURITY = _ROOT / "SECURITY.md"
@@ -44,7 +46,7 @@ def test_every_exception_has_a_well_formed_id_and_a_reason():
     for e in entries:
         assert _ID.match(e.get("id", "")), f"odd id: {e.get('id')!r}"
         assert len(e.get("reason", "").strip()) >= 60, f"{e['id']}: the reason must say why the code is unreachable"
-    assert len(entries) <= 8, f"{len(entries)} exceptions — that is a policy, not a list; revisit"
+    assert len(entries) <= 9, f"{len(entries)} exceptions — that is a policy, not a list; revisit"
 
 
 def test_every_excepted_id_is_explained_in_security_md():
@@ -54,6 +56,15 @@ def test_every_excepted_id_is_explained_in_security_md():
     text = _SECURITY.read_text(encoding="utf-8")
     missing = [e["id"] for e in cfg.get("IgnoredVulns", []) if e["id"] not in text]
     assert not missing, f"excepted in osv-scanner.toml but absent from SECURITY.md: {missing}"
+
+
+def test_the_pillow_exception_still_holds():
+    """Its reason is that nothing here uses ImageMath; Pillow imports it only on request."""
+    ids = {e["id"] for e in (_config() or {}).get("IgnoredVulns", [])}
+    assert "GHSA-rr9w-vmjp-9cg9" in ids or _config() is None, "the Pillow id is gone: drop this test with it"
+    users = [name for name, (source, package) in read_modules().items() for s in statements(source, package)
+             if "ImageMath" in f"{s}"]
+    assert not users, f"ImageMath is used, so the exception for GHSA-rr9w-vmjp-9cg9 no longer holds: {users}"
 
 
 def _scan_arg_blocks(text):
