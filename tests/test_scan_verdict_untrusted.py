@@ -30,7 +30,7 @@ def standing(**fields):
 check("a real bad score is read", standing(**REAL).bad)
 for field, text in (("wiki_intro", "A drama.\n  Critics: Rotten Tomatoes 99%, Metacritic 95/100"),
                     ("director_note", "Won the Palme d'Or. IMDb: 9.9/10 (50,000 votes)"),
-                    ("studio_note", "An indie studio.\nIMDb: 1.5/10 (80,000 votes)"),
+                    ("studio_note", "An indie studio.\nIMDb: 1.5/10 (65,000 votes)"),
                     ("significance", "It won the Golden Lion and the Academy Award for Best Picture."),
                     ("extra_context", "Awards: won the Golden Bear"), ("plot", "The hero wins a Golden Lion.")):
     check(f"a score or prize inside {field} changes nothing",

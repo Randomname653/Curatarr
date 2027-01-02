@@ -81,8 +81,8 @@ _TOP_PRIZES = {
         r"(japan media arts festival )?animation division grand prize",
         r"tokyo anime award for animation of the year"),
     "series": (
-        r"primetime emmy award for outstanding (drama|comedy|limited|limited or anthology) series",
-        r"primetime emmy award for outstanding (miniseries|miniseries or movie|animated program)",
+        r"(?:(?!daytime)[a-z]+ )?emmy award for outstanding (drama|comedy|limited|limited or anthology) series",
+        r"(?:(?!daytime)[a-z]+ )?emmy award for outstanding (miniseries|miniseries or movie|animated program)",
         r"international emmy award for best (drama series|comedy( series)?|tv movie or miniseries|animation|documentary)",
         r"(bafta|british academy) television award for best (drama series|scripted comedy|mini-?series|limited drama)",
         r"(japan media arts festival )?animation division grand prize",
@@ -208,12 +208,12 @@ def _scores(vd: Mapping, category: str) -> list[Score]:
         out.append(Score("Anime sites", f"Anime sites {anime:.1f}/10", round(anime, 1), ANIME[fmt],
                          "anime sites", "anime films" if film else "anime of this format"))
     if film:
-        for source, field, base, column, unit in (
+        for source, field, base, column, scale in (
                 ("Metacritic", "metacritic", METACRITIC_FILM, 1, "/100"),
                 ("Rotten Tomatoes", "rt_score", TOMATOES_FILM, 2, "%")):
             value = _number(vd.get(field))
             if value is not None:
-                out.append(Score(source, f"{source} {value:g}{unit}", value,
+                out.append(Score(source, f"{source} {value:g}{scale}", value,
                                  _film_limits(base, column, genres), "critics", among))
     return out
 

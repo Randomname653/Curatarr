@@ -93,11 +93,13 @@ LESSER = ["Academy Award for Best Film Editing", "Golden Globe Award for Best An
 check.table("the highest prize of its kind", [(a, a, True) for a in TOP] + [(a, a, False) for a in LESSER],
             lambda a: bool(std(film(wikidata={"awards": [a]})).prize))
 check.table("for a series", [
-    ("the drama Emmy", "Primetime Emmy Award for Outstanding Drama Series", True),
-    ("the International Emmy", "International Emmy Award for best drama series", True),
+    ("the drama Emmy", "Emmy Award for Outstanding Drama Series", True),
+    ("an International Emmy", "International Emmy Award for best drama series", True),
     ("the Grimme-Preis", "Grimme-Preis", True),
-    ("a casting Emmy", "Primetime Emmy Award for Outstanding Casting for a Drama Series", False),
-    ("the directing Emmy", "Primetime Emmy Award for Outstanding Directing for a Drama Series", False),
+    ("a drama Emmy of the evening awards", "Evening Emmy Award for Outstanding Drama Series", True),
+    ("one of the daytime awards", "Daytime Emmy Award for Outstanding Drama Series", False),
+    ("a casting Emmy", "Emmy Award for Outstanding Casting for a Drama Series", False),
+    ("the directing Emmy", "Emmy Award for Outstanding Directing for a Drama Series", False),
     ("a Daytime Emmy", "Daytime Emmy Award for Outstanding Drama Series", False),
     ("the best drama of the actors' guild", "Screen Actors Guild Award for Outstanding Performance", False),
 ], lambda a: bool(std({"media_type": "show", "wikidata": {"awards": [a]}}, "show").prize))
