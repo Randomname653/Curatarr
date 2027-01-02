@@ -22,8 +22,8 @@ it takes to get everything on Jellyfin too._
 |---|---|---|---|
 | Members sign in with | their Plex account | Quick Connect, or name and password | name and password |
 | Every play with its time | yes | yes while Curatarr runs; for the time it was off, with Playback Reporting | like Jellyfin |
-| The device of each play | yes | while Curatarr runs; for the time it was off, with Playback Reporting or Webhook | like Jellyfin |
-| What's playing right now | no, Curatarr checks every few minutes | yes, within a minute | yes |
+| The device of each play | yes | while Curatarr runs; for the time it was off, with Playback Reporting | like Jellyfin |
+| What's playing right now | no, Curatarr checks every few minutes | yes, within a minute (up to five after a quiet day) | yes |
 | Ratings | stars (Plexamp too) | likes and favourites, no stars | not decided |
 | Watchlist | Plex's own | a playlist "Curatarr Watchlist" per member | not decided |
 | Music moods | Plex's moods and styles | genres and tags only | not decided |
@@ -35,10 +35,12 @@ it takes to get everything on Jellyfin too._
 
 - **Plex** if you want the complete history without any extras, and
   collections on everyone's home screen.
-- **Jellyfin** if you want open source and the live view. Without plugins
-  you only lose the device of plays made while Curatarr was off, and the
-  time of repeat plays if it stays off for more than about two weeks.
-  Playback Reporting brings both back.
+- **Jellyfin** if you want open source and plays that count as they end.
+  Without plugins you only lose the device of plays made while Curatarr
+  was off, and the time of repeat plays if it stays off for more than
+  about two weeks.
+  Playback Reporting brings both back, if it's there from the start (see
+  [Jellyfin](#jellyfin)).
 
 > *TL;DR: use what you already run. Switching later works.*
 
@@ -53,9 +55,11 @@ The curator doesn't care about the server. On any of them you get:
   on the server),
 - the Wrap-Up for every member of the household,
 - per-member "Curatarr Recommended" playlists (movies, shows, anime,
-  music) and a Wrap-Up playlist, each in the member's own account,
-- the curator's themed collections, rotated every week and edited in place
-  (a shelf keeps its spot, only its name and titles change),
+  music), "Because You Watched" and a Wrap-Up playlist, each in the
+  member's own account,
+- the curator's themed collections, rotated every week in the same spots
+  (Plex keeps the shelf and changes its name and titles, on Jellyfin a new
+  collection takes the old one's place),
 - sign-in for every member with their own server account, and a household
   that only sees what the server shares with it.
 
@@ -97,7 +101,7 @@ Jellyfin 10.9 or later. Everything above, plus:
 
 | Feature | Notes |
 |---|---|
-| Live sessions | What plays right now is seen within a minute (`JELLYFIN_SESSION_POLL_S`), with its device. |
+| Live sessions | What plays right now is seen within a minute (`JELLYFIN_SESSION_POLL_S`), with its device. After a day without playback it looks every five minutes. This only feeds the history, there is no "now playing" page. |
 | Better ids | Jellyfin carries MusicBrainz ids per track, album and artist. |
 | Sign-in | Quick Connect (a code), or name and password. |
 
@@ -107,12 +111,17 @@ I tested Jellyfin myself:
 | Gap | Without a plugin | With an optional plugin |
 |---|---|---|
 | Jellyfin keeps no history, only each title's current state (played, how often, when last) | Curatarr builds the history itself: live sessions while it runs, and the play counts when it comes back. A title played three times while Curatarr was off counts three times. | [Playback Reporting](https://github.com/jellyfin/jellyfin-plugin-playbackreporting): every play with its time and device, also from before Curatarr. |
-| Times of plays while Curatarr was off | The last play has its time. Earlier ones get theirs from Jellyfin's activity log (Dashboard → Activity, 30 days) when start to stop covers 80 % of the runtime. The rest are dated by day. | Playback Reporting has every time. |
-| The device of plays while Curatarr was off | Unknown. | Playback Reporting, or the [Webhook](https://github.com/jellyfin/jellyfin-plugin-webhook) plugin (it reports as the play ends). |
-| Ratings | Likes and favourites count as a positive signal. There are no stars. | none |
+| Times of plays while Curatarr was off | The last play has its time. Earlier ones get theirs from Jellyfin's activity log (Dashboard → Activity, 30 days) when start to stop covers 80 % of the runtime. The rest count without a time, on the day of the sync before. | Playback Reporting has every time. |
+| The device of plays while Curatarr was off | Unknown. | Playback Reporting. The [Webhook](https://github.com/jellyfin/jellyfin-plugin-webhook) plugin can't help here: its posts only arrive while Curatarr runs, and then they add the exact time a play ended. |
+| Ratings | On music, a like or a favourite counts like five stars and a dislike like one. There are no stars. | none |
 | Watchlist | A per-member playlist "Curatarr Watchlist". | none |
 | Music moods | Only Jellyfin's genres and tags, thinner than Plex's moods. | none |
 | Collections on the home screen | Jellyfin's home screen has no row for a single collection, and its collections span every library. The shelves are in the Collections view, and each one says so in its description. | The [Home Screen Sections](https://github.com/IAmParadox27/jellyfin-plugin-home-sections) plugin (with File Transformation and Plugin Pages, tied to the Jellyfin version) can show rows a plugin registers. Curatarr would need a small plugin of its own for that. Not built. |
+
+> [!NOTE]
+> **Install Playback Reporting before Curatarr's first sync** if you want
+> it. Curatarr looks for the plugin once per member, at their first sync. If
+> it isn't there then, one you add later is not picked up.
 
 > [!NOTE]
 > **Run Curatarr at least once every two weeks** if it doesn't run all the
@@ -122,7 +131,8 @@ I tested Jellyfin myself:
 > default (Dashboard → Activity → settings), and two weeks leave room to
 > spare. A longer break is logged when Curatarr comes back.
 
-> *TL;DR: no plugin needed. Playback Reporting if you want every detail.*
+> *TL;DR: no plugin needed. Playback Reporting if you want every
+> detail, installed before the first sync.*
 
 ## Emby (planned)
 
