@@ -14,7 +14,7 @@ import asyncio
 app_db()
 
 from src.cache.metadata_cache import MetadataCache  # noqa: E402
-from src.services import mb_offline, scan_verdict  # noqa: E402
+from src.services import mb_offline, title_rank  # noqa: E402
 from src.services import verified_data as vd  # noqa: E402
 from src.services import wikidata_music_facts as wmf  # noqa: E402
 from src.services.album_dossier import mb_album_line  # noqa: E402
@@ -90,18 +90,10 @@ check("the album dossier names its lists and its prize",
       "on the lists List L: 500 Greatest Albums" in mb_album_line(rg)
       and "album Album T won Mercury Prize (2001)" in mb_album_line(rg), mb_album_line(rg))
 
-# ── Reconsider: a won major prize keeps, a count of minor ones does not
-none = {k: "none" for k in ("acclaim_line", "owner_record_line", "weak_reception_line",
-                            "taste_line", "clashing_trait_line")}
-quoted = dict(none, acclaim_line="On record: won Grammy Award for Best New Artist (1999)")
-check("Reconsider reads a quoted won major prize as strong acclaim, as for films",
-      scan_verdict.decide(quoted, block)[0] == "KEEP", scan_verdict.decide(quoted, block))
-minor = vd.format_verified_block({"title": "Artist M", "media_type": "music",
-                                  "wd_music": {"on_record": "3 recorded awards (none major)"}})
-quoted_minor = dict(none, acclaim_line="On record: 3 recorded awards (none major)")
-check("a count of minor prizes is no strong reason to keep",
-      scan_verdict.decide(quoted_minor, minor)[0] != "KEEP" or not scan_verdict.acclaim_strong(
-          "On record: 3 recorded awards (none major)"), scan_verdict.decide(quoted_minor, minor))
+# ── what keeps an artist: the highest prizes, also an album's (title_rank)
+won = vd.build_verified_data("Band B", "music", cache=c)
+check("an album's Mercury Prize is the artist's rank, a genre Grammy is none",
+      title_rank.standing(won, "music").prize == "Mercury Prize", won.get("wd_music"))
 
 # ── the custodian task asks only for what is due, and stores the answer
 asked = []

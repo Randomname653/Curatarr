@@ -58,7 +58,7 @@ SERVICES: list = [
      "group": "metadata", "area": "movies",
      "purpose": "What a title is known for (the curator's significance evidence); ids and studios; "
                 "an artist's genres and the Wikipedia intro; the awards, notable works, labels and "
-                "influences of artists and albums.",
+                "influences of artists and albums; the winners of Crunchyroll's two main prizes.",
      "sends": "A title with its year as a search, the IMDb id, an artist's MusicBrainz id, "
               "or the Wikidata ids of artists and albums.",
      "key": None, "key_url": None, "switch": "DISABLED_SERVICES",

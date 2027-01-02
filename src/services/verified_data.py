@@ -13,6 +13,7 @@ from typing import Optional
 
 from src.prompts.shared import VERIFIED_HEAD
 from src.cache.metadata_cache import MetadataCache
+from src.services import anime_awards
 from src.services.llm_utils import scrub_untrusted
 from src.services.rating_value import rating_number
 from src.services.wikidata import format_wikidata_line, mark_counted_prizes
@@ -157,6 +158,7 @@ def build_verified_data(
             "runtime_min":    pick(raw.get("runtime_min"), _ao.get("runtime_min"), _id.get("runtime")),
             # IMDb's datasets ("Lighten API load"): years on air, the crew behind
             # the look and sound, the cast with their roles, each season's rating.
+            "imdb_genres":    _id.get("genres"),
             "imdb_years":     _id.get("years"),
             "imdb_crew":      _id.get("crew"),
             "imdb_roles":     _id.get("roles"),
@@ -184,6 +186,10 @@ def build_verified_data(
             # significance_checked stops the just-in-time top-up re-querying.
             "significance":         raw.get("significance"),
             "wikidata":             raw.get("wikidata"),
+            # Wikidata names only the ceremony for these, so they come apart.
+            "anime_prizes":         [] if _music else anime_awards.prizes_of(
+                anime_awards.stored(cache), (title, raw.get("title"), enriched.get("title")), _year,
+                film=media_type == "movie" or _ao.get("format") == "MOVIE"),
             "significance_checked": bool(raw.get("significance_checked")),
             # Community reception (AniList/MAL/TMDB reviews, condensed);
             # reception_checked stops the just-in-time top-up re-querying.
@@ -569,6 +575,8 @@ def format_verified_block(data: Optional[dict], *, header: str = None, judge: bo
     # reader which line was distilled and which was simply looked up.
     if data.get("wikidata"):
         add("On record", format_wikidata_line(data["wikidata"]), cap=400)
+    if data.get("anime_prizes"):
+        add("Anime prize", "won " + ", ".join(data["anime_prizes"]))
     add("Community reception", data.get("reception"), cap=900)
     add("Finale reception", data.get("finale_reception"), cap=700)
     rels = data.get("relations")

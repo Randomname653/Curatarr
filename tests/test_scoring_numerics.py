@@ -313,6 +313,7 @@ check("partition labels the bucket",
 # have stopped it), so no node or model is needed to keep the pool current.
 seed_taste(blob={"embedding": TASTE, "cal_p10": 0.0, "cal_p90": 0.9})
 _pool_items = []
+RULED = json.dumps({"factors": [], "ruling": {"judge": "CUT"}})
 for _i in range(12):
     _it = item(f"Pooled {_i}", 4, FAR)
     _it["arr_id"] = 500 + _i
@@ -321,9 +322,10 @@ with _session() as db:
     db.query(DeletionProposal).delete()
     for _i in range(10):
         db.add(DeletionProposal(user_id=1, media_id=str(500 + _i), title=f"Pooled {_i}",
-                                service="radarr", category="movie", status="pending"))
+                                service="radarr", category="movie", status="pending",
+                                score_factors=RULED))
     db.add(DeletionProposal(user_id=1, media_id="999", title="No longer a candidate",
-                            service="radarr", category="movie", status="pending"))
+                            service="radarr", category="movie", status="pending", score_factors=RULED))
 _saved_pool = settings.DELETION_POOL_SIZE
 settings.DELETION_POOL_SIZE = 10
 try:

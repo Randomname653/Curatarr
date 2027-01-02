@@ -1492,7 +1492,8 @@ enriched rows have a doc, the owner is told weekly.
     member's taste, and (music only) the user's own Plex star rating and
     plays. Hard-skips: protected media, titles the curator positioned on in
     chat (last 60 d), recently watched (last 90 d), released under 31 days
-    ago, kept in the last `KEEP_COOLDOWN_DAYS` (90), nothing on disk,
+    ago, kept by you or the shared rule in the last `KEEP_COOLDOWN_DAYS`
+    (90), nothing on disk,
     kids/family content, and for music a ≥4-star user rating or an artist
     followed in SoulSync. An artist the owner rated down
     (`owner_low_artists`) is not held back by recent plays or by the judge's
@@ -1502,7 +1503,8 @@ enriched rows have a doc, the owner is told weekly.
   - **Phase B: pillar judge**: walks the ranking until the category's pool
     of open proposals (`DELETION_POOL_SIZE`, default 50) is full. An open
     proposal that is still a candidate stands unjudged for
-    `POOL_MAX_AGE_DAYS` (30), unless a weaker model profile judged it. A run
+    `POOL_MAX_AGE_DAYS` (30), unless a weaker model profile judged it or it
+    dates from before the shared rule (`title_rank`). A run
     judges at most 6 titles per open slot (`JUDGE_PER_CUT`) and never more
     than `RUN_JUDGE_MAX` (180). A stored verdict is reused without a model
     call and doesn't count, up to twice that cap.
@@ -1533,6 +1535,17 @@ Household, Custodian or Resonance pillar gives it; one on taste alone (Ego)
 doesn't. Thin or unchecked evidence, a profile of another work, or watch
 history or owner feedback that can't be read skips the judge
 (`_DEFERRAL_GATES`). `del_score` only pre-ranks.
+
+The label on a card is decided in code, by one rule for the scan and for
+Reconsider (`src/services/title_rank.py`): the highest prizes, two
+independent sources in the top twentieth or a household member who watched it
+keep a title; a CUT stays a CUT only with a usable score and none above its
+median, or with bad scores; the rest is the owner's call, with the reason as
+`score_factors.guard`. Scores come from the verified data's fields, never
+from prose; the limits come from public datasets and are dated
+(`LIMITS_AS_OF`). A card stores the judge's own verdict and the lines on
+record (`score_factors.ruling`), so Reconsider can say what changed; a card
+without them is judged once more by the next scan.
 
 ### FORM guards
 
@@ -1679,15 +1692,19 @@ note the claim, and no real delete lasts a day.
 - `src/services/saying_fit.py`: is something the owner once said really
   about this title? The curator model answers once per saying and title,
   kept 60 to 90 days; a "no" takes the saying out of the keep values.
-- `src/services/scan_verdict.py`: the Reconsider verdict: the model only
-  copies data lines into fixed fields, the code checks each quote against
-  the facts and decides.
+- `src/services/title_rank.py`: the one rule that labels a title KEEP, DELETE
+  or the owner's call, for the scan and for Reconsider.
+- `src/services/anime_awards.py`: the winners of Crunchyroll's two main
+  prizes, read from Wikipedia once a month.
+- `src/services/scan_verdict.py`: the Reconsider verdict: the evidence read
+  anew, the judge's verdict from the card, the label by `title_rank`, and
+  what changed since the card.
 - `src/services/owner_said.py`: what the owner said about other titles, the
   nearest few to this one, for the Reconsider verdict.
 - `src/services/kept_verdicts.py`: a Reconsider that ended in KEEP closes
   its proposal when the talk is left, unless deleting came up again since.
 - `src/services/prizes.py`: the big prizes worth naming, and which of them a
-  data line says were won: for the Reconsider verdict, the stature floor of a
+  data line says were won: for the prizes that stop a DELETE in a
   deletion run and the award lines from Wikidata.
 - `src/services/own_titles.py`: for the talk about a proposal, up to two
   titles the owner enjoyed and two they left that are close to this one. They

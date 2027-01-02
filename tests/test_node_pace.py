@@ -160,45 +160,6 @@ try:
     asyncio.run(restart())
     check("the pace survives a restart", node_pace.wait_limit(PAYLOAD, 600) is not None)
 
-    # ── the re-check of a deletion moves too ────────────────────────────────
-    from src.services import pillars, scan_verdict as sv
-    from src.services.ollama_hosts import OllamaHost, pc_host as pc_ollama
-    fresh()
-    server = OllamaHost(url="http://server", profile="large", num_ctx=16384, gpu={}, runner={})
-    asked = []
-
-    async def item(p):
-        return {}
-
-    async def evidence(i, u, c, host=None):
-        return {"facts": f"facts for {host.url}"}
-
-    async def signals(facts, *, host=None):
-        asked.append(host.url)
-        if host.url == PC:
-            pc_host.set_busy(True, "slow")
-            raise sv.ScanFailed("offline")
-        return {}
-    keep = (sv.judge_item, pillars.build_evidence, sv.scan_signals, sv.host_for)
-    sv.judge_item, pillars.build_evidence, sv.scan_signals = item, evidence, signals
-    sv.host_for = lambda role: server if pc_host.busy() else pc_ollama()
-
-    class P:
-        category, user_id, title = "movie", 1, "Film A"
-    try:
-        out = asyncio.run(sv.scan_result(P()))
-        check("cut off on the node, the re-check runs on the server",
-              asked == [PC, "http://server"] and sv.is_verdict(out))
-        asked.clear()
-
-        async def broken(facts, *, host=None):
-            asked.append(host.url)
-            raise sv.ScanFailed("unreadable")
-        sv.scan_signals = broken
-        out = asyncio.run(sv.scan_result(P()))
-        check("a failure on the server is not asked twice", asked == ["http://server"])
-    finally:
-        sv.judge_item, pillars.build_evidence, sv.scan_signals, sv.host_for = keep
 finally:
     (settings.OLLAMA_PC_ENDPOINT, settings.PC_AGENT_URL, settings.PC_AGENT_TOKEN,
      node_pace.MIN_WAIT_S, node_pace.LOAD_S) = saved

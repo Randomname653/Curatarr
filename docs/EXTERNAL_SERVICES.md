@@ -90,7 +90,7 @@ setup and the Ollama registry. Everything with a switch is in Settings → Integ
 
 ### [Wikipedia & Wikidata](https://www.wikipedia.org)
 
-- **For:** What a title is known for (the curator's significance evidence); ids and studios; an artist's genres and the Wikipedia intro; the awards, notable works, labels and influences of artists and albums.
+- **For:** What a title is known for (the curator's significance evidence); ids and studios; an artist's genres and the Wikipedia intro; the awards, notable works, labels and influences of artists and albums; the winners of Crunchyroll's two main prizes.
 - **Sends:** A title with its year as a search, the IMDb id, an artist's MusicBrainz id, or the Wikidata ids of artists and albums.
 - **Key:** none
 - **Off:** its switch in Settings → Integrations (`DISABLED_SERVICES`)

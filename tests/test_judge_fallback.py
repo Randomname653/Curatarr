@@ -175,7 +175,7 @@ check.table("major honours: big prizes won, an Oscar nomination, a place on the 
      "  Significance: The series won four Emmy Awards.", ["Bafta", "Emmy"]),
     ("only nominated", "  Notable: Awards: Nominated for 3 Emmys. 5 wins & 26 nominations total\n"
      "  Significance: It was nominated for the Golden Bear at a festival.", []),
-    ("an Oscar nomination", "  Notable: Awards: Nominated for 2 Oscars. 9 wins total", ["Oscar"]),
+    ("an Oscar nomination", "  Notable: Awards: Nominated for 2 Oscars. 9 wins total", ["Academy Award nomination"]),
     ("a prize on record", "  On record: won Palme d'Or", ["Palme D'Or"]),
     ("an animation prize", "  Significance: It won the Cristal at the Annecy festival.", ["Annecy"]),
     ("a Grammy", "  Significance: won the 2015 Grammy Award for Best Rock Song", ["Grammy"]),

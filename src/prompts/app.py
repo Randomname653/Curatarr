@@ -18,8 +18,8 @@ DISCUSSION_UI_TEMPLATE = ("UI: '⟦disc.delete_exit⟧' (top right) deletes the 
 
 # Read by: the curator, in a talk about a proposal marked as the owner's call.
 # Why: without it the talk does not know this verdict exists and argues for deletion.
-STAGNANT_VERDICT_TEMPLATE = ("This proposal carries the '⟦del.your_call⟧' badge, not '⟦del.cut⟧': the data decides it "
-    "neither way. Weigh both sides honestly instead of pushing for deletion. The card's '⟦del.why⟧' lists the "
+STAGNANT_VERDICT_TEMPLATE = ("This proposal carries the '⟦del.your_call⟧' badge, not '⟦del.cut⟧': something speaks for the title, or too "
+    "little is known about it. Weigh both sides honestly instead of pushing for deletion. The card's '⟦del.why⟧' lists the "
     "strongest signals.\n")
 
 # Read by: the curator, in the talk about a learned rule.
@@ -107,8 +107,10 @@ APP_HELP_TEMPLATES: dict[str, str] = {
         "that title for 90 days, after which it is judged again; ticking "
         "'⟦del.protect⟧' in the Keep dialog stops them for good. A film or series that came out "
         "less than 31 days ago is not proposed yet: reviews and scores are still missing. '⟦del.challenge⟧' re-checks a "
-        "proposal with all the data; Curatarr decides that verdict from the data lines (KEEP, "
-        "DELETE, or OWNER CALL when the data points both ways), and pushback in the chat does "
+        "proposal with all the data, by the same rule as the scan: the highest prize of its kind, two top "
+        "ratings or another member who really watched it mean KEEP; a title that does not fit and has no "
+        "rating above average means DELETE; everything else is OWNER CALL. It changes only when the data "
+        "did, and pushback in the chat does "
         "not change it. Card "
         "checkboxes + a "
         "'⟦del.view.delete_selected⟧' button bulk-delete several at once. If a card or "

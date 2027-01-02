@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from src.database.runner import run_read, run_write
+from src.services import anime_awards
 from src.services.clock import utc_now
 from src.services.i18n import spec, num
 from src.services.translations import run_translations
@@ -331,6 +332,7 @@ async def _run_reception(deep: bool = False, task=None) -> bool:
 async def _run_wikidata(deep: bool = False, task=None) -> bool:
     """Structured facts — no model, so this one never waits for the GPU."""
     from src.services.archive_backfill import coverage, run_source
+    await anime_awards.refresh()          # once a month, two Wikipedia pages
     r = await run_source("wikidata", limit=400 if deep else 150, task=task)
     left = next((s["missing"] for s in (await run_read(coverage))["sources"]
                  if s["key"] == "wikidata"), 0)

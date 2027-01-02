@@ -57,6 +57,15 @@ wrote on another title counts when it names something this one has too, and
 the curator can quote it. When the call is yours, it gives the best point on
 each side first and then its own view, without ratings or prizes as the reason.
 
+**One rule for what gets proposed**
+
+The scan and Reconsider now label a title by the same rule. The very top
+prizes, top ratings from two sources, or someone in the household who really
+watched it: kept. "Delete" only when the curator wants it gone and no rating
+is above average for its kind, or when the ratings are really bad. Everything
+else is your call, with the reason. The averages come from public datasets,
+not from anyone's library.
+
 **Music questions in the chat land on the artist**
 
 Asked about a band by name, the chat sometimes picked a film or short of the

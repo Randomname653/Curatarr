@@ -78,16 +78,16 @@ export function _whyPanel(p) {
     <div class="fs-11 t3 mt-6">${th(rest > 0 ? 'del.why_score_from' : 'del.why_score', {score: Math.round(p.score_factors.total), n: f.length})}. ${th('del.why_shortlist', {min: _SHORTLIST_SCORE})}</div>` : ''}
   </div>`;
 }
-// "Your call" has three causes: the curator found the title merely fine, or
-// it wanted a cut that a floor overruled (score_factors.guard, set by
-// recommendations_engine._with_guard) — someone else in the household engaged
-// with it, the title carries a major honour (the stature floor), or the
-// curator would keep an artist the owner rated one star or less.
-// Different reasons, different tooltips.
+// Why a card is "Your call": the curator found the title merely fine, or the
+// shared rule (services/title_rank) held its cut back and names the reason in
+// score_factors.guard, for a rating with the score itself in guard_detail.
 export function _yourCallWhy(p) {
   if (p.score_factors?.guard === 'household_floor') return t('del.your_call.household');
   if (p.score_factors?.guard === 'stature_floor') return t('del.your_call.stature');
   if (p.score_factors?.guard === 'owner_rating') return t('del.your_call.owner_rating');
+  if (p.score_factors?.guard === 'score_above') return t('del.your_call.score_above', {scores: p.score_factors.guard_detail || ''});
+  if (p.score_factors?.guard === 'no_scores') return t('del.your_call.no_scores');
+  if (p.score_factors?.guard === 'owner_finished') return t('del.your_call.owner_finished');
   return t('del.your_call.fine');
 }
 export function toggleWhy(btn) {

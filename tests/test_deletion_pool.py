@@ -34,12 +34,13 @@ def seed(rows):
         db.commit()
 
 
-def prop(mid, cat, conf, status="pending", title=None, age_days=0, svc=None, on=None):
+def prop(mid, cat, conf, status="pending", title=None, age_days=0, svc=None, on=None, ruled=True):
     return DeletionProposal(
         user_id=1, media_id=str(mid), title=title or f"{cat} {mid}", category=cat,
         service=svc or {"movie": "radarr", "music": "lidarr"}.get(cat, "sonarr"),
         confidence=conf, status=status, storage_mb=1024.0,
-        created_at=NOW - timedelta(days=age_days), judged_on=on)
+        created_at=NOW - timedelta(days=age_days), judged_on=on,
+        score_factors='{"factors": [], "ruling": {"judge": "CUT"}}' if ruled else '{"factors": []}')
 
 
 # ── the page ────────────────────────────────────────────────────────────────
@@ -81,7 +82,8 @@ check("protected titles are left out before the page is cut, so it is still full
 # ── what a run keeps ────────────────────────────────────────────────────────
 seed([prop(1, "anime", 0.5, on="large"), prop(2, "anime", 0.5, on="small"),
       prop(3, "anime", 0.5, age_days=31), prop(4, "show", 0.5),
-      prop(5, "anime", 0.5, status="rejected")])
+      prop(5, "anime", 0.5, status="rejected"), prop(6, "anime", 0.5, ruled=False)])
+check("a card from before the shared rule is judged once more", "6" not in eng._pooled(1, "anime"))
 check("the pool is the category's pending proposals younger than 30 days, with the "
       "profile that judged each", eng._pooled(1, "anime") == {"1": "large", "2": "small"})
 

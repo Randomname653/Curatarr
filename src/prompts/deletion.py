@@ -149,7 +149,8 @@ NOTE_STANCE = {
 NOTE_FACTS_VERSION = 5
 
 # Read by: the note writer, instead of NOTE_STANCE when code changed the judge's verdict.
-# Why: the judge's own stance would argue a verdict that no longer stands. stature_floor names
+# Why: the judge's own stance would argue a verdict that no longer stands. All but household_floor name
+# both sides: the owner needs them to decide. stature_floor names
 # both sides because the earlier wording turned into praise on a deletion card. owner_rating:
 # the owner's own rating decides over the judge.
 GUARD_STANCE = {
@@ -165,6 +166,15 @@ GUARD_STANCE = {
                      "honours, so it is the owner's call - say what speaks "
                      "against keeping it, then what its honours put on the "
                      "other side: a case to weigh, not a recommendation",
+    "score_above": "The judge would cut this title, but at least one rating is above average for its "
+                   "kind, so it is the owner's call - say what speaks against keeping it, then what "
+                   "others found in it: a case to weigh, not a recommendation",
+    "no_scores": "The judge would cut this title, but too few people rated it to say how good it is, so "
+                 "it is the owner's call - say what speaks against keeping it, then that nobody can say yet "
+                 "how good it is: an open question, neither a flaw nor a reason to delete",
+    "owner_finished": "The judge would cut this title, but the owner finished it or said they liked it, "
+                      "so it is the owner's call - say what speaks against keeping it, then that the "
+                      "owner's own viewing speaks for it: a case to weigh, not a recommendation",
     # The judge kept artists the owner had rated one star
     # (significance, resonance); the owner's own rating decides instead.
     "owner_rating": "The judge would keep this artist, but the owner rated them one star "
@@ -212,21 +222,9 @@ def card_note_retry(violations: list) -> str:
             "wording. Argue entirely from what the title itself is.")
 
 
-# ── Reconsider: the scan that copies lines ────────────────────────────────────
+# ── Reconsider: the owner's words on other titles ─────────────────────────────
 
-# Read by: the curator model on every Reconsider, system message, answer as JSON.
-# Why: it copies and code decides (scan_verdict.decide): asked to weigh, the model took missing
-# acclaim as a reason to delete.
-SCAN_SIGNALS_SYSTEM = """You copy lines from the FACTS into fields. You do not judge.
-Each field holds ONE exact excerpt copied from the FACTS, or the word none.
-- acclaim_line: an award, nomination, critic score, documented significance, or clearly positive reception text.
-- owner_record_line: the owner played, finished or rewatched it, or another household user engaged with it.
-- weak_reception_line: clearly negative reception text.
-- taste_line: a phrase from the OWNER TASTE line that this title goes against.
-- clashing_trait_line: the line about THIS title (premise, genre, themes, mood) that goes against that taste.
-Copy, never paraphrase. When the FACTS hold no such line, write none."""
-
-# Read by: the same model in a second call, inside said_request.
+# Read by: the curator model on a Reconsider, inside said_request, answer as JSON.
 # Why: a statement about another title counts only through the reason it names, and code checks
 # both quotes. It replaced the taste text, which fitted deleted and kept titles alike.
 SAID_TASK = """You copy lines into fields. You do not judge. Each field holds ONE exact excerpt, or the word none. Copy, never paraphrase.
@@ -261,9 +259,35 @@ SCAN_RESULT_HEADER = "[SCAN RESULT — decided by Curatarr from the data above]"
 # Why: an empty side is left out, so it is not told as a finding.
 ON_RECORD_FOR, ON_RECORD_AGAINST = "On record for keeping: ", "On record against it: "
 
-# Read by: as above.
+# Read by: as above, only in results stored before the shared rule (title_rank).
 # Why: a bare count of prizes was argued with as if it were stature.
 SMALL_PRIZES = "Small prizes only (no sign of stature, never argue with them): "
+
+# Read by: as above; WHY before a line of WHY_LABEL, CHANGED before what code found new.
+# Why: code decides the label, so the turn is told the reason and never makes one up. A result that
+# differs from the card has to name the new fact.
+WHY, CHANGED = "What decides it: ", "Changed since the card was made: "
+
+# Read by: as above, by title_rank's reason for the label.
+# Why: see WHY.
+WHY_LABEL = {
+    "DELETE": "it does not fit the owner, and no rating is above average for its kind.",
+    "OWNER CALL": "the curator finds it merely fine, no clear case.",
+    "bad_scores": "its ratings are among the worst of its kind, and none is above average.",
+    "household_floor": "someone else in the household really watched or played it, or asked to keep it.",
+    "top_prize": "it won the highest prize of its kind.",
+    "outstanding": "audience and critics, or two independent audiences, both rate it among the very best.",
+    "stature_floor": "it does not fit the owner, but it carries major honours.",
+    "owner_rating": "its rank would keep it, but the owner rated the artist one star or less.",
+    "owner_finished": "it does not fit the owner's taste on paper, but the owner finished it or said they liked it.",
+    "score_above": "it does not fit the owner, but at least one rating is above average for its kind.",
+    "no_scores": "it does not fit the owner, but too few people rated it to say how good it is. That is an open "
+                 "question, no flaw; no rating in the data counts, so argue with none.",
+}
+
+# Read by: as above, after CHANGED, for a card without a stored ruling.
+# Why: such a card may say something else with no new fact; the honest reason is the newer rule.
+OLDER_CARD = "nothing about the title; the card was written before ratings and prizes were weighed this way."
 
 # Read by: as above.
 # Why: no reason on record.
@@ -299,15 +323,12 @@ _WORDS_FIRST = ("If the owner's word above names something this title really has
                 "its date and the title it was about, a memory as \"you once told me\". If it does not fit, "
                 "leave it out without a word. ")
 
-# The same when the verdict rests on that word alone.
-_WORDS_ARE_IT = ("The verdict rests on the owner's word above: open with it, as a quote with its date and the "
-                 "title it was about. ")
-
 # Waiting time and size are no argument, the owner decided. Ratings may be named since a title may go
 # because it is bad, but the work comes first.
 _VIEW_RULES = ("A liking for one thing is no dislike of another. Size, time on the shelf, storage "
                "space and few votes are no reasons, neither for keeping nor for deleting. Every reason rests on a "
-               "line above or in the verified data. You may say that you looked at "
+               "line above or in the verified data. When a line above says what changed since the card, tell "
+               "that first, in one plain sentence. You may say that you looked at "
                "the title again, but not how the app works. Close with its VERDICT line, unchanged.")
 
 # What the title is comes before what others think of it.
@@ -317,15 +338,15 @@ _WORK_ITSELF = ("The reasons are about the work itself first: its story, style, 
 # Read by: the curator, end of the SCAN RESULT.
 # Why: a side named first was only echoed on the bench, whatever the title; named after both
 # points it depended on the title. A DELETE always had to name a point for the title, also when
-# none was on record.
+# none was on record. Since every DELETE lists its ratings, they came first and carried it.
 ANSWER_SHAPE = {
     "KEEP": (_DEEPER + "Speak to the owner directly.\n"
              "Paragraph 1: that the title stays, and the listed line that decides it.\n"
              "Paragraph 2: one or two concrete things about the work that make it worth keeping.\n"
              "Do not change the verdict. " + _VIEW_RULES),
     "DELETE": (_WORDS_FIRST + _DEEPER + "Speak to the owner directly.\n"
-               "Paragraph 1: \"I would delete it\" and the best reason, in your own words. When only scores speak "
-               "against it, say that plainly.\n"
+               "Paragraph 1: \"I would delete it\" and the best reason from the work itself: what it is and why it "
+               "falls short. No rating here.\n"
                "Paragraph 2: one or two more concrete reasons from the work, and how it was received.\n"
                "Then a point for the title, only if the data holds one; otherwise skip it.\n"
                + _VIEW_RULES),
@@ -339,11 +360,10 @@ ANSWER_SHAPE = {
 
 
 # Read by: the curator, end of the SCAN RESULT.
-# Filled in: the verdict; whether a DELETE rests on the owner's word alone.
+# Filled in: the verdict.
 # Why: see ANSWER_SHAPE.
-def answer_shape(verdict: str, *, rests_on_word: bool = False) -> str:
-    how = ANSWER_SHAPE[verdict]
-    return how.replace(_WORDS_FIRST, _WORDS_ARE_IT) if rests_on_word else how
+def answer_shape(verdict: str) -> str:
+    return ANSWER_SHAPE[verdict]
 
 
 # Read by: the curator, with every KEEP.
@@ -358,7 +378,7 @@ KEEP_MEANS = ("After this talk the title is not proposed again for 90 days. "
 def carried_result(lines: list, *, keep: bool) -> str:
     return ("\n[EARLIER SCAN RESULT — Curatarr decided this verdict from the data when the owner "
             "pressed Reconsider; you explained it in this thread. KEEP or DELETE when the data "
-            "points one way, OWNER CALL when it points both ways or neither. The result "
+            "points one way, OWNER CALL when it points both ways or is missing. The result "
             "stays as it was; your opinion may follow a new fact, and the owner can decide otherwise any time.]\n"
             + "\n".join(lines) + "\n"
             + (KEEP_MEANS + "\n" if keep else ""))
@@ -371,6 +391,8 @@ SCAN_FAILED_REASONS = {
     "offline": "the model server could not be reached",
     "load": "the model could not be loaded (not enough memory)",
     "unreadable": "the model's answer could not be read",
+    "misfiled": "the data on file belongs to another work",
+    "history": "the household's watch history could not be read",
     "failed": "the check hit an error",
 }
 
@@ -395,7 +417,7 @@ RESULT_MEANS = {
     "KEEP": "This TAKES BACK your deletion proposal: say so, and make no case for "
             "deleting the title. Admit a mistake only if the proposal stated something the verified data "
             "contradicts; otherwise no apology and no word on what it overlooked. " + KEEP_MEANS,
-    "OWNER CALL": "Your deletion proposal no longer stands as a verdict: the owner decides.",
+    "OWNER CALL": "The decision is the owner's: what you wrote on the card is one side, no verdict.",
     "DELETE": "This CONFIRMS your deletion proposal.",
 }
 

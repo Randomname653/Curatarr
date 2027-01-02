@@ -149,7 +149,8 @@ def artist_qid(raw: dict) -> str:
 
 def for_artist(raw: dict, cache=None) -> dict:
     """What the verified block shows for one artist: the "On record" line and
-    the notable works, labels and influences."""
+    the notable works, labels and influences; "prizes" are all award names of
+    the artist and the albums, for title_rank."""
     qid = artist_qid(raw)
     facts = facts_for(qid, cache) if qid else None
     albums = []
@@ -161,6 +162,7 @@ def for_artist(raw: dict, cache=None) -> dict:
         except Exception as e:  # noqa: BLE001 - the artist's own line still shows
             logger.debug("[wikidata-music] album lookup failed: %s", e)
     return {"on_record": awards_line(facts, [a for a in albums if a[1]]),
+            "prizes": [a["name"] for f in (facts, *(f for _, f in albums)) for a in (f or {}).get("awards") or []],
             "works": (facts or {}).get("works", [])[:MAX_LIST],
             "labels": (facts or {}).get("labels", [])[:4],
             "influences": (facts or {}).get("influences", [])[:MAX_LIST]}

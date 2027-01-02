@@ -53,6 +53,7 @@ import src.services.verdict_cache as vc  # noqa: E402
 import src.services.wikidata as wikidata  # noqa: E402
 import src.vector_store.chromadb_wrapper as cw  # noqa: E402
 from src.config import settings  # noqa: E402
+from src.services import title_rank  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
 from src.database.models import (ConversationMessage, DeletionProposal,  # noqa: E402
                                  EncryptedTasteVector, JudgeVerdict, PlexRating,
@@ -207,6 +208,8 @@ async def _no_topics(user_id, category, items):
 ka.topic_context = _no_topics
 
 # Evidence and verdicts by title: flags first, the judge's answer second.
+# Every title has one score, below its median, unless its flags say otherwise.
+MEDIOCRE = title_rank.standing({"year": 2001, "imdb_score": {"rating": 5.9, "votes": 9000}}, "movie")
 FLAGS = {
     "Thin Film": {"evidence_thin": True},
     "Misfiled Film": {"evidence_mismatched": True},
@@ -234,7 +237,8 @@ monologues: list = []
 
 async def _build_evidence(item, user_id, category, db=None, host=None):
     t = item.get("title")
-    return {"facts": f"TITLE: {t} ({category})", "flags": dict(FLAGS.get(t, {})),
+    flags = {"standing": MEDIOCRE, **FLAGS.get(t, {})}
+    return {"facts": f"TITLE: {t} ({category})", "flags": flags,
             "law_extra": ""}
 
 
@@ -304,7 +308,7 @@ with conn.get_db_session() as db:
                             resolved_at=now - timedelta(days=5)))
     db.add(DeletionProposal(user_id=1, title="Pooled Film", service="radarr", media_id="530",
                             status="pending", category="movie", created_at=now - timedelta(days=2),
-                            judged_on="large"))
+                            judged_on="large", score_factors='{"factors": [], "ruling": {"judge": "CUT"}}'))
     db.add(ConversationMessage(user_id=1, role="assistant",
                                content="**Discussed Film** is one of the sharpest films you own.",
                                created_at=now - timedelta(days=3)))
@@ -453,8 +457,8 @@ check("...in the same warm-up slice as reception, with the title's category and 
 check("the run never fetches a subtitle transcript (the Level-2 read is the discussion's)",
       transcript_calls == [], transcript_calls)
 check("CUT and STAGNANT verdicts become the run's proposals, in judge order",
-      [p["title"] for p in props] == ["Disliked Film", "Plain Film", "Shared Film",
-                                      "Honoured Film", "Stale Film", "Rated Film",
+      [p["title"] for p in props] == ["Disliked Film", "Plain Film", "Honoured Film",
+                                      "Stale Film", "Rated Film",
                                       "Valued Film", "Praised Film", "Genre Film"],
       [p["title"] for p in props])
 check("a plain CUT is a cut, with its pitch, ids and the judging profile",
@@ -462,10 +466,11 @@ check("a plain CUT is a cut, with its pitch, ids and the judging profile",
       and got["Plain Film"]["tmdb_id"] == 510 and got["Plain Film"]["arr_id"] == 510
       and got["Plain Film"]["size_gb"] == 8.8 and got["Plain Film"]["judged_on"] == "large"
       and got["Plain Film"]["category"] == "movie" and got["Plain Film"]["service"] == "radarr")
-check("a household member's engagement turns a CUT into the owner's call",
-      got["Shared Film"]["stagnant"] is True
-      and got["Shared Film"]["score_factors"].get("guard") == "household_floor",
-      got["Shared Film"]["score_factors"])
+check("a household member's engagement keeps a title the judge cuts", "Shared Film" not in got)
+check("a proposal stores what Reconsider starts from",
+      got["Plain Film"]["score_factors"]["ruling"]["judge"] == "CUT"
+      and "IMDb 5.9/10" in got["Plain Film"]["score_factors"]["ruling"]["against"][0],
+      got["Plain Film"]["score_factors"])
 check("a major honour turns a CUT into the owner's call",
       got["Honoured Film"]["stagnant"] is True
       and got["Honoured Film"]["score_factors"].get("guard") == "stature_floor",
@@ -474,7 +479,7 @@ check("a STAGNANT verdict is a 'your call' card without a guard",
       got["Stale Film"]["stagnant"] is True and not got["Stale Film"]["score_factors"].get("guard"))
 check("the monologue is written once per proposal, with the floored verdict",
       sorted(monologues) == sorted([
-          ("Plain Film", "CUT", None), ("Shared Film", "STAGNANT", "household_floor"),
+          ("Plain Film", "CUT", None),
           ("Honoured Film", "STAGNANT", "stature_floor"), ("Stale Film", "STAGNANT", None),
           ("Rated Film", "CUT", None), ("Disliked Film", "CUT", None),
           ("Valued Film", "CUT", None), ("Praised Film", "CUT", None),
@@ -509,13 +514,13 @@ check("every real verdict is kept for the court record, outages and gates are no
       set(kept_verdicts) == {"Plain Film", "Shared Film", "Honoured Film", "Classic Film",
                              "Ego Film", "Unsure Film", "Stale Film", "Rated Film",
                              "Disliked Film", "Valued Film", "Praised Film", "Genre Film"}
-      and kept_verdicts["Shared Film"] == ("STAGNANT", "household_floor")
+      and kept_verdicts["Shared Film"] == ("HARD_KEEP", "household_floor")
       and kept_verdicts["Ego Film"] == ("KEEP_WITH_FLAG", None),
       kept_verdicts)
 check("the run summary: judged, flagged, deferred, failures, the pool kept",
       {k: summary[k] for k in ("judged", "flagged", "deferred", "failed", "failed_by_kind",
                                "stopped", "degraded", "kept", "fallback")}
-      == {"judged": 12, "flagged": 9, "deferred": 5, "failed": 1,
+      == {"judged": 12, "flagged": 8, "deferred": 5, "failed": 1,
           "failed_by_kind": {"infra_offline": 1}, "stopped": "", "degraded": "",
           "kept": 1, "fallback": ""}, summary)
 check("a never-checked significance is deferred with its reason in the log",
@@ -539,8 +544,32 @@ check("a second run reuses every stored verdict and pitch; only the outage is as
       and [p["title"] for p in props2] == [p["title"] for p in props]
       and [p["pitch"] for p in props2] == [p["pitch"] for p in props], judged_titles)
 check("...reused verdicts and the outage do not count as judged",
-      summary2["judged"] == 0 and summary2["flagged"] == 9
+      summary2["judged"] == 0 and summary2["flagged"] == 8
       and summary2["failed_by_kind"] == {"infra_offline": 1}, summary2)
+
+# ── what the shared rule keeps rests like a title the owner kept ────────────
+def _last_judged(days_ago):
+    with conn.get_db_session() as db:
+        db.query(JudgeVerdict).filter(JudgeVerdict.category == "movie").update(
+            {"last_at": datetime.utcnow() - timedelta(days=days_ago)})
+        db.commit()
+
+
+seen: list = []
+real_rule = eng._apply_rule
+eng._apply_rule = lambda v, c, f: (seen.append(c["item"]["title"]), real_rule(v, c, f))[1]
+run(MOVIES, "movie")
+check("a title the rule kept is left out of the next scans",
+      "Shared Film" not in seen and "Honoured Film" in seen, seen)
+_last_judged(89)
+seen.clear()
+run(MOVIES, "movie")
+check("...for 90 days", "Shared Film" not in seen, seen)
+_last_judged(91)
+seen.clear()
+run(MOVIES, "movie")
+check("...then it is looked at again", "Shared Film" in seen, seen)
+eng._apply_rule = real_rule
 
 # ── show: a household member's taste ────────────────────────────────────────
 shows = [item("Member Show", "show", 601, vec=MEMBER, size_mb=3000),

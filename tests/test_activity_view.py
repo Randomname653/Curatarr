@@ -361,6 +361,11 @@ added = {"n": 0}
 async def _source(name, limit=0, task=None):
     return {"added": added["n"], "visited": 5}
 
+async def _no_awards(**kw):
+    return False
+
+import src.services.anime_awards as aaw  # noqa: E402
+aaw.refresh = _no_awards
 ab.run_source = _source
 ab.coverage = lambda: {"sources": [{"key": "wikidata", "missing": 0}]}
 c_wd0 = _card("On-record facts (none)")

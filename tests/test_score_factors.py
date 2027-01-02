@@ -90,7 +90,7 @@ recorded = src.split('"score_terms": dict(')[1].split('\n                ),')[0]
 for term in ("mismatch", "size_pts", "rating_swing", "user_rating_swing", "feedback_swing", "drop_penalty", "play_prot"):
     check(f"score term {term} is in the formula AND recorded for Why?", term in formula and f"{term}=" in recorded)
 check("the proposal builder attaches the breakdown",
-      src.count('"score_factors": _with_guard(_score_factors(cand), cand, verdict),') == 1)
+      src.count('"score_factors": _with_guard(_score_factors(cand), cand, verdict, ruling),') == 1)
 
 # ── through the database ─────────────────────────────────────────────────────
 from _checks import memory_engine, with_users  # noqa: E402

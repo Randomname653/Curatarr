@@ -40,10 +40,10 @@ from pydantic import (BaseModel, BeforeValidator, ConfigDict, Field,
 from src.database.runner import run_read
 from src.prompts import deletion as prompts
 from src.prompts.shared import UNTRUSTED_RULE
-from src.services import saying_fit
+from src.services import saying_fit, title_rank
 from src.services.llm_utils import curator_payload
 from src.services.pc_guard import ollama_client
-from src.services.prizes import big_prizes
+from src.services.prizes import NOMINATED, OSCAR, big_prizes
 from src.services.viewing_sessions import episode_id
 from src.services.ollama_hosts import host_for
 
@@ -304,7 +304,7 @@ def _other_users_keeps(db, owner_id: int, item: dict, category: str) -> list[str
 # strictly — 2 of 12 episodes is a sampled bounce, a quarter of the run is not.
 _HOUSEHOLD_MIN_EPISODES = 3
 _HOUSEHOLD_MIN_SHARE = 0.25
-_HOUSEHOLD_MIN_PLAYS_MUSIC = 5
+_HOUSEHOLD_MIN_PLAYS_MUSIC = 10   # one album on in the background is no claim
 
 
 def _household_claim(others: list[dict], category: str,
@@ -449,14 +449,12 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
 
     Returns ``{"title": str, "facts": str, "flags": dict}`` where ``facts`` is the
     prompt-ready evidence the judge consumes (same shape the constitution was
-    tuned on) and ``flags`` are the few deterministic signals a thin guardrail or
-    a sort could use without re-deriving them:
+    tuned on) and ``flags`` are the few deterministic signals code decides on:
         owner_watched, other_user_engaged, bitrate_outlier, acclaim_present,
-        household_claim (who, by Python's reading of Pillar III), and
-        owner_watch_unknown / household_unknown when the watch data could not
-        be read, owner_signal_unknown when what the owner said about it (feedback,
-        keep-considerations, taught principles) could not be — the deletion
-        loop defers those instead of judging blind.
+        household_claim (who, by Python's reading of Pillar III), standing and owner_for
+        (title_rank.add_flags), owner_watch_unknown / household_unknown when the watch
+        data could not be read, owner_signal_unknown when what the owner said about it
+        could not be - the deletion loop defers those instead of judging blind.
 
     Without ``db`` the database is read in a short session of its own that
     closes before the first network call. A caller passing ``db`` owns that
@@ -477,7 +475,7 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
              "evidence_mismatched": False, "owner_watch_unknown": False,
              "household_unknown": False, "owner_signal_unknown": False,
              "reception_unknown": False,
-             "household_claim": ""}
+             "household_claim": "", "standing": None, "owner_for": ""}
 
     if db is None:
         from src.database.connection import get_db_session
@@ -714,6 +712,7 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
             meta_block = ("no verified enrichment — thin synopsis only:\n"
                           + fence_untrusted("arr_overview", ov or "n/a", 300))
 
+    title_rank.add_flags(flags, vd, category, ow)
     # Pillar III in Python, now that the series length is known.
     if others:
         flags["household_claim"] = _household_claim(
@@ -769,6 +768,7 @@ async def build_evidence(item: dict, user_id: int, category: str, db=None,
                                       "heavily)")
                 feedback_line += "\n"
                 flags["owner_signal"] = True
+                flags["owner_for"] = flags["owner_for"] or title_rank.liked(last)
             elif tl in {(t or "").lower() for t in (blob.get("disliked_titles") or [])}:
                 feedback_line = ("OWNER FEEDBACK: this title is on the owner's "
                                  "recorded dislike list.\n")
@@ -1272,11 +1272,14 @@ _HONOUR_ROLLS = re.compile(r"\b(National Film Registry|Pulitzer|Hall of Fame)", 
 
 def major_honours(facts: str) -> list:
     """The big prizes and honour rolls on the Significance, Awards and On
-    record lines of ``facts``, e.g. ["Bafta", "Oscar"]: what the stature floor
-    (recommendations_engine) reads."""
+    record lines of ``facts``, e.g. ["Academy Award", "Bafta"]: what stops a
+    DELETE (title_rank)."""
     lines = [ln for ln in (facts or "").splitlines()
              if any(label in ln for label in ("Significance:", "Awards:", "On record:"))]
-    return sorted({p for ln in lines for p in big_prizes(ln)}
+    won = {p for ln in lines for p in big_prizes(ln)}
+    if OSCAR in won:
+        won.discard(NOMINATED)
+    return sorted(won
                   | {m.group(1).title() for ln in lines for m in _HONOUR_ROLLS.finditer(ln)})
 
 

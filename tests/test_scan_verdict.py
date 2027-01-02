@@ -1,13 +1,12 @@
-"""The Reconsider scan verdict is decided in code from quoted data lines.
+"""Reconsider decides a card's label with the scan's own rule (title_rank).
 
-The model only copies lines into fields; code checks each quote against the
-facts and decides. A field left "none" is no vote, so missing acclaim can
-never count against a title.
+The judge's verdict stored on the card is used again, the evidence is read
+anew: the same data gives the same label, and another label names what changed.
 """
 from _harness import check  # noqa: I001 - first: temp stores
 
 from src.prompts import deletion as prompts
-from src.services import prizes, scan_verdict as sv
+from src.services import prizes, scan_verdict as sv, title_rank
 
 FACTS = """TITLE: Film A (2019) - movie, Drama
 OWNER: watched 2x, last Mar 2025, completed.
@@ -28,99 +27,10 @@ check.table("a quote counts only when it stands in the facts", [
     ("too short to mean anything", "Drama", False),
 ], lambda q: bool(sv.quoted(q, FACTS)))
 
-check.table("the score band needs enough votes", [
-    ("strong", "IMDb: 8.1/10 (12,000 votes)", "strong"),
-    ("weak", "IMDb: 4.2/10 (480 votes)", "weak"),
-    ("middling", "IMDb: 6.4/10 (2,345 votes)", ""),
-    ("weak but a handful of votes", "IMDb: 3.9/10 (12 votes)", ""),
-    ("strong but a handful of votes", "Rating: 9.0/10 (40 votes)", ""),
-    ("no score line", "Plot: a quiet story.", ""),
-], lambda f: sv.score_band(f)[0])
-
-NONE = dict.fromkeys(("acclaim_line", "owner_record_line", "weak_reception_line",
-                      "taste_line", "clashing_trait_line"), "none")
-CLASH = {"taste_line": "tires of courtroom drama", "clashing_trait_line": "Themes: courtroom, family"}
-THIN = """TITLE: Film B
-OWNER: watched 1x, last Apr 2026, not completed
-Notable: Awards: 1 nomination total
-Ratings: RT: 67% | METACRITIC: 58
-Genres: Musical
-OWNER TASTE: tires of musicals."""
-THIN_CLASH = {"taste_line": "tires of musicals", "clashing_trait_line": "Genres: Musical"}
-NICHE = "TITLE: Series A\nIMDb: 6.8/10 (91 votes)\nOWNER TASTE: likes quiet slice of life."
-
-check.table("the verdict", [
-    ("all none on niche titles: the owner's call, never delete", NICHE, {}, "OWNER CALL"),
-    ("a big prize keeps, even against a taste clash",
-     FACTS.replace("2 nominations total", "Won 1 BAFTA Award. 3 wins & 5 nominations total"),
-     {"acclaim_line": "Awards: Won 1 BAFTA Award. 3 wins & 5 nominations total", **CLASH}, "KEEP"),
-    ("small prizes against a taste clash are the owner's call",
-     FACTS.replace("2 nominations total", "3 wins & 5 nominations total"),
-     {"acclaim_line": "Awards: 3 wins & 5 nominations total", **CLASH}, "OWNER CALL"),
-    ("small prizes alone do not keep",
-     FACTS.replace("2 nominations total", "3 wins & 5 nominations total"),
-     {"acclaim_line": "Awards: 3 wins & 5 nominations total"}, "OWNER CALL"),
-    ("a critic score next to small prizes still counts",
-     THIN, {"acclaim_line": "RT: 67% | METACRITIC: 58"}, "KEEP"),
-    ("a finished, rewatched title keeps", FACTS, {"owner_record_line": "watched 2x, last Mar 2025, completed"}, "KEEP"),
-    ("a single nomination against a taste clash is the owner's call",
-     THIN, {"acclaim_line": "Awards: 1 nomination total", **THIN_CLASH}, "OWNER CALL"),
-    ("a single nomination does not keep either", THIN, {"acclaim_line": "Awards: 1 nomination total"}, "OWNER CALL"),
-    ("a middling critic score against a clash is the owner's call",
-     THIN, {"acclaim_line": "RT: 67% | METACRITIC: 58", **THIN_CLASH}, "OWNER CALL"),
-    ("an unfinished watch against a clash is the owner's call",
-     THIN, {"owner_record_line": "watched 1x, last Apr 2026, not completed", **THIN_CLASH}, "OWNER CALL"),
-    ("'none have watched it' is no record", FACTS, {"owner_record_line": "none have watched it."}, "OWNER CALL"),
-    ("the taste text alone does not delete", FACTS, CLASH, "OWNER CALL"),
-    ("a clash with only one side quoted is no clash", FACTS, {"taste_line": "tires of courtroom drama"}, "OWNER CALL"),
-    ("weak reception text deletes", FACTS, {"weak_reception_line": "Viewers call it slow and forgettable."}, "DELETE"),
-    ("an invented award does not keep", FACTS, {"acclaim_line": "Best Picture winner",
-     "weak_reception_line": "Viewers call it slow and forgettable."}, "DELETE"),
-    ("a strong critic line keeps even when the signals call skipped it",
-     "TITLE: Film C\n  Critics: Rotten Tomatoes 94%, Metacritic 72/100\nOWNER TASTE: tires of musicals.\nGenres: Musical",
-     {"taste_line": "tires of musicals", "clashing_trait_line": "Genres: Musical"}, "KEEP"),
-    ("a strong score alone keeps", "IMDb: 8.2/10 (5,000 votes)", {}, "KEEP"),
-    ("a strong score against a clash is the owner's call",
-     "IMDb: 8.2/10 (5,000 votes)\nOWNER TASTE: tires of musicals.\nGenres: Musical",
-     {"taste_line": "tires of musicals", "clashing_trait_line": "Genres: Musical"}, "OWNER CALL"),
-    ("a weak score with enough votes deletes", "IMDb: 4.0/10 (900 votes)", {}, "DELETE"),
-], lambda facts, sig, want=None: sv.decide({**NONE, **sig}, facts)[0])
-
-check.table("acclaim tiers", [
-    ("a win without a name", "Awards: 1 win & 2 nominations total", False),
-    ("many wins without a name", "Awards: 14 wins & 70 nominations total", False),
-    ("a big prize won", "Awards: Won 2 BAFTA Awards. 9 wins & 20 nominations total", True),
-    ("an Oscar won", "Won 1 Oscar. 3 wins total", True),
-    ("a big prize on record", "On record: won Palme d'Or, César Award for Best Film", True),
-    ("an animation prize", "Significance: It won the Cristal at the Annecy festival.", True),
-    ("a big music prize", "On record: album Album T won Mercury Prize (2001)", True),
-    ("only nominated for a big one", "Nominated for 1 BAFTA Award. 2 wins & 3 nominations total", False),
-    ("nominated for a big one, won a small one",
-     "Significance: It was nominated for a Golden Globe and won an audience award in Town A.", False),
-    ("won a small one, nominated for a big one",
-     "Significance: It won an audience award in Town A and was nominated for a Golden Globe.", False),
-    ("a prize-winning film", "Significance: The Academy Award-winning film drew crowds.", True),
-    ("an Oscar nomination", "Nominated for 1 Oscar. 3 nominations total", True),
-    ("a high critic score", "RT: 91% | METACRITIC: 71", True),
-    ("a high Metacritic", "METACRITIC: 80", True),
-    ("the Critics line's spelling", "Critics: Rotten Tomatoes 91%, Metacritic 70/100", True),
-    ("the Critics line, Metacritic only", "Critics: Metacritic 78/100", True),
-    ("a middling Critics line", "Critics: Rotten Tomatoes 62%, Metacritic 55/100", False),
-    ("one nomination", "Awards: 1 nomination total", False),
-    ("middling scores", "RT: 80% | METACRITIC: 58", False),
-], sv.acclaim_strong)
-check.table("record tiers", [
-    ("completed", "watched 1x, last Jul 2023, completed.", True),
-    ("seen twice", "watched 2x, last Mar 2025", True),
-    ("the owner said so", "enjoyed it (you said so in a chat, 04 Dec 2026)", True),
-    ("not completed", "watched 1x, last Apr 2026, not completed.", False),
-    ("a few episodes", "2 episodes played, last Jun 2025.", False),
-], sv.record_strong)
-
 block = sv.result_block("OWNER CALL", [], [])
 check("an empty result says nothing decides it, naming nothing missing",
       "Nothing on record decides it" in block and "award" not in block.lower(), block)
-v, keep, delete = sv.decide({**NONE, "weak_reception_line": "Viewers call it slow and forgettable."}, FACTS)
+v, keep, delete = "DELETE", [], ["IMDb 4/10 (bad for films, whose median is 6.4)"]
 from src.services.verified_data import format_verified_block  # noqa: E402
 
 
@@ -139,16 +49,12 @@ check.table("the data line says when prizes are only counted", [
 ], lambda t: MARK in _notable(t))
 check("the mark stands with the count, not at the line's end",
       f"1 win total {MARK} | Box office" in _notable("Awards: 1 win total | Box office: 3M"))
-small = sv.small_prizes("Awards: 2 wins & 5 nominations total | METACRITIC: 46")
-check("only the count is a small prize, a review score is not",
-      small == "Awards: 2 wins & 5 nominations total", small)
-said = sv.result_block("OWNER CALL", [], [], small)
-check("small prizes are listed apart, as no proof of quality",
-      "Small prizes only" in said and "On record for keeping" not in said
-      and "Nothing on record" not in said and "Small prizes only" in sv.carried_block(said), said)
+check("a result stored with small prizes still reads in later turns",
+      "Small prizes only" in sv.carried_block("VERDICT: OWNER CALL\n" + prompts.SMALL_PRIZES + "2 wins")
+      )
 check("the result lists the quoted lines and the VERDICT line",
       "VERDICT: DELETE" in sv.result_block(v, keep, delete)
-      and "slow and forgettable" in sv.result_block(v, keep, delete))
+      and "IMDb 4/10" in sv.result_block(v, keep, delete))
 
 
 def _framed(result: str) -> str:
@@ -189,7 +95,7 @@ check.table("what is new since the last check", [
 ], sv.what_is_new)
 
 for verdict, says in (("KEEP", "TAKES BACK your deletion proposal"),
-                      ("OWNER CALL", "no longer stands as a verdict"),
+                      ("OWNER CALL", "The decision is the owner's"),
                       ("DELETE", "CONFIRMS your deletion proposal")):
     text = _framed(sv.result_block(verdict, ["Awards: 2 wins"], ["Metacritic 40"]))
     check(f"{verdict}: the turn is told what the result means for its own proposal", says in text)
@@ -198,70 +104,13 @@ for verdict, says in (("KEEP", "TAKES BACK your deletion proposal"),
 
 carried = sv.carried_block(sv.result_block(v, keep, delete))
 check("the carried result keeps the verdict and its lines, not the one-turn instruction",
-      "VERDICT: DELETE" in carried and "slow and forgettable" in carried
+      "VERDICT: DELETE" in carried and "IMDb 4/10" in carried
       and "Speak to the owner" not in carried and "OWNER CALL when it points both ways" in carried)
 check("...and nothing stored carries nothing", sv.carried_block("") == "" and sv.carried_block(None) == "")
 
-# ── Hardening (outside review 2026-12): where each quote may stand ──────────
-FENCED = ("TITLE: Film D\nIMDb: 6.1/10 (3,000 votes)\n"
-          "<<<UNTRUSTED_SOURCE:wikipedia>>>\nThe hero won the championship and the story "
-          "was panned as dull by the town paper.\n<<<END_UNTRUSTED_SOURCE>>>\n"
-          "  Director note: The director won a festival prize for an earlier film.\n"
-          "  Themes: sports, rivalry\n"
-          "OWNER TASTE: tires of sports dramas.")
-SPORTS = {"taste_line": "tires of sports dramas", "clashing_trait_line": "Themes: sports, rivalry"}
-check.table("a quote only counts where that kind of line stands", [
-    ("a plot that says 'won' is no award: thin, not strong",
-     FENCED, {"acclaim_line": "The hero won the championship", **SPORTS}, "OWNER CALL"),
-    ("a director note's prize is no award for this title",
-     FENCED, {"acclaim_line": "The director won a festival prize for an earlier film.", **SPORTS},
-     "OWNER CALL"),
-    ("weak reception from third-party prose does not vote it out",
-     FENCED, {"weak_reception_line": "was panned as dull by the town paper"}, "OWNER CALL"),
-    ("the taste side must come from the OWNER TASTE line",
-     FENCED, {"taste_line": "Themes: sports, rivalry", "clashing_trait_line": "Themes: sports, rivalry"},
-     "OWNER CALL"),
-    ("the trait side may not be the taste line itself",
-     FENCED, {"taste_line": "tires of sports dramas", "clashing_trait_line": "tires of sports dramas"},
-     "OWNER CALL"),
-    ("the taste text stops a thin keep",
-     FENCED.replace("6.1/10", "8.1/10"), SPORTS, "OWNER CALL"),
-], lambda facts, sig, want=None: sv.decide({**NONE, **sig}, facts)[0])
-
-HOUSE = ("TITLE: Series B\nOWNER: not watched by the owner.\n"
-         "OWNER FEEDBACK (chat): never gets old, I rewatch it every winter (you said so in a chat)\n"
-         "OTHER HOUSEHOLD USERS:\n  Member B: watched 3x, completed.\n"
-         "IMDb: 6.0/10 (800 votes)")
-check.table("a negated part drops only itself", [
-    ("the owner's 'not watched' next to a member who finished it",
-     {"owner_record_line": "not watched by the owner."}, "OWNER CALL"),
-    ("a member's record after a negated line still keeps",
-     {"owner_record_line": "OTHER HOUSEHOLD USERS:\n  Member B: watched 3x, completed."}, "KEEP"),
-    ("'never gets old' is praise, not a negation",
-     {"owner_record_line": "never gets old, I rewatch it every winter (you said so in a chat)"}, "KEEP"),
-], lambda sig, want=None: sv.decide({**NONE, **sig}, HOUSE)[0])
-check("a quote holding both parts keeps the member's",
-      sv._drop_negated("not watched by the owner.\n  Member B: watched 3x, completed.")
-      == "Member B: watched 3x, completed.")
-
-check.table("the score band reads the best-voted line", [
-    ("a thin line first does not hide a strong IMDb", "Rating: 6.0/10 (40 votes)\nIMDb: 8.3/10 (20,000 votes)", "strong"),
-    ("a thin line first does not hide a weak IMDb", "Rating: 7.9/10 (12 votes)\nIMDb: 4.1/10 (2,000 votes)", "weak"),
-    ("the better-voted source wins a disagreement", "IMDb: 8.0/10 (90,000 votes)\nRating: 4.0/10 (300 votes)", "strong"),
-], lambda f: sv.score_band(f)[0])
-
-check.table("Oscar nominations in their common spellings", [
-    ("OMDb's count", "Nominated for 2 Oscars. 5 wins total", True),
-    ("an Oscar", "Significance: nominated for an Oscar for its score", True),
-    ("the Academy Award", "Significance: nominated for the Academy Award for Best Picture", True),
-    ("Academy Awards in words", "nominated for two Academy Awards", True),
-    ("Oscar-nominated", "an Oscar-nominated screenplay", True),
-    ("another prize", "nominated for a Golden Globe", False),
-], sv.acclaim_strong)
-
-
 # ── Fail-closed and the judge's context ────────────────────────────────────
 import asyncio  # noqa: E402
+import json  # noqa: E402
 import types  # noqa: E402
 from datetime import datetime  # noqa: E402
 
@@ -285,7 +134,7 @@ async def _fake_fetch(category=None):
     if isinstance(_listing["items"], Exception):
         raise _listing["items"]
     return _listing["items"]
-_saved = (dc.fetch_arr_candidates, pillars.build_evidence, sv.scan_signals)
+_saved = (dc.fetch_arr_candidates, pillars.build_evidence, sv._owner_words)
 dc.fetch_arr_candidates = _fake_fetch
 try:
     it = asyncio.run(sv.judge_item(_proposal()))
@@ -302,37 +151,96 @@ try:
     check("...a media-server music proposal keys on the server's own key",
           it["plex_rating_key"] == "555", it)
 
+    async def _no_words(*a):
+        return None, None
+    sv._owner_words = _no_words
+    flags: dict = {}
+
     async def _ev(item, user_id, category, db=None, host=None):
-        return {"facts": "TITLE: Film E\nIMDb: 8.4/10 (50,000 votes)"}
+        return {"facts": "TITLE: Film E", "flags": dict(flags)}
     pillars.build_evidence = _ev
 
-    async def _sig_timeout(facts, host=None):
-        raise sv.ScanFailed(sv._reason(TimeoutError()))
-    sv.scan_signals = _sig_timeout
-    out = asyncio.run(sv.scan_result(_proposal()))
-    check("a failed signals call gives no verdict, and says why",
-          "DID NOT RUN" in out and "did not answer in time" in out
-          and not sv.is_verdict(out) and "VERDICT: KEEP" not in out, out)
+    def rank(**vd):
+        return title_rank.standing({"year": 2011, "media_type": "movie", **vd}, "movie")
+
+    def imdb(rating):
+        return {"imdb_score": {"rating": rating, "votes": 9000}}
+
+    def card(judge, **now):
+        """A card as the scan stores it for these flags."""
+        d = title_rank.label(judge, now)
+        factors = {"total": 50, "factors": [], "ruling": title_rank.ruling(judge, now)}
+        return _proposal(stagnant=d.label == "OWNER CALL", score_factors=json.dumps(factors)), d.label
+
+    def scanned(p, **now):
+        flags.clear()
+        flags.update(now)
+        return asyncio.run(sv.scan_result(p))
+
+    WEAK, FAIR, PRIZED = rank(**imdb(5.9)), rank(**imdb(7.1)), rank(wikidata={"awards": ["Golden Lion"]})
+    for name, judge, now in (
+            ("a cut with no rating above average", "CUT", {"standing": WEAK}),
+            ("a cut a rating speaks against", "CUT", {"standing": FAIR}),
+            ("a cut without ratings", "CUT", {"standing": rank()}),
+            ("a merely fine title", "STAGNANT", {"standing": WEAK}),
+            ("a cut the owner finished", "CUT", {"standing": WEAK, "owner_for": "watched it to the end"})):
+        p, label = card(judge, **now)
+        out = scanned(p, **now)
+        check(f"{name}: unchanged data gives the card's own label",
+              sv.verdict_of(out) == label and prompts.CHANGED not in out, out)
+        check("...and says what decides it", prompts.WHY in out, out)
+    BAD = rank(**imdb(3.1))
+    p, label = card("STAGNANT", standing=BAD)
+    out = scanned(p, standing=BAD)
+    check("a merely fine title with bad scores goes for the scores, not for the owner's taste",
+          label == sv.verdict_of(out) == "DELETE" and prompts.WHY + prompts.WHY_LABEL["bad_scores"] in out, out)
+    p, _ = card("CUT", standing=WEAK)
+    out = scanned(p, standing=FAIR)
+    check("new data may change the label, and the turn is told which",
+          sv.verdict_of(out) == "OWNER CALL" and prompts.CHANGED + "the card said DELETE, now it is OWNER CALL" in out
+          and "on record now: IMDb 7.1/10" in out and "no longer on record: IMDb 5.9/10" in out, out)
+    out = scanned(p, standing=WEAK, household_claim="Member A")
+    check("a member who watched it since keeps it",
+          sv.verdict_of(out) == "KEEP" and "on record now: Household: Member A" in out, out)
+    check("the highest prize keeps", sv.verdict_of(scanned(p, standing=PRIZED)) == "KEEP")
+    low = _proposal(stagnant=True, score_factors=json.dumps(
+        {"factors": [], "ruling": {"judge": "HARD_KEEP", "owner_low": True, "keep": [], "against": []}}))
+    check("an artist the owner rated down stays the owner's call, prize or not",
+          sv.verdict_of(scanned(low, standing=PRIZED)) == "OWNER CALL")
+
+    # A card from before the shared rule: no ruling stored.
+    old = _proposal(stagnant=False, score_factors=json.dumps({"factors": []}))
+    out = scanned(old, standing=FAIR)
+    check("an older card: another label is no change of the title, and says so",
+          sv.verdict_of(out) == "OWNER CALL" and prompts.OLDER_CARD in out, out)
+    check.table("the judge's verdict behind an older card", [
+        ("a cut", False, None, "CUT"), ("merely fine", True, None, "STAGNANT"),
+        ("a cut a guard held back", True, "household_floor", "CUT"),
+    ], lambda stagnant, guard: sv._judge_said(_proposal(
+        stagnant=stagnant, score_factors=json.dumps({"factors": [], **({"guard": guard} if guard else {})})), {}))
+    check("a card with unreadable factors is an older one",
+          sv.card_ruling(_proposal(score_factors="{", stagnant=True)) == ("OWNER CALL", {}))
+
+    for flag, words in (("evidence_mismatched", "another work"), ("household_unknown", "could not be read"),
+                        ("owner_watch_unknown", "could not be read")):
+        out = scanned(p, standing=WEAK, **{flag: True})
+        check(f"{flag}: no verdict, and the turn says why",
+              "DID NOT RUN" in out and words in out and not sv.is_verdict(out), out)
+
+    async def _ev_slow(*a, **k):
+        raise TimeoutError()
 
     async def _ev_boom(*a, **k):
         raise RuntimeError("evidence broke")
     pillars.build_evidence = _ev_boom
     out = asyncio.run(sv.scan_result(_proposal()))
-    check("...so does a broken evidence build", "DID NOT RUN" in out and not sv.is_verdict(out), out)
-
-    pillars.build_evidence = _ev
-
-    async def _sig_ok(facts, host=None):
-        return dict(NONE)
-    sv.scan_signals = _sig_ok
-    out = asyncio.run(sv.scan_result(_proposal()))
-    check("a check that ran gives its verdict", sv.is_verdict(out) and "VERDICT: KEEP" in out, out)
+    check("a broken evidence build gives no verdict", "DID NOT RUN" in out and not sv.is_verdict(out), out)
 
     # The live turn sees the check as a step: run, then done or why it failed.
     from src.services import turn_progress
 
-    def _steps(sig):
-        sv.scan_signals = sig
+    def _steps(evidence):
+        pillars.build_evidence = evidence
 
         async def run():
             tp = turn_progress.TurnProgress(say=lambda k, **v: f"{k}|{v.get('reason', '')}")
@@ -343,15 +251,16 @@ try:
                 turn_progress.current.reset(tok)
             return [tp.queue.get_nowait() for _ in range(tp.queue.qsize())]
         return asyncio.run(run())
-    ok = _steps(_sig_ok)
+    flags.clear()
+    ok = _steps(_ev)
     check("the check reports itself as a running step, then done",
           [(f["step"], f["state"]) for f in ok] == [("scan", "run"), ("scan", "done")], ok)
-    bad = _steps(_sig_timeout)
+    bad = _steps(_ev_slow)
     check("...and a failed one names its reason in the user's words",
           bad[-1]["state"] == "fail"
           and bad[-1]["status"] == "chat.status.scan_failed|chat.scan_reason.timeout|", bad)
 finally:
-    dc.fetch_arr_candidates, pillars.build_evidence, sv.scan_signals = _saved
+    dc.fetch_arr_candidates, pillars.build_evidence, sv._owner_words = _saved
 
 
 from src.services import turn_progress as _tpm  # noqa: E402
@@ -364,9 +273,6 @@ check("a frame carries step, state, words and time; machine numbers only with th
 check("red is the GPU on this prompt: reading and writing only", _tpm.GPU_STEPS == ("read", "write"))
 
 # ── answers and wording that must not pass as signals ───────────────────────
-check("'never completed' and 'not yet completed' are no finished record",
-      not sv.record_strong("Owner: never completed") and not sv.record_strong("not yet completed")
-      and sv.record_strong("Owner: completed in 2024"))
 check("'no Oscar nominations' is no nomination",
       not prizes.OSCAR_NOM.search("Notable: no Oscar nominations")
       and prizes.OSCAR_NOM.search("Notable: two Oscar nominations"))
@@ -386,11 +292,11 @@ import src.services.llm_errors as _le  # noqa: E402
 _real_post, _real_payload = _le.post_chat, sv.curator_payload
 sv.curator_payload = lambda *a, **k: {}
 try:
-    for label, content in (("an empty answer", ""), ("broken JSON", "{\"acclaim_line\": "),
+    for label, content in (("an empty answer", ""), ("broken JSON", "{\"said_for_line\": "),
                            ("an empty object", "{}")):
         _le.post_chat = _answer(content)
         try:
-            asyncio.run(sv.scan_signals("Critics: fine", host=SimpleNamespace(url="http://x.test")))
+            asyncio.run(sv.said_signals("Critics: fine", [], host=SimpleNamespace(url="http://x.test")))
             got = None
         except sv.ScanFailed as e:
             got = str(e)

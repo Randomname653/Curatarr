@@ -41,6 +41,7 @@ import src.services.recommendations_engine as eng  # noqa: E402
 import src.services.size_norms as sn  # noqa: E402
 import src.services.verdict_cache as vc  # noqa: E402
 from src.config import settings  # noqa: E402
+from src.services import title_rank  # noqa: E402
 from src.services.i18n import category as cat_label, joined, num, spec  # noqa: E402
 from src.services.llm_errors import describe  # noqa: E402
 from src.services.task_monitor import task_monitor  # noqa: E402
@@ -62,6 +63,8 @@ def failed(kind):
 
 
 OUT = failed("infra_offline")
+# One score below its median: what a CUT needs to stay one (title_rank).
+MEDIOCRE = title_rank.standing({"year": 2001, "imdb_score": {"rating": 5.9, "votes": 9000}}, "movie")
 
 
 class S:
@@ -208,7 +211,8 @@ async def _build_evidence(item, *a, **kw):
             T.append(("reaped", t))
     if t in S.broken:
         raise RuntimeError("no evidence")
-    return {"facts": t, "flags": S.flags.get(t, {}), "law_extra": ""}
+    flags = S.flags.get(t, {})
+    return {"facts": t, "flags": {"standing": MEDIOCRE, **flags} if flags is not None else None, "law_extra": ""}
 
 
 async def _adjudicate(facts, **kw):
@@ -544,96 +548,76 @@ for i, first in enumerate(GATES[:-1]):
     check(f"{first[0]} is named before every gate after it, and counts once",
           all(g == ({f"task.del.done.{heading}": {"n": 1}}, (0, 0, 1, 0), [(level, line)],
                     [("movie", [F1])] if filled else []) for g in got.values()), got)
-props, summary, more = run(3, flags={F1: None, F2: {g[0]: False for g in GATES},
+props, summary, more = run(3, flags={F1: {}, F2: {g[0]: False for g in GATES},
                                      F3: {"dialogue_signal": True}})
 check("no flags, flags that are off and other flags defer nothing",
       props == [F1, F2, F3] and counts(summary) == (3, 3, 0, 0) and more == {}, (summary, more))
 
-# ── the floors ─────────────────────────────────────────────────────────────
-_, summary, more = run(cands=[film(1), film(2), film(3, owner_low=True, user_rating=2.0),
-                              film(4), film(5)],
-                       flags={F1: {"household_claim": "Member A"},
-                              F2: {"major_honours": ["Award A", "Award B"]}},
-                       verdicts={F3: KEEP, F4: KEEP})
-check("each floor turns the verdict into the owner's call, under its own heading",
-      more == {"task.del.done.household": {"n": 1}, "task.del.done.stature": {"n": 1},
-               "task.del.done.owner": {"n": 1}} and counts(summary) == (5, 4, 0, 0),
-      (more, summary))
-check("...the record keeps what the model said next to it",
-      seen("record") == [("record", F3, "STAGNANT", "HARD_KEEP"),
-                         ("record", F1, "STAGNANT", "CUT"), ("record", F2, "STAGNANT", "CUT"),
-                         ("record", F4, "HARD_KEEP", "HARD_KEEP"), ("record", F5, "CUT", "CUT")],
-      seen("record"))
-check("...and only the plain keep protects", PROTECTED == [F4], PROTECTED)
-_, _, more = run(1, flags={F1: {"household_claim": "Member A", "major_honours": ["Award A"]}})
-check("a title under two floors counts once, for the household",
-      more == {"task.del.done.household": {"n": 1}}, more)
-
-FLOOR_LINE = "[deletions] movie: "
-BY_HOUSEHOLD = ("household_floor", "Member A", "household", "WARNING", FLOOR_LINE
-                + "CUT on 'Film 1' overruled — Member A engaged with it (household floor)")
-BY_STATURE = ("stature_floor", "Award A, Award B", "stature", "INFO", FLOOR_LINE
-              + "CUT on 'Film 1' turned into the owner's call - Award A, Award B (stature floor)")
-
-
-def by_owner(verdict):
-    return ("owner_rating", "1/5 stars", "owner", "INFO", FLOOR_LINE + f"{verdict} on 'Film 1' "
-            "turned into the owner's call - rated 1/5 stars by the owner (owner-rating floor)")
+# ── the shared rule (title_rank) in the run ─────────────────────────────────
+def rank(**vd):
+    return {"standing": title_rank.standing({"year": 2001, **vd}, "movie")}
 
 
 CLAIM, HONOURS = {"household_claim": "Member A"}, {"major_honours": ["Award A", "Award B"]}
+LIKED, UNKNOWN = rank(imdb_score={"rating": 7.1, "votes": 9000}), rank()
+POOR = rank(imdb_score={"rating": 3.0, "votes": 9000})
+PRIZED = rank(wikidata={"awards": ["Golden Lion"]})
 LOW = {"owner_low": True, "user_rating": 2.0}
 FLAG_KEEP = {"verdict": "KEEP_WITH_FLAG", "protecting_pillar": "RESONANCE"}
 STALE = {"verdict": "STAGNANT", "protecting_pillar": "NONE"}
 FAMILY = {"verdict": "HARD_KEEP", "protecting_pillar": "HOUSEHOLD"}
 
 
-def floor_of(verdict, flags, cand, stored=False):
-    """(guard, detail, report heading, log level, log line) of the floor that
-    changed this verdict, None when none did; raises on any other trace."""
+def ruled(verdict, flags, cand, stored=False):
+    """(verdict now, guard, report heading) for a title the judge answered
+    with ``verdict``; checks that record, card and protection agree."""
     given = {**verdict, "reasoning": "R"}
     props, _, more = run(cands=[film(1, **cand)], flags={F1: flags},
                          **{"stored" if stored else "verdicts": {F1: given}})
     ((_, _, _, kept, kw),) = RECORDS
-    lines = [ln for ln in logs.lines if "floor)" in ln[1]]
+    now, guard = kept["verdict"], kept.get("_guard")
+    headings = [k.rsplit(".", 1)[1] for k in more if not k.endswith("reused")]
     assert kw["model_verdict"] == verdict["verdict"], kw
-    if not lines:
-        assert kept == given and not {k for k in more if not k.endswith("reused")}, (kept, more)
-        assert PROTECTED == ([F1] if "KEEP" in verdict["verdict"] else []), PROTECTED
-        return None
-    ((level, line),) = lines
-    (heading,) = [k for k in more if not k.endswith("reused")]
-    pillar = "NONE" if kept["_guard"] == "owner_rating" else verdict["protecting_pillar"]
-    assert kept == {"verdict": "STAGNANT", "protecting_pillar": pillar, "reasoning": "R",
-                    "_guard": kept["_guard"], "_guard_detail": kept["_guard_detail"]}, kept
-    assert props == [F1] and PITCHED == [kept] and not PROTECTED, (props, PITCHED)
-    assert CARDS[0]["stagnant"] is True, CARDS
-    assert more[heading] == {"n": 1}, more
-    return (kept["_guard"], kept["_guard_detail"], heading.rsplit(".", 1)[1], level, line)
+    assert props == ([F1] if now in ("CUT", "STAGNANT") else []), (now, props)
+    assert PITCHED == ([kept] if props else []), PITCHED
+    assert PROTECTED == ([F1] if "KEEP" in now and not guard else []), PROTECTED
+    if props:
+        sf = CARDS[0]["score_factors"]
+        assert CARDS[0]["stagnant"] is (now == "STAGNANT"), CARDS
+        assert sf["ruling"]["judge"] == verdict["verdict"], sf
+        assert sf.get("guard") == (guard if now == "STAGNANT" else None), sf
+    assert len(headings) == bool(guard), (guard, headings)
+    return now, guard, (headings or [None])[0]
 
 
-check.table("the floor that decides", [
-    ("a CUT of a title a member engaged with", CUT, CLAIM, {}, BY_HOUSEHOLD),
-    ("a CUT of an honoured title", CUT, HONOURS, {}, BY_STATURE),
-    ("the household comes before the honours", CUT, {**HONOURS, **CLAIM}, {}, BY_HOUSEHOLD),
-    ("a one-star artist's CUT is floored like any other", CUT, CLAIM, LOW, BY_HOUSEHOLD),
-    ("...for the honours too", CUT, HONOURS, LOW, BY_STATURE),
-    ("a CUT of a one-star artist stands", CUT, {}, LOW, None),
-    ("a keep of a one-star artist", KEEP, {}, LOW, by_owner("HARD_KEEP")),
-    ("...also a flagged one, honours or not", FLAG_KEEP, HONOURS, LOW,
-     by_owner("KEEP_WITH_FLAG")),
-    ("...not when a member engaged with it", KEEP, CLAIM, LOW, None),
-    ("...nor when the household pillar keeps it", FAMILY, {}, LOW, None),
-    ("a keep needs no floor", KEEP, {**CLAIM, **HONOURS}, {}, None),
-    ("nor does a verdict that is the owner's call already", STALE, {**CLAIM, **HONOURS}, LOW,
-     None),
-    ("an undecided one stays undecided", UNSURE, {**CLAIM, **HONOURS}, LOW, None),
-    ("empty flags floor nothing", CUT, {"household_claim": "", "major_honours": []}, {}, None),
-    ("no flags at all", CUT, None, {}, None),
-], floor_of)
-check("a verdict on file goes through the floors as well",
-      floor_of(CUT, CLAIM, {}, stored=True) == BY_HOUSEHOLD and not titles("judge"), T)
-run(1, category="show", flags={F1: CLAIM})
+check.table("the rule in the run", [
+    ("a cut with no score above its median", CUT, {}, {}, ("CUT", None, None)),
+    ("a cut a score speaks against", CUT, LIKED, {}, ("STAGNANT", "score_above", "score_above")),
+    ("a cut without a usable score", CUT, UNKNOWN, {}, ("STAGNANT", "no_scores", "no_scores")),
+    ("no flags at all", CUT, None, {}, ("STAGNANT", "no_scores", "no_scores")),
+    ("a member engaged with it", CUT, CLAIM, {}, ("HARD_KEEP", "household_floor", "household")),
+    ("the highest prize", CUT, PRIZED, {}, ("HARD_KEEP", "top_prize", "prize")),
+    ("a lesser big prize", CUT, HONOURS, {}, ("STAGNANT", "stature_floor", "stature")),
+    ("the owner finished it", CUT, {"owner_for": "watched it to the end"}, {},
+     ("STAGNANT", "owner_finished", "finished")),
+    ("merely fine, but really bad scores", STALE, POOR, {}, ("CUT", "bad_scores", "bad")),
+    ("merely fine stays so", STALE, LIKED, {}, ("STAGNANT", None, None)),
+    ("a cut of a one-star artist stands", CUT, {}, LOW, ("CUT", None, None)),
+    ("a keep of a one-star artist", KEEP, {}, LOW, ("STAGNANT", "owner_rating", "owner")),
+    ("...also a flagged one", FLAG_KEEP, HONOURS, LOW, ("STAGNANT", "owner_rating", "owner")),
+    ("...and no prize keeps one", CUT, PRIZED, LOW, ("STAGNANT", "owner_rating", "owner")),
+    ("...not when a member engaged with it", KEEP, CLAIM, LOW, ("HARD_KEEP", None, None)),
+    ("...nor when the household pillar keeps it", FAMILY, {}, LOW, ("HARD_KEEP", None, None)),
+    ("the judge's keep needs no rule, bad scores or not", KEEP, POOR, {}, ("HARD_KEEP", None, None)),
+    ("an undecided one stays undecided", UNSURE, {**CLAIM, **POOR}, LOW, ("EVALUATE", None, None)),
+], ruled)
+check("a verdict on file goes through the rule as well",
+      ruled(CUT, CLAIM, {}, stored=True) == ("HARD_KEEP", "household_floor", "household") and not titles("judge"), T)
+_, summary, more = run(cands=[film(1), film(2), film(3)], flags={F1: CLAIM, F2: LIKED})
+check("a title the rule keeps is judged, not flagged",
+      counts(summary)[:2] == (3, 2) and more == {"task.del.done.household": {"n": 1},
+                                                  "task.del.done.score_above": {"n": 1}}, (summary, more))
+run(1, category="show", flags={F1: HONOURS})
 check("the record gets the title with its score, the judge and the verdict's key",
       [(u, t, c, kw) for u, t, c, _, kw in RECORDS]
       == [(1, F1, "show", {"model_verdict": "CUT", "score": 89.0, "model": "bake-pitcher",
@@ -670,8 +654,9 @@ check("what the *arr did not say: no size is 0, no service or link is empty, the
       bare == {"title": F1, "arr_id": None, "service": "", "arr_url": "", "path": None,
                "added": None, "tvdb_id": None, "tmdb_id": None, "latest_activity_at": None,
                "size_mb": 0, "size_gb": 0.0, "pitch": "Pitch for Film 1.", "confidence": 0.55,
-               "score_factors": None, "stagnant": False, "judged_on": "large",
-               "category": "movie"}, bare)
+               "score_factors": {"total": 55.0, "factors": [],
+                                 "ruling": title_rank.ruling("CUT", {"standing": MEDIOCRE})},
+               "stagnant": False, "judged_on": "large", "category": "movie"}, bare)
 sizeless = proposal({"item": {**FULL, "size_mb": None}, "score": 55.0})
 check("a size that is None counts as 0", (sizeless["size_mb"], sizeless["size_gb"]) == (0, 0.0))
 check.table("the confidence is the score / 100, kept between", [
@@ -681,12 +666,15 @@ check.table("the confidence is the score / 100, kept between", [
 check("the owner's call is marked, with no guard when the judge said so itself",
       (lambda p: (p["stagnant"], "guard" in p["score_factors"]))(
           proposal({"item": FULL, "score": 55.0, "score_terms": TERMS}, STALE)) == (True, False))
-held = proposal({"item": FULL, "score": 55.04, "score_terms": TERMS}, flags={F1: CLAIM})
+held = proposal({"item": FULL, "score": 55.04, "score_terms": TERMS}, flags={F1: LIKED})
 check("a floor's guard rides in the breakdown",
-      held["stagnant"] and held["score_factors"] == {**factors, "guard": "household_floor"}, held)
+      held["stagnant"] and held["score_factors"]["guard"] == "score_above"
+      and held["score_factors"]["guard_detail"] == "IMDb 7.1/10"
+      and held["score_factors"]["factors"] == factors["factors"], held)
 check("...also when the score has none",
       proposal({"item": FULL, "score": 55.04}, flags={F1: HONOURS})["score_factors"]
-      == {"total": 55.0, "factors": [], "guard": "stature_floor"})
+      == {"total": 55.0, "factors": [], "guard": "stature_floor", "guard_detail": "Award A, Award B",
+          "ruling": title_rank.ruling("CUT", {"standing": MEDIOCRE, **HONOURS})})
 
 NO_PITCH = "Curatarr flagged this title but couldn't write its reasoning. Use Discuss to ask why."
 
@@ -722,7 +710,7 @@ _, summary, _ = run(
     verdicts={t: {"owner": KEEP, "outage": OUT}.get(h[0], CUT) for t, h in named.items()},
     unreadable=["the taste profile"], fallback="Node A")
 check("the report: judged and flagged, then a line per thing that happened, in this order",
-      MSGS[-1] == spec("task.del.done_more", cat=cat_label("movie"), flagged=24, judged=24, more=[
+      MSGS[-1] == spec("task.del.done_more", cat=cat_label("movie"), flagged=17, judged=24, more=[
           spec("task.del.done.reused", n=1), spec("task.del.done.thin", n=2),
           spec("task.del.done.misfiled", n=3), spec("task.del.done.unchecked", n=4),
           spec("task.del.done.watch_unknown", n=5), spec("task.del.done.signal_unknown", n=6),
@@ -732,7 +720,7 @@ check("the report: judged and flagged, then a line per thing that happened, in t
           spec("task.del.done.stopped", why=WHY),
           spec("task.del.done.degraded", what=DEGRADED)]), MSGS[-1])
 check("...and the summary the banner keeps", {k: v for k, v in summary.items() if k != "at"} == {
-    "judged": 24, "flagged": 24, "deferred": 20, "failed": 2,
+    "judged": 24, "flagged": 17, "deferred": 20, "failed": 2,
     "failed_by_kind": {"infra_offline": 2},
     "failed_reason": joined([spec("llm.fail.counted", what=WHY, n=2)], "; "),
     "stopped": WHY, "degraded": DEGRADED, "kept": 1, "fallback": "Node A"}, summary)
@@ -774,10 +762,10 @@ check("...a deferred title gives its step back",
 run(1)
 check("...and the bar moves before the card names the title",
       T.index(("bar", 1000)) + 1 == T.index(("card", "task.del.judging")), T)
-with_card = run(3, flags={F1: CLAIM}, scored=[(1, 1)])[0], list(CARDS)
+with_card = run(3, flags={F1: HONOURS}, scored=[(1, 1)])[0], list(CARDS)
 for name, scenario in (("without a card", {"card": None}),
                        ("whose card fails every time", {"card_fails": True})):
-    props, summary, _ = run(3, flags={F1: CLAIM}, scored=[(1, 1)], **scenario)
+    props, summary, _ = run(3, flags={F1: HONOURS}, scored=[(1, 1)], **scenario)
     check(f"a run {name} proposes the same", (props, CARDS) == with_card
           and counts(summary) == (3, 3, 0, 0), (props, summary))
     check("...and touches a card only when it has one",
