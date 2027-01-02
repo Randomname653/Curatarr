@@ -154,6 +154,7 @@ class _Stored:
         # from the listing's lastViewedAt is still the same play.
         self._times: dict = {}
         self._newest: dict = {}
+        self._ended: set = set()    # ids of the begun rows a view of this sync finished
         listed = sorted({str(e.get("ratingKey", "")) for e in entries} - {""})
         for i in range(0, len(listed), 500):
             for row in db.query(
@@ -180,6 +181,14 @@ class _Stored:
         row.viewed_at = viewed_at
         self.exact.add((row.user_id, row.plex_item_id, viewed_at))
 
+    def finished(self, row: WatchHistoryEntry, viewed_at: datetime) -> None:
+        """Make a begun row the view that finished it: from here on it is
+        that view, and no other one's beginning."""
+        self.moved(row, viewed_at)
+        row.completed = True
+        self._ended.add(row.id)
+        self.note(row.user_id, row.plex_item_id, calendar.timegm(viewed_at.utctimetuple()))
+
     def newest(self, rating_key: str):
         """The newest stored play of an item: the metadata a history event
         the listing did not carry lacks."""
@@ -190,25 +199,31 @@ class _Stored:
                 .order_by(WatchHistoryEntry.viewed_at.desc()).first())
         return self._newest[rating_key]
 
-    def unfinished(self, user_id: int, rating_key: str, *window) -> Optional[WatchHistoryEntry]:
+    def unfinished(self, user_id: int, rating_key: str, since: Optional[datetime] = None,
+                   until: Optional[datetime] = None) -> Optional[WatchHistoryEntry]:
         """The newest row of an item begun and not finished. A Netflix play
-        of the same film is its own viewing."""
-        return self._db.query(WatchHistoryEntry).filter(
+        of the same film is its own viewing.
+
+        The times are compared here, not in the query: the session does not
+        autoflush, so the table still has a row this sync moved where it was.
+        Flushing instead would hold SQLite's write lock for the whole walk."""
+        rows = self._db.query(WatchHistoryEntry).filter(
             WatchHistoryEntry.user_id == user_id,
             WatchHistoryEntry.plex_item_id == rating_key,
             WatchHistoryEntry.completed == False,  # noqa: E712
             func.coalesce(WatchHistoryEntry.source, "") != "netflix",
-            *window,
-        ).order_by(WatchHistoryEntry.viewed_at.desc()).first()
+        ).all()
+        open_rows = [row for row in rows if row.id not in self._ended
+                     and (since is None or row.viewed_at >= since)
+                     and (until is None or row.viewed_at <= until)]
+        return max(open_rows, key=lambda row: row.viewed_at, default=None)
 
     def beginning_of(self, user_id: int, rating_key: str, viewed_at: datetime) -> Optional[WatchHistoryEntry]:
         """The unfinished row a view finished at ``viewed_at`` began with.
         Bounded: an abandonment from months ago is real history, not the
         first half of today's viewing."""
-        return self.unfinished(
-            user_id, rating_key,
-            WatchHistoryEntry.viewed_at <= viewed_at,
-            WatchHistoryEntry.viewed_at >= viewed_at - timedelta(days=RESUME_WINDOW_DAYS))
+        return self.unfinished(user_id, rating_key,
+                               since=viewed_at - timedelta(days=RESUME_WINDOW_DAYS), until=viewed_at)
 
 
 class _Identities:
@@ -407,9 +422,8 @@ class _Writer:
         begun = self.stored.beginning_of(play.user.id, play.rating_key, play.viewed_at)
         if begun is None:
             return False
-        self.stored.moved(begun, play.viewed_at)
+        self.stored.finished(begun, play.viewed_at)
         begun.view_offset_ms = int(play.offset_ms) if play.offset_ms else None
-        begun.completed = True
         self.out.resumed += 1
         return True
 
