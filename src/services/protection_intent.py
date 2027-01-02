@@ -63,8 +63,8 @@ _ASSISTANT_DELETE_STANCE_TOKENS: tuple[str, ...] = (
 # shape: the user writes "no, away with it already", the classifier returns
 # PROTECT_MEDIA + RESOLUTION: override, the deletion proposal is
 # rejected and a bogus "kept (override)" row lands in
-# CuratorResolutionLog. With this veto, an explicit user delete-intent in
-# the same message vetoes any PROTECT_MEDIA the LLM might emit.
+# CuratorResolutionLog. So a message with an explicit user delete-intent
+# never reaches the classifier (detect_and_handle_protection).
 #
 # Tokens are intentionally directional (first-person commitments to delete,
 # affirmations of the curator's pitch, strong dispose idioms). Bare "delete
@@ -781,6 +781,13 @@ async def detect_and_handle_protection(
         return None
     if _check_protection_pre_gate(user_message):
         return None
+    # The user agrees to the deletion: no answer of the classifier may protect
+    # the title then ("no, away with it already" came back as PROTECT_MEDIA +
+    # override and rejected the proposal), so it is not asked.
+    if _user_delete_intent(user_message):
+        logger.info("[protection] the user's words carry a delete-intent — not checked (anchor=%r)",
+                    anchor_title)
+        return None
 
     logger.info("🛡️ [PROTECTION CHECK] Scanning for protection intents (anchor=%r)...", anchor_title)
 
@@ -795,22 +802,6 @@ async def detect_and_handle_protection(
     if not llm_output:
         return None
     llm_output = _ground_protection_actions(llm_output, user_message, anchor_title)
-
-    # User-side delete-intent VETO. Symmetric to the curator-side
-    # backstop below. If the user's message contains an explicit
-    # delete-intent token AND the classifier still emitted PROTECT_MEDIA,
-    # the classification is wrong — the user is agreeing to delete, not
-    # asking to keep. Failure shape: user writes "no,
-    # away with it already", LLM returns PROTECT_MEDIA + override, deletion
-    # proposal gets auto-rejected. With this veto, the bogus PROTECT is
-    # dropped before ``handle_protection_intent`` writes any row.
-    if "ACTION: PROTECT_MEDIA" in llm_output:
-        if _user_delete_intent(user_message):
-            logger.info(
-                "[protection] user_message has explicit delete-intent — "
-                "vetoing PROTECT_MEDIA (anchor=%r)", anchor_title,
-            )
-            return None
 
     # Curator-side backstop. It does not VETO the protection when the
     # curator's same-turn reply was a hard delete verdict: a decisive user

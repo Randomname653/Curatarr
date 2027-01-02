@@ -4632,6 +4632,8 @@
   "other": "In den letzten {n} Tagen wurde nichts importiert. Schalte 'Just-arrived only' aus, um die ganze Bibliothek zu bewerten, oder vergrößere das Zeitfenster."
  },
  "msg.del.running": "Eine Löschanalyse läuft bereits (geplanter Scan oder eine andere Sitzung). Ihre Ergebnisse erscheinen hier, sobald sie fertig ist; starte die Analyse danach erneut, wenn du trotzdem einen frischen Durchlauf willst.",
+ "msg.del.queued_arr": "Die vorgemerkte Analyse konnte nicht starten: keine Antwort von {arrs}. Alle {n} Minuten folgt ein neuer Versuch. Die Vorschläge unten bleiben bis dahin.",
+ "msg.del.queued_running": "Eine andere Löschanalyse läuft bereits. Die vorgemerkte startet von selbst, sobald sie fertig ist. Die Vorschläge unten bleiben bis dahin.",
  "msg.del.none": "Die Analyse hat keine Kandidaten gefunden. Die bisherigen Vorschläge bleiben.",
  "msg.setup.saved": "Konfiguration gespeichert. Die Ollama-Modelle werden im Hintergrund gebaut.",
  "err.backfill.unknown_source": "unbekannte Quelle {source}",

@@ -308,6 +308,12 @@ Condensed release history, newest first.
 - The lyrics job reads the artists' cache entries in batches instead of one by one (#360).
 - Services reach Radarr, Sonarr and Lidarr without going through the library router (#359).
 - Internal: the OSV scan skips a Pillow advisory in a part Curatarr does not use (#361).
+- **Fixed:** an analysis queued on the Deletions page is no longer lost when Radarr, Sonarr or
+  Lidarr is down as it starts (#362).
+- The architecture page describes how recommendations and deletion proposals really run (#363).
+- A chat message that agrees to a deletion no longer runs the keep check, whose answer was ignored
+  anyway (#364).
+- **Fixed:** a film or episode finished twice between two Plex syncs keeps both plays (#365).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.

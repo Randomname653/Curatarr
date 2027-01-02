@@ -118,9 +118,24 @@ res = detect("keep it, it is staying", "Delete it. The deletion stands.")
 check("a curator that held the delete line marks the keep as held",
       res == "protected" and len(calls["handle"]) == 1 and calls["handle"][0][3] is True)
 
-res = detect("no, keep it? away with it already", "Then delete it.")
-check("a user delete-intent vetoes the PROTECT line",
-      res is None and calls["classifier"] == 1 and calls["handle"] == [])
+# Whatever the model would say, a message that agrees to the deletion protects
+# nothing, so it is not asked.
+asked, written = [], []
+for text in ("no, keep it? away with it already", "relax, i'm deleting it anyway :D", "ok delete it",
+             "weg damit", "Nicht schlecht. Weg damit."):
+    for said in (KEEP, "NO_ACTION", ""):
+        reply["text"] = said
+        detect(text, "Then delete it.")
+        # the write only acts on a PROTECT line (handle_protection_intent)
+        written += [(text, said) for h in calls["handle"] if "ACTION: PROTECT_MEDIA" in h[1]]
+        asked += [text] * calls["classifier"]
+check("a user delete-intent protects nothing, whatever the classifier would answer", written == [], written)
+check("...so the classifier is not asked", asked == [], f"{len(asked)} calls")
+
+reply["text"] = KEEP
+asked = [text for text in ("don't get rid of it", "nicht löschen", "lösch das nicht", "fine, delete it then")
+         if detect(text, "Fine.") == "protected" and calls["classifier"] == 1]
+check("a negated delete, or one the word list leaves open, still is", len(asked) == 4, asked)
 
 reply["text"] = "NO_ACTION"
 res = detect("please keep Show A", "Fine.")

@@ -454,8 +454,7 @@ library). Identical files under different keys count as one copy in the
 DUPLICATE note and the redundancy audit. The intent hook's real outcome
 (protected; watchlist added or refused; downscale flagged or not) is stored
 as a ProactiveMessage for the bell, because the reply was streamed before
-the hook ran; the constitution and DISCUSSION_UI_BLOCK say the curator
-executes nothing itself.
+the hook ran; DISCUSSION_UI_BLOCK says the curator executes nothing itself.
 
 ### Rows are not viewings
 
@@ -1209,8 +1208,8 @@ lands, a refused stream backs off a week), the profiler condenses a sample
 per artist into a lyrics profile (subjects, themes, languages, explicit,
 motifs, tone, up to three verbatim lines) that is attached to the raw entry,
 read by the summarizer (`LYRICS PROFILE` block; without one, no claims about
-the words) and shown in the verified block; the constitution caps quotes at
-two short lines. Raw lyrics never reach a prompt or the UI.
+the words) and shown in the verified block; DISCUSSION_UI_BLOCK caps quotes
+at two short lines. Raw lyrics never reach a prompt or the UI.
 
 **Lyrics (2026-09-14, `src/services/lyrics.py`).** Two custodian walkers.
 `lyrics_sync` (24 h, no GPU) lists every track of the Plex music sections -
@@ -1476,28 +1475,45 @@ enriched rows have a doc, the owner is told weekly.
 
 ### Recommendations and deletion proposals (`src/services/recommendations_engine.py`)
 
-- **Recommendations**: vector-similarity search over ChromaDB scoped to the
-  category (the `domain` metadata filter prevents cross-category bleed -
-  show recs never surface anime, etc.). Each rec gets a written curator
-  pitch. Cached in `cached_recommendations`.
+- **Recommendations** (`generate_recommendations`): two lanes per category,
+  each pick with a written curator pitch, cached in
+  `cached_recommendations`. *Library*: the owned, unwatched titles ranked by
+  how close their stored Chroma vector is to the member's taste
+  (`score_arr_items`; a title without one ranks after them, by its genres),
+  films then mixed with how widely known they are (`film_order`); the
+  curator picks from the first 30. *Discovery*: the curator suggests from
+  the taste profile, and `library_memory.partition` drops every title the
+  member owns, has seen, deleted through Curatarr or disliked.
 - **Deletion proposals** (`generate_deletion_proposals`): score, judge, pitch.
   - **Phase A: scoring**: per item, compute a deletion score from vector
-    mismatch (dominant), file size (log-scaled), external rating swing, and
-    (music only) the user's own Plex star rating. Hard-skips: protected
-    media, titles the curator positioned on in chat (last 60 d), recently
-    watched (last 90 d), kids/family content, ≥4-star user rating (music).
-    Then every candidate is compared with the owner's memories and typed
-    reasons (`_apply_keep_values`), on title vectors kept on disk.
-  - **Phase B: pillar judge**: walks the ranking (`JUDGE_CAP` = 60 titles
-    per run) until the category's pool of open proposals
-    (`DELETION_POOL_SIZE`, default 50) is full. A stored verdict is reused
-    without a model call; a title you or the shared rule kept rests for
-    `KEEP_COOLDOWN_DAYS` (90).
-  - **Phase C: pitches**: the top 10 get a written deletion pitch from the
-    curator. Judge and pitches are what make "ARR Sync" contend with the
+    mismatch (dominant), size (bitrate above the norm of its class; the log
+    of the file size only where no norm is known), external rating swing,
+    recorded praise or dislike, likeness to what the owner dropped, another
+    member's taste, and (music only) the user's own Plex star rating and
+    plays. Hard-skips: protected media, titles the curator positioned on in
+    chat (last 60 d), recently watched (last 90 d), released under 31 days
+    ago, kept by you or the shared rule in the last `KEEP_COOLDOWN_DAYS`
+    (90), nothing on disk,
+    kids/family content, and for music a ≥4-star user rating or an artist
+    followed in SoulSync. An artist the owner rated down
+    (`owner_low_artists`) is not held back by recent plays or by the judge's
+    own protection, and is judged first.
+    Then every candidate over the bar is compared with the owner's memories
+    and typed reasons (`_apply_keep_values`), on title vectors kept on disk.
+  - **Phase B: pillar judge**: walks the ranking until the category's pool
+    of open proposals (`DELETION_POOL_SIZE`, default 50) is full. An open
+    proposal that is still a candidate stands unjudged for
+    `POOL_MAX_AGE_DAYS` (30), unless a weaker model profile judged it or it
+    dates from before the shared rule (`title_rank`). A run
+    judges at most 6 titles per open slot (`JUDGE_PER_CUT`) and never more
+    than `RUN_JUDGE_MAX` (180). A stored verdict is reused without a model
+    call and doesn't count, up to twice that cap.
+  - **Phase C: pitches**: a CUT or STAGNANT gets its written pitch right
+    after its verdict, from the same model, before the next title is judged.
+    Judge and pitches are what make the arr sync contend with the
     enrichment summarizer for the LLM.
   - `monitor_task` kwarg (Pass 99-fu5) lets the scheduler thread the
-    task_monitor through for per-phase / per-pitch progress messages.
+    task_monitor through for per-phase / per-title progress messages.
 - **numpy gotcha** (Pass 74): item embeddings are numpy arrays; guard with
   `is not None`, never truthiness.
 
@@ -1514,8 +1530,11 @@ guards) with per-constraint evidence notes + coverage honesty.
 **Code:** `src/services/pillars.py`
 
 Deletion verdicts (HARD_KEEP/KEEP_WITH_FLAG/CUT/STAGNANT/EVALUATE) from
-assembled evidence facts; KEEPs persist to ProtectedMedia; thin evidence
-skips the judge. `del_score` only pre-ranks.
+assembled evidence facts. A KEEP persists to ProtectedMedia only when the
+Household, Custodian or Resonance pillar gives it; one on taste alone (Ego)
+doesn't. Thin or unchecked evidence, a profile of another work, or watch
+history or owner feedback that can't be read skips the judge
+(`_DEFERRAL_GATES`). `del_score` only pre-ranks.
 
 The label on a card is decided in code, by one rule for the scan and for
 Reconsider (`src/services/title_rank.py`): the highest prizes, two
@@ -1643,7 +1662,12 @@ note the claim, and no real delete lasts a day.
   deletion proposals and their actions, protections.
 - `src/services/rec_art.py`: the poster, synopsis and artist picture on a
   recommendation or deletion card: TMDB by id, tvdb id or title and year,
-  Deezer by MusicBrainz id or name, kept in memory for 24 h.
+  Deezer by MusicBrainz id or name. Links and synopses are kept for 14
+  days, in memory and in the metadata cache (`art:`), and loaded again at
+  startup; the pictures aren't.
+- `src/services/film_order.py`: the library lane's order for films: of every
+  six places four go to a mix of taste and IMDb votes, one to pure taste,
+  one to a new film. Without IMDb's file the taste order stands.
 - `src/services/deletion_candidates.py`: what the deletion scan and the
   library lane pick from: the Radarr / Sonarr / Lidarr listings as one
   candidate shape with a per-service stale-on-error cache (or the media
@@ -1661,6 +1685,36 @@ note the claim, and no real delete lasts a day.
   is resolved (its last reply in the proposal's thread, or the pitch) and
   the verdict polarity read from it, for the resolution log of the approve,
   bulk and reject paths.
+- `src/services/deletion_facts.py`: the fact line on a Deletions card (year,
+  import date, quality, path, usenet or torrent, who played it how often).
+  Path, import date and download way are stored with the proposal, the rest
+  is read when the page is served.
+- `src/services/saying_fit.py`: is something the owner once said really
+  about this title? The curator model answers once per saying and title,
+  kept 60 to 90 days; a "no" takes the saying out of the keep values.
+- `src/services/title_rank.py`: the one rule that labels a title KEEP, DELETE
+  or the owner's call, for the scan and for Reconsider.
+- `src/services/anime_awards.py`: the winners of Crunchyroll's two main
+  prizes, read from Wikipedia once a month.
+- `src/services/scan_verdict.py`: the Reconsider verdict: the evidence read
+  anew, the judge's verdict from the card, the label by `title_rank`, and
+  what changed since the card.
+- `src/services/owner_said.py`: what the owner said about other titles, the
+  nearest few to this one, for the Reconsider verdict.
+- `src/services/kept_verdicts.py`: a Reconsider that ended in KEEP closes
+  its proposal when the talk is left, unless deleting came up again since.
+- `src/services/prizes.py`: the big prizes worth naming, and which of them a
+  data line says were won: for the prizes that stop a DELETE in a
+  deletion run and the award lines from Wikidata.
+- `src/services/own_titles.py`: for the talk about a proposal, up to two
+  titles the owner enjoyed and two they left that are close to this one. They
+  stand there instead of the general taste text.
+- `src/services/talk_note.py`: the note right in front of the owner's message
+  in that talk: who else really watched the title or asked to keep it, and
+  that no reason was given when the message only decides.
+- `src/services/score_log.py`: a development log of deletion scores and
+  recommendation picks in `data/score_log.db`, off unless
+  `CURATARR_DEV_DETAILS` is set. Nothing reads it back.
 - `src/services/semantic_search.py`: the library search core, shared by the
   chat's retrieval and `GET /api/library/semantic-search` (Curated search v3
   above).
@@ -1875,7 +1929,7 @@ link and watchlist add.
 - `src/services/chat_discuss.py`: the discussion context a turn carries when
   it opens on a server record (a deletion proposal, a proactive message, a
   starter, a played title, a principle, a wrap-up), read by id with an
-  ownership check, plus the owner-testimony rules and the Level-2 framing.
+  ownership check, plus the frame for a Reconsider and its scan result.
 - `src/services/chat_entity.py`: which library title a chat message names:
   the exact and one-typo scan over the *arr library caches, and the
   curator's JSON entity extraction.
@@ -1884,10 +1938,11 @@ link and watchlist add.
   regex detector with its filler, anaphora and spelling rules.
 - `src/services/chat_title_choice.py`: which title a free-chat turn is about:
   the detected one, the last reply's for "more about that", or the one in the
-  message the user has a decision on; with its year and known category. In a
-  thread that has a title, a regex guess that is neither quoted nor starts with
-  a capital does not switch the topic: the title stays, and the context says
-  that the message may mean another one.
+  message the user has a decision on; with its year and known category. A
+  regex guess that is neither quoted nor starts with a capital is never the
+  title, because a title is looked up on services outside. In a thread that
+  has a title, that one stays, and the context says that the message may mean
+  another one.
 - `src/services/chat_title_knowledge.py`: what this household knows about that
   title (`title_knowledge`): the stance already taken on it, the viewing
   pattern and stop point, Sonarr's stock, the season's ratings, and for the
@@ -1899,8 +1954,9 @@ link and watchlist add.
   band-member top-ups.
 - `src/services/chat_background.py`: what the reply is written from besides
   the title's record (`background_for`): taste, library items and memories
-  close to the message, the conversation so far, the pillars with the learned
-  rules, tonight's candidates, and the language and voice to answer in.
+  close to the message, the conversation so far, tonight's candidates, and the
+  language and voice to answer in. In the talk about a proposal, how to lead
+  it (`DELETION_TALK`) with the learned rules, and no taste text.
 - `src/services/chat_messages.py`: the messages a turn sends (`messages_for`):
   the system prompt around the turn's blocks, the conversation and the
   member's words, fitted to the host's window, in either prompt layout.
@@ -2609,7 +2665,9 @@ after the fact.
   install, the last click wins, in app_state) and started by the first poll
   that finds the node free (`pc_host` calls `kick`). Cleared before the run
   starts, re-checked for an admin, dropped after 7 days so a long absence
-  does not fire a stale analysis. The scheduled scan needs none of it: it
+  does not fire a stale analysis. A run that could look at no title (the
+  arrs gave no listing, another analysis was running) keeps the request and
+  tries again ten minutes later. The scheduled scan needs none of it: it
   stays due and retries every tick.
 - `src/services/compute_cards.py`: what each card is doing right now (the
   lane's holder and queue, the node's state and VRAM, the container's
