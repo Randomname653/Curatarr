@@ -291,6 +291,8 @@ Condensed release history, newest first.
   (#350).
 - **Fixed:** Chat keeps your place when a button you press disappears (Not now, Exit discussion,
   Retry and others) (#351).
+- **Fixed:** the deletion scan no longer skips a day when Radarr, Sonarr or Lidarr is down; it tries
+  again, and the card and Analyze say which one did not answer (#352).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
