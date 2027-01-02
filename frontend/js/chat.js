@@ -1049,7 +1049,12 @@ export async function restoreChatHistory() {
     if (retried) msgs.querySelector('.load-err button')?.focus();
     return;
   }
-  if (!history.length) return;
+  if (!history.length) {
+    // Nothing saved yet is an answer too: the error and its Retry go.
+    msgs.querySelector('.msg.load-err')?.remove();
+    if (retried) _focusLanding();
+    return;
+  }
   _quietRepaint(msgs, () => {
     msgs.querySelector('.msg.load-err')?.remove();
     const first = msgs.firstChild;
