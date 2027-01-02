@@ -76,6 +76,20 @@ def record_verdict(user_id: int, item: dict, category: str, verdict: dict, *,
         return "new"
 
 
+# title_rank's reasons for a KEEP.
+_RULE_KEEPS = ("household_floor", "top_prize", "outstanding")
+
+
+def rule_kept(db, user_id: int, category: str, since: datetime) -> set[str]:
+    """Identifiers and titles the shared rule kept since then: they rest like
+    a title the owner kept."""
+    from src.database.models import JudgeVerdict as J
+    rows = (db.query(J.item_key, J.title)
+            .filter(J.user_id == user_id, J.category == category, J.verdict == "HARD_KEEP",
+                    J.guard.in_(_RULE_KEEPS), J.last_at >= since).all())
+    return {x for row in rows for x in row if x}
+
+
 async def keep_verdict(*args, **kwargs) -> None:
     """``record_verdict`` on a worker; a failure is logged, never raised —
     the record must not cost a scan its proposals."""

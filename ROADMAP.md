@@ -64,8 +64,7 @@ prizes, top ratings from two sources, or someone in the household who really
 watched it: kept. "Delete" only when the curator wants it gone and no rating
 is above average for its kind, or when the ratings are really bad. Everything
 else is your call, with the reason. The averages come from public datasets,
-not from anyone's library. Open: Crunchyroll's awards come without their
-category, so an anime of the year is not recognised yet.
+not from anyone's library.
 
 **Music questions in the chat land on the artist**
 

@@ -304,7 +304,7 @@ def _other_users_keeps(db, owner_id: int, item: dict, category: str) -> list[str
 # strictly — 2 of 12 episodes is a sampled bounce, a quarter of the run is not.
 _HOUSEHOLD_MIN_EPISODES = 3
 _HOUSEHOLD_MIN_SHARE = 0.25
-_HOUSEHOLD_MIN_PLAYS_MUSIC = 5
+_HOUSEHOLD_MIN_PLAYS_MUSIC = 10   # one album on in the background is no claim
 
 
 def _household_claim(others: list[dict], category: str,

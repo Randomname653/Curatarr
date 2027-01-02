@@ -1491,7 +1491,8 @@ enriched rows have a doc, the owner is told weekly.
   - **Phase B: pillar judge**: walks the ranking (`JUDGE_CAP` = 60 titles
     per run) until the category's pool of open proposals
     (`DELETION_POOL_SIZE`, default 50) is full. A stored verdict is reused
-    without a model call; a kept title rests for `KEEP_COOLDOWN_DAYS` (90).
+    without a model call; a title you or the shared rule kept rests for
+    `KEEP_COOLDOWN_DAYS` (90).
   - **Phase C: pitches**: the top 10 get a written deletion pitch from the
     curator. Judge and pitches are what make "ARR Sync" contend with the
     enrichment summarizer for the LLM.

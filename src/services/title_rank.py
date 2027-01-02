@@ -225,7 +225,7 @@ def standing(vd: Optional[Mapping], category: str, *, today: Optional[date] = No
     if category == "music" or vd.get("media_type") == "music":
         won = top_prizes((vd.get("wd_music") or {}).get("prizes"), "music")
         return Standing(prize=", ".join(won[:3]))
-    awards = (vd.get("wikidata") or {}).get("awards")
+    awards = [*((vd.get("wikidata") or {}).get("awards") or []), *(vd.get("anime_prizes") or [])]
     film = category == "movie" or str(vd.get("anime_format") or "").upper() == "MOVIE"
     won = top_prizes(awards, "movie" if film else "series")
     if film and not won and _REGISTRY.search(str(vd.get("significance") or "")):

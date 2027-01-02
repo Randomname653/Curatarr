@@ -3590,7 +3590,7 @@
  "ext.omdb.sends": "The IMDb id; the API key.",
  "ext.imdb.purpose": "Every title's IMDb rating and vote count, niche ones included: how many people rated it.",
  "ext.imdb.sends": "Nothing: the ratings file is downloaded whole.",
- "ext.wikipedia.purpose": "What a title is known for (the curator's significance evidence); ids and studios; an artist's genres and the Wikipedia intro; the awards, notable works, labels and influences of artists and albums.",
+ "ext.wikipedia.purpose": "What a title is known for (the curator's significance evidence); ids and studios; an artist's genres and the Wikipedia intro; the awards, notable works, labels and influences of artists and albums; the winners of Crunchyroll's two main prizes.",
  "ext.wikipedia.sends": "A title with its year as a search, the IMDb id, an artist's MusicBrainz id, or the Wikidata ids of artists and albums.",
  "ext.anilist.purpose": "Anime metadata and the anime id spine; characters in the Wrap-Up.",
  "ext.anilist.sends": "An anime's title as a search, otherwise its AniList id.",

@@ -547,6 +547,30 @@ check("...reused verdicts and the outage do not count as judged",
       summary2["judged"] == 0 and summary2["flagged"] == 8
       and summary2["failed_by_kind"] == {"infra_offline": 1}, summary2)
 
+# ── what the shared rule keeps rests like a title the owner kept ────────────
+def _last_judged(days_ago):
+    with conn.get_db_session() as db:
+        db.query(JudgeVerdict).filter(JudgeVerdict.category == "movie").update(
+            {"last_at": datetime.utcnow() - timedelta(days=days_ago)})
+        db.commit()
+
+
+seen: list = []
+real_rule = eng._apply_rule
+eng._apply_rule = lambda v, c, f: (seen.append(c["item"]["title"]), real_rule(v, c, f))[1]
+run(MOVIES, "movie")
+check("a title the rule kept is left out of the next scans",
+      "Shared Film" not in seen and "Honoured Film" in seen, seen)
+_last_judged(89)
+seen.clear()
+run(MOVIES, "movie")
+check("...for 90 days", "Shared Film" not in seen, seen)
+_last_judged(91)
+seen.clear()
+run(MOVIES, "movie")
+check("...then it is looked at again", "Shared Film" in seen, seen)
+eng._apply_rule = real_rule
+
 # ── show: a household member's taste ────────────────────────────────────────
 shows = [item("Member Show", "show", 601, vec=MEMBER, size_mb=3000),
          item("Lone Show", "show", 602, size_mb=3000)]

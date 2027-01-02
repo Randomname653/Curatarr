@@ -172,8 +172,8 @@ check("without a known length, 3 episodes count",
 check("one finished episode is not a finished series (completed is per row)",
       hc([{"name": "Guest", "distinct_episodes": 1, "completed": True}], "show", 8) == "")
 check("music needs repeated plays",
-      hc([{"name": "Guest", "views": 4, "completed": True}], "music") == ""
-      and hc([{"name": "Guest", "views": 5}], "music") == "Guest")
+      hc([{"name": "Guest", "views": 9, "completed": True}], "music") == ""
+      and hc([{"name": "Guest", "views": 10}], "music") == "Guest")
 check("the first qualifying user is named",
       hc([{"name": "Person PD", "completed": False}, {"name": "Guest", "completed": True}],
          "movie") == "Guest")

@@ -1245,6 +1245,7 @@ def _load_deletion_inputs(user_id: int, category: str, arr_items: list) -> dict:
                     rejected_recent.add(_r.title)
                 if _r.tmdb_id is not None:
                     rejected_recent.add(str(_r.tmdb_id))
+            rejected_recent |= judge_record.rule_kept(db, user_id, category, _rc_cutoff)
             if rejected_recent:
                 logger.info("[deletions] %s: keep-cooldown active for %d recently "
                             "rejected title(s) (%dd)", category,
@@ -2697,7 +2698,7 @@ async def generate_deletion_proposals(
                     # (Household / Custodian / Resonance) is what keeps it. A bare
                     # Ego(0) taste-match is the owner's own edge — re-judged each
                     # scan, never persisted (persisting it would bury their picks).
-                    # Nor one the shared rule keeps: its facts are read anew each scan.
+                    # Nor one the shared rule keeps: it rests KEEP_COOLDOWN_DAYS.
                     if ruled is None and (verdict.get("protecting_pillar") or "").upper() in (
                             "HOUSEHOLD", "CUSTODIAN", "RESONANCE"):
                         await run_write(_persist_judge_protection,
