@@ -42,7 +42,13 @@ OSCAR_NOM = re.compile(r"nominated for (?:\d+|an?|the|two|three|four|five|six|se
                        r"|(?<!\bno )\b(?:oscar|academy award) nominations?\b", re.I)
 
 
+OSCAR, NOMINATED = "Academy Award", "Academy Award nomination"
+
+
 def big_prizes(line: str) -> list[str]:
-    """The big prizes ``line`` says were won, and an Oscar nomination, by name."""
-    return [name.group(0).title() for rx in (BIG_WIN, OSCAR_NOM) for m in rx.finditer(line)
-            if (name := re.search(BIG, m.group(0), re.I))]
+    """The big prizes ``line`` says were won, each once by one name; an Oscar
+    nomination counts too, called one, when no Oscar was won."""
+    won = [name.group(0).title() for m in BIG_WIN.finditer(line)
+           if (name := re.search(BIG, m.group(0), re.I))]
+    found = list(dict.fromkeys(OSCAR if p == "Oscar" else p for p in won))
+    return [*found, NOMINATED] if OSCAR not in found and OSCAR_NOM.search(line) else found

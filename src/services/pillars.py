@@ -43,7 +43,7 @@ from src.prompts.shared import UNTRUSTED_RULE
 from src.services import saying_fit, title_rank
 from src.services.llm_utils import curator_payload
 from src.services.pc_guard import ollama_client
-from src.services.prizes import big_prizes
+from src.services.prizes import NOMINATED, OSCAR, big_prizes
 from src.services.viewing_sessions import episode_id
 from src.services.ollama_hosts import host_for
 
@@ -1272,11 +1272,14 @@ _HONOUR_ROLLS = re.compile(r"\b(National Film Registry|Pulitzer|Hall of Fame)", 
 
 def major_honours(facts: str) -> list:
     """The big prizes and honour rolls on the Significance, Awards and On
-    record lines of ``facts``, e.g. ["Bafta", "Oscar"]: what the stature floor
-    (recommendations_engine) reads."""
+    record lines of ``facts``, e.g. ["Academy Award", "Bafta"]: what stops a
+    DELETE (title_rank)."""
     lines = [ln for ln in (facts or "").splitlines()
              if any(label in ln for label in ("Significance:", "Awards:", "On record:"))]
-    return sorted({p for ln in lines for p in big_prizes(ln)}
+    won = {p for ln in lines for p in big_prizes(ln)}
+    if OSCAR in won:
+        won.discard(NOMINATED)
+    return sorted(won
                   | {m.group(1).title() for ln in lines for m in _HONOUR_ROLLS.finditer(ln)})
 
 

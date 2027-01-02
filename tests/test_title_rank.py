@@ -6,6 +6,7 @@ from _harness import check  # noqa: I001 - first: temp stores
 from datetime import date
 
 from src.services import title_rank as tr
+from src.services.prizes import big_prizes
 
 TODAY = date(2027, 1, 2)
 
@@ -188,5 +189,14 @@ check.table("the evidence flags", [
 check("no verified data at all leaves an empty standing", tr.standing(None, "movie") == tr.Standing())
 check("only kind words speak for a title", (tr.liked({"sentiment": "Positive"}), tr.liked({"sentiment": "negative"}),
                                             tr.liked({})) == ("said they liked it", "", ""))
+
+# ── the lesser big prizes, by name ─────────────────────────────────────────
+check.table("one prize, one name, and a nomination is called one", [
+    ("both names of one prize", "won Academy Award for Best Sound | Won 1 Oscar. 3 wins", ["Academy Award"]),
+    ("a nomination", "Awards: Nominated for 2 Oscars. 3 wins", ["Academy Award nomination"]),
+    ("a win beside a nomination", "Won 1 Oscar | Nominated for 2 Oscars", ["Academy Award"]),
+    ("another prize", "Won 1 BAFTA Award. 3 wins", ["Bafta"]),
+    ("none", "no Oscar nominations", []),
+], big_prizes)
 
 check.done()

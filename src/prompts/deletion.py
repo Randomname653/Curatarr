@@ -170,8 +170,8 @@ GUARD_STANCE = {
                    "kind, so it is the owner's call - say what speaks against keeping it, then what "
                    "others found in it: a case to weigh, not a recommendation",
     "no_scores": "The judge would cut this title, but too few people rated it to say how good it is, so "
-                 "it is the owner's call - say what speaks against keeping it, and that little is known "
-                 "about how it was received: missing data, no flaw",
+                 "it is the owner's call - say what speaks against keeping it, then that nobody can say yet "
+                 "how good it is: an open question, neither a flaw nor a reason to delete",
     "owner_finished": "The judge would cut this title, but the owner finished it or said they liked it, "
                       "so it is the owner's call - say what speaks against keeping it, then that the "
                       "owner's own viewing speaks for it: a case to weigh, not a recommendation",
@@ -281,8 +281,8 @@ WHY_LABEL = {
     "owner_rating": "its rank would keep it, but the owner rated the artist one star or less.",
     "owner_finished": "it does not fit the owner's taste on paper, but the owner finished it or said they liked it.",
     "score_above": "it does not fit the owner, but at least one rating is above average for its kind.",
-    "no_scores": "it does not fit the owner, but too few people rated it to say how good it is. That is missing "
-                 "data, no flaw.",
+    "no_scores": "it does not fit the owner, but too few people rated it to say how good it is. That is an open "
+                 "question, no flaw; no rating in the data counts, so argue with none.",
 }
 
 # Read by: as above, after CHANGED, for a card without a stored ruling.
@@ -338,15 +338,15 @@ _WORK_ITSELF = ("The reasons are about the work itself first: its story, style, 
 # Read by: the curator, end of the SCAN RESULT.
 # Why: a side named first was only echoed on the bench, whatever the title; named after both
 # points it depended on the title. A DELETE always had to name a point for the title, also when
-# none was on record.
+# none was on record. Since every DELETE lists its ratings, they came first and carried it.
 ANSWER_SHAPE = {
     "KEEP": (_DEEPER + "Speak to the owner directly.\n"
              "Paragraph 1: that the title stays, and the listed line that decides it.\n"
              "Paragraph 2: one or two concrete things about the work that make it worth keeping.\n"
              "Do not change the verdict. " + _VIEW_RULES),
     "DELETE": (_WORDS_FIRST + _DEEPER + "Speak to the owner directly.\n"
-               "Paragraph 1: \"I would delete it\" and the best reason, in your own words. When only scores speak "
-               "against it, say that plainly.\n"
+               "Paragraph 1: \"I would delete it\" and the best reason from the work itself: what it is and why it "
+               "falls short. No rating here.\n"
                "Paragraph 2: one or two more concrete reasons from the work, and how it was received.\n"
                "Then a point for the title, only if the data holds one; otherwise skip it.\n"
                + _VIEW_RULES),
