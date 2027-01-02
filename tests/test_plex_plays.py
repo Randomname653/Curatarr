@@ -334,6 +334,28 @@ r = Run([play("a", duration=None)], stored=[old("a", days(1), completed=False, v
 check("... without a length its progress is unknown", r.got("view_offset_ms", "completed") == [(None, True)], r.rows)
 r = Run([begun("a"), begun("a", T - DAY)], stored=[old("a", days(1), completed=False)])
 check("a moved row no longer holds its old second", r.got("viewed_at") == [(days(1),)] and r.counts == (0, 2, 0, 0), r.rows)
+# The listing names the newest view, the history the earlier ones after it.
+EARLIER = {"_account_id": 1, "_history_extra": True}
+owner = {"1": "owner"}
+half = [old("a", days(1), completed=False, view_offset_ms=5)]
+r = Run([play("a", T + DAY), play("a", **EARLIER)], stored=half, accounts=owner)
+check("finished twice since it was begun: two viewings, one of them the begun row",
+      r.got("viewed_at", "completed") == [(AT + timedelta(days=1), True), (AT, True)]
+      and r.counts == (1, 0, 1, 0), (r.rows, r.counts))
+r.sync([play("a", T + DAY), play("a", **EARLIER)], accounts=owner)
+check("... and the next sync finds both", len(r.rows) == 2 and r.counts == (0, 2, 0, 0), (r.rows, r.counts))
+r = Run([play("a", T + DAY), play("a", **EARLIER)], accounts=owner,
+        stored=[old("a", days(2), completed=False), *half])
+check("... begun twice: each view ends one", r.got("viewed_at", "completed") == [
+    (AT, True), (AT + timedelta(days=1), True)] and r.counts == (0, 0, 2, 0), (r.rows, r.counts))
+r = Run([begun("a", T + DAY), play("a", **EARLIER)], stored=half, accounts=owner)
+check("finished, then begun anew: the finished view and the new beginning",
+      sorted(r.got("viewed_at", "completed")) == [(AT, True), (AT + timedelta(days=1), False)], (r.rows, r.counts))
+r = Run([play("a", **EARLIER), play("a", T + 60, **EARLIER)], stored=half, accounts=owner)
+check("two events of one view, a minute apart, stay one viewing", r.got("completed") == [(True,)], (r.rows, r.counts))
+r = Run([play("a", T + DAY, _marked=True), play("a", **EARLIER)], stored=half, accounts=owner)
+check("finished, then marked: one viewing, at the time it was finished",
+      r.got("viewed_at", "completed") == [(AT, True)], (r.rows, r.counts))
 
 print("\n-- marked as played, or only looked into --")
 r = Run([play("a", _marked=True), play("b", _marked=True), play("c", _marked=True), play("d", _marked=True)],
