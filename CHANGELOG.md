@@ -313,6 +313,7 @@ Condensed release history, newest first.
 - The architecture page describes how recommendations and deletion proposals really run (#363).
 - A chat message that agrees to a deletion no longer runs the keep check, whose answer was ignored
   anyway (#364).
+- **Fixed:** a film or episode finished twice between two Plex syncs keeps both plays (#365).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
