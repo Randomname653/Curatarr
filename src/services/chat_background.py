@@ -14,7 +14,7 @@ from src.database.models import ConversationMessage
 from src.database.runner import in_session, run_read
 from src.prompts import chat as prompts
 from src.prompts.deletion import DELETION_TALK
-from src.services import curator_principles, curator_voice, episodic_memory, tonight
+from src.services import curator_principles, curator_voice, episodic_memory, talk_note, tonight
 from src.services.chat_context import _get_rag_context
 from src.services.chat_timing import mark
 from src.services.comment_memories import titles_of
@@ -40,11 +40,13 @@ class Background(NamedTuple):
     tonight: str          # "" unless the turn asked for it
     voice: str
     deletion_talk: bool = False    # the thread is about a deletion proposal
+    note: str = ""                 # said right at the message (talk_note)
 
 
 async def background_for(user_id: int, text: str, *, owner: bool, thread_id: str,
                          title: str, switched: bool, category: str | None, domain: str | None,
-                         tonight_ask: bool, say: Callable[..., str], status: list[str]) -> Background:
+                         tonight_ask: bool, say: Callable[..., str], status: list[str],
+                         reconsider: bool = False) -> Background:
     """Everything around the title for the reply to ``text``.
 
     ``title``: what the turn is about, "" for none; ``switched``: the thread
@@ -86,7 +88,7 @@ async def background_for(user_id: int, text: str, *, owner: bool, thread_id: str
     voice = await run_read(curator_voice.voice_for, user_id, owner)
     mark("lang+principles+tonight+voice")
     return Background(taste, library, conversation, memories, language, pillars, candidates, voice,
-                      deletion_talk)
+                      deletion_talk, await talk_note.note_for(user_id, thread_id, text, reconsider=reconsider))
 
 
 async def _talk_with_rules(user_id: int, title: str, category: str | None) -> str:

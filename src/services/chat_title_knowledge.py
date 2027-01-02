@@ -132,11 +132,16 @@ async def season_shape_line(user_id: int, title: str) -> str:
     return f"SEASON SHAPE (AniDB episode ratings via Shoko): {note}\n" if note else ""
 
 
-def _others(user_id: int, item: dict, category: str, db: Session) -> list:
-    """One entry per other member who played the title."""
+_REALLY_EPISODES = 3    # fewer is a try
+
+
+def _others(user_id: int, item: dict, category: str, db: Session, *, really: bool = False) -> list:
+    """One entry per other member who played the title; ``really``: without those who only tried it."""
     lines = []
     for o in pillars._other_users_watch(db, user_id, item, category):
         eps = o.get("distinct_episodes") or 0
+        if really and not (eps >= _REALLY_EPISODES if eps else o.get("completed")):
+            continue
         what = (f"{eps} distinct episodes" if eps
                 else "finished it" if o.get("completed") else "started it")
         last = o["last"].date().isoformat() if o.get("last") else "unknown"
@@ -144,11 +149,17 @@ def _others(user_id: int, item: dict, category: str, db: Session) -> list:
     return lines
 
 
-def proposal_household(user_id: int, title: str, category: str, tmdb_id: int | None, db: Session) -> str:
-    """Who else plays the title of a deletion proposal or asked to keep it, as the judge sees it."""
+def proposal_others(user_id: int, title: str, category: str, tmdb_id: int | None, db: Session, *,
+                    really: bool = False) -> list:
+    """Who else plays the title of a deletion proposal or asked to keep it, one entry each."""
     item = {"title": title, "tmdb_id": tmdb_id}
-    lines = _others(user_id, item, category, db)
-    lines += [f"{name}: asked to keep it" for name in pillars._other_users_keeps(db, user_id, item, category)]
+    lines = _others(user_id, item, category, db, really=really)
+    return lines + [f"{name}: asked to keep it" for name in pillars._other_users_keeps(db, user_id, item, category)]
+
+
+def proposal_household(user_id: int, title: str, category: str, tmdb_id: int | None, db: Session) -> str:
+    """The line about them, as the judge sees them."""
+    lines = proposal_others(user_id, title, category, tmdb_id, db)
     return prompts.household_first(title, "; ".join(lines)) if lines else prompts.household_none(title)
 
 

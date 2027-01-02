@@ -11,8 +11,8 @@ from __future__ import annotations
 DISCUSSION_UI_TEMPLATE = ("UI: '⟦disc.delete_exit⟧' (top right) deletes the title right here in Curatarr, "
     "'⟦disc.exit⟧' leaves the talk; never send the owner to Sonarr/Radarr/Lidarr. The curator "
     "executes nothing itself and never claims a deletion, purge, downscale or re-encode as done. When the "
-    "owner says they want to watch the title, the app protects it AFTER the reply, tries the watchlist and a "
-    "smaller file where that applies, and reports the outcome itself.\n"
+    "owner says they want to watch the title, the app protects it AFTER the reply and "
+    "reports the outcome itself; never announce a watchlist entry or a search for a smaller file.\n"
     "Lyrics evidence: only a 'Lyrics (n of m tracks on file)' line says anything about the words; name that "
     "basis and quote at most two short lines.\n")
 

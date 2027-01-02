@@ -267,9 +267,9 @@ def household_use(title: str, entries: str) -> str:
 
 # Read by: the curator, in the talk about a deletion proposal.
 # Filled in: the title, one entry per other member.
-# Why: what to do with it stands next to it, since the talk passed over it (bench).
+# Why: the facts for a question about it; what to say first stands at the message (deletion.household_note).
 def household_first(title: str, entries: str) -> str:
-    return (f"\nHOUSEHOLD USE of '{title}' (other members; say this first, and it speaks for keeping the title "
+    return (f"\nHOUSEHOLD USE of '{title}' (other members; it speaks for keeping the title "
             f"unless they only tried it): {entries}\n")
 
 

@@ -125,7 +125,7 @@ check("free talk: every block comes back under its own name", got._asdict() == {
     "taste": "TASTE-T", "library": "RAG-R", "memories": "", "language": "LANG-L",
     "conversation": [{"role": "user", "content": "QUESTION-Q"}, {"role": "assistant", "content": "ANSWER-A"}],
     "pillars": prompts.if_asked_to_delete(False), "tonight": "", "voice": "VOICE-V",
-    "deletion_talk": False}, got)
+    "deletion_talk": False, "note": ""}, got)
 check("free talk: asked with the bare words, no rules and no evening list", calls == [
     ("taste", (1,), {"query": "is it good?", "category": None}),
     ("library", ("is it good?",), {"domain": None, "user_id": 1}),

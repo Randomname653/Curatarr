@@ -47,8 +47,9 @@ def messages_for(text: str, back: Background, *, title: str, discussion: str, re
         system, context = parts(**left_out)
         return f"{system}\n\n{context}" if context else system
 
+    said = chat_prompt.with_context(back.note, text)
     messages, dropped, left_out = fit_chat(
-        whole, back.conversation, text, budget_for(host.num_ctx, predict), sheds=_SHEDS, count=count)
+        whole, back.conversation, said, budget_for(host.num_ctx, predict), sheds=_SHEDS, count=count)
     if left_out:
         logger.info("[chat] left out %s to keep the last answer in the %d-token window",
                     " and ".join(sorted(left_out)), host.num_ctx)
@@ -57,7 +58,10 @@ def messages_for(text: str, back: Background, *, title: str, discussion: str, re
                     "%d-token window", dropped, host.num_ctx)
     if layout == "cache":
         system, context = parts(**{k: "" for k in left_out})
+        own = messages[-1]["content"]
+        if back.note:       # one context in front of the words, the note last in it
+            context, own = f"{context}\n\n{back.note}", text
         messages = [{**messages[0], "content": system}, *messages[1:-1],
-                    {**messages[-1], "content": chat_prompt.with_context(context, messages[-1]["content"])}]
+                    {**messages[-1], "content": chat_prompt.with_context(context, own)}]
     mark("fit")
     return messages

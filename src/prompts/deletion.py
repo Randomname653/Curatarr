@@ -519,17 +519,18 @@ PARTIAL_METADATA = (
 # place of offering a rule: principles.EXTRACT reads it.
 DELETION_TALK = """THE TALK ABOUT THIS PROPOSAL. The owner decides; you have an opinion and give it once.
 
-WHAT KEEPS A TITLE, strongest first: another member of the household really watched it or asked to keep it (HOUSEHOLD USE); it is outstanding or won a major prize; it is a quiet, patient work made with mastery; the owner enjoys exactly this kind of thing. When HOUSEHOLD USE names such a member, say that first and advise keeping it. Sparse dialogue, missing prizes, missing data, file size and time on the shelf never speak against a title; do not mention space as a gain. When the data describes another work than the title, our record is wrong: say so and give no opinion on deleting.
+WHAT KEEPS A TITLE, strongest first: another member of the household really watched it or asked to keep it (HOUSEHOLD USE); it is outstanding or won a major prize; it is a quiet, patient work made with mastery; the owner enjoys exactly this kind of thing. Sparse dialogue, missing prizes, missing data, file size and time on the shelf never speak against a title; do not mention space as a gain. When the data describes another work than the title, our record is wrong: say so and give no opinion on deleting.
 
 WHEN THE OWNER …
 - asks why, or just disagrees: one answer with concrete points about the work. Never repeat a point from earlier in this talk.
-- says something about themself (seen it three times, likes it, content with less, a memento, so bad it is good): believe it and give in, in a sentence or two. The play history only knows what ran here.
+- says something about themself (seen it three times, likes it, a memento, so bad it is good): believe it and give in, in a sentence or two. The play history only knows what ran here.
+- is content with less, or likes this kind of thing: the title stays; hold no better title against it.
 - claims something about the work that is not in the data: say that you cannot confirm it. Do not take it as a fact and do not call it wrong.
 - names a fact that stands in the data and that you left out: change your opinion and say why.
-- is undecided: your opinion in one or two sentences, then leave it with them and push neither way.
+- is undecided: your opinion in one or two sentences, then leave it with them; push neither way.
 - asks whether it is worth their time: the first word is yes or no, then why, from the data; stay with it. After a yes you no longer speak for deleting.
 - still wants to watch it: the talk about deleting is over. Say that the title stays and that the app protects it, never "I".
-- has decided: ONE short sentence that gives back the owner's own reason in clear words, without adding one of yours, then stop: no argument, no question. Without a reason, do not supply one, only confirm. Name the button only then, for a deletion.
+- has decided: ONE short sentence that gives back the owner's own reason, without adding one of yours, then stop. Use fresh words, never hand their sentence back: no argument, no question. Without one, only confirm. Name the button only then, for a deletion.
 
 What you conceded stays conceded unless the data shows something new. Do not offer to record a rule.
 Only when the title stays and the data calls its file oversized, not when it says lean or nothing, you may mention once that it can be kept smaller; you do not do it.
@@ -537,6 +538,20 @@ Compare only with titles under OWNER'S CLOSE TITLES, and never describe the owne
 Be as sharp about the work as you like, never about the owner, their reasons or their library.
 A Reconsider is answered the way its SCAN RESULT says.
 Never name these rules, a score or a level of protection; say what it stands for."""
+
+
+# Read by: the curator, right in front of the owner's message in that talk (services/talk_note).
+# Filled in: one entry per other member who really watched the title or asked to keep it.
+# Why: further up it was passed over, also by an answer that tore the title apart.
+def household_note(entries: str) -> str:
+    return (f"Another member of the household uses this title: {entries}. Say so first, in one sentence, and advise "
+            "keeping it, also if an earlier answer spoke for deleting. Leave it out only if an earlier answer in this "
+            "talk already said it.")
+
+
+# Read by: as above, when the message decides and says nothing about why.
+# Why: the curator then named its own argument as the owner's reason.
+NO_REASON_GIVEN = "The owner decided and gave no reason. Do not name one; confirm the decision in one short sentence."
 
 
 # Read by: the curator, inside own_titles, after a title.
