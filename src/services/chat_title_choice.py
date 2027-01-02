@@ -30,7 +30,7 @@ class TitleChoice(NamedTuple):
     title: str | None    # None: the message looked like naming one, none was found
     year: int | None     # as said in the message, to tell namesakes apart
     domain: str | None   # the category to look in first, when it is known
-    guess: str | None = None   # words that may name another title than the thread's
+    guess: str | None = None   # words that may name a title or be the rest of the sentence
 
 
 async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: bool,
@@ -38,7 +38,9 @@ async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: boo
     """The title ``text`` names, or None when it does not look like naming one.
 
     ``anchored``: the thread already has a title, so a pointer back means that
-    one, and an uncertain guess does not replace it: it comes back as ``guess``.
+    one. An uncertain guess is never the title, it comes back as ``guess``: a
+    title is looked up on services outside, and the guess can be anything the
+    user typed (docs/PRIVACY.md).
     Every step the user should read is added to ``status``."""
     # The library scan is cheap and runs on every message: a title written in
     # lower case matches no hint pattern. The hint only saves the model call.
@@ -49,14 +51,16 @@ async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: boo
 
     status.append(say("chat.status.identifying"))
     title, year, guessed = await _detect_media_in_query(text)
-    guess = title if guessed and anchored else None
+    guess = title if guessed else None
     if guess and prefer_artist(None, artist, text):
         title = guess = None   # the household's artist is a name, the guess may be none
     title = prefer_artist(title, artist, text)
     if not title and not anchored and re.search(r"\b(?:that|it|this|more)\b", text, re.I):
         reply = await run_read(in_session, _last_reply, user_id, thread_id)
         if reply:
-            title, year, _ = await _detect_media_in_query(reply[-1500:])
+            title, year, guessed = await _detect_media_in_query(reply[-1500:])
+            if guessed:   # the reply can repeat what the user wrote
+                title = None
             if title:
                 logger.info("[chat] anchor recovered from last assistant "
                             "reply: %r", title)
@@ -78,7 +82,7 @@ async def choose_title(text: str, user_id: int, thread_id: str, *, anchored: boo
             year = None   # it belonged to the other title
             guess = None
     if guess:
-        logger.info("[chat] %r is only a guess, the thread keeps its title", guess)
+        logger.info("[chat] the title found is only a guess: not looked up")
         return TitleChoice(None, year, None, guess)
     domain = domain or await asyncio.to_thread(anchor_domain, lib_match, title)
     return TitleChoice(title, year, domain)

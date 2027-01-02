@@ -192,15 +192,15 @@ check("category: the enrichment status last",
 check("category: also for a proposal without one",
       scan("show e", proposal("Show E"), *played("show", 1)) == ("Show E", "show"))
 
-# ── a guess in a thread that has a title ────────────────────────────────────
+# ── a guess ─────────────────────────────────────────────────────────────────
 
 GOOD = "Is the film copper tide any good?"
 guessed = {GOOD: ("copper tide any good", None, True)}
 seed()
 check("a guess does not replace the thread's title, it goes along",
       choose(GOOD, detect=guessed, anchored=True)[0] == (None, None, None, "copper tide any good"))
-check("...without a title in the thread it is looked up",
-      choose(GOOD, detect=guessed)[0] == ("copper tide any good", None, None))
+check("...without a title in the thread it is no title either",
+      choose(GOOD, detect=guessed)[0] == (None, None, None, "copper tide any good"))
 check("a household artist in the message beats the guess",
       choose(GOOD, detect=guessed, anchored=True, artist="Copper Tide", artists=("Copper Tide",))[0]
       == ("Copper Tide", None, "music"))

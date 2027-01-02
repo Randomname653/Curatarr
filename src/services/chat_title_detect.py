@@ -157,8 +157,9 @@ class Detected(NamedTuple):
 
 
 def _marked_as_name(title: str, message: str) -> bool:
-    """In quotes in the message, or starting with a capital."""
-    return title[:1].isupper() or bool(
+    """In quotes in the message, or starting with a capital. "I" has one in
+    any sentence, so after it the next word decides."""
+    return _re.sub(r"^I(?:['’]\w+)?\s+", "", title)[:1].isupper() or bool(
         _re.search(r"(?<!\w)[\"'“„‘]" + _re.escape(title.lstrip("“„‘")), message))
 
 
