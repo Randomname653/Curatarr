@@ -11,7 +11,7 @@ import asyncio
 
 from _checks import real_state
 
-import src.routers.library as lib
+import src.services.arr_client as arr_client
 import src.services.music_catalog_sync as mcs
 import src.services.soulsync_client as sc
 from src.services.i18n import num, spec
@@ -58,16 +58,16 @@ class FakeLidarr:
 
 
 real = (task_monitor.update, sc._configured, sc.list_artists_page,
-        lib._get_arr_url_key, lib._make_client, lib._read_defaults,
+        arr_client._get_arr_url_key, arr_client._make_client, arr_client._read_defaults,
         mcs.music_tombstones)
 task_monitor.update = _update
 sc._configured = lambda: True
 sc.list_artists_page = _pages
-lib._get_arr_url_key = lambda svc: ("http://lidarr", "key")
-lib._make_client = lambda svc, url, key: FakeLidarr()
-lib._read_defaults = lambda svc: {"root_folder_path": "/music",
-                                  "quality_profile_id": 1,
-                                  "metadata_profile_id": 1}
+arr_client._get_arr_url_key = lambda svc: ("http://lidarr", "key")
+arr_client._make_client = lambda svc, url, key: FakeLidarr()
+arr_client._read_defaults = lambda svc: {"root_folder_path": "/music",
+                                         "quality_profile_id": 1,
+                                         "metadata_profile_id": 1}
 mcs.music_tombstones = lambda: (set(), set())
 
 
@@ -169,6 +169,6 @@ check("a failing card update never stops the sync",
       res["ok"] and res["soulsync_artists"] == 3 and res["refreshes_queued"] == 2)
 
 (task_monitor.update, sc._configured, sc.list_artists_page,
- lib._get_arr_url_key, lib._make_client, lib._read_defaults,
+ arr_client._get_arr_url_key, arr_client._make_client, arr_client._read_defaults,
  mcs.music_tombstones) = real
 check.done()

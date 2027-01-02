@@ -103,7 +103,7 @@ for path in modules:
 # ── every service, and the database package ──────────────────────────────────
 # Only ever lowered: a service that needs something from a router gets it
 # moved into a service instead.
-SERVICES_TO_ROUTERS = 31
+SERVICES_TO_ROUTERS = 28
 
 
 def imports_of(source: str, package: str, layers: tuple) -> list[int]:

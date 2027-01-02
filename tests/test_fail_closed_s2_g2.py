@@ -111,7 +111,7 @@ check("...a readable 'no stop' still runs", mmatch._stop_requested() is False)
 
 # ── 3. catalog sync: every add failing ──────────────────────────────────────
 print("catalog sync")
-import src.routers.library as lib  # noqa: E402
+import src.services.arr_client as arr_client  # noqa: E402
 import src.services.music_catalog_sync as mcs  # noqa: E402
 import src.services.soulsync_client as sc  # noqa: E402
 
@@ -141,20 +141,20 @@ class _Lidarr:
         return {}
 
 
-_saved = (sc._configured, sc.list_artists_page, lib._get_arr_url_key,
-          lib._make_client, lib._read_defaults)
+_saved = (sc._configured, sc.list_artists_page, arr_client._get_arr_url_key,
+          arr_client._make_client, arr_client._read_defaults)
 sc._configured = lambda: True
 sc.list_artists_page = _pages
-lib._get_arr_url_key = lambda svc: ("http://lidarr", "key")
-lib._make_client = lambda svc, url, key: _Lidarr()
-lib._read_defaults = lambda svc: {"root_folder_path": "/music",
-                                  "quality_profile_id": 1, "metadata_profile_id": 1}
+arr_client._get_arr_url_key = lambda svc: ("http://lidarr", "key")
+arr_client._make_client = lambda svc, url, key: _Lidarr()
+arr_client._read_defaults = lambda svc: {"root_folder_path": "/music",
+                                         "quality_profile_id": 1, "metadata_profile_id": 1}
 h = _grab("src.services.music_catalog_sync")
 try:
     res = asyncio.run(mcs.sync_soulsync_to_lidarr())
 finally:
-    (sc._configured, sc.list_artists_page, lib._get_arr_url_key,
-     lib._make_client, lib._read_defaults) = _saved
+    (sc._configured, sc.list_artists_page, arr_client._get_arr_url_key,
+     arr_client._make_client, arr_client._read_defaults) = _saved
 check("every add failing is not ok", res.get("ok") is False and res.get("add_failed") == 2)
 check("...the first failure is a WARNING", h.warned("Lidarr add"))
 check("...and the summary line carries add_failed",

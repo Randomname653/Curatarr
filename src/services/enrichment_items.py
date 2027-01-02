@@ -17,6 +17,7 @@ from src.config import settings
 from src.database.connection import get_db_session
 from src.database.models import EnrichmentStatus, MediaIdentity, WatchHistoryEntry
 from src.database.runner import run_read
+from src.services.arr_client import _format_arr_error, classify_sonarr_category, listing_timeout
 from src.services.http_client import tls_context
 from src.services.i18n import spec
 from src.services.task_monitor import task_monitor
@@ -56,7 +57,6 @@ def _collect_radarr_rows(body: bytes, items: list) -> None:
 
 
 def _collect_sonarr_rows(body: bytes, categories: list, items: list) -> None:
-    from src.services.arr_client import classify_sonarr_category
     for s in json.loads(body):
         # ``or {}``: Sonarr returns "statistics": null for file-less
         # series; the .get default doesn't cover a present-null value.
@@ -109,10 +109,6 @@ def _collect_lidarr_rows(body: bytes, items: list) -> None:
 async def _collect_arr_items(categories: list) -> list:
     """Fetch downloaded items from configured ARR services."""
     import httpx as _httpx
-    # The diagnostic helper from library.py, so an aiohttp
-    # ClientConnectorError (empty str(), non-empty repr()) doesn't surface
-    # as ``"ARR collect (radarr) failed: "`` with nothing after the colon.
-    from src.routers.library import _format_arr_error
     items = []
 
     # The shared listing read budget, with a 10 s connect: /api/v3/movie and
@@ -120,8 +116,7 @@ async def _collect_arr_items(categories: list) -> list:
     # JSON), which a loaded Radarr/Lidarr can't serialise inside a short
     # timeout, and even 60 s was short of a big Lidarr listing. These are
     # background bulk fetches, so a generous budget is correct.
-    from src.services.arr_client import listing_timeout as _listing_timeout
-    _ARR_TIMEOUT = _httpx.Timeout(_listing_timeout(), connect=10.0)
+    _ARR_TIMEOUT = _httpx.Timeout(listing_timeout(), connect=10.0)
     if "movie" in categories and settings.RADARR_URL and settings.RADARR_API_KEY:
         try:
             async with _httpx.AsyncClient(verify=tls_context(), timeout=_ARR_TIMEOUT) as client:

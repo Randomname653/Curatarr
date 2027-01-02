@@ -18,6 +18,7 @@ from src.database.connection import get_db_session
 from src.database.runner import run_read
 from src.database.models import EnrichmentStatus
 from src.services.i18n import spec, error_of
+from src.services import arr_client
 from src.services import enrichment_state as _ES
 from src.services.http_client import tls_context
 
@@ -94,11 +95,9 @@ async def match_candidates(title: str, category: str, year: Optional[int],
     # 1. The arr's own lookup — the ids the arr itself would resolve to.
     if service in _SERVICES:
         try:
-            from src.routers.library import (_get_arr_url_key, _make_client,
-                                             _normalise_lookup_result)
-            url, key = _get_arr_url_key(service)
+            url, key = arr_client._get_arr_url_key(service)
             if url and key:
-                client = _make_client(service, url, key)
+                client = arr_client._make_client(service, url, key)
                 async with client:
                     if service == "sonarr":
                         raw = await client.lookup_series(title)
@@ -107,7 +106,7 @@ async def match_candidates(title: str, category: str, year: Optional[int],
                     else:
                         raw = await client.lookup_artist(title)
                 for m in (raw or [])[:8]:
-                    n = _normalise_lookup_result(service, m)
+                    n = arr_client._normalise_lookup_result(service, m)
                     n["kind"] = service
                     out.append(n)
         except Exception as e:

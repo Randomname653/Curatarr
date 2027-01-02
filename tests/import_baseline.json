@@ -1001,7 +1001,6 @@
   "embedding_switch -> http_client": 1,
   "embedding_switch -> model_catalog": 1,
   "endpoint_policy -> i18n": 4,
-  "enrichment_items -> arr_client": 2,
   "enrichment_items -> lyrics": 1,
   "enrichment_items -> media_server": 1,
   "enrichment_items -> media_server.base": 1,
