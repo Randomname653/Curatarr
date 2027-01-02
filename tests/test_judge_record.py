@@ -166,7 +166,7 @@ s.close()
 # wrapup_facts: card_facts reads them like build_wrapup_facts (the week
 # card's own numbers must be the full set's)
 for path, n in (("src/services/wrapup_facts.py", 5), ("src/services/taste_snapshots.py", 2),
-                ("src/routers/wrapup.py", 2), ("src/services/plex_sync.py", 1)):
+                ("src/routers/wrapup.py", 2), ("src/services/plex_plays.py", 1)):
     check(f"{path} reads the hidden plays ({n})",
           (ROOT / path).read_text(encoding="utf-8").count("orphaned.include(db)") == n)
 

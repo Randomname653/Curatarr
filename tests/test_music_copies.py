@@ -19,6 +19,7 @@ from sqlalchemy.orm import sessionmaker
 
 import src.database.connection as conn_mod
 import src.services.plex_listing as pl
+import src.services.plex_plays as plays
 import src.services.plex_sync as ps
 from src.database.models import Base, User, WatchHistoryEntry as W
 
@@ -47,8 +48,8 @@ check("...so the three-in-a-second mark rule no longer counts copies",
 # ── one play from the listing and the history is one ────────────────────────
 song = {"type": "track", "_category": "music", "duration": 210_000}
 check("a song's same-play window is its length; video keeps 90 s; a history event without a length a song's",
-      ps._same_play_s(song) == 210 and ps._same_play_s({"type": "movie", "duration": 7_200_000}) == 90
-      and ps._same_play_s({"type": "track"}) == 360)
+      plays.same_play_s(song) == 210 and plays.same_play_s({"type": "movie", "duration": 7_200_000}) == 90
+      and plays.same_play_s({"type": "track"}) == 360)
 
 listing = [{"ratingKey": "1004", "lastViewedAt": T, "title": "Track B", "grandparentTitle": "Artist B",
             "type": "track", "_category": "music", "duration": 210_000},

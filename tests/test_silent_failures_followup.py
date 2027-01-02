@@ -461,8 +461,6 @@ def test_reattribution_off_the_loop():
     check("re-attribution: no session open across the /accounts fetch",
           src.index("await _fetch_account_to_user_map(") < src.index("def _scan()")
           and "await run_read(_snapshot_users)" in src)
-    check("plex sync commits in batches",
-          "if synced % _WRITE_BATCH == 0:" in inspect.getsource(ps))
 
 
 def test_music_runner_lease():

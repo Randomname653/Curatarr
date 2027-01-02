@@ -60,7 +60,7 @@ import src.services.plex_watchlist as pw  # noqa: E402
 import src.services.size_norms as size_norms  # noqa: E402
 import src.services.studio_notes as sn  # noqa: E402
 
-MINE = ("plex_sync.py", "plex_listing.py", "episodic_memory.py", "plex_playlists.py",
+MINE = ("plex_sync.py", "plex_listing.py", "plex_plays.py", "episodic_memory.py", "plex_playlists.py",
         "plex_collections.py", "plex_watchlist.py", "listenbrainz.py", "studio_notes.py", "taste_context.py",
         "protection_intent.py")
 

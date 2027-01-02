@@ -34,13 +34,8 @@ n = plex_listing.mark_bulk_marked(items)
 check("twelve episodes in one second are a mark; plays seconds apart, and two items, are not",
       n == 12 and all(i.get("_marked") for i in items[:12])
       and not any(i.get("_marked") for i in items[12:]))
-src = (ROOT / "src/services/plex_sync.py").read_text(encoding="utf-8")
-check("a mark of an item with a stored play writes nothing; a first mark is stored as 'marked'",
-      'if entry.get("_marked") and near.get((user.id, rating_key)):' in src
-      and 'source="marked" if entry.get("_marked") else None,' in src)
-check("...is not news for the watched-a-recommendation follow-up",
-      'if not entry.get("_backfill") and not entry.get("_marked"):' in src)
-check("...and a history play never borrows the mark from the listing", "_marked" in ps._LISTING_ONLY_KEYS)
+# What a mark writes: tests/test_plex_plays.py.
+check("a history play never borrows the mark from the listing", "_marked" in ps._LISTING_ONLY_KEYS)
 
 # ── the migration repairs what was stored ───────────────────────────────────
 from _checks import memory_engine  # noqa: E402

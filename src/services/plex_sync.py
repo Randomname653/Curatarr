@@ -10,7 +10,7 @@ import asyncio
 import calendar
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Optional
 
 import httpx
@@ -19,7 +19,7 @@ from src.config import settings
 from src.services.i18n import num, spec, error_of, said, joined
 from src.services.media_server.plex_http import page_listing, plex_headers
 from src.services.plex_listing import begun_items, played_items, song_key
-from src.database import orphaned
+from src.services.plex_plays import SAME_PLAY_S, HistoryWalk, same_play_s, write_plays
 from src.database.connection import get_db_session
 from src.database.runner import run_read, run_write
 from src.services.app_state import (get_datetime, set_datetime, get_state, set_state,
@@ -29,15 +29,6 @@ from src.database.models import (
 )
 
 logger = logging.getLogger(__name__)
-
-# How far back a finished view may reach to claim an earlier unfinished row as
-# its own beginning. Long enough to cover "started it, finished it next
-# weekend"; short enough that an abandonment from months ago stays its own
-# piece of history instead of being rewritten as today's viewing.
-RESUME_WINDOW_DAYS = 30
-
-# New history rows per commit in a sync.
-_WRITE_BATCH = 2000
 
 from src.services.task_monitor import task_monitor, TaskStatus
 from src.services.http_client import tls_context
@@ -526,401 +517,13 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     players = await fetch_players(plex_url, headers)
     play_devices = capture.get("devices") or {}
 
-    def _resolve_account_for_event(rk: str, vts: int) -> Optional[int]:
-        """Find the Plex accountID that watched ratingKey=rk at viewedAt=vts.
-
-        Tries an exact (rk, vts) hit first; else picks the play event with the
-        closest viewedAt within ±90 s (Plex sometimes truncates seconds
-        between the section endpoint and the history endpoint).
-        """
-        exact = history_account_lookup.get((rk, vts))
-        if exact is not None:
-            return exact
-        candidates = history_by_rating_key.get(rk)
-        if not candidates:
-            return None
-        best = min(candidates, key=lambda c: abs(c[0] - vts))
-        if abs(best[0] - vts) <= 90:
-            return best[1]
-        return None
-
-    # Write to DB — in a worker thread. This loop is pure SQLAlchemy (no
-    # Plex calls) over every fetched entry with several queries per entry;
-    # run inline it held the event loop for the whole walk, freezing every
-    # request and the Activity stream on a large initial sync. The session
-    # is opened and closed inside the thread, never shared with the loop.
-    # Deliberately NOT run_write: a backlog walk is minutes long and commits
-    # per chunk, so on the single writer every other write in the app would
-    # queue behind it; SQLite's lock serialises the chunk commits anyway.
-    synced = 0
-    skipped = 0
-    resumed = 0   # unfinished rows promoted to the finished view
-    unattributed = 0  # play events whose accountID couldn't be resolved → fell back to admin
-    new_play_hits: list[dict] = []   # inserted rows, for the rec-watch matcher below
-
-    def _write_entries() -> None:
-        nonlocal synced, skipped, resumed, unattributed
-        from sqlalchemy import func
-        with get_db_session() as db:
-            # A hidden play of a gone item is still a stored play: the
-            # duplicate check below must see it (database/orphaned).
-            orphaned.include(db)
-            users = db.query(User).all()
-
-            # Primary map: plex.tv global ID -> local user (set on OAuth login)
-            plex_id_to_user = {u.plex_user_id: u for u in users}
-
-            # Resolve name strings in local_account_map to actual User objects
-            # accountID=1 is always the local server owner → map to admin
-            admin_user = next((u for u in users if u.is_admin), users[0] if users else None)
-            resolved_account_map: dict = {}
-            for local_id, name in local_account_map.items():
-                if local_id == "1":
-                    # accountID=1 is always the Plex server owner
-                    resolved_account_map[local_id] = admin_user
-                elif name:
-                    matched = next(
-                        (u for u in users if u.plex_username.lower() == name.lower()),
-                        None
-                    )
-                    if matched:
-                        resolved_account_map[local_id] = matched
-                # High numeric IDs (like 314159265) are plex.tv managed users
-                # — they'll be caught by plex_id_to_user instead
-
-            logger.info("Resolved account map: %d of %d server accounts are members here",
-                        len(resolved_account_map), len(local_account_map))
-            logger.debug("Resolved account map: %s",
-                         {k: v.plex_username for k, v in resolved_account_map.items()})
-            logger.debug("DB users: %s", [(u.id, u.plex_user_id, u.plex_username) for u in users])
-            logger.debug("local_account_map (raw names): %s", local_account_map)
-
-            # Get existing entries to deduplicate. ``near`` holds their unix
-            # times per (user, item): a history event whose seconds differ from
-            # the listing's lastViewedAt is still the same play.
-            # Only the items this listing carries: every lookup below is keyed
-            # by one of its rating keys. Loading the whole table held a few hundred thousand
-            # rows (mostly Spotify plays no Plex key can match) as a set plus
-            # lists, a large memory spike per sync.
-            existing = set()
-            near: dict = {}
-            listed = sorted({str(e.get("ratingKey", "")) for e in all_entries} - {""})
-            for i in range(0, len(listed), 500):
-                for row in db.query(
-                    WatchHistoryEntry.user_id,
-                    WatchHistoryEntry.plex_item_id,
-                    WatchHistoryEntry.viewed_at,
-                ).filter(   # user_id first: idx_wh_user_item leads with it
-                    WatchHistoryEntry.user_id.in_([u.id for u in users]),
-                    WatchHistoryEntry.plex_item_id.in_(listed[i:i + 500]),
-                ):
-                    existing.add((row.user_id, row.plex_item_id, row.viewed_at))
-                    if row.viewed_at is not None:
-                        near.setdefault((row.user_id, row.plex_item_id), []).append(
-                            calendar.timegm(row.viewed_at.utctimetuple()))
-            templates: dict = {}
-
-            def _template(rk: str):
-                """The newest stored play of an item: the metadata a history
-                event the listing did not carry lacks."""
-                if rk not in templates:
-                    templates[rk] = (db.query(WatchHistoryEntry.duration_ms, WatchHistoryEntry.genres,
-                                              WatchHistoryEntry.tmdb_id)
-                                     .filter(WatchHistoryEntry.plex_item_id == rk)
-                                     .order_by(WatchHistoryEntry.viewed_at.desc()).first())
-                return templates[rk]
-
-            # Local cache to avoid duplicate MediaIdentity queries within same sync
-            local_mi_cache = {}
-
-            for entry in all_entries:
-                rating_key = str(entry.get("ratingKey", ""))
-                if not rating_key:
-                    continue
-
-                # /library/sections/all uses lastViewedAt (unix ts), not viewedAt
-                viewed_at_ts = entry.get("lastViewedAt") or entry.get("viewedAt")
-                if not viewed_at_ts:
-                    continue
-
-                viewed_at = datetime.utcfromtimestamp(int(viewed_at_ts))
-
-                # ── Per-event user attribution ────────────────────────────────────
-                # Cross-reference with the history endpoint to find the accountID
-                # that actually watched this play. In-progress entries have no
-                # corresponding history row yet, so they always fall back to the
-                # admin (current Plex API limitation — fixed once the play
-                # completes and shows up in /status/sessions/history/all).
-                is_in_progress = entry.get("_in_progress", False)
-                account_id = entry.get("_account_id")
-                if account_id is None and not is_in_progress:
-                    account_id = _resolve_account_for_event(rating_key, int(viewed_at_ts))
-
-                user = None
-                if account_id is not None:
-                    user = (resolved_account_map.get(str(account_id))
-                            or plex_id_to_user.get(str(account_id)))
-                if user is None and entry.get("_account_id") is not None:
-                    # A member's own history row whose account is no Curatarr
-                    # user: never parked on the admin.
-                    skipped += 1
-                    continue
-                if user is None:
-                    # Either no history row matched (in-progress / cleared history)
-                    # or the accountID resolves to a Plex user who hasn't logged
-                    # into Curatarr yet. Park the row on admin and remember the
-                    # actual Plex accountID so a later re-attribution pass (Pass
-                    # 4b admin tool) can fix it.
-                    user = admin_user
-                    if account_id is not None:
-                        unattributed += 1
-                if not user:
-                    continue
-
-                if entry.get("_seek_check") and near.get((user.id, rating_key)):
-                    # a check finishes nothing: an earlier play stands for the film
-                    skipped += 1
-                    continue
-                if entry.get("_marked") and near.get((user.id, rating_key)):
-                    # Marked as played again: the viewing it stands for is stored.
-                    # Started, then marked: that unfinished row is the viewing.
-                    # It is finished now and keeps its own evening and the
-                    # minutes really watched; only "finished" comes from the mark.
-                    _open = db.query(WatchHistoryEntry).filter(
-                        WatchHistoryEntry.user_id == user.id,
-                        WatchHistoryEntry.plex_item_id == rating_key,
-                        WatchHistoryEntry.completed == False,  # noqa: E712
-                        func.coalesce(WatchHistoryEntry.source, "") != "netflix",
-                        WatchHistoryEntry.viewed_at <= viewed_at,
-                        WatchHistoryEntry.viewed_at >= viewed_at - timedelta(days=RESUME_WINDOW_DAYS),
-                    ).order_by(WatchHistoryEntry.viewed_at.desc()).first()
-                    if _open is not None:
-                        _open.completed = True
-                        resumed += 1
-                        continue
-                    skipped += 1
-                    continue
-
-                if entry.get("_history_extra"):
-                    vts = int(viewed_at_ts)
-                    if any(abs(t - vts) <= _same_play_s(entry) for t in near.get((user.id, rating_key), ())):
-                        skipped += 1
-                        continue
-                    if not entry.get("duration") or not entry.get("Genre"):
-                        tpl = _template(rating_key)
-                        if tpl is not None:
-                            entry["duration"] = entry.get("duration") or tpl.duration_ms
-                            if not entry.get("Genre") and tpl.genres:
-                                entry["Genre"] = [{"tag": g} for g in tpl.genres.split(",") if g]
-                            if tpl.tmdb_id and not entry.get("_tmdb_id"):
-                                entry["_tmdb_id"] = str(tpl.tmdb_id)
-
-                # The Plex accountID lives on plex_user_id so re-attribution can
-                # find the row even if the Curatarr user_id was a fallback.
-                entry_plex_account = str(account_id) if account_id is not None else str(user.plex_user_id or "")
-                player, platform = player_of(entry.get("_device_id"), rating_key, int(viewed_at_ts),
-                                             play_devices, players)
-
-                duration_ms = entry.get("duration")
-                view_offset_ms = entry.get("viewOffset", 0) if is_in_progress else duration_ms
-
-                # Completion rate
-                if is_in_progress and duration_ms and duration_ms > 0:
-                    completion_pct = min(1.0, (view_offset_ms or 0) / duration_ms)
-                    completed = completion_pct >= 0.9
-                else:
-                    completion_pct = 1.0
-                    completed = True
-
-                dedup_key = (user.id, rating_key, viewed_at)
-                if dedup_key in existing:
-                    # Update completion if this is in-progress and we have better data.
-                    # Filter on the FULL dedup key (incl. viewed_at) so we don't
-                    # clobber prior plays of the same item.
-                    if is_in_progress and view_offset_ms:
-                        row = db.query(WatchHistoryEntry).filter(
-                            WatchHistoryEntry.user_id == user.id,
-                            WatchHistoryEntry.plex_item_id == rating_key,
-                            WatchHistoryEntry.viewed_at == viewed_at,
-                        ).first()
-                        if row:
-                            row.view_offset_ms = int(view_offset_ms)
-                            row.completed = completed
-                    skipped += 1
-                    continue
-
-                # audit 11d: Plex moves lastViewedAt on every sync for IN-
-                # PROGRESS items — the (user, key, viewed_at) dedup then turned
-                # each evening of the same unfinished film into a NEW row
-                # (playcount inflation). Advance the unfinished row instead.
-                if is_in_progress:
-                    _prev = db.query(WatchHistoryEntry).filter(
-                        WatchHistoryEntry.user_id == user.id,
-                        WatchHistoryEntry.plex_item_id == rating_key,
-                        WatchHistoryEntry.completed == False,  # noqa: E712
-                        # a Netflix play of the same film is its own viewing
-                        func.coalesce(WatchHistoryEntry.source, "") != "netflix",
-                    ).order_by(WatchHistoryEntry.viewed_at.desc()).first()
-                    if _prev is not None and _prev.viewed_at != viewed_at:
-                        existing.discard((user.id, rating_key, _prev.viewed_at))
-                        _prev.viewed_at = viewed_at
-                        _prev.view_offset_ms = int(view_offset_ms or 0)
-                        _prev.completed = completed
-                        existing.add(dedup_key)
-                        skipped += 1
-                        continue
-                else:
-                    # The mirror of the case above, which was missing: an item
-                    # finished LATER arrives through the separate completed-items
-                    # query, where none of the in-progress merge logic runs. The
-                    # partial row stayed behind and the finished view was inserted
-                    # next to it, so ONE viewing became TWO rows — read downstream
-                    # as a replay of a series that was watched once.
-                    # Promote the unfinished row instead of inserting beside it.
-                    # Bounded: an abandonment from months ago is real history, not
-                    # the first half of today's viewing.
-                    _stale = db.query(WatchHistoryEntry).filter(
-                        WatchHistoryEntry.user_id == user.id,
-                        WatchHistoryEntry.plex_item_id == rating_key,
-                        WatchHistoryEntry.completed == False,  # noqa: E712
-                        func.coalesce(WatchHistoryEntry.source, "") != "netflix",
-                        WatchHistoryEntry.viewed_at <= viewed_at,
-                        WatchHistoryEntry.viewed_at >= viewed_at - timedelta(days=RESUME_WINDOW_DAYS),
-                    ).order_by(WatchHistoryEntry.viewed_at.desc()).first()
-                    if _stale is not None:
-                        existing.discard((user.id, rating_key, _stale.viewed_at))
-                        _stale.viewed_at = viewed_at
-                        _stale.view_offset_ms = int(view_offset_ms) if view_offset_ms else None
-                        _stale.completed = True
-                        existing.add(dedup_key)
-                        resumed += 1
-                        continue
-
-                if entry.get("_history_extra") and _refiled_elsewhere(db, user.id, viewed_at, entry):
-                    # the reused-key pass moved this play to its own show
-                    skipped += 1
-                    continue
-
-                genres_list = [g.get("tag", "") for g in (entry.get("Genre") or [])]
-                genres_str = ",".join(g for g in genres_list if g)
-                if not genres_str:
-                    meta = metadata_cache.get(rating_key, {})
-                    genres_str = ",".join(meta.get("genres", []))
-
-                media_type = entry.get("_category", "other")
-                series_title = entry.get("grandparentTitle")
-                season = entry.get("parentIndex")
-                episode_num = entry.get("index")
-                # For episodes: use grandparentRatingKey to get Series-level IDs
-                # Episode-level TMDB IDs are episode-specific and not usable for enrichment
-                grandparent_key = entry.get("grandparentRatingKey")
-                is_episode = media_type in ("show", "anime") and grandparent_key
-
-                # For series/anime: prefer grandparent (series) IDs over episode IDs
-                # Episode TMDB IDs like 4000001 are episode-specific, not series IDs
-                if is_episode:
-                    # Use cached series IDs if already resolved
-                    from src.database.models import MediaIdentity as _MI
-                    _series_mi = db.query(_MI).filter(
-                        _MI.plex_rating_key == str(grandparent_key)
-                    ).first()
-                    if _series_mi:
-                        tmdb_id    = _series_mi.tmdb_id
-                        tvdb_id    = _series_mi.tvdb_id
-                        anilist_id = _series_mi.anilist_id
-                        anidb_id   = _series_mi.anidb_id
-                        imdb_id    = _series_mi.imdb_id
-                        mal_id     = _series_mi.mal_id
-                    else:
-                        # Series not yet resolved — store episode IDs, mark for resolution
-                        tmdb_id    = None  # Don't store episode TMDB ID as series TMDB ID
-                        tvdb_id    = entry.get("_tvdb_id")
-                        imdb_id    = entry.get("_imdb_id")
-                        anidb_id   = entry.get("_anidb_id")
-                        anilist_id = entry.get("_anilist_id")
-                        mal_id     = entry.get("_mal_id")
-                else:
-                    tmdb_id    = entry.get("_tmdb_id")
-                    tvdb_id    = entry.get("_tvdb_id")
-                    imdb_id    = entry.get("_imdb_id")
-                    anidb_id   = entry.get("_anidb_id")
-                    anilist_id = entry.get("_anilist_id")
-                    mal_id     = entry.get("_mal_id")
-
-                # Upsert MediaIdentity — store series key for episodes
-                from src.database.models import MediaIdentity as _MI
-                identity_key = str(grandparent_key) if is_episode else rating_key
-
-                # Check local cache first to avoid repeated DB queries for same series
-                _mi = local_mi_cache.get(identity_key)
-                if not _mi:
-                    _mi = db.query(_MI).filter(_MI.plex_rating_key == identity_key).first()
-                    if not _mi:
-                        _mi = _MI(
-                            plex_rating_key=identity_key,
-                            media_type=media_type,
-                            title=series_title or entry.get("title") or "",
-                            year=entry.get("year"),
-                        )
-                        db.add(_mi)
-                    local_mi_cache[identity_key] = _mi
-                if tmdb_id and str(tmdb_id).isdigit():       _mi.tmdb_id    = int(tmdb_id)
-                if tvdb_id and str(tvdb_id).isdigit():       _mi.tvdb_id    = int(tvdb_id)
-                if imdb_id:                                  _mi.imdb_id    = str(imdb_id)
-                if anidb_id and str(anidb_id).isdigit():     _mi.anidb_id   = int(anidb_id)
-                if anilist_id and str(anilist_id).isdigit(): _mi.anilist_id = int(anilist_id)
-                if mal_id and str(mal_id).isdigit():         _mi.mal_id     = int(mal_id)
-
-                db.add(WatchHistoryEntry(
-                    user_id=user.id,
-                    plex_user_id=entry_plex_account or str(user.plex_user_id),
-                    plex_item_id=rating_key,
-                    title=entry.get("title") or "",
-                    media_type=media_type,
-                    series_title=series_title,
-                    season=int(season) if season else None,
-                    episode=int(episode_num) if episode_num else None,
-                    viewed_at=viewed_at,
-                    duration_ms=int(duration_ms) if duration_ms else None,
-                    view_offset_ms=int(view_offset_ms) if view_offset_ms else None,
-                    completed=completed,
-                    genres=genres_str,
-                    tmdb_id=int(tmdb_id) if tmdb_id and str(tmdb_id).isdigit() else None,
-                    # a track's album (Plex: the parent); NULL for video
-                    album=((entry.get("parentTitle") or "")[:512] or None)
-                    if media_type == "music" else None,
-                    # Seen, but not when or for how long (wrapup_facts.a_play).
-                    source="marked" if entry.get("_marked") else None,
-                    player=player, platform=platform,
-                ))
-                near.setdefault((user.id, rating_key), []).append(int(viewed_at_ts))
-                # Collect the hit for the watched-a-recommendation follow-up:
-                # identity_key is already the SERIES-level ratingKey for episodes
-                # — exactly what CachedRecommendation.plex_rating_key stores.
-                # A play recovered from old history is not news to follow up.
-                if not entry.get("_backfill") and not entry.get("_marked"):
-                    new_play_hits.append({
-                        "user_id": user.id,
-                        "identity_key": identity_key,
-                        "title": entry.get("title", ""),
-                        "series_title": series_title,
-                        "media_type": media_type,
-                        "tmdb_id": int(tmdb_id) if tmdb_id and str(tmdb_id).isdigit() else None,
-                        "viewed_at": viewed_at.isoformat() if viewed_at else None,
-                    })
-                existing.add(dedup_key)
-                synced += 1
-                # A first or backlog sync is 10^4-10^5 rows: one commit at the
-                # end held SQLite's write lock for the whole flush, stalling
-                # every other writer (concurrency audit). Chunked
-                # commits are safe to re-run: dedup reads the table, and the
-                # watermark only moves after a complete sync.
-                if synced % _WRITE_BATCH == 0:
-                    db.commit()
-
-            db.commit()
-
-    await asyncio.to_thread(_write_entries)
+    # In a worker thread: several queries per entry would hold the event loop
+    # for the whole walk. Deliberately NOT run_write: a backlog walk is minutes
+    # long and commits per chunk, so on the single writer every other write in
+    # the app would queue behind it; SQLite's lock serialises the commits anyway.
+    walk = HistoryWalk(history_account_lookup, history_by_rating_key, local_account_map, play_devices, players)
+    written = await asyncio.to_thread(write_plays, all_entries, walk, metadata_cache, get_db_session)
+    synced, skipped, unattributed = written.synced, written.skipped, written.unattributed
     if member_backfill:
         await run_write(set_state, MEMBER_BACKFILL_KEY, "1")
     if owner_backfill and capture["complete"]:
@@ -931,7 +534,7 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     logger.info(
         "Plex sync done: %d new entries, %d skipped, %d resumed-view merges, "
         "%d events parked on admin (unattributed Plex accounts)",
-        synced, skipped, resumed, unattributed,
+        synced, skipped, written.resumed, unattributed,
     )
 
     if played.read_whole:
@@ -992,7 +595,7 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
         # each user's library-lane recs (feeds the follow-up trigger and the
         # all-sampled early refresh). Best-effort — never blocks the sync.
         try:
-            await run_write(_process_rec_watch_hits, new_play_hits)
+            await run_write(_process_rec_watch_hits, written.new_plays)
         except Exception as e:
             logger.warning("[rec-hits] processing failed: %s", e)
         if recompute_taste:
@@ -1016,7 +619,7 @@ async def _run_plex_sync(_sync_task, plex_url: str, plex_token: str,
     return {
         "synced": synced,
         "skipped": skipped,
-        "resumed": resumed,
+        "resumed": written.resumed,
         "unattributed": unattributed,
         "total_fetched": len(all_entries),
         "skipped_sections": failed_sections,
@@ -1196,21 +799,11 @@ def follow_libraries(section_keys: list) -> None:
                 sorted(section_keys))
 
 
-def _same_play_s(entry: dict) -> int:
-    """How far apart the listing's and the history's stamp of ONE play may
-    lie. Plex truncates seconds for video; for a song the two stamps are the
-    start and the end of it (minutes apart for a 4-minute track), so the window is the song's length."""
-    if entry.get("type") == "track" or entry.get("_category") == "music":
-        # a history event carries no length: a song's typical one
-        return max(_SAME_PLAY_S, int(entry.get("duration") or 360_000) // 1000)
-    return _SAME_PLAY_S
-
-
 _HISTORY_EVENT_KEYS = ("ratingKey", "viewedAt", "type", "title", "grandparentTitle",
                        "grandparentKey", "parentIndex", "index", "librarySectionID",
                        "parentTitle", "deviceID")
-# Plex sometimes truncates seconds between the section listing and the history.
-_SAME_PLAY_S = 90
+
+
 async def fetch_players(plex_url: str, headers: dict) -> dict:
     """{device id: (name, platform)} from Plex's /devices: "iPhone" / "iOS",
     a TV box / "Android". {} when Plex does not answer."""
@@ -1227,18 +820,6 @@ async def fetch_players(plex_url: str, headers: dict) -> dict:
         return {}
 
 
-def player_of(device_id, rating_key: str, ts: int, play_devices: dict, players: dict) -> tuple:
-    """(player name, platform) of one play: its own history event's device,
-    else the event of the same item within 90 s (a listed play)."""
-    if device_id is None:
-        near = [(abs(t - ts), d) for t, d in play_devices.get(str(rating_key), ()) if abs(t - ts) <= _SAME_PLAY_S]
-        device_id = min(near)[1] if near else None
-    try:
-        return players.get(int(device_id), (None, None)) if device_id is not None else (None, None)
-    except (TypeError, ValueError):
-        return None, None
-
-
 _LISTING_ONLY_KEYS = ("_in_progress", "viewOffset", "lastViewedAt", "viewedAt", "_account_id", "_marked")
 
 
@@ -1249,28 +830,6 @@ def _same_item(event: dict, listed: dict) -> bool:
     from src.services.reused_keys import real_title
     mine, now = real_title(event.get("title")), real_title(listed.get("title"))
     return not mine or not now or mine == now
-
-
-def _refiled_elsewhere(db, user_id: int, viewed_at: datetime, entry: dict) -> bool:
-    """True when this episode play is stored under another key already: the
-    reused-key pass (services/reused_keys) moved it off the key its history
-    event still names. Inserting it again stacked one copy per sync on the
-    show it was moved to. Same user, same moment, same season, episode and
-    real title is the same play."""
-    if entry.get("_category") not in ("show", "anime") or entry.get("index") is None:
-        return False
-    from src.services.reused_keys import real_title
-    want = real_title(entry.get("title"))
-    if not want:
-        return False
-    season = int(entry["parentIndex"]) if entry.get("parentIndex") else None
-    rows = db.query(WatchHistoryEntry.title, WatchHistoryEntry.season).filter(
-        WatchHistoryEntry.user_id == user_id,
-        WatchHistoryEntry.viewed_at == viewed_at,
-        WatchHistoryEntry.episode == int(entry["index"]),
-        WatchHistoryEntry.media_type.in_(("show", "anime")),
-    ).execution_options(include_orphaned=True).all()
-    return any(real_title(t) == want and (s or 1) == (season or 1) for t, s in rows)
 
 
 def _owner_history_entries(events: list, lib_configs: dict, listing: list,
@@ -1296,10 +855,10 @@ def _owner_history_entries(events: list, lib_configs: dict, listing: list,
             continue
         vts = base["viewedAt"]
         same = listed.get(base["ratingKey"], ())
-        if any(abs(t - vts) <= _same_play_s(e) for t, e in same):
+        if any(abs(t - vts) <= same_play_s(e) for t, e in same):
             continue
         if base["_category"] == "music" and any(
-                abs(t - vts) <= _same_play_s(e)
+                abs(t - vts) <= same_play_s(e)
                 for t, e in songs.get(song_key(base.get("grandparentTitle"), base.get("title")), ())):
             continue        # the play of another copy of this song, already listed
         # The listing describes what the key holds TODAY. Plex hands a deleted
@@ -1333,7 +892,7 @@ def _mark_partial_rewatches(entries: list, history_by_rk: dict) -> int:
         rk, ts = str(e.get("ratingKey") or ""), e.get("lastViewedAt")
         if not rk or not ts:
             continue
-        if any(abs(v - int(ts)) <= _SAME_PLAY_S for v, _ in history_by_rk.get(rk, ())):
+        if any(abs(v - int(ts)) <= SAME_PLAY_S for v, _ in history_by_rk.get(rk, ())):
             continue
         e["_in_progress"] = True
         n += 1
@@ -1374,7 +933,7 @@ def mark_unwitnessed(entries: list, history_by_rk: dict) -> int:
         rk, ts = str(e.get("ratingKey") or ""), e.get("lastViewedAt")
         if not rk or not ts:
             continue
-        if any(abs(v - int(ts)) <= _SAME_PLAY_S for v, _ in history_by_rk.get(rk, ())):
+        if any(abs(v - int(ts)) <= SAME_PLAY_S for v, _ in history_by_rk.get(rk, ())):
             continue
         e["_marked"] = True
         n += 1

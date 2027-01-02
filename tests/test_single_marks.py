@@ -45,12 +45,7 @@ src = (ROOT / "src/services/plex_sync.py").read_text(encoding="utf-8")
 check("it runs only on an incremental sync whose history walk covered the window",
       "single_marks = (mark_unwitnessed(all_entries, history_by_rating_key)\n"
       "                    if capture[\"complete\"] and last_sync_ts else 0)" in src.replace("\r\n", "\n"))
-mark_branch = src[src.index('if entry.get("_marked") and near.get((user.id, rating_key)):'):]
-mark_branch = mark_branch[:mark_branch.index("skipped += 1")]
-check("a mark after a started viewing finishes that row and keeps its time and minutes",
-      "_open.completed = True" in mark_branch and "viewed_at =" not in mark_branch.split("_open.completed")[1]
-      and "view_offset_ms =" not in mark_branch.split("_open.completed")[1]
-      and "RESUME_WINDOW_DAYS" in mark_branch)
+# What a mark after a started viewing writes: tests/test_plex_plays.py.
 
 # ── the migration repairs what was stored ───────────────────────────────────
 from _checks import memory_engine  # noqa: E402
