@@ -338,17 +338,30 @@ async def fetch_arr_candidates(category: Optional[str] = None) -> list:
     return candidates
 
 
+_ARR_BEHIND = {"movie": "radarr", "show": "sonarr", "anime": "sonarr", "music": "lidarr"}
+
+
 def listing_unread(category: str) -> bool:
     """True when the arr behind ``category`` is set up but its last fetch got
     no listing, so an empty ``fetch_arr_candidates`` says nothing about the
     library. Ask right after that call. Music without Lidarr comes from the
     media server's index, not from an arr: False."""
-    service = {"movie": "radarr", "show": "sonarr", "anime": "sonarr", "music": "lidarr"}.get(category)
+    service = _ARR_BEHIND.get(category)
     if not service or not (getattr(settings, f"{service.upper()}_URL")
                            and getattr(settings, f"{service.upper()}_API_KEY")):
         return False
     hit = _ARR_CACHE.get(service)
     return not hit or time.monotonic() - hit["at"] >= _ARR_CACHE_TTL
+
+
+def unread_arrs(items: list, category: Optional[str] = None) -> str:
+    """The arrs ``items`` (a ``fetch_arr_candidates(category)`` answer) has
+    nothing from because they gave no listing, named for a message; "" when
+    every arr that is set up was read. Ask right after that call."""
+    listed = {i.get("service") for i in items}
+    return ", ".join(_ARR_BEHIND[cat].capitalize()
+                     for cat in ([category] if category else ("movie", "show", "music"))
+                     if _ARR_BEHIND.get(cat) not in listed and listing_unread(cat))
 
 
 async def fetch_arr_unwatched(user_id: int, category: Optional[str] = None) -> list:
