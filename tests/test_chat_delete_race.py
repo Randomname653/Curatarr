@@ -51,6 +51,8 @@ function addMsg(t) { calls.msgs.push(t); }
 function toast(t, tone) { calls.toasts.push([t, tone]); }
 function _setDiscussBanner(x) { calls.banner.push(x); }
 async function _showThread(t) { calls.shown.push(t); return true; }
+function _focusLostFrom() { return false; }   // the focus has its own test in test_chat_client.py
+function _focusText() {}
 function api(url) {
   if (url.includes('/approve')) return new Promise(r => { release = r; });
   return Promise.resolve({});
