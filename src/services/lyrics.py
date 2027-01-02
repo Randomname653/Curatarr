@@ -866,35 +866,40 @@ async def _call_summarizer(prompt: str) -> Optional[dict]:
         return None
 
 
-def _raw_targets(cache, artist: str, artist_key: str) -> list:
-    """The artist's raw cache entries: by Plex key (rare) and by name, the
+def _raw_keys(artist: str, artist_key: str) -> list:
+    """The artist's raw cache keys: by Plex key (rare) and by name, the
     convention every music walker uses (raw:music:<name[:40]>)."""
-    keys = []
-    if artist_key:
-        keys.append(f"raw:music:{artist_key}")
-    t40 = (artist or "")[:40]
-    if t40:
-        keys.append(f"raw:music:{t40}")
-    out = []
-    for k in keys:
-        hit = cache.get_cache(k)
-        if hit and isinstance(hit.get("response"), dict):
-            out.append((k, hit["response"]))
-    return out
+    return [f"raw:music:{k}" for k in (artist_key, (artist or "")[:40]) if k]
 
 
-def attach_profile(cache, artist: str, artist_key: str, profile: dict, based_on: dict) -> int:
-    """Write ``lyrics`` + ``lyrics_v`` onto the artist's raw entries that do
+def _raw_entries(cache, keys: list) -> dict:
+    """{key: raw entry} for the keys that have one."""
+    return {k: hit["response"] for k, hit in cache.get_cache_many(keys).items()
+            if isinstance(hit.get("response"), dict)}
+
+
+# A raw entry is large; this many artists' entries are in memory at a time.
+_ATTACH_BATCH = 100
+
+
+def attach_profiles(cache, profiles: list) -> int:
+    """Write ``lyrics`` + ``lyrics_v`` onto the artists' raw entries that do
     not carry this exact profile yet. Returns how many were written."""
     from src.cache.metadata_cache import write_fields
     from src.services.media_enricher import _RAW_CACHE_DAYS
-    payload = {**profile, "based_on": based_on}
     n = 0
-    for key, raw in _raw_targets(cache, artist, artist_key):
-        if raw.get("lyrics_v") == _LYRICS_PROMPT_VERSION and raw.get("lyrics") == payload:
-            continue
-        write_fields(cache, key, raw, {"lyrics": payload, "lyrics_v": _LYRICS_PROMPT_VERSION}, days=_RAW_CACHE_DAYS)
-        n += 1
+    for i in range(0, len(profiles), _ATTACH_BATCH):
+        part = [(p, _raw_keys(p["artist"], p["artist_key"])) for p in profiles[i:i + _ATTACH_BATCH]]
+        raws = _raw_entries(cache, [k for _, keys in part for k in keys])
+        for p, keys in part:
+            fields = {"lyrics": {**p["profile"], "based_on": p["based_on"]}, "lyrics_v": _LYRICS_PROMPT_VERSION}
+            for key in keys:
+                raw = raws.get(key)
+                if raw is None or all(raw.get(f) == v for f, v in fields.items()):
+                    continue
+                write_fields(cache, key, raw, fields, days=_RAW_CACHE_DAYS)
+                raw.update(fields)  # two artists of one name share an entry: the next one compares with this write
+                n += 1
     return n
 
 
@@ -944,8 +949,7 @@ async def run_lyrics_profiles(task=None, *, db_path: Optional[Path] = None, call
             return fn(c, *args)
 
     def _reattach(c) -> int:
-        return sum(attach_profile(c, p["artist"], p["artist_key"], p["profile"], p["based_on"])
-                   for p in all_profiles(db_path))
+        return attach_profiles(c, all_profiles(db_path))
 
     def _report(msg: str):
         if task is None:
@@ -995,9 +999,10 @@ async def run_lyrics_profiles(task=None, *, db_path: Optional[Path] = None, call
         def _store(c):
             _store_profile(a, prof, based_on, db_path, now)
             _clear_failure(a["artist_key"], db_path)
-            targets = _raw_targets(c, a["artist"], a["artist_key"])
-            mbid = next((r.get("mbid") for _, r in targets if r.get("mbid")), None)
-            attach_profile(c, a["artist"], a["artist_key"], prof, based_on)
+            keys = _raw_keys(a["artist"], a["artist_key"])
+            raws = _raw_entries(c, keys)
+            mbid = next((raws[k]["mbid"] for k in keys if raws.get(k, {}).get("mbid")), None)
+            attach_profiles(c, [{**a, "profile": prof, "based_on": based_on}])
             _expire_polished(c, a["artist"])
             return mbid
 

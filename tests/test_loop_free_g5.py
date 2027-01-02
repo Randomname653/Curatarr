@@ -290,6 +290,10 @@ class _ThreadCache:
         self._t()
         return {"response": self.store[key]} if key in self.store else None
 
+    def get_cache_many(self, keys):
+        self._t()
+        return {k: {"response": self.store[k]} for k in keys if k in self.store}
+
     def set_cache(self, key, value, days=7):
         self._t()
         if days is not None and days < 0:
