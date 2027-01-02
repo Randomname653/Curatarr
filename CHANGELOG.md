@@ -298,6 +298,8 @@ Condensed release history, newest first.
 - What a Plex sync writes to the watch history is a step of its own (#354).
 - **Fixed:** Chat's "Couldn't load this conversation's history" goes away when Retry works and there
   are no messages yet (#356).
+- **Fixed:** a sentence you type in the chat is no longer searched as a title on TMDB and the other
+  metadata services (#355).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
