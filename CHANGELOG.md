@@ -314,6 +314,9 @@ Condensed release history, newest first.
 - A chat message that agrees to a deletion no longer runs the keep check, whose answer was ignored
   anyway (#364).
 - **Fixed:** a film or episode finished twice between two Plex syncs keeps both plays (#365).
+- **New:** The deletion scan and Reconsider use one rule: top prizes, top ratings or a household
+  member who watched it keep a title, "Delete" needs more than a taste mismatch, and everything else
+  is your call with the reason on the card (#366).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
