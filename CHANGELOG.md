@@ -302,6 +302,9 @@ Condensed release history, newest first.
   metadata services (#355).
 - The daily search for anime stored under the wrong title opens its lookup files once per run
   instead of three times per series (#357).
+- **Fixed:** talking about a deletion proposal is shorter and to the point: the curator names who
+  else watches the title, believes what you say about yourself and stops once you have decided
+  (#358).
 
 ## 2026-12-19, v2.1.0: progress you can see, a curator that sticks to the evidence
 - **Fixed:** OpenSubtitles signs in again after a 401, new credentials lift the pause.
